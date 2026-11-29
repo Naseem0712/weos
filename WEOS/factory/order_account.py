@@ -5,8 +5,6 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from html import escape
 from io import BytesIO
 from typing import Any, Mapping
-from threading import Lock
-from time import monotonic
 
 from WEOS.factory.ledger_store import CONFIRMED_STATUSES, quote_money_parts
 
@@ -246,42 +244,6 @@ def append_account_pdf(original: bytes, account: Mapping[str, Any], quote_number
     output = BytesIO()
     combined.write(output)
     return output.getvalue()
-
-
-def verify_customer_mobile(doc: Mapping[str, Any], mobile: str, client: str) -> None:
-    """Check the saved full number without putting it into URLs or cookies."""
-    from hmac import compare_digest
-    from WEOS.factory.quote_share import _clean_phone, _customer_phone_for_doc
-
-    def normalise(value):
-        digits = _clean_phone(value)
-        return digits[2:] if len(digits) == 12 and digits.startswith("91") else digits
-
-    expected = normalise(_customer_phone_for_doc(doc))
-    candidate = normalise(mobile)
-    _check_verification_rate(str(doc.get("projectId") or ""), client)
-    if len(expected) < 10 or len(candidate) != len(expected) or not compare_digest(expected, candidate):
-        raise PermissionError("Enter the full mobile number saved on this quote.")
-
-
-_verification_lock = Lock()
-_verification_attempts: dict[tuple[str, str], tuple[float, int]] = {}
-
-
-def _check_verification_rate(project_id: str, client: str) -> None:
-    now = monotonic()
-    key = (project_id, client)
-    with _verification_lock:
-        if len(_verification_attempts) >= 4096:
-            for candidate, (expires, _) in list(_verification_attempts.items()):
-                if expires <= now:
-                    del _verification_attempts[candidate]
-        expires, count = _verification_attempts.get(key, (now + 300, 0))
-        if expires <= now:
-            expires, count = now + 300, 0
-        if count >= 10 or (key not in _verification_attempts and len(_verification_attempts) >= 4096):
-            raise PermissionError("Too many verification attempts. Try again in a few minutes.")
-        _verification_attempts[key] = (expires, count + 1)
 
 
 def payment_terms_text(terms: Mapping[str, Any]) -> str:

@@ -1,0 +1,78 @@
+"""Issue and atomically consume short-lived email verification codes."""
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+
+from sqlalchemy import delete, update
+from sqlalchemy.exc import IntegrityError
+
+from WEOS.db.engine import init_db, session_scope
+from WEOS.db.models import EmailChallenge
+from WEOS.factory.company_mail import smtp_value
+
+LIFETIME = 600
+COOLDOWN = 60
+MAX_ATTEMPTS = 5
+
+
+def email_address(value: str | None) -> str:
+    address = str(value or "").strip().lower()
+    if len(address) > 254 or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", address):
+        raise ValueError("Enter a valid email address.")
+    return address
+
+
+def _challenge(purpose: str, identity: str, email: str, code: str) -> tuple[str, str]:
+    secret = os.environ.get("WEOS_OTP_SECRET") or smtp_value("PASS")
+    if not secret:
+        raise RuntimeError("Email verification is unavailable. Contact the workspace administrator.")
+    scope = hmac.new(secret.encode(), f"{purpose}\0{identity}\0{email}".encode(), hashlib.sha256).hexdigest()
+    digest = hmac.new(secret.encode(), f"{scope}\0{code}".encode(), hashlib.sha256).hexdigest()
+    return scope, digest
+
+
+def issue(purpose: str, identity: str, email: str) -> None:
+    from WEOS.factory.company_mail import send_email
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    scope, digest = _challenge(purpose, identity, email, code)
+    now = int(time.time())
+    init_db()
+    try:
+        with session_scope() as session:
+            session.execute(delete(EmailChallenge).where(EmailChallenge.expires <= now))
+            session.execute(delete(EmailChallenge).where(
+                EmailChallenge.scope == scope, EmailChallenge.expires <= now + LIFETIME - COOLDOWN,
+            ))
+            session.add(EmailChallenge(scope=scope, digest=digest, expires=now + LIFETIME, attempts=0))
+    except IntegrityError as exc:
+        raise BlockingIOError("Wait one minute before requesting another code.") from exc
+    if not send_email(email, "WeOS email verification code",
+                      f"Your WeOS verification code is {code}. It expires in 10 minutes. Do not share it."):
+        with session_scope() as session:
+            session.execute(delete(EmailChallenge).where(
+                EmailChallenge.scope == scope, EmailChallenge.digest == digest,
+            ))
+        raise RuntimeError("We could not send the code. Please try again later.")
+
+
+def verify(purpose: str, identity: str, email: str, code: str) -> None:
+    if not re.fullmatch(r"[0-9]{6}", code or ""):
+        raise PermissionError("Enter the six-digit email code.")
+    scope, digest = _challenge(purpose, identity, email, code)
+    active = (EmailChallenge.scope == scope, EmailChallenge.expires > int(time.time()),
+              EmailChallenge.attempts < MAX_ATTEMPTS)
+    init_db()
+    with session_scope() as session:
+        consumed = session.execute(update(EmailChallenge).where(
+            *active, EmailChallenge.digest == digest,
+        ).values(attempts=MAX_ATTEMPTS)).rowcount
+        if not consumed:
+            session.execute(update(EmailChallenge).where(
+                *active,
+            ).values(attempts=EmailChallenge.attempts + 1))
+    if not consumed:
+        raise PermissionError("The code is incorrect, expired, or already used. Request a new code if needed.")

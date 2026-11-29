@@ -1,5 +1,6 @@
 """Exercise catalogue overrides, company ownership and PIN recovery over HTTP."""
 import os
+import re
 from io import BytesIO
 import tempfile
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
+os.environ["WEOS_OTP_SECRET"] = "local-smoke-secret"
 os.environ["WEOS_DATA_DIR"] = tempfile.mkdtemp(prefix="weos_vendor_smoke_")
 for key in ("DATABASE_URL", "WEOS_DATABASE_URL", "POSTGRES_URL"):
     os.environ.pop(key, None)
@@ -21,9 +23,13 @@ def main():
     gst_a, gst_b = "22AAAAA0000A1Z5", "22BBBBB0000B1Z5"
     profile = {"phone": "9123456789", "email": "owner@example.com"}
     for client, gst in ((a, gst_a), (b, gst_b)):
-        response = client.post("/api/company/workspace/open", json={
-            "gstNo": gst, "pin": "1234", "create": True, "companyName": gst, **profile,
-        })
+        payload = {"gstNo": gst, "pin": "1234", "create": True, "companyName": gst, **profile}
+        assert client.post("/api/company/workspace/open", json=payload).status_code == 403
+        with patch("WEOS.factory.company_mail.send_email", return_value=True) as mail:
+            sent = client.post("/api/company/workspace/signup-email-code", json={"gstNo": gst, **profile})
+            assert sent.status_code == 200, sent.text
+            code = re.search(r"\b[0-9]{6}\b", mail.call_args.args[2]).group()
+        response = client.post("/api/company/workspace/open", json={**payload, "emailCode": code})
         assert response.status_code == 200, response.text
         client.headers.update({"X-WEOS-Session": response.json()["sessionToken"]})
     original = a.get("/api/admin/products/29mm_sliding").json()

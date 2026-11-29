@@ -3225,18 +3225,68 @@ def public_quote_ledger(ref: str, request: Request) -> Response:
     return _public_scan_response(ref, request, fmt="ledger")
 
 
-@app.post("/q/{ref}/order-account")
-def public_order_account(ref: str, request: Request, mobile: str = Form(...), action: str = Form("view")) -> Response:
-    from WEOS.factory.order_account import append_account_pdf, verify_customer_mobile
-    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html, resolve_public_ref
+def _quote_email_identity(ref: str) -> tuple[dict[str, Any], str]:
+    from WEOS.factory.customer_store import load_customer_profile
+    from WEOS.factory.email_otp import email_address
+    from WEOS.factory.quote_share import resolve_public_ref
 
     doc = resolve_public_ref(ref)
     if not doc or not doc.get("projectId"):
         raise HTTPException(404, detail="Quote not found.")
+    gst = str(doc.get("companyGst") or "").strip()
+    customer = str(doc.get("customer") or "").strip()
     try:
-        verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+        if not gst or not customer:
+            raise ValueError
+        profile = load_customer_profile(customer, company_gst=gst)
+        return doc, email_address(profile.get("email"))
+    except ValueError as exc:
+        raise HTTPException(409, detail="Ask your vendor to save your email in your customer profile.") from exc
+
+
+def _issue_email_otp(request: Request, purpose: str, identity: str, email: str) -> dict[str, Any]:
+    from WEOS.factory.email_otp import issue
+
+    _limit_pin_attempts(request, "email-send", "", limit=12)
+    _limit_pin_attempts(request, "email-recipient", email, limit=5)
+    try:
+        issue(purpose, identity, email)
+    except BlockingIOError as exc:
+        raise HTTPException(429, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    return {"ok": True, "message": "Code sent. Check your email."}
+
+
+def _verify_email_otp(purpose: str, identity: str, email: str, code: str) -> None:
+    from WEOS.factory.email_otp import verify
+
+    try:
+        verify(purpose, identity, email, code)
     except PermissionError as exc:
         raise HTTPException(403, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+
+@app.post("/api/public/quote/{ref}/email-code")
+def api_quote_email_code(ref: str, request: Request) -> dict[str, Any]:
+    doc, email = _quote_email_identity(ref)
+    return _issue_email_otp(request, "quote", str(doc["projectId"]), email)
+
+
+def _verify_quote_email(ref: str, code: str) -> dict[str, Any]:
+    doc, email = _quote_email_identity(ref)
+    _verify_email_otp("quote", str(doc["projectId"]), email, code)
+    return doc
+
+
+@app.post("/q/{ref}/order-account")
+def public_order_account(ref: str, request: Request, emailCode: str = Form(...), action: str = Form("view")) -> Response:
+    from WEOS.factory.order_account import append_account_pdf
+    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html
+
+    doc = _verify_quote_email(ref, emailCode)
     account = _project_order_account(doc)
     if not account["approved"]:
         raise HTTPException(409, detail="The order account becomes available after approval.")
@@ -3324,8 +3374,7 @@ def api_public_quote(ref: str) -> dict[str, Any]:
 class PublicScanDecideBody(BaseModel):
     confirm: bool = False
     name: str | None = None
-    mobile: str | None = None
-    verifyLast6: str | None = None
+    emailCode: str = ""
     note: str | None = None
 
 
@@ -3334,7 +3383,7 @@ class PublicMonitorAccessBody(BaseModel):
     name: str
     mobile: str
     grantedByName: str | None = None
-    customerLast6: str | None = None
+    emailCode: str = ""
     showDesign: bool = True
     showRate: bool = False
     showAmount: bool = False
@@ -3348,13 +3397,14 @@ def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None)
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
+    doc = _verify_quote_email(ref, body.emailCode)
+    ref = str(doc.get("shareToken") or ref)
     try:
         apply_scanner_status(
             ref,
             "approved",
             name=body.name,
-            mobile=body.mobile,
-            verify_last6=body.verifyLast6,
+            email_verified=True,
             note=body.note,
         )
     except FileNotFoundError as exc:
@@ -3375,14 +3425,15 @@ def api_public_quote_reject(ref: str, body: PublicScanDecideBody | None = None) 
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
+    doc = _verify_quote_email(ref, body.emailCode)
+    ref = str(doc.get("shareToken") or ref)
     try:
         apply_scanner_status(
             ref,
             "rejected",
             confirm_reject=bool(body.confirm),
             name=body.name,
-            mobile=body.mobile,
-            verify_last6=body.verifyLast6,
+            email_verified=True,
             note=body.note,
         )
     except FileNotFoundError as exc:
@@ -3402,6 +3453,8 @@ def api_public_quote_access(ref: str, body: PublicMonitorAccessBody, request: Re
     """Customer-scanner grants a protected read-only monitor link."""
     from WEOS.factory.quote_share import add_monitor_access
 
+    doc = _verify_quote_email(ref, body.emailCode)
+    ref = str(doc.get("shareToken") or ref)
     try:
         out = add_monitor_access(
             ref,
@@ -3409,7 +3462,7 @@ def api_public_quote_access(ref: str, body: PublicMonitorAccessBody, request: Re
             name=body.name,
             mobile=body.mobile,
             granted_by_name=body.grantedByName,
-            customer_last6=body.customerLast6,
+            email_verified=True,
             permissions={
                 "design": body.showDesign,
                 "rate": body.showRate,
@@ -4039,6 +4092,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
     create: bool = False
     companyName: str | None = None
     email: str | None = None
+    emailCode: str | None = None
     phone: str | None = None
     address: str | None = None
     website: str | None = None
@@ -4049,6 +4103,34 @@ class CompanyWorkspaceOpenBody(BaseModel):
     bankDetails: str | None = None
     cin: str | None = None
     terms: str | None = None
+
+
+class CompanySignupEmailBody(BaseModel):
+    gstNo: str
+    email: str
+
+
+def _company_signup_identity(gst: str | None, email: str | None) -> tuple[str, str]:
+    from WEOS.factory.company_store import normalise_gstin
+    from WEOS.factory.email_otp import email_address
+
+    identity = normalise_gstin(gst)
+    if not re.fullmatch(r"[0-9]{2}[A-Z0-9]{13}", identity):
+        raise HTTPException(400, detail="Enter a valid 15-character GSTIN.")
+    try:
+        return identity, email_address(email)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+
+@app.post("/api/company/workspace/signup-email-code")
+def api_company_signup_code(body: CompanySignupEmailBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_store import load_company_by_gst
+
+    gst, email = _company_signup_identity(body.gstNo, body.email)
+    if load_company_by_gst(gst):
+        raise HTTPException(409, detail="This workspace already exists. Log in with its PIN.")
+    return _issue_email_otp(request, "company-signup", gst, email)
 
 
 @app.post("/api/company/workspace/open")
@@ -4063,6 +4145,24 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     pin = dumped.pop("pin", None)
     session_token = dumped.pop("sessionToken", None)
     login = dumped.pop("login", None)
+    code = dumped.pop("emailCode", None)
+    if create:
+        from WEOS.factory.company_store import load_company_by_gst, validate_login_pin
+
+        gst, email = _company_signup_identity(gst, dumped.get("email"))
+        if load_company_by_gst(gst):
+            raise HTTPException(409, detail="This workspace already exists. Log in with its PIN.")
+        if not str(dumped.get("companyName") or "").strip():
+            raise HTTPException(400, detail="Enter your company name.")
+        try:
+            validate_login_pin(pin)
+        except ValueError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
+        _verify_email_otp("company-signup", gst, email, code or "")
+        dumped["email"] = email
+    else:
+        # Login authenticates. Profile edits use the authenticated Company Setup endpoint.
+        dumped = {}
     if pin:
         _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
     try:

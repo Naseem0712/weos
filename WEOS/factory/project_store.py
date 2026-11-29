@@ -372,6 +372,7 @@ def set_project_status(
     source: str = "admin",
     by_name: Any = None,
     by_mobile: Any = None,
+    email_verified: bool = False,
     note: Any = None,
     approved_version: int | None = None,
     order_terms: dict[str, Any] | None = None,
@@ -398,6 +399,8 @@ def set_project_status(
         "byMobile": actor_mobile,
         "previousStatus": prev,
     }
+    if email_verified:
+        approval_event["verification"] = "email"
     if note:
         approval_event["note"] = str(note).strip()
     if approved_version is not None:

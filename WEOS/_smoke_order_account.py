@@ -2,12 +2,16 @@
 from datetime import date
 from io import BytesIO
 import os
+import re
+import time
+from unittest.mock import patch
 import tempfile
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
+os.environ["WEOS_OTP_SECRET"] = "local-smoke-secret"
 os.environ["WEOS_DATA_DIR"] = tempfile.mkdtemp(prefix="weos_order_account_")
 for key in ("DATABASE_URL", "WEOS_DATABASE_URL", "POSTGRES_URL"):
     os.environ.pop(key, None)
@@ -53,15 +57,38 @@ def main():
     public = client.get(f"/api/public/quote/{token}").json()
     assert public["advances"] == [] and public["balanceWithGst"] is None
     assert "Extra window" not in client.get(scan).text
-    response = client.post(scan + "/order-account", data={"mobile": "0000000000", "action": "view"})
+    assert client.post(f"/api/public/quote/{token}/email-code").status_code == 409
+    result = client.put("/api/customers/Order%20Customer/profile", headers=headers,
+                        json={"email": "buyer@example.com"})
+    assert result.status_code == 200, result.text
+
+    def send_code():
+        with patch("WEOS.factory.company_mail.send_email", return_value=True) as mail:
+            result = client.post(f"/api/public/quote/{token}/email-code")
+            assert result.status_code == 200, result.text
+            assert mail.call_args.args[0] == "buyer@example.com"
+            return re.search(r"\b[0-9]{6}\b", mail.call_args.args[2]).group()
+
+    code = send_code()
+    wrong = "000000" if code != "000000" else "111111"
+    response = client.post(scan + "/order-account", data={"emailCode": wrong, "action": "view"})
     assert response.status_code == 403
-    response = client.post(scan + "/order-account", data={"mobile": "+91 9123456789", "action": "view"})
+    response = client.post(scan + "/order-account", data={"emailCode": code, "action": "view"})
     assert response.status_code == 200, response.text
     assert "Extra window" in response.text and "Next payment" in response.text and "6,350.00" in response.text
     assert response.headers["cache-control"] == "no-store"
+    assert client.post(scan + "/order-account", data={"emailCode": code}).status_code == 403
+    assert client.post(f"/api/public/quote/{token}/email-code").status_code == 429
+
+    from sqlalchemy import update
+    from WEOS.db.engine import session_scope
+    from WEOS.db.models import EmailChallenge
+
+    with session_scope() as session:
+        session.execute(update(EmailChallenge).values(expires=int(time.time()) + 500))
     scan_pdf = client.get(scan + "/all.pdf")
     editor_pdf = client.get(project + "/customer-pdf", headers=headers)
-    verified = client.post(scan + "/order-account", data={"mobile": "9123456789", "action": "pdf"})
+    verified = client.post(scan + "/order-account", data={"emailCode": send_code(), "action": "pdf"})
     assert all(r.status_code == 200 for r in (scan_pdf, editor_pdf, verified)), verified.text[:200]
 
     def pages(response):
@@ -80,7 +107,7 @@ def main():
     vendor_ledger = client.get("/api/customers/Order%20Customer/ledger", headers=headers).json()
     assert vendor_ledger["totals"]["totalGrand"] == 11100
     assert vendor_ledger["totals"]["balanceWithGst"] == 6350
-    print("OK order approval, scoped payments, idempotent additions, mobile verification and PDF parity")
+    print("OK order approval, scoped payments, idempotent additions, email OTP verification and PDF parity")
 
 
 if __name__ == "__main__":

@@ -2742,8 +2742,12 @@ textarea{max-width:100%}
         </div>
         <div class="co-login-secondary">
           <div class="co-login-detail"><label class="l">Company name (first time)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="new company only" autocomplete="organization"/></div>
-          <div class="co-login-detail"><label class="l">Registered email (PIN reset)</label><input id="coGstLoginEmail" type="email" placeholder="company email" autocomplete="email"/></div>
+          <div class="co-login-detail"><label class="l">Company email</label><input id="coGstLoginEmail" type="email" placeholder="company email" autocomplete="email"/></div>
+          <div class="co-login-detail"><label class="l" for="coSignupPhone">Company mobile</label><input id="coSignupPhone" type="tel" autocomplete="tel"/></div>
+          <div class="co-login-detail"><label class="l" for="coSignupCode">Email verification code</label><input id="coSignupCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"/></div>
           <div class="co-login-actions">
+          <button class="btn ghost sm" id="btnCoSignupCode" type="button">Send email code</button>
+          <button class="btn sm" id="btnCoSignup" type="button">Create company</button>
           <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
           <button class="btn ghost sm" id="btnCoGstRefresh" type="button">Refresh hub</button>
         </div>
@@ -18762,18 +18766,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       localStorage.removeItem(WEOS_SESSION_KEY);
       sessionStorage.removeItem(WEOS_SESSION_KEY);
     } catch (_) {}
-    const regName = (($('coGstLoginName') && $('coGstLoginName').value) || ($('coName') && $('coName').value) || '').trim();
-    const regEmail = (($('coGstLoginEmail') && $('coGstLoginEmail').value) || ($('coEmail') && $('coEmail').value) || '').trim();
-    // create:true only for explicit first-time registration (name/email filled).
-    const wantCreate = !!(regName || regEmail);
-    const body = {
-      login: ident,
-      gstNo: looksGst ? ident : undefined,
-      pin,
-      companyName: regName || undefined,
-      email: regEmail || undefined,
-      create: wantCreate,
-    };
+    const body = {login: ident, gstNo: looksGst ? ident : undefined, pin, create: false};
     const ws = await api('/api/company/workspace/open', {method:'POST', body});
     if (ws && ws.needPick) {
       if ($('coGstErr')) $('coGstErr').textContent = 'More than one company matched — use the full 15-character GSTIN';
@@ -18789,6 +18782,45 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     if ($('coGstLogin') && ident) $('coGstLogin').value = ident;
     if ($('coGstErr')) $('coGstErr').textContent = e.message;
     toast(e.message);
+  }
+};
+function companySignupFields() {
+  return {
+    gstNo: $('coGstLogin').value.trim().toUpperCase(),
+    companyName: $('coGstLoginName').value.trim(),
+    email: $('coGstLoginEmail').value.trim(),
+    phone: $('coSignupPhone').value.trim(),
+  };
+}
+$('btnCoSignupCode').onclick = async () => {
+  $('coGstErr').textContent = '';
+  $('btnCoSignupCode').disabled = true;
+  try {
+    const {gstNo, email} = companySignupFields();
+    const res = await api('/api/company/workspace/signup-email-code', {method:'POST', body:{gstNo, email}});
+    $('coGstStatus').textContent = res.message;
+    $('coSignupCode').focus();
+  } catch (err) {
+    $('coGstErr').textContent = err.message;
+  } finally {
+    $('btnCoSignupCode').disabled = false;
+  }
+};
+$('btnCoSignup').onclick = async () => {
+  $('coGstErr').textContent = '';
+  $('btnCoSignup').disabled = true;
+  try {
+    const ws = await api('/api/company/workspace/open', {method:'POST', body:{
+      ...companySignupFields(), create:true, pin:$('coGstPin').value.trim(),
+      emailCode:$('coSignupCode').value.trim(),
+    }});
+    $('coSignupCode').value = '';
+    await applyWorkspacePayload(ws);
+    toast('Company created and email verified');
+  } catch (err) {
+    $('coGstErr').textContent = err.message;
+  } finally {
+    $('btnCoSignup').disabled = false;
   }
 };
 function refreshCoGstLoginHint(){

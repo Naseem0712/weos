@@ -29,6 +29,21 @@ No manual Nixpacks tweaks are required. The image installs Cairo system libs so 
 
 For persistence across deploys, attach a Railway volume and set `WEOS_DATA_DIR` to the mount path (e.g. `/data`).
 
+## Email delivery
+
+Before deploying email verification, configure these variables on the WEOS Railway service:
+
+| Variable | Purpose |
+|----------|---------|
+| `SMTP_HOST` | SMTP provider hostname |
+| `SMTP_PORT` | `587` for STARTTLS or `465` for implicit TLS |
+| `SMTP_USER` and `SMTP_PASS` | SMTP credentials supplied by the provider |
+| `SMTP_FROM` | Verified sender address. Defaults to `SMTP_USER` |
+| `WEOS_OTP_SECRET` | Stable random secret for hashing verification codes. Falls back to `SMTP_PASS` |
+| `WEOS_PUBLIC_BASE_URL` | Public HTTPS origin used in PIN reset links |
+
+Confirm the Railway service can reach the SMTP provider and a test code reaches a controlled inbox before enabling email verification for live customers. Vendors can save the recipient email under the customer's profile.
+
 ## Local parity
 
 ```bash

@@ -151,6 +151,8 @@ def _customer_scanner_approved(doc: Mapping[str, Any]) -> bool:
     source = str(approval.get("source") or doc.get("approvalSource") or "").strip().lower()
     if source != "scanner":
         return False
+    if approval.get("verification") == "email":
+        return True
     customer_mobile = _customer_phone_for_doc(doc)
     approved_mobile = approval.get("byMobile") or doc.get("approvedByMobile")
     return bool(customer_mobile and _last_digits(customer_mobile) == _last_digits(approved_mobile))
@@ -164,6 +166,7 @@ def apply_scanner_status(
     name: Any = None,
     mobile: Any = None,
     verify_last6: Any = None,
+    email_verified: bool = False,
     note: Any = None,
 ) -> dict[str, Any]:
     """Approve/reject from the public QR page only — time-windowed."""
@@ -182,13 +185,14 @@ def apply_scanner_status(
         if not by_name:
             raise ValueError("Enter your name to approve this quote.")
         expected_mobile = _customer_phone_for_doc(doc)
-        by_mobile = _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
+        by_mobile = None if email_verified else _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
         return set_project_status(
             pid,
             "approved",
             source="scanner",
             by_name=by_name,
             by_mobile=by_mobile,
+            email_verified=email_verified,
             note=note,
         )
     if want in {"rejected", "reject"}:
@@ -200,13 +204,14 @@ def apply_scanner_status(
         if not by_name:
             raise ValueError("Enter your name to reject this quote.")
         expected_mobile = _customer_phone_for_doc(doc)
-        by_mobile = _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
+        by_mobile = None if email_verified else _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
         return set_project_status(
             pid,
             "rejected",
             source="scanner",
             by_name=by_name,
             by_mobile=by_mobile,
+            email_verified=email_verified,
             note=note,
         )
     raise ValueError("Choose approve or reject")
@@ -241,6 +246,7 @@ def add_monitor_access(
     mobile: Any,
     granted_by_name: Any = None,
     customer_last6: Any = None,
+    email_verified: bool = False,
     permissions: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Customer-scanner grants a protected monitor link to another stakeholder."""
@@ -250,7 +256,8 @@ def add_monitor_access(
     if not _customer_scanner_approved(doc):
         raise PermissionError("Monitor access can be given only after the customer approves this quote from the scanner.")
     expected_mobile = _customer_phone_for_doc(doc)
-    _verify_last6(expected_mobile, customer_last6, who="customer mobile")
+    if not email_verified:
+        _verify_last6(expected_mobile, customer_last6, who="customer mobile")
     role_s = str(role or "").strip()
     name_s = str(name or "").strip()
     mobile_s = _clean_phone(mobile)
@@ -1112,6 +1119,26 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
             f'This protected link is read-only for quote, project, advance and balance monitoring.</p></div>'
         )
     token = esc(record.get("shareToken") or "")
+    email_code_button = '<button type="button" class="btn ghost" data-send-email-code>Send email code</button>'
+    email_code_script = f"""
+<script>
+document.addEventListener('click', async function(event) {{
+  var button = event.target.closest('[data-send-email-code]');
+  if (!button) return;
+  var message = button.parentElement.querySelector('[data-email-message]');
+  button.disabled = true;
+  try {{
+    var url = '/api/public/quote/' + encodeURIComponent({json.dumps(record.get("shareToken") or "")}) + '/email-code';
+    var response = await fetch(url, {{method:'POST'}});
+    var result = await response.json();
+    message.textContent = result.message || result.detail || 'Unable to send code.';
+  }} catch (error) {{
+    message.textContent = 'Unable to send code. Try again.';
+  }} finally {{
+    button.disabled = false;
+  }}
+}});
+</script>"""
     decide_bits = []
     if not access_restricted and scan.get("canApprove"):
         decide_bits.append('<button class="btn" type="button" id="scanApprove">Approve quote</button>')
@@ -1125,8 +1152,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     <p class="muted">From generate date {esc(fmt_dt(scan.get('generatedAt')))}: reject up to {esc(scan.get('rejectDays') or 7)} days, approve up to {esc(scan.get('approveDays') or 15)} days. After that these buttons disappear here — the company panel can still decide any time.</p>
     <div id="scanIdentity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
       <label><span class="muted">Your name</span><input id="scanName" autocomplete="name" value="{esc(cust.get('name') if cust.get('name') != '—' else '')}" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
-      <label><span class="muted">Customer mobile last 6 digits</span><input id="scanLast6" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="Last 6 digits" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
+      <label><span class="muted">Email verification code</span><input id="scanEmailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="Six-digit code" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
     </div>
+    <div>{email_code_button} <span data-email-message role="status"></span></div>
     <div style="margin-top:.45rem">{''.join(decide_bits)}</div>
     <p class="muted" id="scanDecideMsg" style="margin:.45rem 0 0"></p>
   </div>
@@ -1137,9 +1165,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     var msg = document.getElementById('scanDecideMsg');
     extra = extra || {{}};
     extra.name = (document.getElementById('scanName') || {{value:''}}).value.trim();
-    extra.verifyLast6 = (document.getElementById('scanLast6') || {{value:''}}).value.trim();
-    if (!extra.name || !extra.verifyLast6) {{
-      if (msg) msg.textContent = 'Naam aur saved customer mobile ke last 6 digits zaroori hain.';
+    extra.emailCode = (document.getElementById('scanEmailCode') || {{value:''}}).value.trim();
+    if (!extra.name || !extra.emailCode) {{
+      if (msg) msg.textContent = 'Enter your name and the email verification code.';
       return;
     }}
     fetch('/api/public/quote/' + encodeURIComponent(token) + '/' + path, {{
@@ -1172,13 +1200,13 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         monitor_html = f"""
   <div class="card" id="monitorAccess">
     <h2>Monitor access</h2>
-    <p class="muted">Customer apna saved mobile last-6 verify karke architect, site incharge, accounts ya kisi trusted person ko read-only project/quote/advance/balance link de sakta hai.</p>
+    <p class="muted">Verify your email to share read-only access with a trusted person.</p>
     <div style="overflow:auto;margin:.55rem 0">
       <table><thead><tr><th>Role</th><th>Name</th><th>Mobile</th><th>Issued</th></tr></thead><tbody>{grants_rows}</tbody></table>
     </div>
     <div id="monitorForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.5rem;margin-top:.65rem">
       <label><span class="muted">Your name</span><input id="grantBy" autocomplete="name" value="{esc(cust.get('name') if cust.get('name') != '—' else '')}" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
-      <label><span class="muted">Customer mobile last 6</span><input id="grantLast6" inputmode="numeric" maxlength="6" placeholder="Last 6 digits" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
+      <label><span class="muted">Email verification code</span><input id="grantEmailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="Six-digit code" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
       <label><span class="muted">Role</span><input id="grantRole" placeholder="Architect / Accounts" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
       <label><span class="muted">Person name</span><input id="grantName" autocomplete="name" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
       <label><span class="muted">Person mobile</span><input id="grantMobile" autocomplete="tel" inputmode="tel" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
@@ -1190,6 +1218,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       <label class="muted"><input id="permAdvances" type="checkbox" checked style="width:auto;margin-right:.25rem"/>Advance/balance</label>
       <label class="muted"><input id="permPdf" type="checkbox" style="width:auto;margin-right:.25rem"/>PDF/print/import links</label>
     </div>
+    <div>{email_code_button} <span data-email-message role="status"></span></div>
     <button class="btn" type="button" id="grantAccessBtn" style="margin-top:.55rem">Generate monitor link</button>
     <p class="muted" id="grantAccessMsg" style="margin:.55rem 0 0"></p>
   </div>
@@ -1202,7 +1231,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   btn.onclick = function(){{
     var payload = {{
       grantedByName: (document.getElementById('grantBy') || {{value:''}}).value.trim(),
-      customerLast6: (document.getElementById('grantLast6') || {{value:''}}).value.trim(),
+      emailCode: (document.getElementById('grantEmailCode') || {{value:''}}).value.trim(),
       role: (document.getElementById('grantRole') || {{value:''}}).value.trim(),
       name: (document.getElementById('grantName') || {{value:''}}).value.trim(),
       mobile: (document.getElementById('grantMobile') || {{value:''}}).value.trim(),
@@ -1212,8 +1241,8 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       showAdvances: !!(document.getElementById('permAdvances') || {{checked:false}}).checked,
       allowPdf: !!(document.getElementById('permPdf') || {{checked:false}}).checked
     }};
-    if (!payload.customerLast6 || !payload.role || !payload.name || !payload.mobile) {{
-      if (msg) msg.textContent = 'Last-6, role, name aur mobile sab required hain.';
+    if (!payload.emailCode || !payload.role || !payload.name || !payload.mobile) {{
+      if (msg) msg.textContent = 'Enter the email code, recipient role, name and mobile.';
       return;
     }}
     if (!payload.showDesign && !payload.showRate && !payload.showAmount && !payload.showAdvances && !payload.allowPdf) {{
@@ -1280,8 +1309,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         <section class="card section"><h2>Order account</h2>
         {entries}
         <form method="post" action="{esc(account_url)}">
-          <label>Saved customer mobile number
-            <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" required maxlength="24"/>
+          <div>{email_code_button} <span data-email-message role="status"></span></div>
+          <label>Email verification code
+            <input name="emailCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{{6}}" required maxlength="6"/>
           </label>
           <button type="submit" class="btn" name="action" value="view">Verify and view account</button>
           <button type="submit" class="btn ghost" name="action" value="pdf">Download quote with account</button>
@@ -1415,6 +1445,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   </div>
   {access_notice}
   {account_html}
+  {email_code_script}
   {approval_card}
   {products_html}
   {advances_html}
