@@ -1529,9 +1529,11 @@ textarea{max-width:100%}
                 <div><label class="l">Depth mm</label><input id="lineLouverDepth" type="number" min="1" step="1" value="70" style="width:70px" title="Blade depth (shop drawing ~70)"/></div>
                 <div><label class="l">Thk / wall</label><input id="lineLouverThk" type="number" min="0.5" step="0.5" value="3" style="width:60px" title="Blade thickness or pipe wall"/></div>
                 <div id="wrapLouverPattern" style="display:none;flex-basis:100%">
-                  <label class="l">Pattern / blades (JSON)</label>
-                  <textarea id="lineLouverPatternJson" rows="3" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:.72rem" placeholder='[{&quot;shape&quot;:&quot;round&quot;,&quot;sizeMm&quot;:40,&quot;depthMm&quot;:40,&quot;gapAfterMm&quot;:30,&quot;depthOffsetMm&quot;:25},{&quot;shape&quot;:&quot;rect&quot;,&quot;sizeMm&quot;:50,&quot;depthMm&quot;:70,&quot;gapAfterMm&quot;:20,&quot;depthOffsetMm&quot;:0}]'></textarea>
-                  <div class="muted" style="font-size:.68rem;margin-top:.2rem">Each slot: shape (rect/round), sizeMm, depthMm, thicknessMm, gapAfterMm, depthOffsetMm (front/back stagger). Mode=Pattern tiles the list; Explicit places once.</div>
+                  <div class="row" style="justify-content:space-between">
+                    <label class="l">Profile dimensions and gaps (mm)</label>
+                    <button type="button" class="btn sm" id="lineLouverAddProfile">Add profile</button>
+                  </div>
+                  <div id="lineLouverProfiles"></div>
                 </div>
               </div>
               <div id="wrapSheetOpts" style="display:none"><label class="l">Sheet thk mm</label><input id="lineSheetThk" type="number" min="0.5" step="0.5" value="3" style="width:70px"/></div>
@@ -2045,7 +2047,7 @@ textarea{max-width:100%}
           </div>
           <div id="gateTools" class="rail-tools hidden">
             <div class="rt-head">
-              <strong style="font-size:.82rem">Gate / grill / privacy</strong>
+              <strong style="font-size:.82rem">Gate / grill / louvers</strong>
               <div class="row" style="gap:.3rem;margin:0">
                 <button class="btn sm" type="button" id="btnGateCalc">Update</button>
                 <button class="btn sec sm" type="button" id="btnGateAdd">Add</button>
@@ -2059,12 +2061,13 @@ textarea{max-width:100%}
                     <option value="folding_door">Folding door</option>
                     <option value="swing_gate">Swing gate</option>
                     <option value="sliding_gate">Sliding gate</option>
+                    <option value="sliding_swing_gate">Left swing + right sliding</option>
                     <option value="fixed_louvers">Fixed louvers</option>
                     <option value="fixed_grill">Fixed grill</option>
                   </select>
                 </div>
-                <div><label class="l">Fold L</label><input id="gtFoldLeft" type="number" min="0" value="2" style="width:52px"/></div>
-                <div><label class="l">Fold R</label><input id="gtFoldRight" type="number" min="0" value="2" style="width:52px"/></div>
+                <div data-gate-leaf-count><label class="l" for="gtFoldLeft">Left panels</label><input id="gtFoldLeft" type="number" min="0" value="2" style="width:52px"/></div>
+                <div data-gate-leaf-count><label class="l" for="gtFoldRight">Right panels</label><input id="gtFoldRight" type="number" min="0" value="2" style="width:52px"/></div>
               </div>
               <div class="rt-row">
                 <div><label class="l">Unit</label>
@@ -2080,9 +2083,9 @@ textarea{max-width:100%}
                 <div><label class="l">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
               </div>
               <div class="rt-row">
-                <div><label class="l" id="gtLeftGateLbl">Left gate</label><input id="gtLeftGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Left bay clear size (priority). Walls/pillar are preview only."/></div>
-                <div><label class="l" id="gtRightGateLbl">Right gate</label><input id="gtRightGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Right bay clear size (priority)."/></div>
-                <div><label class="l">Handle</label>
+                <div id="gtLeftGateField"><label class="l" id="gtLeftGateLbl" for="gtLeftGate">Left gate</label><input id="gtLeftGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Left bay clear size (priority). Walls/pillar are preview only."/></div>
+                <div id="gtRightGateField"><label class="l" id="gtRightGateLbl" for="gtRightGate">Right gate</label><input id="gtRightGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Right bay clear size (priority)."/></div>
+                <div id="gtHandleSideField"><label class="l" for="gtHandleSideAll">Handle</label>
                   <select id="gtHandleSideAll" style="width:64px" title="Handle stile side">
                     <option value="R" selected>Right</option>
                     <option value="L">Left</option>
@@ -2090,11 +2093,22 @@ textarea{max-width:100%}
                 </div>
               </div>
               <div class="rt-row">
-                <div class="grow"><label class="l">Outer / wall frame</label><select id="gtFrameSec" style="width:100%;min-width:160px"></select></div>
+                <div id="gtChokhatField"><label class="l" for="gtChokhat">Outer frame</label>
+                  <select id="gtChokhat"><option value="1" selected>Chokhat (3 sides)</option><option value="0">Side posts</option></select>
+                </div>
+                <div class="grow" id="gtFrameSectionField"><label class="l" for="gtFrameSec" id="gtFrameSectionLabel">Chokhat section</label><select id="gtFrameSec" style="width:100%;min-width:160px"></select></div>
               </div>
               <div class="rt-row">
-                <div class="grow"><label class="l">Wall post</label><select id="gtWallPostSec" style="width:100%;min-width:140px"></select></div>
-                <div class="grow"><label class="l">Leaf frame</label><select id="gtLeafSec" style="width:100%;min-width:140px"></select></div>
+                <div class="grow" id="gtPostField"><label class="l" for="gtWallPostSec">Wall post section</label><select id="gtWallPostSec" style="width:100%;min-width:140px"></select></div>
+                <div class="grow" id="gtLeafField"><label class="l" for="gtLeafSec">Gate panel frame section</label><select id="gtLeafSec" style="width:100%;min-width:140px"></select></div>
+              </div>
+              <div class="rt-row">
+                <div id="gtInfillField"><label class="l" for="gtInfill">Inner design</label>
+                  <select id="gtInfill"><option value="louvers">Louvers / profiles</option><option value="grill">Grill bars</option></select>
+                </div>
+                <div id="gtDirectionField"><label class="l" for="gtDirection">Direction</label>
+                  <select id="gtDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
+                </div>
               </div>
               <div class="rt-row" id="gtLouverRow">
                 <div class="grow"><label class="l">Louver / blade</label><select id="gtLouverSec" style="width:100%;min-width:140px"></select></div>
@@ -2102,11 +2116,11 @@ textarea{max-width:100%}
               </div>
               <div id="gtPatternBlock" style="display:none;margin:.25rem 0;padding:.35rem;border:1px dashed #cbd5e1;border-radius:6px">
                 <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .25rem">
-                  <label class="l" style="margin:0">Louver pattern (repeat)</label>
-                  <button type="button" class="btn sm" id="gtPatternAdd">+ row</button>
+                  <label class="l" style="margin:0">Repeating profile pattern</label>
+                  <button type="button" class="btn sm" id="gtPatternAdd">Add profile</button>
                 </div>
                 <div id="gtPatternRows"></div>
-                <div class="muted" style="font-size:.68rem;margin-top:.2rem">Section + clear gap after each blade; sequence repeats across the leaf.</div>
+                <div class="muted" style="font-size:.68rem;margin-top:.2rem">Section + clear gap after each blade; the sequence repeats in the selected direction.</div>
               </div>
               <div class="rt-row" id="gtGrillRow" style="display:none">
                 <div class="grow"><label class="l">Grill bar</label><select id="gtGrillSec" style="width:100%;min-width:140px"></select></div>
@@ -2133,20 +2147,20 @@ textarea{max-width:100%}
               </div>
               <div class="rt-row">
                 <div><label class="l" id="gtSideWallLbl">Side wall</label><input id="gtSideWall" type="number" step="any" min="0" value="0.755" style="width:64px" title="Brick/concrete side wall width (both sides). Walls drawn H+100. Default ~230 mm."/></div>
-                <div><label class="l">Mid pillar</label>
+                <div data-gate-pillar><label class="l">Mid pillar</label>
                   <select id="gtMidPillarEn" style="width:64px">
                     <option value="0" selected>Off</option>
                     <option value="1">On</option>
                   </select>
                 </div>
-                <div><label class="l" id="gtMidPillarLbl">Pillar</label><input id="gtMidPillar" type="number" step="any" min="0" value="0.755" style="width:64px"/></div>
+                <div data-gate-pillar><label class="l" id="gtMidPillarLbl">Pillar</label><input id="gtMidPillar" type="number" step="any" min="0" value="0.755" style="width:64px"/></div>
               </div>
               <div class="rt-row">
                 <div><label class="l">Gap mode</label>
                   <select id="gtGapMode" style="width:110px">
                     <option value="fixed_gap" selected>Clear gap</option>
                     <option value="equal_spacing">Equal spacing</option>
-                    <option value="pattern">Pattern</option>
+                    <option value="pattern">Repeat profiles</option>
                   </select>
                 </div>
                 <div><label class="l" id="gtGapLbl">Clear gap</label><input id="gtGap" type="number" step="any" value="0.082" style="width:64px" title="Default ~25 mm in feet"/></div>
@@ -8018,17 +8032,51 @@ function syncFillFeatureUi() {
   const pat = $('wrapLouverPattern');
   if (pat) pat.style.display = (ft === 'louvers' && mode !== 'uniform') ? '' : 'none';
 }
-function _parseLouverPatternJson() {
-  const el = $('lineLouverPatternJson');
-  if (!el) return null;
-  const raw = (el.value || '').trim();
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw);
-    return Array.isArray(v) ? v : null;
-  } catch (_) {
-    return null;
+function addLouverProfile(slot = {}) {
+  const row = document.createElement('div');
+  row.className = 'rt-row';
+  row.profile = slot;
+  row.innerHTML = '<label class="l">Shape <select data-profile="shape"><option value="rect">Rectangular</option><option value="round">Round</option></select></label>';
+  const fields = [
+    ['sizeMm', 'Face / OD', 1, $('lineLouverBladeW').value],
+    ['depthMm', 'Depth', 1, $('lineLouverDepth').value],
+    ['thicknessMm', 'Wall', 0.1, $('lineLouverThk').value],
+    ['gapAfterMm', 'Gap after', 0, $('lineLouverGap').value],
+    ['depthOffsetMm', 'Depth offset', null, 0],
+  ];
+  row.querySelector('select').value = slot.shape || $('lineLouverShape').value;
+  for (const [key, text, min, fallback] of fields) {
+    const label = document.createElement('label');
+    label.className = 'l';
+    label.textContent = text + ' ';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = 'any';
+    if (min != null) input.min = min;
+    input.dataset.profile = key;
+    input.style.width = '4rem';
+    input.value = slot[key] ?? fallback;
+    label.appendChild(input);
+    row.appendChild(label);
   }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn sm sec';
+  remove.textContent = 'Remove';
+  remove.onclick = () => { row.remove(); refreshPreview(); scheduleLivePrice(); };
+  row.appendChild(remove);
+  $('lineLouverProfiles').appendChild(row);
+}
+function louverProfileRows() {
+  return Array.from($('lineLouverProfiles').children, row => {
+    const slot = { ...row.profile };
+    row.querySelectorAll('[data-profile]').forEach(field => {
+      if (field.type !== 'number' || (field.value !== '' && field.validity.valid)) {
+        slot[field.dataset.profile] = field.type === 'number' ? Number(field.value) : field.value;
+      }
+    });
+    return slot;
+  });
 }
 function currentPanelFill() {
   const ft = ($('lineFillType') && $('lineFillType').value) || 'glass';
@@ -8045,7 +8093,7 @@ function currentPanelFill() {
       bladeDepthMm: ($('lineLouverDepth') && +$('lineLouverDepth').value) || 70,
       bladeThicknessMm: ($('lineLouverThk') && +$('lineLouverThk').value) || 3,
     };
-    const slots = _parseLouverPatternJson();
+    const slots = mode === 'uniform' ? [] : louverProfileRows();
     if (slots && slots.length) {
       if (mode === 'explicit') out.blades = slots;
       else if (mode === 'repeat') out.pattern = slots;
@@ -8060,6 +8108,7 @@ function currentPanelFill() {
 function applyPanelFillToForm(pf) {
   if (!pf || typeof pf !== 'object') {
     if ($('lineFillType')) $('lineFillType').value = 'glass';
+    $('lineLouverProfiles').replaceChildren();
     syncFillFeatureUi();
     return;
   }
@@ -8071,10 +8120,8 @@ function applyPanelFillToForm(pf) {
   if ($('lineLouverBladeW') && pf.bladeWidthMm != null) $('lineLouverBladeW').value = pf.bladeWidthMm;
   if ($('lineLouverDepth') && pf.bladeDepthMm != null) $('lineLouverDepth').value = pf.bladeDepthMm;
   if ($('lineLouverThk') && pf.bladeThicknessMm != null) $('lineLouverThk').value = pf.bladeThicknessMm;
-  if ($('lineLouverPatternJson')) {
-    const slots = pf.blades || pf.pattern || null;
-    $('lineLouverPatternJson').value = slots && slots.length ? JSON.stringify(slots, null, 2) : '';
-  }
+  $('lineLouverProfiles').replaceChildren();
+  (pf.blades || pf.pattern || []).forEach(addLouverProfile);
   if ($('lineSheetThk') && pf.thicknessMm != null) $('lineSheetThk').value = pf.thicknessMm;
   syncFillFeatureUi();
 }
@@ -12859,15 +12906,20 @@ function populateGateTools(cfg) {
   if ($('gtSizeUnit')) $('gtSizeUnit').value = (unit === 'in' || unit === 'inch') ? 'in' : (unit === 'm' ? 'm' : (unit === 'mm' ? 'mm' : 'ft'));
   const u = gateSizeUnit();
   const toDisp = (mm) => (mm != null && Number.isFinite(Number(mm))) ? gateFromMm(Number(mm), u) : '';
+  state._gateSizeUnit = u;
   set('gtBayType', cfg.bayType);
+  set('gtInfill', cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill' ? 'grill' : 'louvers');
+  set('gtDirection', (cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill'
+    ? cfg.grillOrientation : cfg.louverOrientation) || 'vertical');
+  set('gtChokhat', cfg.chokhatEnabled ? '1' : '0');
   set('gtFoldLeft', cfg.foldLeft);
   set('gtFoldRight', cfg.foldRight);
   if (cfg.widthMm != null) set('gtWidth', toDisp(cfg.widthMm));
   else if (cfg.widthFt != null) set('gtWidth', u === 'ft' ? cfg.widthFt : toDisp(Number(cfg.widthFt) * 304.8));
   if (cfg.heightMm != null) set('gtHeight', toDisp(cfg.heightMm));
   else if (cfg.heightFt != null) set('gtHeight', u === 'ft' ? cfg.heightFt : toDisp(Number(cfg.heightFt) * 304.8));
-  if (cfg.leftGateWidthMm != null) set('gtLeftGate', toDisp(cfg.leftGateWidthMm));
-  if (cfg.rightGateWidthMm != null) set('gtRightGate', toDisp(cfg.rightGateWidthMm));
+  $('gtLeftGate').value = toDisp(cfg.leftGateWidthMm);
+  $('gtRightGate').value = toDisp(cfg.rightGateWidthMm);
   if (cfg.louverGapMm != null) set('gtGap', toDisp(cfg.louverGapMm));
   else if (cfg.grillSpacingMm != null) set('gtGap', toDisp(cfg.grillSpacingMm));
   const gapMode = (Array.isArray(cfg.louverPattern) && cfg.louverPattern.length)
@@ -12912,9 +12964,9 @@ function populateGateTools(cfg) {
   setSec('gtTrackChSec', cfg.trackChannelSectionId || cfg.trackCChannelSectionId);
   setSec('gtTrackBarSec', cfg.trackBarSectionId || cfg.trackRoundSectionId);
   const host = $('gtPatternRows');
-  if (host && Array.isArray(cfg.louverPattern)) {
+  if (host) {
     host.innerHTML = '';
-    cfg.louverPattern.forEach((row) => {
+    (cfg.louverPattern || []).forEach((row) => {
       if (!row) return;
       addGatePatternRow(row.sectionId || row.section_id, toDisp(row.gapAfterMm != null ? row.gapAfterMm : 30));
       const last = host.lastElementChild;
@@ -13019,7 +13071,8 @@ function gateFromMm(mm, unit) {
 function syncGateUnitLabels() {
   const u = gateSizeUnit();
   const tag = u === 'mm' ? 'mm' : (u === 'in' ? 'in' : (u === 'm' ? 'm' : 'ft'));
-  [['gtWidthLbl','W total'],['gtHeightLbl','H'],['gtLeftGateLbl','Left gate'],['gtRightGateLbl','Right gate'],['gtGapLbl','Clear gap'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
+  const mixed = $('gtBayType').value === 'sliding_swing_gate';
+  [['gtWidthLbl',mixed ? 'Opening width' : 'W total'],['gtHeightLbl','H'],['gtLeftGateLbl',mixed ? 'Left swing width' : 'Left gate'],['gtRightGateLbl',mixed ? 'Right sliding width' : 'Right gate'],['gtGapLbl','Clear gap'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
     if ($(id)) $(id).textContent = base + ' (' + tag + ')';
   });
   document.querySelectorAll('#gtPatternRows [data-gap-lbl]').forEach(el => { el.textContent = 'Gap (' + tag + ')'; });
@@ -13043,13 +13096,12 @@ function addGatePatternRow(prefSec, prefGapDisp) {
   row.className = 'rt-row';
   row.setAttribute('data-pattern-row', '1');
   row.innerHTML = `<div class="grow"><label class="l">Section</label><select data-pat-sec style="width:100%;min-width:140px"></select></div>`
-    + `<div><label class="l" data-gap-lbl>Gap</label><input data-pat-gap type="number" step="any" value="${prefGapDisp != null ? prefGapDisp : gateFromMm(30)}" style="width:64px"/></div>`
+    + `<div><label class="l" data-gap-lbl>Gap</label><input data-pat-gap type="number" min="0" step="any" value="${prefGapDisp != null ? prefGapDisp : gateFromMm(30)}" style="width:64px"/></div>`
     + `<div style="align-self:end"><button type="button" class="btn sm sec" data-pat-del>×</button></div>`;
   host.appendChild(row);
   const sel = row.querySelector('[data-pat-sec]');
   mountGateSectionPicker(sel, {
-    preferMaterial: 'aluminium',
-    preferShapes: ['hollow_sq', 'hollow_rect', 'louver', 'oval_louver', 'flat'],
+    preferMaterial: ($('gtBayType').value === 'fixed_grill' || $('gtInfill').value === 'grill') ? 'iron' : 'aluminium',
     preferIds: prefSec ? [prefSec] : [],
   });
   const del = row.querySelector('[data-pat-del]');
@@ -13067,30 +13119,51 @@ function ensureGatePatternDefaults() {
     const hit = al.find(s => Math.abs(Number(s.widthMm) - w) < 0.8 && Math.abs(Number(s.heightMm) - h) < 0.8);
     return hit ? hit.sectionId : (al[0] && al[0].sectionId);
   };
-  addGatePatternRow(pick(25, 25), gateFromMm(30));
-  addGatePatternRow(pick(50, 25) || pick(50, 50), gateFromMm(50));
-  addGatePatternRow(pick(100, 25) || pick(100, 50), gateFromMm(25));
+  const grill = $('gtBayType').value === 'fixed_grill' || $('gtInfill').value === 'grill';
+  addGatePatternRow(grill ? 'ms_shs_25x25_2_0' : pick(25, 25), gateFromMm(25));
+  addGatePatternRow(grill ? 'ms_rhs_50x25_2_0' : pick(50, 25), gateFromMm(20));
 }
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
-  const grill = bay === 'fixed_grill';
-  const sliding = bay.indexOf('sliding') >= 0;
-  const louverish = !grill;
-  const gapMode = (($('gtGapMode') && $('gtGapMode').value) || '');
+  const fixed = bay.startsWith('fixed_');
+  const mixed = bay === 'sliding_swing_gate';
+  const sliding = bay.startsWith('sliding');
+  const grill = bay === 'fixed_grill' || (!fixed && $('gtInfill').value === 'grill');
+  const diagonal = grill && $('gtGrillStyle').value !== 'straight';
+  const chokhat = !fixed && $('gtChokhat').value === '1';
+  const gapMode = $('gtGapMode').value;
   const equal = gapMode === 'equal_spacing';
-  const pattern = gapMode === 'pattern';
-  if ($('gtGrillRow')) $('gtGrillRow').style.display = grill ? '' : 'none';
-  if ($('gtLouverRow')) $('gtLouverRow').style.display = louverish ? '' : 'none';
-  if ($('gtPatternBlock')) $('gtPatternBlock').style.display = (louverish && pattern) ? '' : 'none';
-  if (louverish && pattern) ensureGatePatternDefaults();
-  if ($('gtTrackRow')) $('gtTrackRow').style.display = sliding ? '' : 'none';
-  if ($('gtSlideSplitRow')) $('gtSlideSplitRow').style.display = sliding ? '' : 'none';
-  if ($('gtMidPillar')) $('gtMidPillar').disabled = (($('gtMidPillarEn') && $('gtMidPillarEn').value) || '0') !== '1';
-  if ($('gtGap')) $('gtGap').disabled = equal || pattern;
-  if ($('gtBladeCount')) {
-    $('gtBladeCount').readOnly = !equal;
-    $('gtBladeCount').style.background = equal ? '#fff' : '#f1f5f9';
-  }
+  const pattern = gapMode === 'pattern' && !diagonal;
+  const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+  show('gtGrillRow', grill);
+  show('gtLouverRow', !grill);
+  show('gtPatternBlock', pattern);
+  show('gtInfillField', !fixed);
+  show('gtDirectionField', !diagonal);
+  show('gtChokhatField', !fixed);
+  show('gtFrameSectionField', fixed || chokhat);
+  show('gtPostField', !fixed && !chokhat);
+  show('gtLeafField', !fixed);
+  show('gtLeftGateField', !fixed);
+  show('gtRightGateField', !fixed);
+  show('gtHandleSideField', !fixed && !mixed);
+  show('gtTrackRow', sliding);
+  show('gtSlideSplitRow', sliding && !mixed);
+  $('gtFrameSectionLabel').textContent = fixed ? 'Outer frame section' : 'Chokhat section';
+  $('gtWidth').readOnly = mixed;
+  $('gtWidth').title = mixed ? 'Calculated from panel widths, outer frame and clearances' : 'Total gate width';
+  $('gtLeftGate').placeholder = mixed ? 'Required' : 'auto';
+  $('gtRightGate').placeholder = mixed ? 'Required' : 'auto';
+  $('gtLeftGate').title = mixed ? 'Exact left swing panel width, including its frame' : 'Left bay clear size';
+  $('gtRightGate').title = mixed ? 'Exact right sliding panel width, including its frame' : 'Right bay clear size';
+  document.querySelectorAll('[data-gate-leaf-count]').forEach(el => { el.hidden = fixed || mixed; });
+  document.querySelectorAll('[data-gate-pillar]').forEach(el => { el.hidden = fixed || mixed || chokhat; });
+  $('gtMidPillar').disabled = $('gtMidPillarEn').value !== '1';
+  $('gtGapMode').disabled = diagonal;
+  $('gtGap').disabled = equal || pattern || diagonal;
+  $('gtBladeCount').readOnly = !equal || diagonal;
+  $('gtBladeCount').style.background = equal && !diagonal ? '#fff' : '#f1f5f9';
+  if (pattern && state._gateSecsLoaded) ensureGatePatternDefaults();
   syncGateUnitLabels();
 }
 function gateCfgFromUi() {
@@ -13119,7 +13192,10 @@ function gateCfgFromUi() {
   const rightEl = $('gtRightGate');
   const leftGateMm = (leftEl && leftEl.value !== '') ? gateToMm(leftEl.value, unit) : undefined;
   const rightGateMm = (rightEl && rightEl.value !== '') ? gateToMm(rightEl.value, unit) : undefined;
-  const pattern = gapModeRaw === 'pattern' ? gatePatternRows() : [];
+  const fillType = bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
+  const grillStyle = s('gtGrillStyle') || 'straight';
+  const pattern = gapModeRaw === 'pattern' && !(fillType === 'grill' && grillStyle !== 'straight') ? gatePatternRows() : [];
+  const chokhat = !bay.startsWith('fixed_') && s('gtChokhat') === '1';
   const handleSide = s('gtHandleSide') || s('gtHandleSideAll') || 'R';
   if ($('gtHandleSide') && $('gtHandleSideAll') && document.activeElement === $('gtHandleSideAll')) {
     $('gtHandleSide').value = handleSide;
@@ -13142,9 +13218,11 @@ function gateCfgFromUi() {
     bladeCount: Number.isFinite(bladeN) && bladeN > 0 ? bladeN : undefined,
     louverPattern: pattern.length ? pattern : undefined,
     patternMode: pattern.length ? 'repeat' : 'uniform',
-    louverOrientation: 'vertical',
-    grillStyle: s('gtGrillStyle') || 'straight',
-    grillOrientation: 'vertical',
+    fillType,
+    chokhatEnabled: chokhat,
+    louverOrientation: s('gtDirection'),
+    grillStyle,
+    grillOrientation: s('gtDirection'),
     qty: n('gtQty', 1),
     frameSectionId: s('gtFrameSec') || undefined,
     wallPostSectionId: s('gtWallPostSec') || undefined,
@@ -13159,7 +13237,7 @@ function gateCfgFromUi() {
     swingLeafWidthMm: gateToMm(n('gtSwingLeaf', 0), unit) || 0,
     handleSide,
     sideWallWidthMm: gateToMm(n('gtSideWall', unit === 'ft' ? 230 / 304.8 : 230), unit),
-    midPillarEnabled: (($('gtMidPillarEn') && $('gtMidPillarEn').value) || '0') === '1',
+    midPillarEnabled: !chokhat && bay !== 'sliding_swing_gate' && s('gtMidPillarEn') === '1',
     midPillarWidthMm: gateToMm(n('gtMidPillar', unit === 'ft' ? 230 / 304.8 : 230), unit),
     msRatePerKg: n('gtMsRate', 150),
     msBarWeightKg: n('gtMsBarKg', 25),
@@ -13184,7 +13262,7 @@ async function gateCalc() {
     // Mid-edit empty/partial W/H — keep last good SVG, do not recalc/wipe.
     if (!gateUiSizeValid()) {
       if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
-      return state._gateQuote || null;
+      return null;
     }
     // Keep last elevation visible while catalogue + quote API run (snappier first paint).
     if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
@@ -13197,9 +13275,14 @@ async function gateCalc() {
     state.gate = cfg;
     state.gateMode = true;
     const res = await api('/api/gate/quote', { method: 'POST', body: cfg });
-    if (gen !== _previewGen) return state._gateQuote || null;
+    if (gen !== _previewGen) return null;
     const q = (res && res.quote) || {};
     state._gateQuote = q;
+    if (cfg.bayType === 'sliding_swing_gate') {
+      $('gtWidth').value = gateFromMm(q.widthMm, gateSizeUnit());
+      cfg.widthMm = q.widthMm;
+      cfg.widthFt = q.widthMm / 304.8;
+    }
     if (res && res.svg) {
       setGatePreviewSvg(res.svg);
       markSpecialPreview();
@@ -13281,12 +13364,14 @@ async function gateCalc() {
     if (err) err.textContent = msg;
     // Keep last good frame — never show missing-sections / blank canvas.
     if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
-    return state._gateQuote || null;
+    return null;
   }
 }
 async function gateAdd(opts) {
   opts = opts || {};
-  const q = state._gateQuote || await gateCalc();
+  if (!gateUiSizeValid()) return;
+  clearTimeout(state._gateT);
+  const q = await gateCalc();
   if (!q) return;
   const cfg = state.gate || gateCfgFromUi();
   const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
@@ -13972,14 +14057,21 @@ if ($('btnRailAdd')) $('btnRailAdd').onclick = railingAdd;
 if ($('btnShowerCalc')) $('btnShowerCalc').onclick = showerCalc;
 if ($('btnGateCalc')) $('btnGateCalc').onclick = gateCalc;
 if ($('btnGateAdd')) $('btnGateAdd').onclick = gateAdd;
-if ($('gtBayType')) $('gtBayType').addEventListener('change', () => { syncGateUiRows(); });
+$('gtBayType').addEventListener('change', () => {
+  const simple = ['swing_gate', 'sliding_gate'].includes($('gtBayType').value);
+  if (simple) {
+    $('gtFoldLeft').value = '1';
+    $('gtFoldRight').value = '0';
+  }
+  syncGateUiRows();
+});
 if ($('gtGapMode')) $('gtGapMode').addEventListener('change', () => { syncGateUiRows(); });
 if ($('gtPatternAdd')) $('gtPatternAdd').onclick = () => { addGatePatternRow(); if (state.gateMode) gateCalc(); };
 if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   // Convert currently displayed values from previous unit → mm → new unit
   const prev = state._gateSizeUnit || 'ft';
   const next = gateSizeUnit();
-  const ids = ['gtWidth','gtHeight','gtGap','gtSideWall','gtMidPillar','gtSlideMain','gtSwingLeaf'];
+  const ids = ['gtWidth','gtHeight','gtLeftGate','gtRightGate','gtGap','gtSideWall','gtMidPillar','gtSlideMain','gtSwingLeaf'];
   ids.forEach(id => {
     const el = $(id);
     if (!el || el.value === '') return;
@@ -13996,7 +14088,7 @@ if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   if (state.gateMode) gateCalc();
 });
 state._gateSizeUnit = gateSizeUnit();
-['gtBayType','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtBayType','gtChokhat','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
@@ -14839,11 +14931,13 @@ if ($('casementVSplit')) {
   const el = $(id); if (!el) return;
   el.addEventListener('change', () => { refreshPreview(); scheduleLivePrice(); });
 });
-['lineFillType','lineLouverOrient','lineLouverGap','lineLouverBladeW','lineLouverDepth','lineLouverThk','lineSheetThk','lineLouverShape','lineLouverMode','lineLouverPatternJson'].forEach(id => {
+['lineFillType','lineLouverOrient','lineLouverGap','lineLouverBladeW','lineLouverDepth','lineLouverThk','lineSheetThk','lineLouverShape','lineLouverMode'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('change', () => { syncFillFeatureUi(); refreshPreview(); scheduleLivePrice(); });
   el.addEventListener('input', () => { if (id !== 'lineFillType' && id !== 'lineLouverOrient' && id !== 'lineLouverMode' && id !== 'lineLouverShape') refreshPreview(); });
 });
+$('lineLouverAddProfile').onclick = () => { addLouverProfile(); refreshPreview(); scheduleLivePrice(); };
+$('lineLouverProfiles').addEventListener('change', () => { refreshPreview(); scheduleLivePrice(); });
 if ($('lineFillType')) syncFillFeatureUi();
 // Partition grid designer controls
 if ($('btnGridBuild')) $('btnGridBuild').onclick = () => rebuildGrid();

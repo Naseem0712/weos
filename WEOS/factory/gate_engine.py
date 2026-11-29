@@ -67,6 +67,7 @@ BAY_TYPES = (
     "swing_gate",
     "sliding_door",
     "sliding_gate",
+    "sliding_swing_gate",
     "folding_door",
     "folding_privacy",
     "privacy_screen",
@@ -475,6 +476,14 @@ def _plan_leaf_widths(
         ls = span * left_n / leaf_count
         return ls, span - ls
 
+    if bay_type == "sliding_swing_gate":
+        return [
+            {"outerWidthMm": _f(cfg["leftGateWidthMm"]), "role": "swing", "side": "L",
+             "hingeSide": "L", "handleSide": "R", "operable": True, "showHandle": True},
+            {"outerWidthMm": _f(cfg["rightGateWidthMm"]), "role": "sliding", "side": "R",
+             "hingeSide": "R", "handleSide": "L", "operable": True, "showHandle": True},
+        ]
+
     # --- Sliding: honour main/swing widths or explicit list ---
     if bay_type.startswith("sliding"):
         swing_w = _ft_or_mm(cfg, "swingLeafWidthMm", "swingLeafWidthFt", 0.0)
@@ -808,6 +817,8 @@ def _parse_louver_pattern(cfg: Mapping[str, Any], default_sec: Mapping[str, Any]
             continue
         sid = _s(row.get("sectionId") or row.get("section_id"))
         sec = get_structural_section(sid) if sid else None
+        if sid and not sec:
+            raise ValueError(f"Pattern section {sid} is missing from the catalogue.")
         if not sec:
             sec = dict(default_sec)
             sid = _s(sec.get("sectionId"))
@@ -820,7 +831,9 @@ def _parse_louver_pattern(cfg: Mapping[str, Any], default_sec: Mapping[str, Any]
                 sec = _apply_ms_rates(sec, cfg)
         face = _section_face(sec, _f(row.get("sizeMm") or row.get("faceMm"), 25))
         depth = _f(sec.get("depthMm") or sec.get("heightMm") or row.get("depthMm"), face)
-        gap_after = _f(row.get("gapAfterMm") or row.get("gapMm") or row.get("gap"), _f(cfg.get("louverGapMm"), 25))
+        gap_value = next((row[key] for key in ("gapAfterMm", "gapMm", "gap")
+                          if row.get(key) not in (None, "")), None)
+        gap_after = max(_f(gap_value, _f(cfg.get("louverGapMm"), 25)), 0)
         slots.append({
             "sectionId": sid,
             "section": sec,
@@ -843,10 +856,12 @@ def _louver_fill_cuts(
     cfg: Mapping[str, Any],
     louver_sec: Mapping[str, Any],
     support_sec: Mapping[str, Any],
+    patterned_grill: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     face = _section_face(louver_sec, 25.0)
     gap = _f(cfg.get("louverGapMm") or cfg.get("gapMm"), 25.0)
-    orient = _s(cfg.get("louverOrientation") or cfg.get("orientation"), "vertical").lower()
+    orientation_key = "grillOrientation" if patterned_grill else "louverOrientation"
+    orient = _s(cfg.get(orientation_key) or cfg.get("orientation"), "vertical").lower()
     if orient not in ("vertical", "horizontal"):
         orient = "vertical"
     spacing_mode = _s(cfg.get("louverSpacingMode") or cfg.get("spacingMode"), "fixed_gap").lower()
@@ -895,7 +910,7 @@ def _louver_fill_cuts(
                 design_id=f"{leaf_id}-louver-{i+1}",
                 bay_id=bay_id,
                 leaf_id=leaf_id,
-                role="louver_blade",
+                role="grill_bar" if patterned_grill else "louver_blade",
                 section=sec,
                 cut_mm=_f(blade.get("lengthMm"), blade_len),
                 pcs=1,
@@ -953,6 +968,8 @@ def _louver_fill_cuts(
         rod_count = max(int(math.floor(span_for_rods / max(rod_spacing, 1.0))), 1)
         if span_for_rods >= 800:
             rod_count = max(rod_count, 2)
+    if patterned_grill:
+        rod_count = 0
     rod_cut = (clear_w if orient == "vertical" else clear_h) + 2.0 * insertion
     for i in range(rod_count):
         cuts.append(_cut_row(
@@ -988,7 +1005,7 @@ def _louver_fill_cuts(
             for s in pattern_slots
         ] if pattern_slots else None,
         "countsBySectionId": (pack or {}).get("countsBySectionId"),
-        "fillType": "louvers",
+        "fillType": "grill" if patterned_grill else "louvers",
     }
     return cuts, meta
 
@@ -1235,7 +1252,11 @@ def _hardware_lines(cfg: Mapping[str, Any], *, leaves: Sequence[Mapping[str, Any
             add("lock", "Lock set", _f(cfg.get("lockQty"), 1),
                 basis="opening", unit_rate=_f(cfg.get("lockRate"), 800), included=True)
         elif bay.startswith("sliding"):
-            add("wheels", "Sliding wheels", _f(cfg.get("wheelQty"), max(n_leaves * 2, 2)),
+            moving = sum(leaf.get("role") == "sliding" for leaf in leaves)
+            if bay == "sliding_swing_gate":
+                add("hinges_swing", "SS304 heavy hinges", _f(cfg.get("hingeQty"), _i(cfg.get("hingesPerJoint"), 3)),
+                    basis="swing_panel", unit_rate=_f(cfg.get("hingeRate"), 350), included=True)
+            add("wheels", "Sliding wheels", _f(cfg.get("wheelQty"), max(moving * 2, 2)),
                 basis="per_leaf", unit_rate=_f(cfg.get("wheelRate"), 400), included=True)
             add("rail", "Sliding rail", 1, basis="opening", unit_rate=_f(cfg.get("railRate"), 1200), included=True)
             add("guide", "Guide", 1, basis="opening", unit_rate=_f(cfg.get("guideRate"), 300), included=True)
@@ -1328,6 +1349,9 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if bay_type.startswith("folding") or bay_type == "folding_privacy":
         if left_n + right_n <= 0:
             left_n, right_n = 2, 2
+    mixed = bay_type == "sliding_swing_gate"
+    if mixed:
+        left_n = right_n = 1
     leaf_count = left_n + right_n
     if bay_type.startswith("swing"):
         if leaf_count <= 0:
@@ -1350,7 +1374,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     # Left/right clear gate sizes take priority; quote W = sum of gate bays (walls/pillar preview-only).
     left_bay_w = _ft_or_mm(c, "leftGateWidthMm", "leftGateWidthFt", 0.0)
     right_bay_w = _ft_or_mm(c, "rightGateWidthMm", "rightGateWidthFt", 0.0)
-    if (left_bay_w > 0 or right_bay_w > 0) and leaf_count > 0:
+    if not mixed and (left_bay_w > 0 or right_bay_w > 0) and leaf_count > 0:
         if left_n and left_bay_w <= 0:
             left_bay_w = W * left_n / leaf_count
         if right_n and right_bay_w <= 0:
@@ -1365,19 +1389,38 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     handle_side = _resolve_handle_side(c, bay_type=bay_type, left_n=left_n, right_n=right_n)
     mid_w = _f(masonry.get("midPillarWidthMm"))
-    wall_posts = _i(c.get("wallPostCount"), 2 if leaf_count else 0)
-    # Mid pillar is preview-only — does not steal clear leaf span from quote W.
-    usable_w = W - wall_posts * post_face - 2 * wall_clear
-    if leaf_count > 0:
-        meetings = max(leaf_count - 1, 0)
-        if mid_w > 0 and left_n and right_n:
-            meetings = max(left_n - 1, 0) + max(right_n - 1, 0)
-        usable_w -= meetings * meeting_clear
-    leaf_outer_h = H - bottom_clear - top_clear
-    leaf_y0 = top_clear  # flush under top clearance; bottom gap = bottom_clear at ground
+    chokhat = leaf_count > 0 and _bool(c.get("chokhatEnabled"))
+    if mixed or chokhat:
+        # One continuous opening for the three-sided frame and sliding track.
+        mid_w = 0
+        masonry.update(midPillarEnabled=False, midPillarWidthMm=0)
+    wall_posts = 2 if chokhat else _i(c.get("wallPostCount"), 2 if leaf_count else 0)
+    if chokhat:
+        wall_post_sec = frame
+        post_face = face
+    meetings = max(leaf_count - 1, 0)
+    if mid_w > 0 and left_n and right_n:
+        meetings = max(left_n - 1, 0) + max(right_n - 1, 0)
+    deductions_w = wall_posts * post_face + 2 * wall_clear + meetings * meeting_clear
+    if mixed:
+        if not all(math.isfinite(v) and v > 2 * leaf_face for v in (left_bay_w, right_bay_w)):
+            raise ValueError("Enter the left swing and right sliding panel widths. Each must exceed twice the gate frame face.")
+        c.update(leftGateWidthMm=left_bay_w, rightGateWidthMm=right_bay_w)
+        W = left_bay_w + right_bay_w + deductions_w
+        c["widthMm"] = W
+        handle_side = "L"
+    usable_w = W - deductions_w
+    leaf_y0 = top_clear + (face if chokhat else 0)
+    leaf_outer_h = H - bottom_clear - leaf_y0
+    if (chokhat or mixed) and leaf_outer_h <= 2 * leaf_face:
+        raise ValueError("Increase the opening height so the gate frame and clearances fit.")
+    if chokhat and usable_w <= 2 * leaf_face * leaf_count:
+        raise ValueError("Increase the opening width so the chokhat and gate frames fit.")
     leaf_plans = _plan_leaf_widths(
         c, bay_type=bay_type, usable_w=usable_w, left_n=left_n, right_n=right_n, mid_w=0.0,
     )
+    if chokhat and any(_f(plan["outerWidthMm"]) <= 2 * leaf_face for plan in leaf_plans):
+        raise ValueError("Each gate panel must be wider than twice the gate frame face.")
     leaf_count = len(leaf_plans) if leaf_plans else leaf_count
 
     cuts: list[dict[str, Any]] = []
@@ -1392,15 +1435,21 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     elif bay_type == "fixed_louvers":
         fill_type = "louvers"
 
-    # Wall posts (separate physical members / section)
+    patterned_grill = fill_type == "grill" and _s(c.get("grillStyle"), "straight") == "straight" and bool(c.get("louverPattern"))
+    if chokhat:
+        cuts.append(_cut_row(design_id="chokhat-head", bay_id=bay_id, leaf_id=None,
+                             role="outer_head", section=frame, cut_mm=W, pcs=1,
+                             end_cut="square", joint="butt_through"))
+
+    # Wall posts or the two chokhat jambs.
     for i in range(wall_posts):
         cuts.append(_cut_row(
             design_id=f"wall-post-{i+1}",
             bay_id=bay_id,
             leaf_id=None,
-            role="wall_post",
+            role="outer_jamb" if chokhat else "wall_post",
             section=wall_post_sec,
-            cut_mm=H,
+            cut_mm=H - face if chokhat else H,
             pcs=1,
             end_cut="square",
             joint="wall",
@@ -1408,7 +1457,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     fill_metas: list[dict[str, Any]] = []
     # Assign x positions across opening (posts → leaves, optional mid pillar between L/R)
-    cursor_x = post_face if wall_posts else 0.0
+    cursor_x = (post_face if wall_posts else 0.0) + (wall_clear if chokhat or mixed else 0.0)
     mid_x0 = None
     if leaf_count > 0 and leaf_plans:
         left_plans = [p for p in leaf_plans if p.get("side") == "L"]
@@ -1452,7 +1501,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 "showHandle": bool(plan.get("showHandle")),
                 "operable": bool(plan.get("operable", True)),
             }
-            if fill_type == "grill":
+            if fill_type == "grill" and not patterned_grill:
                 gcuts = _grill_cuts(
                     clear_w=clear_w, clear_h=clear_h, cfg=c, bay_id=bay_id, section=grill_sec,
                 )
@@ -1474,7 +1523,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 fill_cuts, meta = _louver_fill_cuts(
                     leaf_id=leaf_id, bay_id=bay_id,
                     clear_w=clear_w, clear_h=clear_h, cfg=c,
-                    louver_sec=louver_sec, support_sec=support_sec,
+                    louver_sec=grill_sec if patterned_grill else louver_sec, support_sec=support_sec,
+                    patterned_grill=patterned_grill,
                 )
                 cuts.extend(fill_cuts)
                 leaf_rec["fill"] = meta
@@ -1523,7 +1573,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 leaf_rec["handle"] = hrec
                 handles_meta.append(hrec)
             leaves_meta.append(leaf_rec)
-            cursor_x += leaf_outer_w
+            cursor_x += leaf_outer_w + (meeting_clear if chokhat or mixed else 0)
             seq_i += 1
         if mid_x0 is None and mid_w > 0 and left_n and right_n:
             # Fallback mid at centre if plan lacked both sides
@@ -1549,7 +1599,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 ))
         clear_w = max(W - 2 * face, 0.0)
         clear_h = max(H - 2 * face, 0.0)
-        if bay_type == "fixed_grill" or fill_type == "grill":
+        if fill_type == "grill" and not patterned_grill:
             gcuts = _grill_cuts(clear_w=clear_w, clear_h=clear_h, cfg=c, bay_id=bay_id, section=grill_sec)
             cuts.extend(gcuts)
             grill_meta = {
@@ -1578,16 +1628,22 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             fill_cuts, meta = _louver_fill_cuts(
                 leaf_id="bay-fill", bay_id=bay_id,
                 clear_w=clear_w, clear_h=clear_h, cfg=c,
-                louver_sec=louver_sec, support_sec=support_sec,
+                louver_sec=grill_sec if patterned_grill else louver_sec, support_sec=support_sec,
+                patterned_grill=patterned_grill,
             )
+            if patterned_grill:
+                grill_meta = meta
             cuts.extend(fill_cuts)
             fill_metas.append(meta)
 
     # Sliding floor track: always 2×gate width + 1 ft; pocket / anti-handle side gets the overrun
     track_meta = None
     if bay_type.startswith("sliding"):
-        track_len = 2.0 * W + MM_PER_FT
-        if handle_side == "R":
+        track_len = 2.0 * (right_bay_w if mixed else W) + MM_PER_FT
+        formula = "2×sliding panel width+1ft" if mixed else "2×W+1ft"
+        if mixed:
+            track_x0 = _f(leaves_meta[-1]["x0Mm"])
+        elif handle_side == "R":
             # Align with opening on handle (right); extra extends left into pocket/wall
             track_x0 = W - track_len
         else:
@@ -1602,7 +1658,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             pcs=1,
             end_cut="square",
             joint="floor",
-            note="floor track C-channel · half buried · 2×W+1ft",
+            note=f"floor track C-channel · half buried · {formula}",
         ))
         cuts.append(_cut_row(
             design_id="track-round-bar",
@@ -1629,7 +1685,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "barDiaMm": _section_face(track_bar_sec, 20),
             "buryRatio": TRACK_BURY_RATIO,
             "wheelInsetMm": WHEEL_INSET_MM,
-            "formula": "2×W+1ft",
+            "formula": formula,
         }
 
     # Hinge layout for fold/swing (+ sliding swing leaf) elevation
@@ -1680,14 +1736,14 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         x1b = _f(left_leaves[-1].get("x0Mm")) + _f(left_leaves[-1].get("outerWidthMm"))
         bay_dims.append({
             "side": "L", "x0Mm": round(x0b, 1), "x1Mm": round(x1b, 1),
-            "widthMm": round(x1b - x0b, 1), "label": "Left gate",
+            "widthMm": round(x1b - x0b, 1), "label": "Left swing" if mixed else "Left gate",
         })
     if right_leaves:
         x0b = _f(right_leaves[0].get("x0Mm"))
         x1b = _f(right_leaves[-1].get("x0Mm")) + _f(right_leaves[-1].get("outerWidthMm"))
         bay_dims.append({
             "side": "R", "x0Mm": round(x0b, 1), "x1Mm": round(x1b, 1),
-            "widthMm": round(x1b - x0b, 1), "label": "Right gate",
+            "widthMm": round(x1b - x0b, 1), "label": "Right sliding" if mixed else "Right gate",
         })
     if not bay_dims and leaves_meta:
         x0b = _f(leaves_meta[0].get("x0Mm"))
@@ -1882,6 +1938,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "foldRight": right_n,
         "leafCount": leaf_count,
         "wallPostCount": wall_posts,
+        "chokhatEnabled": chokhat,
         "frameSectionId": frame.get("sectionId"),
         "wallPostSectionId": wall_post_sec.get("sectionId"),
         "leafFrameSectionId": leaf_frame_sec.get("sectionId"),
@@ -2210,6 +2267,11 @@ def _svg_grill_fill(
     meta: Mapping[str, Any] | None,
 ) -> None:
     m = meta if isinstance(meta, Mapping) else {}
+    if m.get("patternMode") == "repeat" and isinstance(m.get("layout"), Mapping):
+        _svg_louver_from_layout(parts, sx=sx, sy=sy, x0=x0, y0=y0, layout=m["layout"],
+                                fallback_face=0, fallback_gap=0, fallback_count=0,
+                                clear_w=clear_w, clear_h=clear_h, blade_role="grill_bar")
+        return
     style = _s(m.get("grillStyle"), "straight").lower()
     orient = _s(m.get("grillOrientation"), "vertical").lower()
     n = max(int(m.get("bladeCount") or 0), 0)
@@ -2264,6 +2326,7 @@ def _svg_louver_from_layout(
     fallback_count: int = 0,
     clear_w: float = 0.0,
     clear_h: float = 0.0,
+    blade_role: str = "louver_blade",
 ) -> None:
     """Draw louvers from panel_fills layout (multi-section aware) — line-only."""
     stroke = "#111111"
@@ -2278,7 +2341,7 @@ def _svg_louver_from_layout(
                 f'<rect x="{sx(min(bx0, bx1)):.2f}" y="{sy(min(by0, by1)):.2f}" '
                 f'width="{max(abs(sx(bx1)-sx(bx0)), 0.7):.2f}" '
                 f'height="{max(abs(sy(by1)-sy(by0)), 0.7):.2f}" fill="none" stroke="{stroke}" '
-                f'stroke-width="0.7" data-role="louver_blade" data-section="{escape(_s(b.get("sectionId")))}"/>'
+                f'stroke-width="0.7" data-role="{blade_role}" data-section="{escape(_s(b.get("sectionId")))}"/>'
             )
         return
     # Uniform fallback
@@ -2354,7 +2417,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     def sy(mm: float) -> float:
         return y0 + mm * scale
 
-    bay = bay_type.replace("_", " ").title()
+    bay = "Left swing + right sliding" if bay_type == "sliding_swing_gate" else bay_type.replace("_", " ").title()
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:g} {vb_h:g}" '
         f'data-model-system="gate" data-bay-type="{escape(bay_type)}" '
@@ -2381,6 +2444,11 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         )
 
     wp = _i(q.get("wallPostCount"), 0)
+    if q.get("chokhatEnabled"):
+        for x, y, w, h in ((0, 0, W, face), (0, face, face, H - face), (W - face, face, face, H - face)):
+            parts.append(f'<rect x="{sx(x):.2f}" y="{sy(y):.2f}" width="{w*scale:.2f}" height="{h*scale:.2f}" '
+                         'fill="#e2e8f0" stroke="#334155" data-role="chokhat"/>')
+        wp = 0
     if wp >= 1:
         _svg_mitred_hollow_frame(
             parts, sx=sx, sy=sy, x_mm=0, y_mm=0, w_mm=post_face, h_mm=H, face_mm=min(post_face * 0.35, 18),
@@ -2559,7 +2627,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         parts.append(
             f'<text x="{sx(track_x0 + track_len/2):.2f}" y="{gy + buried*scale + 12:.2f}" text-anchor="middle" '
             f'font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#475569">'
-            f'Track {mm_n(track_len)} · 2×W+1ft · pocket {_s(track.get("pocketSide"))} · '
+            f'Track {mm_n(track_len)} · {escape(_s(track.get("formula"), "2×W+1ft"))} · pocket {_s(track.get("pocketSide"))} · '
             f'C-ch {ch_f:g}×{ch_d:g} + Ø{bar_d:g}</text>'
         )
 
@@ -2645,7 +2713,8 @@ def gate_customer_spec_rows(
         or q.get("description")
         or "Gate / Privacy screen"
     )
-    bay = _s(q.get("bayType"), "folding_privacy").replace("_", " ").title()
+    kind = _s(q.get("bayType"), "folding_privacy")
+    bay = "Left swing + right sliding" if kind == "sliding_swing_gate" else kind.replace("_", " ").title()
     W = _f(q.get("widthMm") or ln.get("width"))
     H = _f(q.get("heightMm") or ln.get("height"))
     rows.append(("", f"{title} · {bay}"))
@@ -2660,6 +2729,13 @@ def gate_customer_spec_rows(
         size_bits.append(f"{q.get('areaSft')} Sq.Ft.")
     if size_bits:
         rows.append(("SIZE", " · ".join(size_bits)))
+
+    if q.get("bayType") == "sliding_swing_gate":
+        rows.append(("PANELS", " · ".join(f"{b['label']} {b['widthMm']:g} mm" for b in q.get("bayDims") or [])))
+    for fill in q.get("fillMetas") or []:
+        if fill.get("orientation"):
+            rows.append(("INFILL", f"{fill['orientation'].title()} {'grill bars' if q.get('fillType') == 'grill' else 'louvers'}"))
+            break
 
     # Where used + section dims / thickness
     used_rows: list[str] = []

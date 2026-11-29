@@ -355,12 +355,14 @@ def _louver_line_result(line: Mapping[str, Any], *, include_preview: bool = True
 
         w = float(frozen.get("width") or 0)
         h = float(frozen.get("height") or 0)
-        fill = (frozen.get("panelFill") if isinstance(frozen.get("panelFill"), Mapping) else None) or {
+        fill = frozen.get("panelFill") or (frozen.get("options") or {}).get("panelFill") or {
             "fillType": "louvers",
             "louverMode": "uniform",
             "bladeMm": 80,
             "gapMm": 20,
         }
+        result["panelFill"] = fill
+        opts["panelFill"] = fill
         layout = compute_louver_layout(x0=0, y0=0, x1=max(w, 1), y1=max(h, 1), fill=fill) if w and h else {}
         result["layout"] = {"kind": "louver", "system": "louver", "widthMm": w, "heightMm": h, "trackCount": None, **(layout or {})}
         svg = _special_line_preview_svg(result, include_preview=include_preview, builder=lambda: louver_svg(result))
@@ -836,6 +838,8 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
     if line.get("colour") and not cfg.get("finish"):
         cfg["finish"] = line.get("colour")
     q = compute_gate(cfg)
+    if q.get("bayType") == "sliding_swing_gate":
+        cfg.update(widthMm=q["widthMm"], widthFt=q["widthFt"])
     qty = int(line.get("qty") or line.get("quantity") or q.get("qty") or 1)
     # Internal factory cost from BOM — never treat as customer selling.
     cost_total = float((q.get("cost") or {}).get("total") or 0.0)
@@ -881,7 +885,7 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
         "category": str(line.get("category") or "Gates"),
         "status": "gate",
         "description": description,
-        "width": float(line.get("width") or q.get("widthMm") or 0),
+        "width": float(q["widthMm"] if q.get("bayType") == "sliding_swing_gate" else (line.get("width") or q.get("widthMm") or 0)),
         "height": float(line.get("height") or q.get("heightMm") or 0),
         "qty": qty,
         "saleUnit": sale_unit,
