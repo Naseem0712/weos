@@ -80,6 +80,24 @@ def hash_login_pin(pin: str, gst: str | None = None) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _encode_login_pin(pin: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(pin.encode(), salt=salt, n=32768, r=8, p=1, maxmem=64 * 1024 * 1024)
+    return f"scrypt:{salt.hex()}:{digest.hex()}"
+
+
+def _valid_login_hash(stored: str, pin: str, gst: str) -> bool:
+    if not stored.startswith("scrypt:"):
+        return secrets.compare_digest(stored, hash_login_pin(pin, gst))
+    try:
+        _, salt, digest = stored.split(":")
+        candidate = hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=32768, r=8, p=1,
+                                    maxmem=64 * 1024 * 1024)
+        return secrets.compare_digest(candidate.hex(), digest)
+    except ValueError:
+        return False
+
+
 def normalise_login_pin(pin: str | None) -> str:
     digits = re.sub(r"\D", "", str(pin or ""))
     return digits
@@ -104,7 +122,7 @@ def verify_login_pin(gst: str, pin: str | None) -> bool:
     stored = str(doc.get("loginPinHash") or "").strip()
     if not stored:
         return False
-    return stored == hash_login_pin(typed, g)
+    return _valid_login_hash(stored, typed, g)
 
 
 def company_has_login_pin(gst: str | None = None, doc: Mapping[str, Any] | None = None) -> bool:
@@ -305,9 +323,16 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     if not g:
         raise ValueError("GSTIN required to save company workspace")
     doc = load_company_by_gst(g) or _empty()
+    old_email = str(doc.get("email") or "").strip().lower()
     for key in _FIELDS:
         if key in payload and payload[key] is not None:
             doc[key] = str(payload[key])
+    if str(doc.get("email") or "").strip().lower() != old_email:
+        doc.pop("emailVerifiedAt", None)
+        doc.pop("pinResetHash", None)
+        doc.pop("pinResetExpiresAt", None)
+    if payload.get("emailVerifiedAt"):
+        doc["emailVerifiedAt"] = payload["emailVerifiedAt"]
     if "currency" in doc:
         try:
             from WEOS.factory.currency import normalize_currency_code
@@ -419,7 +444,7 @@ def _apply_login_pin(doc: dict[str, Any], payload: Mapping[str, Any], *, gst: st
     if raw is None:
         return
     pin = validate_login_pin(raw)
-    doc["loginPinHash"] = hash_login_pin(pin, gst)
+    doc["loginPinHash"] = _encode_login_pin(pin)
     doc["hasLoginPin"] = True
 
 
@@ -654,7 +679,7 @@ def bootstrap_company() -> dict[str, Any]:
 
 
 SESSION_DAYS = 30
-PIN_RESET_HOURS = 1
+PIN_RESET_MINUTES = 15
 
 
 def clear_active_gst(gst: str | None = None) -> None:
@@ -768,7 +793,7 @@ def mint_pin_reset_token(gst: str) -> str:
         raise ValueError("GSTIN required")
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(f"weos-pin-reset|{g}|{token}".encode("utf-8")).hexdigest()
-    exp = datetime.now(timezone.utc) + timedelta(hours=PIN_RESET_HOURS)
+    exp = datetime.now(timezone.utc) + timedelta(minutes=PIN_RESET_MINUTES)
     doc = load_company_by_gst(g) or _empty()
     save_company_by_gst(
         g,
@@ -782,30 +807,33 @@ def mint_pin_reset_token(gst: str) -> str:
 
 
 def consume_pin_reset_token(token: str, new_pin: str) -> dict[str, Any]:
-    """Set a new login PIN from an emailed reset token. Returns the company GST."""
+    """Consume the link and replace the PIN and sessions in one database update."""
+    from sqlalchemy import select, update
+    from WEOS.db.engine import session_scope
+    from WEOS.db.models import DurableRecord
+
     raw = str(token or "").strip()
     pin = validate_login_pin(new_pin)
-    if not raw:
-        raise ValueError("Reset link is missing")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
+        raise ValueError("This PIN reset link is invalid or has expired")
     now = datetime.now(timezone.utc).isoformat()
-    for doc in iter_company_docs():
-        g = normalise_gstin(doc.get("gstNo"))
-        stored = str(doc.get("pinResetHash") or "").strip()
-        exp = str(doc.get("pinResetExpiresAt") or "")
-        if not g or not stored or not exp or exp < now:
+    for company in iter_company_docs():
+        gst = normalise_gstin(company.get("gstNo"))
+        digest = hashlib.sha256(f"weos-pin-reset|{gst}|{raw}".encode()).hexdigest()
+        if not gst or not secrets.compare_digest(digest, str(company.get("pinResetHash") or "")):
             continue
-        digest = hashlib.sha256(f"weos-pin-reset|{g}|{raw}".encode("utf-8")).hexdigest()
-        if digest != stored:
-            continue
-        save_company_by_gst(
-            g,
-            {
-                **doc,
-                "loginPin": pin,
-                "pinResetHash": None,
-                "pinResetExpiresAt": None,
-                "loginSessions": [],
-            },
-        )
-        return {"ok": True, "gstNo": g, "companyName": doc.get("companyName")}
+        key = company_gst_key(gst)
+        with session_scope() as session:
+            doc = session.scalar(select(DurableRecord.payload).where(DurableRecord.key == key))
+            if not doc or doc.get("pinResetHash") != digest or str(doc.get("pinResetExpiresAt") or "") <= now:
+                break
+            changed = {**doc, "loginPinHash": _encode_login_pin(pin), "loginSessions": [],
+                       "pinResetHash": None, "pinResetExpiresAt": None, "updatedAt": now}
+            updated = session.execute(update(DurableRecord).where(
+                DurableRecord.key == key, DurableRecord.payload["pinResetHash"].as_string() == digest,
+                DurableRecord.payload["pinResetExpiresAt"].as_string() > now,
+            ).values(payload=changed)).rowcount
+        if updated:
+            return {"ok": True, "gstNo": gst, "companyName": doc.get("companyName"), "email": doc.get("email")}
+        break
     raise ValueError("This PIN reset link is invalid or has expired")

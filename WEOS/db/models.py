@@ -490,3 +490,13 @@ class EmailChallenge(Base):
     digest: Mapped[str] = mapped_column(String(64))
     expires: Mapped[int] = mapped_column(Integer, index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class EmailRateWindow(Base):
+    """Shared email send budget across web workers."""
+
+    __tablename__ = "email_rate_windows"
+
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires: Mapped[int] = mapped_column(Integer, index=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)

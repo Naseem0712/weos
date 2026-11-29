@@ -34,7 +34,7 @@ def main():
     pid, token = doc["projectId"], doc["shareToken"]
     project = f"/api/projects/{pid}"
     scan = f"/q/{token}"
-    client = TestClient(app)
+    client = TestClient(app, base_url="https://testserver")
     saved = client.post(project + "/approve", headers=headers, json={"orderTerms": {
         "approvedAmount": 9500, "includedGst": 500, "percentages": [50, 40, 10],
         "deliveryDays": [30, 45], "installationDays": [5, 10],
@@ -70,6 +70,10 @@ def main():
             return re.search(r"\b[0-9]{6}\b", mail.call_args.args[2]).group()
 
     code = send_code()
+    stranger = TestClient(app, base_url="https://testserver")
+    assert stranger.post(scan + "/order-account", data={"emailCode": code}).status_code == 403
+    assert "b***@example.com" in client.get(scan).text
+    assert "buyer@example.com" not in client.get(scan).text
     wrong = "000000" if code != "000000" else "111111"
     response = client.post(scan + "/order-account", data={"emailCode": wrong, "action": "view"})
     assert response.status_code == 403
@@ -85,7 +89,7 @@ def main():
     from WEOS.db.models import EmailChallenge
 
     with session_scope() as session:
-        session.execute(update(EmailChallenge).values(expires=int(time.time()) + 500))
+        session.execute(update(EmailChallenge).values(expires=int(time.time()) + 230))
     scan_pdf = client.get(scan + "/all.pdf")
     editor_pdf = client.get(project + "/customer-pdf", headers=headers)
     verified = client.post(scan + "/order-account", data={"emailCode": send_code(), "action": "pdf"})

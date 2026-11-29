@@ -262,7 +262,7 @@ def request_pin_reset(query: str, *, phone: str, email_address: str, base_url: s
         return ack
     token = mint_pin_reset_token(gst)
     base = (base_url or public_base_url()).rstrip("/")
-    reset_url = f"{base}/pin-reset?token={token}" if base else f"/pin-reset?token={token}"
+    reset_url = f"{base}/pin-reset#token={token}" if base else f"/pin-reset#token={token}"
     send_pin_reset_email(
         to_email=email,
         company_name=str(doc.get("companyName") or gst),
@@ -277,6 +277,12 @@ def confirm_pin_reset(token: str, new_pin: str) -> dict[str, Any]:
     session = mint_workspace_session(str(gst)) if gst else None
     if gst:
         set_active_gst(str(gst))
+    if row.get("email"):
+        from WEOS.factory.company_mail import send_email
+
+        send_email(row["email"], "Your CutList PIN Has Been Updated",
+                   "Your company login PIN was changed. If you did not make this change, contact your workspace administrator immediately.",
+                   purpose="company-pin-reset-confirmation", identity=str(gst))
     return {"ok": True, "gstNo": gst, "sessionToken": session, "companyName": row.get("companyName")}
 
 

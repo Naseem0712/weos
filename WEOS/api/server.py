@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
+from datetime import datetime, timezone
 
 import json
 import logging
@@ -3148,6 +3149,8 @@ def _public_quote_summary(record: dict[str, Any]) -> dict[str, Any]:
     clean.update(advances=[], advanceCount=0, totalAdvance=None, balance=None, balanceWithGst=None,
                  ledgerPdfUrl=None, ledgerHtmlUrl=None, customerAccountLocked=True)
     clean.pop("accessGrants", None)
+    customer = clean.get("customer") or {}
+    clean["customer"] = {"name": customer.get("name", "—")}
     # Project pack may contain bills or other payment documents.
     clean["pack"] = {}
     clean["customerPdfUrl"] = f"/q/{clean['shareToken']}/all.pdf" if clean.get("shareToken") else None
@@ -3173,7 +3176,15 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
             except FileNotFoundError:
                 pass
     elif record:
-        return HTMLResponse(render_scan_html(_public_quote_summary(record), base_url=base))
+        public = _public_quote_summary(record)
+        try:
+            from WEOS.factory.email_otp import mask_email
+
+            _, email = _quote_email_identity(str(record.get("shareToken") or ""))
+            public["maskedVerificationEmail"] = mask_email(email)
+        except HTTPException:
+            pass
+        return HTMLResponse(render_scan_html(public, base_url=base), headers={"Cache-Control": "no-store"})
     # Legacy: quote_store / project id PDF fallback when live HTML cannot build.
     try:
         from WEOS.db.quote_store import get_quote_by_ref
@@ -3228,10 +3239,10 @@ def public_quote_ledger(ref: str, request: Request) -> Response:
 def _quote_email_identity(ref: str) -> tuple[dict[str, Any], str]:
     from WEOS.factory.customer_store import load_customer_profile
     from WEOS.factory.email_otp import email_address
-    from WEOS.factory.quote_share import resolve_public_ref
+    from WEOS.factory.quote_share import find_project_by_share_token
 
-    doc = resolve_public_ref(ref)
-    if not doc or not doc.get("projectId"):
+    doc = find_project_by_share_token(ref)
+    if not doc or not doc.get("projectId") or doc.get("shareToken") != ref:
         raise HTTPException(404, detail="Quote not found.")
     gst = str(doc.get("companyGst") or "").strip()
     customer = str(doc.get("customer") or "").strip()
@@ -3244,40 +3255,59 @@ def _quote_email_identity(ref: str) -> tuple[dict[str, Any], str]:
         raise HTTPException(409, detail="Ask your vendor to save your email in your customer profile.") from exc
 
 
-def _issue_email_otp(request: Request, purpose: str, identity: str, email: str) -> dict[str, Any]:
-    from WEOS.factory.email_otp import issue
+def _email_browser(request: Request) -> str:
+    value = request.cookies.get("weos_email_browser", "")
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) else ""
 
-    _limit_pin_attempts(request, "email-send", "", limit=12)
-    _limit_pin_attempts(request, "email-recipient", email, limit=5)
+
+def _issue_email_otp(request: Request, response: Response, purpose: str, identity: str,
+                     email: str, *, greeting: str = "", log_identity: str) -> dict[str, Any]:
+    from secrets import token_urlsafe
+    from WEOS.factory.email_otp import issue, mask_email
+
+    browser = _email_browser(request) or token_urlsafe(32)
     try:
-        issue(purpose, identity, email)
+        issue(purpose, identity, email, browser=browser,
+              client=request.client.host if request.client else "", greeting=greeting, log_identity=log_identity)
     except BlockingIOError as exc:
         raise HTTPException(429, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
-    return {"ok": True, "message": "Code sent. Check your email."}
+    response.set_cookie("weos_email_browser", browser, httponly=True, secure=True, samesite="strict", max_age=3600)
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": True, "resendAfter": 60, "message": f"Code accepted for delivery to {mask_email(email)}. Check your inbox."}
 
 
-def _verify_email_otp(purpose: str, identity: str, email: str, code: str) -> None:
+def _verify_email_otp(request: Request, purpose: str, identity: str, email: str, code: str) -> None:
     from WEOS.factory.email_otp import verify
 
+    browser = _email_browser(request)
+    if not browser:
+        raise HTTPException(403, detail="Request a code from this browser first.")
     try:
-        verify(purpose, identity, email, code)
+        verify(purpose, identity, email, code, browser=browser)
     except PermissionError as exc:
         raise HTTPException(403, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
 
 
+def _quote_otp_scope(doc: Mapping[str, Any]) -> str:
+    from WEOS.factory.customer_store import customer_key
+
+    return f"{doc['projectId']}:{customer_key(str(doc['customer']), str(doc['companyGst']))}"
+
+
 @app.post("/api/public/quote/{ref}/email-code")
-def api_quote_email_code(ref: str, request: Request) -> dict[str, Any]:
+def api_quote_email_code(ref: str, request: Request, response: Response) -> dict[str, Any]:
     doc, email = _quote_email_identity(ref)
-    return _issue_email_otp(request, "quote", str(doc["projectId"]), email)
+    return _issue_email_otp(request, response, "quote", _quote_otp_scope(doc), email,
+                            greeting=str(doc["customer"]), log_identity=str(doc["projectId"]))
 
 
-def _verify_quote_email(ref: str, code: str) -> dict[str, Any]:
+def _verify_quote_email(ref: str, request: Request, code: str) -> dict[str, Any]:
     doc, email = _quote_email_identity(ref)
-    _verify_email_otp("quote", str(doc["projectId"]), email, code)
+    _verify_email_otp(request, "quote", _quote_otp_scope(doc), email, code)
     return doc
 
 
@@ -3286,7 +3316,7 @@ def public_order_account(ref: str, request: Request, emailCode: str = Form(...),
     from WEOS.factory.order_account import append_account_pdf
     from WEOS.factory.quote_share import build_public_quote_record, render_scan_html
 
-    doc = _verify_quote_email(ref, emailCode)
+    doc = _verify_quote_email(ref, request, emailCode)
     account = _project_order_account(doc)
     if not account["approved"]:
         raise HTTPException(409, detail="The order account becomes available after approval.")
@@ -3392,12 +3422,12 @@ class PublicMonitorAccessBody(BaseModel):
 
 
 @app.post("/api/public/quote/{ref}/approve")
-def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
+def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner approve — only within 15 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
-    doc = _verify_quote_email(ref, body.emailCode)
+    doc = _verify_quote_email(ref, request, body.emailCode)
     ref = str(doc.get("shareToken") or ref)
     try:
         apply_scanner_status(
@@ -3420,12 +3450,12 @@ def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None)
 
 
 @app.post("/api/public/quote/{ref}/reject")
-def api_public_quote_reject(ref: str, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
+def api_public_quote_reject(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner reject — only within 7 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
-    doc = _verify_quote_email(ref, body.emailCode)
+    doc = _verify_quote_email(ref, request, body.emailCode)
     ref = str(doc.get("shareToken") or ref)
     try:
         apply_scanner_status(
@@ -3453,7 +3483,7 @@ def api_public_quote_access(ref: str, body: PublicMonitorAccessBody, request: Re
     """Customer-scanner grants a protected read-only monitor link."""
     from WEOS.factory.quote_share import add_monitor_access
 
-    doc = _verify_quote_email(ref, body.emailCode)
+    doc = _verify_quote_email(ref, request, body.emailCode)
     ref = str(doc.get("shareToken") or ref)
     try:
         out = add_monitor_access(
@@ -4083,7 +4113,6 @@ def _set_workspace_cookie(response: Response, token: str | None) -> None:
 class CompanyWorkspaceOpenBody(BaseModel):
     """JSON body for POST /api/company/workspace/open (login or session restore)."""
 
-    model_config = {"extra": "allow"}
 
     login: str | None = None
     gstNo: str | None = None
@@ -4106,6 +4135,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
 
 
 class CompanySignupEmailBody(BaseModel):
+    companyName: str = ""
     gstNo: str
     email: str
 
@@ -4124,13 +4154,14 @@ def _company_signup_identity(gst: str | None, email: str | None) -> tuple[str, s
 
 
 @app.post("/api/company/workspace/signup-email-code")
-def api_company_signup_code(body: CompanySignupEmailBody, request: Request) -> dict[str, Any]:
+def api_company_signup_code(body: CompanySignupEmailBody, request: Request, response: Response) -> dict[str, Any]:
     from WEOS.factory.company_store import load_company_by_gst
 
     gst, email = _company_signup_identity(body.gstNo, body.email)
     if load_company_by_gst(gst):
         raise HTTPException(409, detail="This workspace already exists. Log in with its PIN.")
-    return _issue_email_otp(request, "company-signup", gst, email)
+    return _issue_email_otp(request, response, "company-signup", gst, email,
+                            greeting=body.companyName[:120].strip(), log_identity=gst)
 
 
 @app.post("/api/company/workspace/open")
@@ -4158,7 +4189,8 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
             validate_login_pin(pin)
         except ValueError as exc:
             raise HTTPException(400, detail=str(exc)) from exc
-        _verify_email_otp("company-signup", gst, email, code or "")
+        _verify_email_otp(request, "company-signup", gst, email, code or "")
+        dumped["emailVerifiedAt"] = datetime.now(timezone.utc).isoformat()
         dumped["email"] = email
     else:
         # Login authenticates. Profile edits use the authenticated Company Setup endpoint.
@@ -4236,6 +4268,7 @@ def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Re
 
 @app.get("/pin-reset")
 def pin_reset_page(token: str = "") -> HTMLResponse:
+    legacy_token = token if re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else ""
     return HTMLResponse(
         f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -4268,7 +4301,7 @@ document.getElementById('go').onclick = async function(){{
   try {{
     var res = await fetch('/api/company/workspace/pin-reset/confirm', {{
       method:'POST', headers:{{'Content-Type':'application/json'}},
-      body: JSON.stringify({{ token: {json.dumps(token or "")}, pin: a }})
+      body: JSON.stringify({{ token: new URLSearchParams(location.hash.slice(1)).get('token') || {json.dumps(legacy_token)}, pin: a }})
     }});
     var j = await res.json();
     if (!res.ok) {{ err.textContent = j.detail || j.message || 'Could not save'; return; }}
@@ -4278,7 +4311,7 @@ document.getElementById('go').onclick = async function(){{
   }} catch (e) {{ err.textContent = e.message || 'Network error'; }}
 }};
 </script>
-</body></html>"""
+</body></html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
     )
 
 

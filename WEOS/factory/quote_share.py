@@ -1119,6 +1119,8 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
             f'This protected link is read-only for quote, project, advance and balance monitoring.</p></div>'
         )
     token = esc(record.get("shareToken") or "")
+    masked_email = record.get("maskedVerificationEmail")
+    email_hint = f'<p class="muted">Verification email: {esc(masked_email)}</p>' if masked_email else ""
     email_code_button = '<button type="button" class="btn ghost" data-send-email-code>Send email code</button>'
     email_code_script = f"""
 <script>
@@ -1132,11 +1134,22 @@ document.addEventListener('click', async function(event) {{
     var response = await fetch(url, {{method:'POST'}});
     var result = await response.json();
     message.textContent = result.message || result.detail || 'Unable to send code.';
+    if (response.ok) {{
+      var left = result.resendAfter || 60;
+      button.textContent = 'Resend in ' + left + 's';
+      var countdown = setInterval(function() {{
+        left--;
+        button.textContent = left ? 'Resend in ' + left + 's' : 'Resend code';
+        if (!left) {{ clearInterval(countdown); button.disabled = false; }}
+      }}, 1000);
+      return;
+    }}
   }} catch (error) {{
     message.textContent = 'Unable to send code. Try again.';
-  }} finally {{
     button.disabled = false;
+    return;
   }}
+  button.disabled = false;
 }});
 </script>"""
     decide_bits = []
@@ -1148,6 +1161,7 @@ document.addEventListener('click', async function(event) {{
         decide_html = f"""
   <div class="card" id="scanDecide">
     <h2>Approve / Reject</h2>
+    {email_hint}
     {f'<p><strong>{esc(record["proposedOrderOffer"])}</strong></p>' if record.get("proposedOrderOffer") else ""}
     <p class="muted">From generate date {esc(fmt_dt(scan.get('generatedAt')))}: reject up to {esc(scan.get('rejectDays') or 7)} days, approve up to {esc(scan.get('approveDays') or 15)} days. After that these buttons disappear here — the company panel can still decide any time.</p>
     <div id="scanIdentity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
@@ -1307,6 +1321,7 @@ document.addEventListener('click', async function(event) {{
         account_url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-account"
         account_html = f"""
         <section class="card section"><h2>Order account</h2>
+        {email_hint}
         {entries}
         <form method="post" action="{esc(account_url)}">
           <div>{email_code_button} <span data-email-message role="status"></span></div>

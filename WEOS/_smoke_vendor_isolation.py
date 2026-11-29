@@ -31,7 +31,25 @@ def main():
             code = re.search(r"\b[0-9]{6}\b", mail.call_args.args[2]).group()
         response = client.post("/api/company/workspace/open", json={**payload, "emailCode": code})
         assert response.status_code == 200, response.text
+        assert response.json()["company"]["emailVerifiedAt"]
         client.headers.update({"X-WEOS-Session": response.json()["sessionToken"]})
+    from unittest.mock import MagicMock
+    from WEOS.factory.company_mail import send_email
+
+    transport = MagicMock()
+    with patch.dict(os.environ, {
+        "SMTP_HOST": "smtp.example.test", "SMTP_PORT": "465", "SMTP_USER": "operator@example.test",
+        "SMTP_PASS": "test-only", "SMTP_FROM_EMAIL": "alias@example.test",
+        "SMTP_FROM_NAME": "AlluKraft CutList", "SMTP_SECURE": "true",
+    }), patch("WEOS.factory.company_mail.smtplib.SMTP_SSL", return_value=transport) as tls:
+        assert send_email("buyer@example.test", "Verification", "Hello <script>")
+        assert tls.call_args.args == ("smtp.example.test", 465)
+        smtp = transport.__enter__.return_value
+        smtp.login.assert_called_once()
+        msg = smtp.send_message.call_args.args[0]
+        assert str(msg["From"]) == "AlluKraft CutList <alias@example.test>"
+        assert "<script>" not in msg.get_body(("html",)).get_content()
+
     original = a.get("/api/admin/products/29mm_sliding").json()
     edit = a.put("/api/admin/products/29mm_sliding", json={"displayName": "A private name"})
     assert edit.status_code == 200, edit.text
@@ -107,8 +125,11 @@ def main():
         mail.assert_not_called()
         public.post(reset + "/request", json={"gstNo": gst_a, **profile})
         mail.assert_called_once()
-        token = parse_qs(urlparse(mail.call_args.kwargs["reset_url"]).query)["token"][0]
-    assert public.post(reset + "/confirm", json={"token": token, "pin": "3456"}).status_code == 200
+        token = parse_qs(urlparse(mail.call_args.kwargs["reset_url"]).fragment)["token"][0]
+    with patch("WEOS.factory.company_mail.send_email", return_value=True) as confirmation:
+        assert public.post(reset + "/confirm", json={"token": token, "pin": "3456"}).status_code == 200
+    assert confirmation.call_args.args[1] == "Your CutList PIN Has Been Updated"
+    assert "3456" not in confirmation.call_args.args[2]
     assert public.post(reset + "/confirm", json={"token": token, "pin": "4567"}).status_code == 400
     assert public.post(login, json={"gstNo": gst_a, "pin": "2345"}).status_code == 401
     assert public.post(login, json={"gstNo": gst_a, "pin": "3456"}).status_code == 200

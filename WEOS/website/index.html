@@ -18796,13 +18796,20 @@ $('btnCoSignupCode').onclick = async () => {
   $('coGstErr').textContent = '';
   $('btnCoSignupCode').disabled = true;
   try {
-    const {gstNo, email} = companySignupFields();
-    const res = await api('/api/company/workspace/signup-email-code', {method:'POST', body:{gstNo, email}});
+    const {gstNo, email, companyName} = companySignupFields();
+    const res = await api('/api/company/workspace/signup-email-code', {method:'POST', body:{gstNo, email, companyName}});
     $('coGstStatus').textContent = res.message;
     $('coSignupCode').focus();
+    let left = res.resendAfter || 60;
+    const button = $('btnCoSignupCode');
+    button.textContent = 'Resend in ' + left + 's';
+    const timer = setInterval(() => {
+      left -= 1;
+      button.textContent = left ? 'Resend in ' + left + 's' : 'Resend code';
+      if (!left) { clearInterval(timer); button.disabled = false; }
+    }, 1000);
   } catch (err) {
     $('coGstErr').textContent = err.message;
-  } finally {
     $('btnCoSignupCode').disabled = false;
   }
 };
