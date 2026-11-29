@@ -1396,6 +1396,13 @@ def _render_project_pdf(
     return Response(content=pdf, media_type="application/pdf", headers=headers)
 
 
+@app.get("/health/smtp-release-check")
+def smtp_release_check_status() -> dict[str, str]:
+    from WEOS.factory.smtp_release_check import status
+
+    return {"status": status()}
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {
@@ -6644,6 +6651,14 @@ def _weos_init_database() -> None:
         _log.info("Project store: %s", bootstrap_projects())
     except Exception:
         _log.exception("Project rehydrate failed on startup")
+
+
+@app.on_event("startup")
+def _smtp_release_check() -> None:
+    from threading import Thread
+    from WEOS.factory.smtp_release_check import run
+
+    Thread(target=run, daemon=True).start()
 
 
 @app.on_event("startup")
