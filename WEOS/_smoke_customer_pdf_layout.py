@@ -82,10 +82,14 @@ def main():
     for phrase in (
         "ÉLODIE", "Saved billing address", "AK-26/TEST/A1", "PLAN", "sq ft per unit",
         "sq ft total", "Rate / sq ft", "1,250.1234", "Sliding Windows", "Fixed Glazing",
-        "Mixed Configurations", "PROFILE CHECK", "W4 (continued)", "End of window note",
+        "Mixed Configurations", "W4 (continued)", "End of window note",
+        "Scan to view, accept or reject quote", "Customer Signature / Date",
+        "Sliding panel frame", "Center meeting profile", "Reinforced center profile",
         "Project description", "Payment terms", "Fixed Panel Profile",
     ):
         assert phrase in text, phrase
+    for internal in ("PROFILE CHECK", "Dimensions unavailable", "Glass reducer", "Mullion connectors", "Gasket —"):
+        assert internal not in text, internal
     assert "Other customer" not in text and "WRONG/REF" not in text
     assert " ".join(text.split()).count("FF Staircase Window Casement Type") == 8
     from WEOS.factory.project_store import load_project
@@ -98,6 +102,27 @@ def main():
         from WEOS.factory.customer_pdf_specs import indian_number_groups
 
         assert indian_number_groups(f"{value:,.2f}") in text, key
+    compact_lines = [
+        {**resolved[3], "description": "Exterior-grade powder coating.", "serialIndex": i,
+         "casementPanels": [{"role": "fix"}, {"role": "openable"}],
+         "pdfHardwareSelections": {"hardwareType": "Multipoint locking", "hardwareBrand": "CMECH / ETTE",
+                                   "handleFinish": "Matt black"}}
+        for i in range(2)
+    ]
+    compact = render_marqt_pdf({}, {"quotationId": "COMPACT/01", "lines": compact_lines})
+    check_pages(compact)
+    with pymupdf.open(stream=compact, filetype="pdf") as pdf:
+        assert len(pdf) == 3, len(pdf)
+        items = pdf[1].get_text()
+        assert "W1" in items and "W2" in items
+        assert "Multipoint locking" in items and "CMECH / ETTE" in items and "Matt black" in items
+        assert "gaskets" in items
+        spans = [span for block in pdf[1].get_text("dict")["blocks"]
+                 for row in block.get("lines", []) for span in row["spans"]]
+        for label in ("SIZE:", "AREA:", "Hardware:"):
+            assert any(span["text"].strip() == label and span["flags"] & 16 for span in spans), label
+        if os.environ.get("WEOS_SAMPLE_PDF"):
+            Path(os.environ["WEOS_SAMPLE_PDF"]).with_name("weos-compact.pdf").write_bytes(compact)
     minimal = render_marqt_pdf({}, {"customer": "Sample", "lines": []})
     assert "Terms & Conditions" in check_pages(minimal)
     if os.environ.get("WEOS_SAMPLE_PDF"):

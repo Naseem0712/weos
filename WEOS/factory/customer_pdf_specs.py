@@ -167,6 +167,67 @@ def indian_number_groups(text: str) -> str:
     return re.sub(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])", group, text)
 
 
+def _customer_profile_rows(profiles: list[tuple[str, str, bool]]) -> list[tuple[str, str]]:
+    rows = []
+    for role, text, _ in profiles:
+        if role.casefold() == "glass reducer" or not re.search(r"\d.*? mm", text):
+            continue
+        if "shutter" in role.casefold() and "mesh" not in role.casefold():
+            if " / " in role:
+                role = "Sliding panel frame"
+            elif "vertical" in role.casefold():
+                role = "Sliding panel side frame"
+            else:
+                role = "Sliding panel horizontal frame"
+            text = text.split(" · ", 1)[-1] if " · " in text and not text[0].isdigit() else text
+        elif "interlock" in role.casefold():
+            role = "Reinforced center profile" if "reinforcement" in role.casefold() else "Center meeting profile"
+        rows.append((role, text))
+    return rows
+
+
+def _hardware_summary(line: Mapping[str, Any], *, fixed: bool) -> str:
+    options = line.get("options") or {}
+    saved = line.get("pdfHardwareSelections") or {}
+    specs = line.get("specifications") or {}
+
+    def selected(*keys: str) -> str:
+        for source in (saved, options, line, specs):
+            for key in keys:
+                value = source.get(key)
+                if isinstance(value, str) and value.strip():
+                    return " ".join(value.split())
+        return ""
+
+    details = []
+    if not fixed:
+        for label, keys in (
+            ("Type", ("hardwareType", "handleName")),
+            ("Finish", ("hardwareColour", "hardwareColor", "handleFinish", "handleColour")),
+            ("Brand", ("hardwareBrand", "handleBrand")),
+        ):
+            value = selected(*keys)
+            if value:
+                details.append(f"{label}: {value}")
+
+    cost = line.get("designCost") or {}
+    parts = [row for row in [*(cost.get("hardware") or []), *(line.get("hardware") or [])]
+             if isinstance(row, Mapping)]
+    names = " ".join(f"{row.get('name') or ''} {row.get('catalogueName') or ''}" for row in parts).casefold()
+    seals = []
+    if "epdm" in names or cost.get("epdmCost"):
+        seals.append("EPDM gaskets")
+    elif "gasket" in names:
+        seals.append("gaskets")
+    if "brush" in names or cost.get("brushCost") or (line.get("brush") or {}).get("totalMeters"):
+        seals.append("brush seals")
+    summary = " · ".join(details)
+    if seals:
+        sealing = "Fitted with " + " and ".join(seals) + " for a neat seal."
+        return f"{summary}. {sealing}" if summary else sealing
+    return summary
+
+
 def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[tuple[str, str]]:
     if not is_window(line):
         return base
@@ -178,7 +239,7 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
         count = layout.get("trackCount") or (line.get("options") or {}).get("trackCount") or line.get("trackCount")
         if count and any("track" in role.lower() for role, _, _ in profiles):
             base.insert(2, ("TRACK COUNT", str(count)))
-        base[2:2] = [(role, text) for role, text, _ in profiles]
+        base[2:2] = _customer_profile_rows(profiles)
     else:
         # Older quotations without a resolved BOM can still carry explicit saved print data.
         snapshot = get_item_snapshot(line).get("profile_snapshot") or {}
@@ -193,19 +254,15 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
     saved = line.get("pdfSavedSectionSpecs") or {}
     if fixed and not any(label in ("Fixed Panel Profile", "SASH") for label, _ in base) and saved.get("sashPrint"):
         base.insert(2, ("SASH", saved["sashPrint"]))
-    hardware = [row for row in (line.get("designCost") or {}).get("hardware", [])
-                if row.get("source") == "casement.hardwarePack" and row.get("name")]
-    if hardware and not fixed:
-        base = [(label, value) for label, value in base if label not in {
-            "HINGES", "LIMITATION ARM", "SIDE-SWING STAY", "TOP-HUNG STAY", "TOP PIVOT", "FLOOR SPRING", "DOOR CLOSER",
-        }]
-        selected_hardware = []
-        for row in hardware:
-            name, brand = str(row["name"]), str(row.get("brand") or "")
-            label = "LOCKING SYSTEM" if row.get("unit") == "SET" and "point" in name.lower() else "HARDWARE"
-            text = f"{name} · {brand}" if brand and brand.lower() not in name.lower() else name
-            selected_hardware.append((label, text))
-        base.extend(dict.fromkeys(selected_hardware))
+    base = [(label, value) for label, value in base if label not in {
+        "HANDLE", "HARDWARE", "LOCKING SYSTEM", "HINGES", "LIMITATION ARM",
+        "SIDE-SWING STAY", "TOP-HUNG STAY", "TOP PIVOT", "FLOOR SPRING", "DOOR CLOSER",
+        "EPDM", "BRUSH", "GASKET",
+    }]
+    hardware = _hardware_summary(line, fixed=fixed)
+    if hardware:
+        position = next((i for i, (label, _) in enumerate(base) if label == "NOTE"), len(base))
+        base.insert(position, ("Hardware" if not fixed else "Sealing", hardware))
     if fixed:
         fixed_rows = []
         for label, value in base:
@@ -219,7 +276,7 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
                 fixed_rows.append((label, value))
         base = fixed_rows
         base.insert(2, ("TYPE", "Fixed Glazing"))
-    return base + [("PROFILE CHECK", warning) for warning in profile_warnings(line, profiles)]
+    return base
 
 
 def summary_rows(lines: list[Mapping[str, Any]]) -> list[tuple[str, str]]:

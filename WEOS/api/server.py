@@ -904,6 +904,13 @@ def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any], *, customer_p
                 if src.get(key) and not out.get(key):
                     out[key] = src[key]
             if customer_pdf:
+                source_options = src.get("options") or {}
+                out["pdfHardwareSelections"] = {
+                    key: src.get(key) or source_options.get(key)
+                    for key in ("hardwareType", "handleName", "hardwareColour", "hardwareColor",
+                                "handleFinish", "handleColour", "hardwareBrand", "handleBrand")
+                    if src.get(key) or source_options.get(key)
+                }
                 if src.get("sellingRate") not in (None, ""):
                     out["pdfSellingRate"] = src["sellingRate"]
                 if src.get("sectionSpecs"):

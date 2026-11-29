@@ -1246,7 +1246,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     def format_amount(text):
         return indian_number_groups(text) if currency == "INR" else text
 
-    draw_w, draw_h = 207, 210
+    draw_w, draw_h = 207, 205
     col_spec = M + draw_w + 12
     spec_width = W - M - col_spec
     bottom_limit = M + 30
@@ -1377,10 +1377,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if label in ("__FLOW__", "QTY", "RATE", "AMOUNT"):
                 continue
             body = f"{label}: {value}" if label else str(value)
-            paragraphs.append((_wrap_text(c, body, spec_width, 8.5, bold=not label), not label))
-        commercial_h = 34
-        full_height = len(heading) * 13 + max(draw_h, commercial_h + sum(len(parts) * 11 + 2 for parts, _ in paragraphs)) + 14
-        first_height = min(full_height, len(heading) * 13 + draw_h + 14)
+            # Measure the whole line in bold to allow for the bold label prefix.
+            paragraphs.append((_wrap_text(c, body, spec_width, 8.5, bold=True), label))
+        commercial_h = 29
+        specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
+        full_height = len(heading) * 13 + max(draw_h, specs_height) + 17
+        first_height = min(full_height, len(heading) * 13 + draw_h + 17)
         required = full_height if full_height <= page_top - bottom_limit else min(first_height, page_top - bottom_limit)
         if y - required < bottom_limit and y < page_top:
             y = next_items_page()
@@ -1425,10 +1427,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         y -= commercial_h
         spec_x = col_spec
-        for parts, bold in paragraphs:
+        for parts, label in paragraphs:
             if spec_x == M:
-                parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=bold)
+                parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=True)
             index = 0
+            first_part = True
             while index < len(parts):
                 if y - 11 < bottom_limit:
                     y = next_items_page()
@@ -1440,14 +1443,23 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                     if spec_x != M:
                         # The continuation has no drawing beside it.
                         spec_x = M
-                        parts = _wrap_text(c, " ".join(parts[index:]), W - 2 * M, 8.5, bold=bold)
+                        parts = _wrap_text(c, " ".join(parts[index:]), W - 2 * M, 8.5, bold=True)
                         index = 0
-                set_font(c, 8.5, bold=bold)
+                part = parts[index]
+                prefix = f"{label}:" if label and first_part else ""
+                x = spec_x
                 c.setFillColorRGB(0.05, 0.08, 0.14)
-                c.drawString(spec_x, y, parts[index])
+                if prefix and part.startswith(prefix):
+                    set_font(c, 8.5, bold=True)
+                    c.drawString(x, y, prefix)
+                    x += c.stringWidth(prefix, c._fontname, 8.5) + 3
+                    part = part[len(prefix):].lstrip()
+                set_font(c, 8.5, bold=not label)
+                c.drawString(x, y, part)
                 y -= 11
+                first_part = False
                 index += 1
-            y -= 2
+            y -= 1
 
         y = min(y, drawing_bottom) - 3
         c.setStrokeColorRGB(0.85, 0.85, 0.85)
@@ -1626,34 +1638,38 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             bottom=terms_bottom, set_font=set_font, on_new_page=_terms_new_page, para_gap=4.0,
         )
 
-    if y < M + 170:
-        y = _terms_new_page()
-    y -= 30
-    set_font(c, 9)
-    c.setFillColorRGB(0, 0, 0)
-    c.drawString(M, y, "For " + company)
-    _draw_doc_image(doc_images.get("companySignature") or doc_images.get("companyStamp"), M, y - 8, 130, 38)
-    y -= 50
-    if y < M + 80:
-        y = _terms_new_page()
-    c.drawString(M, y, "Authorized Signatory")
-    c.drawRightString(W - M, y, "Customer Acceptance")
+    # Reserve the whole sign-off section on one page.
+    signoff_top = M + 175
+    if y < signoff_top + 12:
+        _terms_new_page()
 
-    # QR → absolute public URL that fetches this quote from the database when scanned.
-    qr_y = M + 8
-    if y - 70 < qr_y + 64:
-        y = _terms_new_page()
-        qr_y = M + 8
+    signature_width = min(172, (text_w - 32) / 2)
+    customer_x = W - M - signature_width
+    signature_y = signoff_top - 54
+    set_font(c, 9, bold=True)
+    c.setFillColorRGB(*primary)
+    c.drawString(M, signoff_top, "For " + company)
+    c.drawString(customer_x, signoff_top, "Customer Acceptance")
+    _draw_doc_image(doc_images.get("companySignature") or doc_images.get("companyStamp"),
+                    M, signoff_top - 10, signature_width, 38)
+    c.setStrokeColorRGB(0.55, 0.55, 0.55)
+    c.setLineWidth(0.5)
+    for x, caption in ((M, "Authorized Signatory"), (customer_x, "Customer Signature / Date")):
+        c.line(x, signature_y, x + signature_width, signature_y)
+        set_font(c, 8)
+        c.setFillColorRGB(0.22, 0.22, 0.22)
+        c.drawString(x, signature_y - 13, caption)
+
+    # Keep the QR and its full caption inside the left signature column.
     try:
         from WEOS.factory.pdf_qr import draw_quote_qr
 
-        draw_quote_qr(c, payload, x=M, y=qr_y, size=64, label="Scan to view quote")
+        qr_x = M + (signature_width - 64) / 2
+        draw_quote_qr(c, payload, x=qr_x, y=M + 13, size=64, label="Scan to view, accept or reject quote")
     except Exception:
         pass
 
-    set_font(c, 7)
-    c.setFillColorRGB(0.5, 0.5, 0.5)
-    c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
+    _terms_footer()
     c.showPage()
     c.save()
     return buf.getvalue()
