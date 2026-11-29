@@ -20,7 +20,7 @@ PRODUCTS_DIR = products_dir()
 
 
 
-def _save_product_bundle(product_id: str, directory: Path) -> None:
+def save_product_bundle(product_id: str, directory: Path) -> None:
     meta = _read_json(directory / "product.json")
     files = {p.relative_to(directory).as_posix(): p.read_text(encoding="utf-8-sig")
              for p in directory.rglob("*.json") if p.is_file()}
@@ -139,7 +139,7 @@ def create_product(payload: Mapping[str, Any]) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as scratch:
             target = Path(scratch) / pid
             _create_product_files(pid, target, payload)
-            _save_product_bundle(pid, target)
+            save_product_bundle(pid, target)
     else:
         _create_product_files(pid, PRODUCTS_DIR / pid, payload)
         _mirror_to_db(pid)
@@ -217,7 +217,7 @@ def update_product(product_id: str, payload: Mapping[str, Any]) -> dict[str, Any
             target = Path(scratch) / "product"
             shutil.copytree(pdir, target)
             _update_product_files(product_id, target, payload)
-            _save_product_bundle(product_id, target)
+            save_product_bundle(product_id, target)
     else:
         _update_product_files(product_id, pdir, payload)
         _mirror_to_db(product_id)

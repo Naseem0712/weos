@@ -1578,11 +1578,14 @@ def rebuild_setups_from_catalogue(
     return {"ok": True, "updated": updated, "skipped": skipped, "count": len(updated)}
 
 
-def _write_product(series: Mapping[str, Any], setup: Mapping[str, Any], *, family: str) -> Path:
+def _write_product(
+    series: Mapping[str, Any], setup: Mapping[str, Any], *,
+    family: str, target: Path | None = None,
+) -> Path:
     from WEOS.factory.section_catalogue import _library_catalogue_block, specs_summary_for_series
 
     sid = str(series["id"])
-    pdir = products_dir() / sid
+    pdir = target if target is not None else products_dir() / sid
     pdir.mkdir(parents=True, exist_ok=True)
     (pdir / "rules").mkdir(exist_ok=True)
     catalogue_block = _library_catalogue_block(series)
@@ -1906,6 +1909,35 @@ def _hide_non_excel_casements() -> list[str]:
         else:
             seen_names[dn] = sid
     return hidden
+
+
+def import_workspace_profiles(path: str | Path) -> dict[str, Any]:
+    """Import the workbook into the active vendor's catalogue only."""
+    from tempfile import TemporaryDirectory
+    from WEOS.factory.product_admin import save_product_bundle
+    from WEOS.factory.tenant_catalogue import write
+
+    doc = parse_workbook(path)
+    series = doc["series"]
+    hardware = doc["hardware"]
+    if not series and not hardware:
+        raise ValueError("The workbook contains no sliding, casement or hardware entries.")
+    for row in series:
+        sid = str(row["id"])
+        family = row.get("family") or "sliding"
+        setup = (_build_casement_setup if family == "casement" else _build_sliding_setup)(row, hardware)
+        write("sections", sid, row)
+        with TemporaryDirectory() as scratch:
+            target = Path(scratch)
+            _write_product(row, setup, family=family, target=target)
+            save_product_bundle(sid, target)
+    hardware_ids = [save_hardware(item)["id"] for item in hardware]
+    return {
+        "ok": True, "persisted": True,
+        "seriesCount": doc["seriesCount"], "sectionCount": doc["sectionCount"],
+        "hardwareCount": len(hardware_ids), "hardwareIds": hardware_ids,
+        "products": [row["id"] for row in series],
+    }
 
 
 def import_profile_hardware_excel(

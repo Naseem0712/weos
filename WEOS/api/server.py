@@ -114,12 +114,12 @@ async def bind_workspace(request: Request, call_next):
         "/api/company/logo", "/api/company/stamp", "/api/company/signature",
     }
     shared_edit = write and path.startswith((
-        "/api/sections/", "/api/structural/sections/", "/api/glass/library",
+        "/api/sections/", "/api/structural/sections/", "/api/profiles/import-hardware", "/api/glass/library",
         "/api/hardware/library", "/api/railing/materials", "/api/templates",
     ))
     unavailable_edit = (write and (
         path in {
-            "/api/profiles/import-hardware", "/api/profiles/consolidate",
+            "/api/profiles/consolidate",
             "/api/glass/seed", "/api/glass/sync-products", "/api/hardware/seed",
             "/api/railing/materials/seed", "/api/commercial/defaults",
             "/api/commercial/apply-glass-defaults", "/api/intelligence/defaults",
@@ -5005,19 +5005,21 @@ async def api_import_profile_hardware(file: UploadFile | None = File(None)) -> d
     defaults: Indian→HIVIC, Imported→CMECH, ETTE→ETTE. Superseded dummy sliding
     stubs are hidden (not deleted).
     """
-    from WEOS.factory.profile_hardware_import import import_profile_hardware_excel
+    from WEOS.factory.profile_hardware_import import import_workspace_profiles
     import tempfile
     from pathlib import Path
 
     if file is None:
-        return import_profile_hardware_excel()
+        raise HTTPException(status_code=400, detail="Upload the workbook for your workspace.")
     raw = await file.read()
     suffix = Path(file.filename or "profiles.xlsx").suffix or ".xlsx"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(raw)
         tmp_path = tmp.name
     try:
-        return import_profile_hardware_excel(tmp_path)
+        return import_workspace_profiles(tmp_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 

@@ -5887,7 +5887,9 @@ async function loadProjectsMore(offset) {
 }
 
 async function loadProducts() {
+  const workspace = savedCompanyGst();
   const data = await api('/api/products');
+  if (workspace !== savedCompanyGst()) return;
   // Product list comes ONLY from the real Product Library (file-backed, user add/edit
   // via Admin · Product Library). No dummy/sample options are injected here.
   state.products = data.products || [];
@@ -14601,9 +14603,7 @@ if ($('adminSectionsFile')) $('adminSectionsFile').onchange = async (ev) => {
   const fd = new FormData(); fd.append('file', f);
   toast('Importing Excel…');
   try {
-    const res = await fetch(API_BASE + '/api/sections/import', {method:'POST', body:fd});
-    const data = await res.json();
-    if (!res.ok) { toast(data.detail || 'Import failed'); return; }
+    const data = await api('/api/sections/import', {method:'POST', body:fd});
     const lib = data.library || {};
     const libN = (lib.count!=null) ? ` · ${lib.count} products` : '';
     const saved = data.persisted ? ' · saved to database' : '';
@@ -14618,9 +14618,7 @@ if ($('adminProfilesHwFile')) $('adminProfilesHwFile').onchange = async (ev) => 
   const fd = new FormData(); fd.append('file', f);
   toast('Importing profiles + hardware…');
   try {
-    const res = await fetch(API_BASE + '/api/profiles/import-hardware', { method: 'POST', body: fd });
-    const data = await res.json();
-    if (!res.ok) { toast(data.detail || 'Import failed'); return; }
+    const data = await api('/api/profiles/import-hardware', {method:'POST', body:fd});
     const n = data.seriesCount != null ? data.seriesCount : (data.products || []).length;
     const hw = data.hardwareCount != null ? data.hardwareCount : 0;
     const hid = (data.hiddenDummies || []).length + ((data.consolidation && data.consolidation.hiddenCount) || 0);

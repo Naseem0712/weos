@@ -1,5 +1,6 @@
 """Exercise catalogue overrides, company ownership and PIN recovery over HTTP."""
 import os
+from io import BytesIO
 import tempfile
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -65,6 +66,23 @@ def main():
     assert result.status_code == 200, result.text
     assert a.get(material_path).json()["name"] == "Vendor A tube"
     assert b.get(material_path).status_code == 404
+
+    from openpyxl import Workbook
+
+    book = Workbook()
+    book.active.title = "Hardware"
+    book.active.append(["Sliding system", "Vendor A special hinge", 1, None, 150, 30])
+    upload = BytesIO()
+    book.save(upload)
+    path = "/api/profiles/import-hardware"
+    files = {"file": ("vendor.xlsx", upload.getvalue())}
+    assert public.post(path, files=files).status_code == 401
+    result = a.post(path, files=files)
+    assert result.status_code == 200, result.text
+    assert result.json()["hardwareCount"] == 1
+    assert "Vendor A special hinge" in a.get("/api/hardware/library").text
+    assert "Vendor A special hinge" not in b.get("/api/hardware/library").text
+    assert "Vendor A special hinge" not in public.get("/api/hardware/library").text
 
     old = a.headers["X-WEOS-Session"]
     assert a.put("/api/company", json={"loginPin": "2345", "oldLoginPin": "0000"}).status_code == 400
