@@ -549,7 +549,7 @@ def _customer_safe_products(lines: list[Any] | None, *, doc: Mapping[str, Any] |
     return out
 
 
-def _advances_for_project(customer: str, project_id: str | None, quote_id: str | None) -> list[dict[str, Any]]:
+def _advances_for_project(customer: str, project_id: str | None, quote_id: str | None, *, company_gst: str | None = None) -> list[dict[str, Any]]:
     if not customer:
         return []
     try:
@@ -561,12 +561,16 @@ def _advances_for_project(customer: str, project_id: str | None, quote_id: str |
     pid = str(project_id or "").strip()
     qid = str(quote_id or "").strip().upper()
     matched: list[dict[str, Any]] = []
+    gst = _norm_gst(company_gst)
     for a in rows:
+        payment_gst = _norm_gst(a.get("companyGst"))
+        if gst and payment_gst and gst != payment_gst:
+            continue
         ap = str(a.get("projectId") or "").strip()
         aq = str(a.get("quoteId") or "").strip().upper()
-        if pid and ap == pid:
+        if pid and ap == pid and (not qid or not aq or aq == qid or aq == pid.upper()):
             matched.append(a)
-        elif qid and aq and aq == qid:
+        elif not ap and qid and aq == qid and (not gst or payment_gst == gst):
             matched.append(a)
         elif not pid and not qid:
             matched.append(a)
@@ -654,7 +658,7 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
     money = quote_money_parts(commercial)
     qid = str(doc.get("quotationId") or doc.get("quoteNumber") or doc.get("quoteId") or "").strip()
     pid = str(doc.get("projectId") or "").strip()
-    advances = _advances_for_project(customer_name, pid or None, qid or None)
+    advances = _advances_for_project(customer_name, pid or None, qid or None, company_gst=gst)
     total_adv = round(sum(_money(a.get("amount")) for a in advances), 2)
     taxable = money["totalTaxable"]
     grand = money["totalGrand"]
@@ -685,6 +689,9 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
     approved = status in CONFIRMED_STATUSES or bool(advances)
     type_totals = totals_by_type(list(doc.get("lines") or []))
     pack = public_pack_payload(doc, share_token=token, approved=True)
+    from WEOS.factory.order_account import offered_terms_text, payment_terms_text
+    proposed_offer = offered_terms_text(doc)
+    saved_schedule = payment_terms_text(doc.get("orderTerms") or {})
     scan_win = scanner_decision_windows(doc)
     ledger_html = f"/q/{token}/ledger" if token else None
     all_pdf = f"/api/public/quote/{token}/all.pdf" if token else None
@@ -769,7 +776,8 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
         "accessGrants": _public_access_grants(doc),
         "canGrantAccess": _customer_scanner_approved(doc),
         "description": doc.get("description") or "",
-        "terms": doc.get("terms") or "",
+        "terms": "\n\n".join(filter(None, [str(doc.get("terms") or ""), proposed_offer, saved_schedule])),
+        "proposedOrderOffer": proposed_offer,
         "createdAt": doc.get("createdAt"),
         "updatedAt": doc.get("updatedAt") or _now_iso(),
         "customerPdfUrl": f"/api/projects/{pid}/customer-pdf" if pid else None,
@@ -863,7 +871,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     show_design = (not access_restricted) or perms.get("design")
     show_rate = (not access_restricted) or perms.get("rate")
     show_amount = (not access_restricted) or perms.get("amount")
-    show_advances = (not access_restricted) or perms.get("advances")
+    show_advances = not record.get("customerAccountLocked") and ((not access_restricted) or perms.get("advances"))
     show_pdf_links = (not access_restricted) or perms.get("pdf")
 
     def inr(n: Any) -> str:
@@ -1056,9 +1064,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
 
     links = []
     if show_pdf_links and all_url:
-        links.append(f'<a class="btn" href="{esc(all_url)}" target="_blank" rel="noopener">Download all (A4 PDF)</a>')
-        links.append(f'<a class="btn ghost" href="{esc(all_url)}" target="_blank" rel="noopener">🖨 Print all</a>')
-    if show_pdf_links and pdf_url:
+        links.append(f'<a class="btn" href="{esc(all_url)}" target="_blank" rel="noopener">Download quote PDF</a>')
+        links.append(f'<a class="btn ghost" href="{esc(all_url)}" target="_blank" rel="noopener">🖨 Print quote</a>')
+    if show_pdf_links and pdf_url and not (record.get("customerAccountLocked") and all_url):
         links.append(f'<a class="btn ghost" href="{esc(pdf_url)}" target="_blank" rel="noopener">Customer PDF</a>')
         links.append(f'<a class="btn ghost" href="{esc(pdf_url)}" target="_blank" rel="noopener">🖨 Print quote</a>')
     if show_pdf_links and show_advances and led_url:
@@ -1113,6 +1121,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         decide_html = f"""
   <div class="card" id="scanDecide">
     <h2>Approve / Reject</h2>
+    {f'<p><strong>{esc(record["proposedOrderOffer"])}</strong></p>' if record.get("proposedOrderOffer") else ""}
     <p class="muted">From generate date {esc(fmt_dt(scan.get('generatedAt')))}: reject up to {esc(scan.get('rejectDays') or 7)} days, approve up to {esc(scan.get('approveDays') or 15)} days. After that these buttons disappear here — the company panel can still decide any time.</p>
     <div id="scanIdentity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
       <label><span class="muted">Your name</span><input id="scanName" autocomplete="name" value="{esc(cust.get('name') if cust.get('name') != '—' else '')}" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
@@ -1235,8 +1244,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       <div class="kpi"><div class="l">Taxable</div><div class="v">{inr(val.get('totalTaxable'))}</div></div>
       <div class="kpi"><div class="l">GST {esc(val.get('gstPercent') or 18)}%</div><div class="v">{inr(val.get('totalGst'))}</div></div>
       <div class="kpi"><div class="l">Grand (w/ GST)</div><div class="v">{inr(val.get('totalGrand'))}</div></div>
-      <div class="kpi"><div class="l">Advance ({esc(record.get('advanceCount') or 0)}x)</div><div class="v">{inr(record.get('totalAdvance'))}</div></div>
-      <div class="kpi"><div class="l">Balance outstanding</div><div class="v">{inr(record.get('balanceWithGst'))}</div></div>
+      {f'<div class="kpi"><div class="l">Advance</div><div class="v">{inr(record.get("totalAdvance"))}</div></div><div class="kpi"><div class="l">Balance outstanding</div><div class="v">{inr(record.get("balanceWithGst"))}</div></div>' if show_advances else ''}
     </div>"""
     elif access_restricted:
         kpis_html = '<p class="muted" style="margin:.65rem 0 0">Commercial value hidden by customer permission.</p>'
@@ -1253,6 +1261,32 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     </table>
     </div>
   </div>"""
+
+    account_html = ""
+    if record.get("customerAccountLocked") and approved:
+        from urllib.parse import quote
+        account = record.get("orderAccount")
+        entries = ""
+        if account:
+            from WEOS.factory.order_account import account_rows
+
+            entries = "<dl>" + "".join(
+                f'<div style="margin:.4rem 0;{"background:#fff2ce;padding:.45rem" if label == "Next payment" else ""}">'
+                f'<dt><strong>{esc(label)}</strong></dt><dd style="margin:0">{esc(value)}</dd></div>'
+                for label, value in account_rows(account)
+            ) + "</dl>"
+        account_url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-account"
+        account_html = f"""
+        <section class="card section"><h2>Order account</h2>
+        {entries}
+        <form method="post" action="{esc(account_url)}">
+          <label>Saved customer mobile number
+            <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" required maxlength="24"/>
+          </label>
+          <button type="submit" class="btn" name="action" value="view">Verify and view account</button>
+          <button type="submit" class="btn ghost" name="action" value="pdf">Download quote with account</button>
+        </form>
+        </section>"""
 
     products_html = ""
     if show_design:
@@ -1380,6 +1414,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
     {f'<div style="margin-top:.85rem">{links_html}</div>' if links_html else ''}
   </div>
   {access_notice}
+  {account_html}
   {approval_card}
   {products_html}
   {advances_html}

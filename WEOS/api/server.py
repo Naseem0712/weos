@@ -454,7 +454,29 @@ class AdvanceBody(BaseModel):
     approveQuote: bool | None = None  # ledger checkbox; omit = approve on advance
 
 
+class OrderTermsBody(BaseModel):
+    approvedAmount: float | None = None
+    includedGst: float | None = None
+    percentages: list[float] | None = None
+    deliveryDays: list[int] | None = None
+    installationDays: list[int] | None = None
+    manufacturingAt: str | None = None
+    deliveredAt: str | None = None
+    installedAt: str | None = None
+
+
+class OrderAdditionBody(BaseModel):
+    requestId: str
+    productType: str
+    size: str
+    qty: float
+    rate: float
+    date: str
+    note: str = ""
+
+
 class QuoteApproveBody(BaseModel):
+    orderTerms: OrderTermsBody | None = None
     quoteVersion: int | None = None
     note: str | None = None
 
@@ -943,9 +965,13 @@ def _pdf_response(
     request: Request | None = None,
     inline: bool = False,
     overlay: dict[str, Any] | None = None,
+    scanner: bool = False,
 ) -> Response:
     # load_project raises FileNotFoundError → 404 (handled by the caller).
     doc = load_project(project_id)
+    if scanner:
+        from WEOS.factory.quote_line_versions import presentation_doc
+        doc = presentation_doc(doc)
     if overlay:
         # PDF must print the live cart payload, not a stale autosave snapshot.
         if overlay.get("lines") is not None:
@@ -1214,6 +1240,12 @@ def _pdf_response(
                 ln["options"] = opts
     except Exception:
         _log.exception("design photo merge failed for %s", project_id)
+
+    if kind == "customer" and doc.get("orderTerms"):
+        from WEOS.factory.order_account import offered_terms_text, payment_terms_text
+        payload["paymentTerms"] = "\n".join(filter(None, [
+            offered_terms_text(doc), payment_terms_text(doc["orderTerms"]),
+        ]))
 
     quote_no = payload.get("quotationId")
     if not quote_no and kind == "factory":
@@ -2469,13 +2501,16 @@ def api_project_approve(
 ) -> dict[str, Any]:
     from WEOS.factory.project_store import load_project, set_project_status
 
-    _require_owned_project(project_id, request, gst)
+    _, doc = _require_owned_project(project_id, request, gst)
     body = body or QuoteApproveBody()
     note = (body.note or "").strip() or None
     ver = body.quoteVersion
     if ver and not note:
         note = f"Approved version v{int(ver)}"
     try:
+        from WEOS.factory.order_account import prepare_terms
+
+        terms = prepare_terms(doc, body.orderTerms.model_dump(exclude_none=True)) if body.orderTerms else None
         result = set_project_status(
             project_id,
             "approved",
@@ -2483,6 +2518,7 @@ def api_project_approve(
             by_name="Admin",
             note=note,
             approved_version=ver,
+            order_terms=terms,
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -2512,6 +2548,68 @@ def api_project_approve(
     except Exception as exc:
         result["remnantStock"] = {"ok": False, "error": str(exc)}
     return result
+
+
+def _project_order_account(doc: Mapping[str, Any]) -> dict[str, Any]:
+    from WEOS.factory.order_account import build_account
+    from WEOS.factory.quote_share import _advances_for_project
+
+    return build_account(doc, _advances_for_project(
+        str(doc.get("customer") or ""), str(doc.get("projectId") or ""),
+        str(doc.get("quotationId") or doc.get("quoteNumber") or ""), company_gst=doc.get("companyGst"),
+    ))
+
+
+@app.get("/api/projects/{project_id}/order-account")
+def api_order_account(project_id: str, request: Request, gst: str | None = None) -> dict[str, Any]:
+    _, doc = _require_owned_project(project_id, request, gst)
+    return _project_order_account(doc)
+
+
+@app.put("/api/projects/{project_id}/order-account")
+def api_order_terms(project_id: str, body: OrderTermsBody, request: Request, gst: str | None = None) -> dict[str, Any]:
+    from WEOS.factory.order_account import prepare_terms
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+
+    _, doc = _require_owned_project(project_id, request, gst)
+    try:
+        terms = prepare_terms(doc, body.model_dump(exclude_none=True))
+        current = doc.get("orderTerms") or {}
+        if (current and str(doc.get("status") or "").lower() in CONFIRMED_STATUSES
+                and any(terms[key] != current.get(key) for key in ("approvedAmount", "includedGst"))):
+            raise ValueError("The approved amount is locked. Record any added work as a site addition.")
+        doc["orderTerms"] = terms
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    saved = save_project(doc, bump_version=False, action="order_terms")
+    return _project_order_account(saved)
+
+
+@app.post("/api/projects/{project_id}/order-additions")
+def api_order_addition(project_id: str, body: OrderAdditionBody, request: Request, gst: str | None = None) -> dict[str, Any]:
+    from uuid import UUID
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    from WEOS.factory.order_account import money, order_date, record_addition
+
+    _, doc = _require_owned_project(project_id, request, gst)
+    if str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        raise HTTPException(409, detail="Approve this quote before recording site additions.")
+    try:
+        entry_id = UUID(body.requestId)
+        quantity, rate = money(body.qty), money(body.rate)
+        day = order_date(body.date)
+        if quantity <= 0 or rate < 0 or not day or not body.productType.strip() or not body.size.strip():
+            raise ValueError("Product, size, date, positive quantity and nonnegative rate are required.")
+        row = {"id": str(entry_id), "productType": body.productType.strip()[:120],
+               "size": body.size.strip()[:120], "qty": float(quantity), "rate": float(rate),
+               "amount": float(money(quantity * rate)), "date": day.isoformat(), "note": body.note.strip()[:500]}
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    try:
+        record_addition(project_id, row)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return _project_order_account(doc)
 
 
 @app.post("/api/projects/{project_id}/reject")
@@ -2642,7 +2740,8 @@ def api_project_pack_get_file(project_id: str, item_id: str) -> Response:
 
 
 @app.post("/api/projects/{project_id}/undo")
-def api_undo(project_id: str) -> dict[str, Any]:
+def api_undo(project_id: str, request: Request) -> dict[str, Any]:
+    _require_owned_project(project_id, request)
     try:
         return undo_project(project_id)
     except Exception as exc:
@@ -2650,7 +2749,8 @@ def api_undo(project_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/projects/{project_id}/redo")
-def api_redo(project_id: str) -> dict[str, Any]:
+def api_redo(project_id: str, request: Request) -> dict[str, Any]:
+    _require_owned_project(project_id, request)
     try:
         return redo_project(project_id)
     except Exception as exc:
@@ -2677,7 +2777,9 @@ def api_project_calculate(project_id: str, body: ProjectCalculateOpts | None = N
     # Live canvas uses /api/preview + designer quotes — do not regenerate SVG here.
     result = calculate_project(doc, optimize=optimize, include_preview=False)
     doc["quotationId"] = result["quotationId"]
-    doc["status"] = "active"
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    if not doc.get("orderTerms") or str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        doc["status"] = "active"
     doc["lastCalculation"] = {
         "quotationId": result["quotationId"],
         "price": result["price"],
@@ -2958,6 +3060,17 @@ def api_pdf_factory_alias(project_id: str, request: Request, brand: str | None =
     return api_factory_pdf(project_id, request, brand=brand)
 
 
+def _public_quote_summary(record: dict[str, Any]) -> dict[str, Any]:
+    """Public link shows the offered quote; account data stays behind verification."""
+    clean = dict(record)
+    clean.update(advances=[], advanceCount=0, totalAdvance=None, balance=None, balanceWithGst=None,
+                 ledgerPdfUrl=None, ledgerHtmlUrl=None, customerAccountLocked=True)
+    clean.pop("accessGrants", None)
+    # Project pack may contain bills or other payment documents.
+    clean["pack"] = {}
+    return clean
+
+
 def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None) -> Response:
     """Live public quote page (HTML) or optional PDF download."""
     from WEOS.factory.quote_share import build_public_quote_record, clean_public_ref, render_scan_html
@@ -2968,33 +3081,16 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
     kind = (fmt or "").strip().lower()
     want_pdf = kind in ("pdf", "download", "file")
     want_all = kind in ("all", "pack", "allpdf")
-    want_ledger = kind in ("ledger", "account")
     record = build_public_quote_record(ref)
-    if record and want_ledger:
-        # Advance-slip QR must stay scoped to this project/quote token. Do not
-        # expose the full customer ledger with other projects on a public scan.
-        html = render_scan_html(record, base_url=base)
-        return HTMLResponse(html)
-    if record and want_all:
-        from WEOS.factory.scan_all_pdf import render_scan_all_pdf
-
-        pdf = render_scan_all_pdf(record)
-        qn = str(record.get("quoteNumber") or ref or "quote").replace("/", "-")
-        return Response(
-            content=pdf,
-            media_type="application/pdf",
-            headers={"Content-Disposition": f'inline; filename="{qn}_all.pdf"'},
-        )
-    if record and not want_pdf:
-        html = render_scan_html(record, base_url=base)
-        return HTMLResponse(html)
-    if record and want_pdf:
+    if record and (want_pdf or want_all):
         pid = str(record.get("projectId") or "").strip()
         if pid:
             try:
-                return _pdf_response(pid, "customer", request=request, inline=True)
+                return _pdf_response(pid, "customer", request=request, inline=True, scanner=True)
             except FileNotFoundError:
                 pass
+    elif record:
+        return HTMLResponse(render_scan_html(_public_quote_summary(record), base_url=base))
     # Legacy: quote_store / project id PDF fallback when live HTML cannot build.
     try:
         from WEOS.db.quote_store import get_quote_by_ref
@@ -3039,7 +3135,7 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
         except Exception:
             _log.exception("public quote PDF build failed for %s", ref)
     try:
-        return _pdf_response(ref, "customer", request=request, inline=True)
+        return _pdf_response(ref, "customer", request=request, inline=True, scanner=True)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"Quote not found: {ref}") from exc
 
@@ -3049,6 +3145,38 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
 def public_quote_ledger(ref: str, request: Request) -> Response:
     """Public customer ledger HTML (card layout, same language as scan)."""
     return _public_scan_response(ref, request, fmt="ledger")
+
+
+@app.post("/q/{ref}/order-account")
+def public_order_account(ref: str, request: Request, mobile: str = Form(...), action: str = Form("view")) -> Response:
+    from WEOS.factory.order_account import append_account_pdf, verify_customer_mobile
+    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html, resolve_public_ref
+
+    doc = resolve_public_ref(ref)
+    if not doc or not doc.get("projectId"):
+        raise HTTPException(404, detail="Quote not found.")
+    try:
+        verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+    except PermissionError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
+    account = _project_order_account(doc)
+    if not account["approved"]:
+        raise HTTPException(409, detail="The order account becomes available after approval.")
+    record = build_public_quote_record(ref)
+    if not record:
+        raise HTTPException(404, detail="Quote not found.")
+    if action == "pdf":
+        response = _pdf_response(str(doc["projectId"]), "customer", request=request, inline=True, scanner=True)
+        pdf = append_account_pdf(response.body, account, record["quoteNumber"], (record.get("company") or {}).get("name") or "CutList")
+        return Response(content=pdf, media_type="application/pdf", headers={
+            "Cache-Control": "no-store", "Content-Disposition": response.headers["Content-Disposition"],
+        })
+    pack = record.get("pack") or {}
+    record = _public_quote_summary(record)
+    record["pack"] = pack
+    record["orderAccount"] = account
+    return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 @app.get("/q/{ref}/access/{access_token}")
@@ -3112,7 +3240,7 @@ def api_public_quote(ref: str) -> dict[str, Any]:
     rec = build_public_quote_record(ref)
     if not rec:
         raise HTTPException(status_code=404, detail=f"Quote not found: {ref}")
-    return rec
+    return _public_quote_summary(rec)
 
 
 class PublicScanDecideBody(BaseModel):
@@ -3160,7 +3288,7 @@ def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None)
     rec = build_public_quote_record(ref)
     if not rec:
         raise HTTPException(status_code=404, detail="Quote not found")
-    return rec
+    return _public_quote_summary(rec)
 
 
 @app.post("/api/public/quote/{ref}/reject")
@@ -3188,7 +3316,7 @@ def api_public_quote_reject(ref: str, body: PublicScanDecideBody | None = None) 
     rec = build_public_quote_record(ref)
     if not rec:
         raise HTTPException(status_code=404, detail="Quote not found")
-    return rec
+    return _public_quote_summary(rec)
 
 
 @app.post("/api/public/quote/{ref}/access")
@@ -3279,7 +3407,7 @@ def api_public_quote_slashed(ref: str) -> dict[str, Any]:
     rec = build_public_quote_record(text)
     if not rec:
         raise HTTPException(status_code=404, detail=f"Quote not found: {text}")
-    return rec
+    return _public_quote_summary(rec)
 
 
 class PublicPackageQuoteBody(BaseModel):
@@ -4184,7 +4312,7 @@ def api_customer_ledger(customer: str, request: Request, gst: str | None = None)
 
     g = require_company_gst(request, gst)
     try:
-        return build_ledger(customer, company_gst=g)
+        return build_ledger(customer, company_gst=g, include_order_accounts=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -4197,7 +4325,7 @@ def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request,
     g = require_company_gst(request, gst)
     payload = body.model_dump(exclude_none=True)
     payload["companyGst"] = g
-    payload.setdefault("customerName", customer)
+    payload["customerName"] = customer
     pid = str(payload.get("projectId") or "").strip()
     qid = str(payload.get("quoteId") or "").strip()
     if pid and qid:

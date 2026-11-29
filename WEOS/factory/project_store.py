@@ -372,6 +372,7 @@ def set_project_status(
     by_mobile: Any = None,
     note: Any = None,
     approved_version: int | None = None,
+    order_terms: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Set project status (draft → approved → rejected/cancelled; archive)."""
     st = (status or "").strip().lower() or "draft"
@@ -411,7 +412,14 @@ def set_project_status(
             doc["approvedVersion"] = 1
     had_customer = bool(str(doc.get("customer") or "").strip())
     if st in {"approved", "confirmed", "accepted", "finalized", "ordered", "order", "won"}:
-        doc["approvedAt"] = now
+        from WEOS.factory.order_account import prepare_terms, quote_values
+
+        if order_terms is not None:
+            doc["orderTerms"] = order_terms
+        elif not doc.get("orderTerms") and quote_values(doc)["totalGrand"] > 0:
+            doc["orderTerms"] = prepare_terms(doc, {})
+        from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+        doc["approvedAt"] = (doc.get("approvedAt") or now) if prev in CONFIRMED_STATUSES else now
         doc["approvedBy"] = actor_name or approval_event["source"]
         doc["approvedByMobile"] = actor_mobile
         doc["approvalSource"] = approval_event["source"]
@@ -905,6 +913,7 @@ def duplicate_project(project_id: str, *, name: str | None = None) -> dict[str, 
     src["status"] = "draft"
     src.pop("quotationId", None)
     src.pop("lastCalculation", None)
+    src.pop("orderTerms", None)
     src["_undoStack"] = []
     src["_redoStack"] = []
     return save_project(src, bump_version=True, action="duplicate")

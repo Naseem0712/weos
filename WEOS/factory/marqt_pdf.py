@@ -1634,6 +1634,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             "5. Quotation valid 15 days.\n"
             "6. Warranty: profile manufacturing defects as per policy."
         )
+    if payload.get("paymentTerms"):
+        terms_text += "\n\n**Agreed payment and delivery schedule**\n" + str(payload["paymentTerms"])
     y = H - (M + 40)
     terms_bottom = M + 48
 

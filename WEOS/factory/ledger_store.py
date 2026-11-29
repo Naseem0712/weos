@@ -555,7 +555,7 @@ def scope_ledger(
     return led
 
 
-def build_ledger(customer: str, *, company_gst: str | None = None) -> dict[str, Any]:
+def build_ledger(customer: str, *, company_gst: str | None = None, include_order_accounts: bool = False) -> dict[str, Any]:
     """Full account view: profile, projects, advances, totals, balance."""
     from WEOS.factory.customer_store import customer_quotes, load_customer_profile
 
@@ -566,6 +566,25 @@ def build_ledger(customer: str, *, company_gst: str | None = None) -> dict[str, 
     account = customer_quotes(cust, company_gst=company_gst)
     profile = account.get("profile") or load_customer_profile(cust)
     quotes = list(account.get("quotes") or [])
+    if include_order_accounts:
+        from WEOS.factory.order_account import additions, money
+        from WEOS.factory.project_store import load_project
+
+        for quote in quotes:
+            pid = quote.get("projectId")
+            if not pid or not status_counts_toward_turnover(quote.get("status")):
+                continue
+            try:
+                doc = load_project(pid)
+            except FileNotFoundError:
+                continue
+            terms = doc.get("orderTerms")
+            if not terms:
+                continue
+            added = sum(money(row["amount"]) for row in additions(pid))
+            gross = money(terms["approvedAmount"]) + added
+            gst = money(terms["includedGst"])
+            quote.update(totalGrand=float(gross), totalGst=float(gst), totalTaxable=float(gross - gst))
     live = [q for q in quotes if _status_live(q.get("status"))]
     billed_live = [q for q in live if status_counts_toward_turnover(q.get("status"))]
 

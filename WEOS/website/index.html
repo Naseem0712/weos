@@ -2669,6 +2669,47 @@ textarea{max-width:100%}
             </div>
           </div>
           <p class="muted" style="margin:0 0 .45rem;font-size:.75rem">Add the advance first. Slip is optional — generate <strong>Slip PDF</strong> · <strong>Print</strong> · <strong>Excel</strong> anytime from the table (stamp/signature if uploaded).</p>
+          <details id="cpOrderAccount" style="margin:.65rem 0 1rem">
+            <summary><strong>Approved order, payment schedule and site additions</strong></summary>
+            <div id="cpOrderStatus" aria-live="polite"></div>
+            <div id="cpOrderFields" hidden>
+              <div class="row" style="flex-wrap:wrap;gap:.5rem">
+                <label>Approved total ₹ <input id="cpOrderTotal" type="number" min="0" step=".01"/></label>
+                <label>GST included ₹ <input id="cpOrderTax" type="number" min="0" step=".01"/></label>
+              </div>
+              <div class="row" style="flex-wrap:wrap;gap:.5rem;margin:.5rem 0">
+                <label>After PO / approval % <input id="cpOrderAdvance" type="number" min="0" max="100" step=".01" value="50"/></label>
+                <label>On delivery % <input id="cpOrderDelivery" type="number" min="0" max="100" step=".01" value="40"/></label>
+                <label>After installation % <input id="cpOrderInstall" type="number" min="0" max="100" step=".01" value="10"/></label>
+              </div>
+              <div class="row" style="flex-wrap:wrap;gap:.5rem;margin:.5rem 0">
+                <label>Delivery min days <input id="cpDeliveryMin" type="number" min="0" value="30"/></label>
+                <label>Delivery max days <input id="cpDeliveryMax" type="number" min="0" value="45"/></label>
+                <label>Installation min days <input id="cpInstallMin" type="number" min="0" value="5"/></label>
+                <label>Installation max days <input id="cpInstallMax" type="number" min="0" value="10"/></label>
+              </div>
+              <div class="row" style="flex-wrap:wrap;gap:.5rem;margin:.5rem 0">
+                <label>Manufacturing started <input id="cpManufacturingAt" type="date"/></label>
+                <label>Delivered <input id="cpDeliveredAt" type="date"/></label>
+                <label>Installed <input id="cpInstalledAt" type="date"/></label>
+              </div>
+              <button class="btn sm" type="button" id="cpOrderSave">Save order terms</button>
+              <button class="btn sm sec" type="button" id="cpOrderApprove">Approve with these terms</button>
+              <div id="cpOrderAdditions" hidden style="margin:.7rem 0">
+                <strong>Site addition</strong>
+                <form id="cpOrderAddForm" class="row" style="flex-wrap:wrap;gap:.5rem">
+                  <label>Product <input name="productType" maxlength="120" required/></label>
+                  <label>Size <input name="size" maxlength="120" required/></label>
+                  <label>Qty <input name="qty" type="number" min=".01" step=".01" required/></label>
+                  <label>Final unit rate ₹ <input name="rate" type="number" min="0" step=".01" required/></label>
+                  <label>Date <input name="date" type="date" required/></label>
+                  <label>Note <input name="note" maxlength="500"/></label>
+                  <button class="btn sm" type="submit">Add to account</button>
+                </form>
+              </div>
+              <div id="cpOrderRows"></div>
+            </div>
+          </details>
           <div id="cpAdvances" style="margin-bottom:.8rem"></div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
           <strong style="font-size:.9rem">Quotes &amp; versions <span class="muted" id="cpQuoteCount" style="font-weight:400;font-size:.8rem"></span></strong>
@@ -19293,7 +19334,108 @@ function paintCustomerLedgerScope() {
     else note.textContent = 'Advance, slip, value and balance apply to this project + quote only.';
   }
   renderAdvances(scoped.advances || []);
+  refreshOrderAccount();
 }
+let orderAccountLoad = 0;
+function orderProject() {
+  return $('cpAdvProject').value;
+}
+function orderAccountPath(suffix = 'order-account') {
+  return '/api/projects/' + encodeURIComponent(orderProject()) + '/' + suffix;
+}
+function fillOrderAccount(account) {
+  const terms = account.terms;
+  const percentages = terms.percentages || [50, 40, 10];
+  const delivery = terms.deliveryDays || [30, 45];
+  const install = terms.installationDays || [5, 10];
+  const values = {
+    cpOrderTotal:terms.approvedAmount, cpOrderTax:terms.includedGst,
+    cpOrderAdvance:percentages[0], cpOrderDelivery:percentages[1], cpOrderInstall:percentages[2],
+    cpDeliveryMin:delivery[0], cpDeliveryMax:delivery[1], cpInstallMin:install[0], cpInstallMax:install[1],
+    cpManufacturingAt:terms.manufacturingAt, cpDeliveredAt:terms.deliveredAt, cpInstalledAt:terms.installedAt,
+  };
+  for (const [id, value] of Object.entries(values)) $(id).value = value ?? '';
+  $('cpOrderFields').hidden = false;
+  $('cpOrderAdditions').hidden = !account.approved;
+  $('cpOrderApprove').hidden = account.approved;
+  $('cpOrderTotal').readOnly = account.approved;
+  $('cpOrderTax').readOnly = account.approved;
+  $('cpOrderStatus').textContent = account.approved
+    ? `Total payable ${money(account.total)} · Received ${money(account.paid)} · ${account.balance < 0 ? 'Credit' : 'Balance'} ${money(Math.abs(account.balance))}`
+    : 'Set the final total and payment schedule before approval.';
+  $('cpOrderRows').innerHTML = [
+    account.nextPayment && `<p><strong>Next payment:</strong> ${esc(account.nextPayment.title)} · ${esc(money(account.nextPayment.due))} · ${esc(account.nextPayment.status)}</p>`,
+    account.delivery.length && `<p>Expected delivery ${esc(account.delivery.join(' to '))} · Installation ${esc(account.installation.join(' to '))}</p>`,
+    ...account.additions.map(row => `<p>${esc(row.date)} · ${esc(row.productType)} · ${esc(row.size)} · ${row.qty} × ${esc(money(row.rate))} · ${esc(money(row.amount))}</p>`),
+  ].filter(Boolean).join('');
+}
+async function refreshOrderAccount() {
+  const round = ++orderAccountLoad;
+  $('cpOrderFields').hidden = true;
+  if (!$('cpOrderAccount').open) return;
+  if (!orderProject() || !$('cpAdvQuote').value) {
+    $('cpOrderStatus').textContent = 'Select a project and quote above.';
+    return;
+  }
+  try {
+    const account = await api(orderAccountPath());
+    if (round === orderAccountLoad) fillOrderAccount(account);
+  } catch (e) {
+    if (round === orderAccountLoad) $('cpOrderStatus').textContent = e.message;
+  }
+}
+function orderTermsFromForm() {
+  const n = id => {
+    if ($(id).value === '' || !$(id).validity.valid) throw new Error('Enter all order amounts, percentages and day ranges.');
+    return Number($(id).value);
+  };
+  return {
+    approvedAmount:n('cpOrderTotal'), includedGst:n('cpOrderTax'),
+    percentages:[n('cpOrderAdvance'), n('cpOrderDelivery'), n('cpOrderInstall')],
+    deliveryDays:[n('cpDeliveryMin'), n('cpDeliveryMax')],
+    installationDays:[n('cpInstallMin'), n('cpInstallMax')],
+    manufacturingAt:$('cpManufacturingAt').value, deliveredAt:$('cpDeliveredAt').value, installedAt:$('cpInstalledAt').value,
+  };
+}
+$('cpOrderAccount').addEventListener('toggle', refreshOrderAccount);
+$('cpOrderSave').onclick = async () => {
+  const pid = orderProject();
+  try {
+    const account = await api(orderAccountPath(), {method:'PUT', body:orderTermsFromForm()});
+    if (pid === orderProject()) fillOrderAccount(account);
+  } catch (e) { $('cpOrderStatus').textContent = e.message; }
+};
+$('cpOrderApprove').onclick = async () => {
+  try {
+    await api(orderAccountPath('approve'), {method:'POST', body:{orderTerms:orderTermsFromForm()}});
+    await openCustomer(state.selectedCustomer);
+    toast('Order approved with agreed terms');
+  } catch (e) { $('cpOrderStatus').textContent = e.message; }
+};
+$('cpOrderAddForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const pid = orderProject();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  const data = Object.fromEntries(new FormData(form));
+  data.qty = Number(data.qty);
+  data.rate = Number(data.rate);
+  const fingerprint = JSON.stringify([pid, data]);
+  if (form.orderRequest?.fingerprint !== fingerprint) form.orderRequest = {fingerprint, id:crypto.randomUUID()};
+  try {
+    const account = await api(orderAccountPath('order-additions'), {
+      method:'POST', body:{...data, requestId:form.orderRequest.id},
+    });
+    form.reset();
+    form.orderRequest = null;
+    if (pid === orderProject()) {
+      fillOrderAccount(account);
+      await openCustomer(state.selectedCustomer);
+    }
+  } catch (e) { $('cpOrderStatus').textContent = e.message; }
+  finally { button.disabled = false; }
+};
 if ($('cpAdvProject')) $('cpAdvProject').onchange = () => {
   fillCustomerQuoteSelector();
   paintCustomerLedgerScope();
