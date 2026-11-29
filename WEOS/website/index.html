@@ -1103,6 +1103,7 @@ textarea{max-width:100%}
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
                 <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">📊 Quote Excel</a>
                 <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">🏭 Factory Sheet (PDF)</a>
+                <button class="btn ghost sm" type="button" id="btnFabricationReport">Fabrication</button>
                 <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Materials + hardware list for products on this quote (catalogue names, customer, date, colour)">📋 Materials list</button>
                 <button class="btn ghost sm" type="button" id="btnStockViewer" title="Reusable aluminium remnants / stock (series · section · colour · lengths &gt; ~3 ft)">📦 Stock</button>
                 <button class="btn ghost sm" id="btnCalc" title="Recalculate and save quotation before export, if needed">Recalculate quote</button>
@@ -2176,7 +2177,9 @@ textarea{max-width:100%}
                   <select id="gtGapMode" style="width:110px">
                     <option value="fixed_gap" selected>Clear gap</option>
                     <option value="equal_spacing">Equal spacing</option>
+                    <option value="edge_spacing">Equal gaps · fixed edges</option>
                     <option value="pattern">Repeat profiles</option>
+                    <option value="pattern_proportional">Repeat · proportional gaps</option>
                   </select>
                 </div>
                 <div><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
@@ -2198,6 +2201,7 @@ textarea{max-width:100%}
               <label class="l" for="gtNotes">Design notes for quote PDF</label>
               <textarea id="gtNotes" rows="2" style="width:100%"></textarea>
               <div id="gateBom" class="rt-bom"></div>
+              <label class="l"><input id="gtFabricationView" type="checkbox"/> Show fabrication markings</label>
               <div class="err" id="gateErr" style="font-size:.75rem"></div>
             </div>
           </div>
@@ -11171,6 +11175,24 @@ async function saveQuoteManual() {
     state.manualQuoteSaving = false;
   }
 }
+if ($('btnFabricationReport')) $('btnFabricationReport').onclick = async () => {
+  const button = $('btnFabricationReport');
+  if (button.disabled) return;
+  const tab = window.open('', '_blank');
+  if (tab) tab.opener = null;
+  button.disabled = true;
+  try {
+    await ensureProject();
+    const url = API_BASE + '/static/fabrication-designer.html?project=' + encodeURIComponent(state.projectId);
+    if (tab) tab.location.href = url;
+    else window.location.assign(url);
+  } catch (err) {
+    if (tab) tab.close();
+    toast(err.message || String(err));
+  } finally {
+    button.disabled = false;
+  }
+};
 if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
 if ($('btnSaveQuote')) $('btnSaveQuote').onclick = () => saveQuoteManual();
 if ($('btnLoadQuote')) $('btnLoadQuote').onclick = () => applyCartProjectPick().catch(e => toast((e && e.message) || String(e)));
@@ -12988,7 +13010,7 @@ function populateGateTools(cfg) {
   $('gtRightGate').value = toDisp(cfg.rightGateWidthMm);
   set('gtGap', cfg.louverGapMm ?? cfg.grillSpacingMm ?? 25);
   const gapMode = (Array.isArray(cfg.louverPattern) && cfg.louverPattern.length)
-    ? 'pattern'
+    ? (cfg.louverSpacingMode === 'pattern_proportional' ? 'pattern_proportional' : 'pattern')
     : (cfg.louverSpacingMode || cfg.spacingMode || 'fixed_gap');
   set('gtGapMode', gapMode);
   if (cfg.bladeCount != null) set('gtBladeCount', cfg.bladeCount);
@@ -13190,7 +13212,7 @@ function syncGateUiRows() {
   const chokhat = !fixed && $('gtChokhat').value === '1';
   const gapMode = $('gtGapMode').value;
   const equal = gapMode === 'equal_spacing';
-  const pattern = gapMode === 'pattern' && !diagonal;
+  const pattern = ['pattern', 'pattern_proportional'].includes(gapMode) && !diagonal;
   const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
   show('gtGrillRow', grill);
   show('gtLouverRow', !grill);
@@ -13264,7 +13286,7 @@ function gateCfgFromUi() {
   const rightGateMm = (rightEl && rightEl.value !== '') ? gateToMm(rightEl.value, unit) : undefined;
   const fillType = bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
   const grillStyle = s('gtGrillStyle') || 'straight';
-  const pattern = gapModeRaw === 'pattern' && !(fillType === 'grill' && grillStyle !== 'straight') ? gatePatternRows() : [];
+  const pattern = ['pattern', 'pattern_proportional'].includes(gapModeRaw) && !(fillType === 'grill' && grillStyle !== 'straight') ? gatePatternRows() : [];
   const chokhat = !bay.startsWith('fixed_') && s('gtChokhat') === '1';
   const handleSide = s('gtHandleSide') || s('gtHandleSideAll') || 'R';
   if ($('gtHandleSide') && $('gtHandleSideAll') && document.activeElement === $('gtHandleSideAll')) {
@@ -13349,7 +13371,8 @@ async function gateCalc() {
     const cfg = gateCfgFromUi();
     state.gate = cfg;
     state.gateMode = true;
-    const res = await api('/api/gate/quote', { method: 'POST', body: cfg });
+    const fabricationPreview = !!$('gtFabricationView')?.checked;
+    const res = await api('/api/gate/quote', { method: 'POST', body: {...cfg, fabricationPreview} });
     if (gen !== _previewGen) return null;
     const q = (res && res.quote) || {};
     state._gateQuote = q;
@@ -13363,7 +13386,8 @@ async function gateCalc() {
       ? `With pillar: ${gateFromMm(q.visualWidthMm, gateSizeUnit())} ${gateSizeUnit()} · ${q.installedAreaSft} sq ft`
       : '';
     if (res && res.svg) {
-      setGatePreviewSvg(res.svg);
+      setGatePreviewSvg(res.fabricationSvg || res.svg);
+      state._gateLastSvg = res.svg;
       markSpecialPreview();
       const selLn = state.lines && state.lines[state.selectedLine];
       if (selLn && (selLn.productType === 'gate' || (selLn.options && selLn.options.productType === 'gate')
@@ -13449,7 +13473,7 @@ async function gateCalc() {
 async function gateAdd(opts) {
   opts = opts || {};
   if (!gateUiSizeValid()) return;
-  if ($('gtGapMode').value === 'pattern' && !$('gtGapMode').disabled) {
+  if (['pattern', 'pattern_proportional'].includes($('gtGapMode').value) && !$('gtGapMode').disabled) {
     const slots = $('gtPatternRows').querySelectorAll('[data-pat-sec]');
     if (!slots.length || Array.from(slots).some(slot => !slot.value)) {
       $('gateErr').textContent = 'Select a material, shape and section for each pattern row.';
@@ -14152,6 +14176,7 @@ $('gtBayType').addEventListener('change', () => {
   }
   syncGateUiRows();
 });
+if ($('gtFabricationView')) $('gtFabricationView').onchange = () => gateCalc();
 if ($('gtGapMode')) $('gtGapMode').addEventListener('change', () => { syncGateUiRows(); });
 if ($('gtPatternAdd')) $('gtPatternAdd').onclick = () => { addGatePatternRow(); if (state.gateMode) gateCalc(); };
 if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {

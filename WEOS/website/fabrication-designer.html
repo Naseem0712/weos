@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutList Fabrication Designer</title>
+<style>
+:root{font:15px system-ui;color:#182822;background:#f6f5f0;--accent:#075947;--line:#d8dfd9}
+*{box-sizing:border-box}body{margin:0}main{max-width:1400px;margin:auto;padding:clamp(14px,3vw,28px)}h1{font-size:1.55rem;margin:.1em 0}h2{font-size:1.1rem;margin:0}p{margin:.45em 0 1em}.muted,small{color:#52665e}.actions,.fields{display:flex;gap:9px;flex-wrap:wrap;align-items:end}.workspace{display:grid;grid-template-columns:minmax(330px,1fr) minmax(380px,1fr);gap:16px;margin-top:16px}.card{background:white;border:1px solid var(--line);padding:14px;border-radius:12px;margin-bottom:12px}.canvas{position:sticky;top:10px;align-self:start}.canvas svg{width:100%;height:auto;background:white;border:1px solid var(--line);border-radius:8px;margin:6px 0}label{display:grid;gap:3px;font-size:.83rem;min-width:80px}.wide{flex:1;min-width:130px}select,input,button,.action{font:inherit;border-radius:7px;padding:7px 9px;border:1px solid #afbeb7;background:white;color:inherit;min-height:36px}input,select{width:100%}button,.action{cursor:pointer;text-decoration:none;display:inline-block}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.55;cursor:default}legend{font-weight:650}.pane{border:1px solid var(--line);border-radius:8px;margin:9px 0;padding:9px}.slot{margin:5px 0}.top{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;align-items:start}.error{color:#98251c}#warnings{padding-left:20px}summary{cursor:pointer;margin-bottom:8px}[hidden]{display:none}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}.canvas{position:static}.top{flex-wrap:wrap}}
+</style>
+<script defer src="/static/fabrication-designer.js"></script>
+</head>
+<body><main>
+<header><h1>Fabrication designer</h1><p id="job" class="muted">Workshop measurements · separate from quotation</p></header>
+<div class="actions"><button id="addProduct" type="button">Add product</button><button id="preview" type="submit" form="designer">Preview</button><button id="save" class="primary" type="button">Save measured design</button><a class="action" id="report" hidden>Open workshop report</a></div>
+<details class="card" style="margin-top:12px">
+<summary>Record a warehouse offcut</summary>
+<p class="muted">Offcuts are proposed when you save a draft. They are reserved when you approve the production revision. Record any usable piece left after cutting with a new stock ID.</p>
+<form id="offcut" class="fields">
+<label>Stock ID<input name="stockId" required maxlength="80" pattern="[A-Za-z0-9._\-]+"></label>
+<label class="wide">Profile<input name="profile" list="profiles" required autocomplete="off"></label>
+<label>Length (mm)<input name="length" type="number" min="914.5" step="any" required></label>
+<label>Finish<input name="finish" maxlength="80"></label>
+<label>Colour<input name="colour" maxlength="80"></label>
+<button type="submit">Add to warehouse</button>
+</form>
+</details>
+<div class="workspace">
+<form id="designer">
+<details class="card"><summary>Supplier stock and saw allowances</summary>
+<div class="fields"><label>Kerf (mm)<input id="kerf" type="number" min="0" max="30" step="any" value="3"></label><label>Trim per cut (mm)<input id="trim" type="number" min="0" max="100" step="any" value="0"></label></div>
+<p class="muted">Enter measured supplier lengths per profile, separated by commas. Any other profile uses its saved catalogue lengths.</p>
+<div id="stock"></div><button id="addStock" type="button">Add stock lengths</button>
+</details>
+<div id="products"></div>
+</form>
+<section class="card canvas"><h2>Measured canvas</h2><p id="status" role="status" aria-live="polite">Enter the measured opening and choose a profile.</p><ul id="warnings"></ul><div id="drawings"></div></section>
+</div>
+<datalist id="profiles"></datalist>
+</main></body></html>

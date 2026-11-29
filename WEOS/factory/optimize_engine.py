@@ -35,13 +35,17 @@ class GlassPiece:
     thickness_mm: float = 5.0
 
 
-def load_stock(path: str | Path | None = None) -> dict[str, Any]:
+def load_stock(path: str | Path | None = None, *, include_reserved: bool = False) -> dict[str, Any]:
     from WEOS.factory.tenant_catalogue import http_request, read, vendor_gst
 
     if vendor_gst.get():
         private_stock = read("inventory", "stock")
         if private_stock is not None:
-            return private_stock
+            if include_reserved:
+                return private_stock
+            from WEOS.factory.fabrication_stock import without_reservations
+
+            return without_reservations(private_stock, vendor_gst.get())
     p = Path(path) if path else DEFAULT_STOCK_PATH
     if not p.is_file():
         return {

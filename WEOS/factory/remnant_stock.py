@@ -78,8 +78,6 @@ def list_remnants(stock: Mapping[str, Any] | None = None) -> list[dict[str, Any]
     for raw in doc.get("leftoverStock") or []:
         if not isinstance(raw, Mapping):
             continue
-        if _str(raw.get("material") or "aluminium").lower() not in ("aluminium", "aluminum", "al", ""):
-            continue
         length_mm = _f(raw.get("lengthMm") or raw.get("length_mm"))
         length_m = _f(raw.get("lengthM"))
         if length_mm <= 0 and length_m > 0:
@@ -106,7 +104,7 @@ def list_remnants(stock: Mapping[str, Any] | None = None) -> list[dict[str, Any]
             "lengthMm": round(length_mm, 1),
             "lengthM": round(length_m, 4),
             "lengthFt": round(length_m / 0.3048, 2),
-            "material": "aluminium",
+            "material": _str(raw.get("material")) or "aluminium",
             "profileFamily": _str(raw.get("profileFamily") or series_id),
             "key": remnant_key(
                 series_id=series_id,
@@ -144,7 +142,7 @@ def stock_viewer_payload() -> dict[str, Any]:
         "wastageThresholdFt": WASTAGE_THRESHOLD_FT,
         "wastageThresholdM": round(WASTAGE_THRESHOLD_M, 4),
         "notes": _str(doc.get("notes"))
-        or "Reusable aluminium remnants (leftover > ~3 ft). Short scrap is charged as wastage on the product.",
+        or "Reusable remnants (leftover > ~3 ft). Short scrap is charged as wastage on the product.",
         "aluminiumBars": bars,
         "remnants": remnants,
         "bySeries": by_series,
@@ -177,7 +175,7 @@ def merge_remnants_into_stock(
     the post is skipped.
     """
     p = Path(path) if path else stock_path()
-    doc = load_stock(p)
+    doc = load_stock(p, include_reserved=True)
     leftover = list(doc.get("leftoverStock") or [])
     sq = _str(source_quote)
     sv = None if source_version is None or _str(source_version) == "" else _str(source_version)
@@ -215,11 +213,13 @@ def merge_remnants_into_stock(
         rid = _str(raw.get("id"))
         if not rid:
             rid = f"LO-{sq or series_id[:8]}-{sv or 'x'}-{int(length_m * 1000)}-{len(leftover)+1}"
+        if any(str(existing.get("id")) == rid for existing in leftover if isinstance(existing, Mapping)):
+            continue
         piece = {
             "id": rid,
             "lengthMm": round(length_m * 1000.0, 1),
             "lengthM": round(length_m, 4),
-            "material": "aluminium",
+            "material": _str(raw.get("material")) or "aluminium",
             "series": series_id,
             "seriesId": series_id,
             "section": section,
@@ -237,6 +237,9 @@ def merge_remnants_into_stock(
             piece["sourceVersion"] = sv
         if raw.get("profileFamily"):
             piece["windowFamily"] = _str(raw.get("profileFamily"))
+        for key in ("grade", "shape", "widthMm", "heightMm", "depthMm", "thicknessMm", "finish"):
+            if raw.get(key) is not None:
+                piece[key] = raw[key]
         leftover.append(piece)
         added += 1
     doc = deepcopy(doc) if isinstance(doc, dict) else {}
@@ -274,6 +277,8 @@ def leftovers_for_nesting(
     colour_s = _str(colour).lower().replace(" ", "_") or "any"
     out: list[dict[str, Any]] = []
     for r in list_remnants():
+        if _str(r.get("material")).lower() not in {"aluminium", "aluminum", "al"}:
+            continue
         r_sid = _str(r.get("seriesId") or r.get("series")).lower()
         # Strict series match — no cross-series tukde reuse
         if sid and r_sid != sid:

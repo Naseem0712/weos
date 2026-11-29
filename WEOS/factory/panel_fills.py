@@ -231,6 +231,7 @@ def compute_louver_layout(
     x1: float,
     y1: float,
     fill: Mapping[str, Any],
+    placements: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Place louver blades inside a leaf glass rect; return drawable geometry + dims.
 
@@ -250,7 +251,10 @@ def compute_louver_layout(
 
     # Build concrete blade list that fits the span
     planned: list[dict[str, Any]] = []
-    if mode == "explicit":
+    if placements is not None:
+        planned = [dict(unit[i % len(unit)], sizeMm=p["width"], gapAfterMm=p["gap"] or 0)
+                   for i, p in enumerate(placements)]
+    elif mode == "explicit":
         planned = [dict(s) for s in unit]
     else:
         # Tile the repeating unit until the next blade would not fit
@@ -274,7 +278,7 @@ def compute_louver_layout(
             i += 1
 
     n = len(planned)
-    if n == 0 and span >= 1:
+    if placements is None and n == 0 and span >= 1:
         # At least one blade if opening is non-trivial
         planned = [dict(unit[0])]
         n = 1
@@ -284,13 +288,15 @@ def compute_louver_layout(
         used_span += max(float(slot.get("sizeMm") or 1.0), 1.0)
         if i < n - 1:
             used_span += max(float(slot.get("gapAfterMm") or 0.0), 0.0)
-    margin = max((span - used_span) / 2.0, 0.0)
+    margin = placements[0]["start"] if placements else max((span - used_span) / 2.0, 0.0)
 
     blades: list[dict[str, Any]] = []
     gaps: list[dict[str, Any]] = []
     cursor = (y0 + margin) if orient == "horizontal" else (x0 + margin)
 
     for i, slot in enumerate(planned):
+        if placements is not None:
+            cursor = (y0 if orient == "horizontal" else x0) + placements[i]["start"]
         size = max(float(slot.get("sizeMm") or 1.0), 1.0)
         gap = max(float(slot.get("gapAfterMm") or 0.0), 0.0)
         offset = float(slot.get("depthOffsetMm") or 0.0)

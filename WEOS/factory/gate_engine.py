@@ -739,6 +739,24 @@ def _grill_cuts(
     return cuts
 
 
+def _straight_grill_layout(meta, section):
+    """Resolve the evenly distributed straight-grill geometry used by the renderer."""
+    if meta["grillStyle"] not in {"straight", ""} or not meta["bladeCount"]:
+        return
+    width, height = meta["clearWidthMm"], meta["clearHeightMm"]
+    horizontal = meta["grillOrientation"] == "horizontal"
+    face = _section_face(section, 12)
+    count = meta["bladeCount"]
+    pitch = (height if horizontal else width) / count
+    blades = []
+    for i in range(count):
+        start = pitch * (i + 0.5) - face / 2
+        bounds = (0, start, width, start + face) if horizontal else (start, 0, start + face, height)
+        blades.append(dict(zip(("x0", "y0", "x1", "y1"), bounds), index=i + 1,
+                           orientation=meta["grillOrientation"], sectionId=section.get("sectionId")))
+    meta["layout"] = {"orientation": meta["grillOrientation"], "blades": blades}
+
+
 def _cut_row(
     *,
     design_id: str,
@@ -863,7 +881,7 @@ def _louver_fill_cuts(
     patterned_grill: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     face = _section_face(louver_sec, 25.0)
-    gap = _f(cfg.get("louverGapMm") or cfg.get("gapMm"), 25.0)
+    gap = _f(cfg.get("louverGapMm"), _f(cfg.get("gapMm"), 25.0))
     orientation_key = "grillOrientation" if patterned_grill else "louverOrientation"
     orient = _s(cfg.get(orientation_key) or cfg.get("orientation"), "vertical").lower()
     if orient not in ("vertical", "horizontal"):
@@ -902,7 +920,13 @@ def _louver_fill_cuts(
         })
         for s in pattern_slots:
             section_by_id[_s(s["sectionId"])] = s["section"]
-        layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill)
+        placements = None
+        if spacing_mode == "pattern_proportional":
+            from WEOS.factory.fabrication import pattern_positions
+
+            placements = pattern_positions(usable, [slot["sizeMm"] for slot in pattern_slots],
+                                           [slot["gapAfterMm"] for slot in pattern_slots], mode="proportional")
+        layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill, placements=placements)
         n = int(layout.get("bladeCount") or 0)
         counts: dict[str, int] = {}
         for i, blade in enumerate(layout.get("blades") or []):
@@ -931,10 +955,25 @@ def _louver_fill_cuts(
         }
         face = _f((layout.get("blades") or [{}])[0].get("sizeMm"), face) if n else face
     else:
-        if spacing_mode == "equal_spacing" and cfg.get("bladeCount"):
-            pack = equal_spacing_layout(usable_mm=usable, face_mm=face, blade_count=_i(cfg.get("bladeCount")))
+        from WEOS.factory.fabrication import pattern_positions
+
+        if spacing_mode == "edge_spacing":
+            placements = pattern_positions(usable, [face], [gap])
+            mode = "edge_spacing"
+        elif spacing_mode == "equal_spacing" and cfg.get("bladeCount"):
+            count = _i(cfg.get("bladeCount"))
+            margin = max((usable - face) / 2, 0) if count == 1 else 0
+            placements = pattern_positions(usable, [face], [gap], count=count, margins=(margin, margin))
+            mode = "equal_spacing"
         else:
-            pack = fixed_gap_blade_count(usable_mm=usable, face_mm=face, gap_mm=gap)
+            legacy = fixed_gap_blade_count(usable_mm=usable, face_mm=face, gap_mm=gap)
+            count = legacy["bladeCount"]
+            margin = (usable - count * face - max(count - 1, 0) * gap) / 2 if count else 0
+            placements = [dict(start=margin + i * (face + gap), width=face,
+                               gap=gap if i < count - 1 else None) for i in range(count)]
+            mode = "fixed_gap"
+        pack = {"bladeCount": len(placements), "marginMm": placements[0]["start"] if placements else 0,
+                "actualGapMm": placements[0]["gap"] if len(placements) > 1 else gap, "mode": mode}
 
         fill = normalize_panel_fill({
             "fillType": "louvers",
@@ -946,8 +985,8 @@ def _louver_fill_cuts(
             "patternMode": "uniform",
             "sectionId": louver_sec.get("sectionId"),
         })
-        layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill)
-        n = int(pack.get("bladeCount") or layout.get("bladeCount") or 0)
+        layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill, placements=placements)
+        n = len(layout["blades"])
         for i in range(n):
             cuts.append(_cut_row(
                 design_id=f"{leaf_id}-louver-{i+1}",
@@ -1552,6 +1591,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                     "clearHeightMm": clear_h,
                     "spacingMode": _s(c.get("louverSpacingMode") or c.get("spacingMode"), "fixed_gap"),
                 }
+                _straight_grill_layout(leaf_rec["fill"], grill_sec)
                 fill_metas.append(leaf_rec["fill"])
             else:
                 fill_cuts, meta = _louver_fill_cuts(
@@ -1666,6 +1706,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                     pitch = span / max(n, 1)
                     grill_meta["pitchMm"] = round(pitch, 2)
                     grill_meta["bladeFaceMm"] = min(_section_face(grill_sec, 12), pitch * 0.35)
+                _straight_grill_layout(grill_meta, grill_sec)
                 fill_metas.append(grill_meta)
             else:
                 fill_cuts, meta = _louver_fill_cuts(
@@ -1882,6 +1923,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 sections_map[sid] = hit
     kerf = _f(c.get("kerfMm"), DEFAULT_KERF_MM)
     trim = _f(c.get("trimMm"), DEFAULT_TRIM_MM)
+    from WEOS.factory.fabrication import gate_profiles
+
     nests = _nest_by_section(cuts, sections=sections_map, kerf_mm=kerf, trim_mm=trim, qty=qty)
 
     # Weight subtotals
@@ -2034,6 +2077,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "hinges": hinge_meta,
         "cuts": [c for c in cuts if _i(c.get("pieces")) > 0 or c.get("memberRole") == "wall_post"],
         "cutList": cuts,
+        "fabricationProfiles": gate_profiles(sections_map),
         "nests": nests,
         "bladeCountTotal": blade_count_total,
         "bladeCountPerLeaf": (fill_metas[0].get("bladeCount") if fill_metas else 0),
@@ -2339,7 +2383,7 @@ def _svg_grill_fill(
     meta: Mapping[str, Any] | None,
 ) -> None:
     m = meta if isinstance(meta, Mapping) else {}
-    if m.get("patternMode") == "repeat" and isinstance(m.get("layout"), Mapping):
+    if isinstance(m.get("layout"), Mapping):
         _svg_louver_from_layout(parts, sx=sx, sy=sy, x0=x0, y0=y0, layout=m["layout"],
                                 fallback_face=0, fallback_gap=0, fallback_count=0,
                                 clear_w=clear_w, clear_h=clear_h, blade_role="grill_bar")

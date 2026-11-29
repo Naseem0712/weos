@@ -1502,6 +1502,13 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
         )
         quote = compute_gate(cfg)
         svg = gate_svg(cfg, quote=quote)
+        if raw.get("fabricationPreview"):
+            from WEOS.factory.fabrication import gate_geometry, marking_svg
+
+            drawing = marking_svg({"id": "Gate", "qty": quote["qty"], "widthMm": quote["widthMm"],
+                                   "heightMm": quote["heightMm"], "visualWidthMm": quote.get("visualWidthMm"),
+                                   "compartments": gate_geometry(quote)}, "inner")
+            return {"quote": quote, "svg": svg, "fabricationSvg": drawing}
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=400, detail=f"gate quote failed: {exc}") from exc
@@ -2327,6 +2334,187 @@ def api_master_ledger_search(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+from WEOS.factory.fabrication_design import MeasuredDesign, WorkshopOffcut
+
+
+@app.get("/api/projects/{project_id}/fabrication/design")
+def api_get_measured_design(project_id: str, request: Request) -> dict[str, Any]:
+    from WEOS.db.durable_store import get_json
+
+    _, doc = _require_owned_project(project_id, request)
+    saved = get_json(f"measured-fabrication:{project_id}")
+    return {"project": doc.get("name"), "design": saved.get("input") if isinstance(saved, dict) else None}
+
+
+def _calculate_measured_design(project_id: str, body: MeasuredDesign, request: Request, *, save: bool) -> dict[str, Any]:
+    from WEOS.db.durable_store import get_json, put_json
+    from WEOS.factory.fabrication import marking_svg
+    from WEOS.factory.fabrication_design import measured_report
+
+    from WEOS.factory.optimize_engine import load_stock
+
+    _, doc = _require_owned_project(project_id, request)
+    fields = body.model_dump(mode="json")
+    current = get_json(f"measured-fabrication:{project_id}") if save else None
+    try:
+        if current and current.get("input") == fields and get_json(
+            f"fabrication:{project_id}:{current['report']['revision']}",
+        ):
+            report = current["report"]
+        else:
+            report = measured_report(doc, body, warehouse=load_stock().get("leftoverStock") or [])
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    if save and not put_json(f"measured-fabrication:{project_id}", "measured_fabrication", {
+        "input": fields, "report": report,
+    }):
+        raise HTTPException(503, detail="Could not save the measured design.")
+    return {
+        "revision": report["revision"], "warnings": report["warnings"],
+        "drawings": [marking_svg(product, "inner") for product in report["designs"]],
+        "cutCount": sum(row["qty"] for product in report["designs"] for row in product["cuts"]),
+        "barCount": sum(len(group["bars"]) for group in report["stock"]),
+        "offcutCount": sum(bar["source"] == "offcut" for group in report["stock"] for bar in group["bars"]),
+    }
+
+
+@app.post("/api/projects/{project_id}/fabrication/design/preview")
+def api_preview_measured_design(project_id: str, body: MeasuredDesign, request: Request) -> dict[str, Any]:
+    return _calculate_measured_design(project_id, body, request, save=False)
+
+
+@app.put("/api/projects/{project_id}/fabrication/design")
+def api_save_measured_design(project_id: str, body: MeasuredDesign, request: Request) -> dict[str, Any]:
+    return _calculate_measured_design(project_id, body, request, save=True)
+
+
+@app.post("/api/projects/{project_id}/fabrication/offcuts")
+def api_register_workshop_offcut(project_id: str, body: WorkshopOffcut, request: Request) -> dict[str, Any]:
+    from WEOS.factory.fabrication_stock import register_offcut
+
+    gst, _ = _require_owned_project(project_id, request)
+    try:
+        register_offcut(gst, body)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return {"stockId": body.stockId}
+
+
+def _current_fabrication_report(project_id: str, doc: dict[str, Any]) -> dict[str, Any]:
+    from WEOS.db.durable_store import get_json
+    from WEOS.factory.fabrication import build_report
+
+    saved = get_json(f"measured-fabrication:{project_id}")
+    if isinstance(saved, dict) and isinstance(saved.get("report"), dict):
+        return saved["report"]
+    return build_report(doc)
+
+
+@app.get("/api/projects/{project_id}/fabrication")
+def api_fabrication_report(project_id: str, request: Request, format: str = "html",
+                           reference: str = "inner", precision: str = "1", revision: str | None = None) -> Response:
+    from html import escape
+    from urllib.parse import urlencode
+
+    from WEOS.db.durable_store import get_json, list_keys
+    from WEOS.factory.fabrication import marking, marking_svg, report_csv, report_pdf, tables, _fmt
+
+    _, doc = _require_owned_project(project_id, request)
+    try:
+        marking(0, precision)
+        if reference not in {"inner", "outer"}:
+            raise ValueError("Select an inner or outer reference.")
+        current = _current_fabrication_report(project_id, doc)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(422, detail="The saved design or marking settings are invalid.") from exc
+    selected = revision or current["revision"]
+    if not re.fullmatch(r"[0-9a-f]{24}", selected):
+        raise HTTPException(404, detail="Fabrication revision not found.")
+    stored = get_json(f"fabrication:{project_id}:{selected}")
+    if isinstance(stored, dict):
+        report = stored
+        report["state"] = "Approved production revision" if selected == current["revision"] else "Superseded production revision"
+    elif selected == current["revision"]:
+        report = current
+        report["state"] = "Draft · review before fabrication"
+    else:
+        raise HTTPException(404, detail="Fabrication revision not found.")
+    filename = f"Fabrication-{project_id}-{selected}"
+    headers = {"Cache-Control": "no-store"}
+    if format in {"csv", "pdf"}:
+        raw = report_csv(report, reference, precision) if format == "csv" else report_pdf(report, reference, precision)
+        headers["Content-Disposition"] = f'inline; filename="{filename}.{format}"'
+        return Response(raw, media_type="text/csv" if format == "csv" else "application/pdf", headers=headers)
+    if format != "html":
+        raise HTTPException(400, detail="Choose html, pdf or csv.")
+    path = f"/api/projects/{project_id}/fabrication"
+    def link(**changes):
+        query = {"revision": selected, "reference": reference, "precision": precision, **changes}
+        return escape(path + "?" + urlencode(query))
+    visuals = "".join(marking_svg(d, reference) for d in report["designs"])
+    table_html = []
+    for title, columns, rows in tables(report, reference, precision):
+        head = "".join(f"<th>{escape(cell)}</th>" for cell in columns)
+        values = "".join("<tr>" + "".join(f"<td>{escape(_fmt(c))}</td>" for c in row) + "</tr>" for row in rows)
+        if values:
+            table_html.append(f"<h2>{escape(title)}</h2><div class=scroll><table><thead><tr>{head}</tr></thead><tbody>{values}</tbody></table></div>")
+    warnings = "".join(f"<li>{escape(w)}</li>" for w in report["warnings"])
+    references = " · ".join(f'<a href="{link(reference=r)}">{r.title()} edge</a>' for r in ("inner", "outer"))
+    precisions = " · ".join(f'<a href="{link(precision=p)}">{p}</a>' for p in ("1", "0.5", "0.1", "exact"))
+    past_revisions = [key.rsplit(":", 1)[-1] for key in list_keys("fabrication_revision", prefix=f"fabrication:{project_id}:")]
+    history = " · ".join(f'<a href="{link(revision=r)}">{r}</a>' for r in past_revisions if re.fullmatch(r"[0-9a-f]{24}", r))
+    approve = ""
+    if not stored and report.get("measured") and not report["warnings"] and report["designs"]:
+        approval_url = json.dumps(f"{path}/{selected}/approve")
+        approve = f"""<button id="approve">Approve production revision</button><span id="approvalStatus" role="status"></span>
+<script>
+document.getElementById('approve').onclick = async function() {{
+  this.disabled = true;
+  try {{
+    const token = sessionStorage.getItem('weos.workspaceSession') || localStorage.getItem('weos.workspaceSession') || '';
+    const result = await fetch({approval_url}, {{method:'POST', headers:{{'X-WEOS-Session':token}}}});
+    if (!result.ok) throw new Error((await result.json()).detail || 'Could not approve the revision.');
+    location.reload();
+  }} catch (error) {{
+    document.getElementById('approvalStatus').textContent = error.message;
+    this.disabled = false;
+  }}
+}};
+</script>"""
+    return HTMLResponse(
+        f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Fabrication markings</title><style>
+body{{max-width:1080px;margin:auto;padding:24px;color:#172622;background:#faf9f5;font:15px system-ui}}
+nav{{display:flex;flex-wrap:wrap;gap:16px;margin:16px 0}}a{{color:#076352}}svg{{width:100%;height:auto;background:white;margin:12px 0}}
+.scroll{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:white}}td,th{{padding:7px;text-align:left;border-bottom:1px solid #ddd}}th{{background:#e2ece8}}
+</style><h1>Fabrication markings</h1><p>{escape(str(report["quotation"] or ""))} · {escape(str(report["project"] or ""))} · {selected}</p>
+<p><strong>{escape(report["state"])}</strong></p>
+<p>{'' if report.get("measured") else 'Quotation dimensions for reference. Enter measured workshop dimensions to approve production.'}</p>
+<nav><a href="/static/fabrication-designer.html?project={escape(project_id)}">Measured design editor</a><a href="{link(format="pdf")}">Print PDF</a><a href="{link(format="csv")}">Export CSV</a></nav>
+<p>Zero reference: {reference} edge · {references}. Vertical left to right. Horizontal top to bottom.</p><p>Marking precision: {precision} · {precisions}</p>
+<p><a href="{escape(path)}">Current design</a> {history}</p>{approve}<ul>{warnings}</ul>{visuals}{"".join(table_html)}</html>""", headers=headers,
+    )
+
+
+@app.post("/api/projects/{project_id}/fabrication/{revision}/approve")
+def api_approve_fabrication(project_id: str, revision: str, request: Request) -> dict[str, Any]:
+    from WEOS.factory.fabrication_stock import approve_revision
+
+    gst, doc = _require_owned_project(project_id, request)
+    report = _current_fabrication_report(project_id, doc)
+    if not report.get("measured"):
+        raise HTTPException(422, detail="Save a measured workshop design before approving production.")
+    if revision != report["revision"]:
+        raise HTTPException(409, detail="The design has changed. Open the current fabrication report.")
+    if report["warnings"] or not report["designs"]:
+        raise HTTPException(422, detail="Resolve fabrication warnings before approving this revision.")
+    try:
+        approve_revision(gst, project_id, revision)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return {"revision": revision, "approved": True}
 
 
 @app.get("/api/projects/{project_id}/master-ledger")
