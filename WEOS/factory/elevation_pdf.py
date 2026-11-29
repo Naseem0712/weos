@@ -279,9 +279,9 @@ def draw_model_elevation(
     grid_div = _parse_grid(grid)
 
     plan_h = 20.0 if include_plan else 0.0
-    plan_gap = 7.0 if include_plan else 0.0
+    plan_gap = 18.0 if include_plan else 5.0
     # Margins reserved for dimension text (PDF points)
-    m_left, m_right, m_bottom, m_top = 28.0, 26.0, 34.0 + plan_h + plan_gap, 8.0
+    m_left, m_right, m_bottom, m_top = 28.0, 43.0, 34.0 + plan_h + plan_gap, 29.0
     draw_w = max(box_w - m_left - m_right, 20.0)
     draw_h = max(box_h - m_bottom - m_top, 20.0)
     scale = min(draw_w / max(W, 1.0), draw_h / max(H, 1.0))
@@ -715,9 +715,11 @@ def draw_model_elevation(
             f"Top {sec.get('topRail','?')}", f"Bot {sec.get('bottomRail','?')}",
             f"Jamb {sec.get('leftJamb','?')}/{sec.get('rightJamb','?')}", f"Leaf {sec.get('leafStile','?')}",
         ]
-        c.drawString(px(0), py(H) + 3, "Sections(mm): " + "  ".join(bits))
+        section_lines = ["Sections (mm): " + "  ".join(bits[:2]), "  ".join(bits[2:])]
+        for i, text in enumerate(section_lines):
+            c.drawString(x + 2, y + box_h - 6 - i * 7, text)
     notes = meta.get("notes") or []
-    if notes:
+    if notes and not include_plan:
         c.setFont("Helvetica-Oblique", 5)
         c.setFillColorRGB(0.55, 0.12, 0.10)
         c.drawString(px(0), y + 0.5, "; ".join(str(n) for n in notes)[:120])

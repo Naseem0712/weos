@@ -94,13 +94,14 @@ def _wrap_text(c, text: str, max_width: float, font_size: float = 7.0, *, bold: 
         words = para.split()
         if not words:
             continue
-        line = words[0]
-        for word in words[1:]:
-            trial = f"{line} {word}"
+        line = ""
+        for word in words:
+            trial = f"{line} {word}".lstrip()
             if c.stringWidth(trial, face, font_size) <= max_width:
                 line = trial
             else:
-                out.append(line)
+                if line:
+                    out.append(line)
                 if c.stringWidth(word, face, font_size) > max_width:
                     chunk = ""
                     for ch in word:
@@ -990,190 +991,6 @@ def _spec_lines(line: Mapping[str, Any], *, audience: str = "customer") -> list[
     return out
 
 
-def _spec_table_layout(
-    c,
-    rows: list[tuple[str, str]],
-    *,
-    max_width: float,
-    font_size: float,
-    label_col: float,
-    line_h: float,
-) -> tuple[float, list[tuple[str, list[str], float]]]:
-    """Label | value rows. Returns (label column width, [(label, wrapped value, row height)])."""
-    pad_x = 3.0
-    pad_y = 2.0
-    bold_face = "Helvetica-Bold"
-    try:
-        bold_face = _set_font(c, font_size, bold=True) or bold_face
-    except Exception:
-        pass
-    widest = 0.0
-    for label, _value in rows:
-        if not label:
-            continue
-        try:
-            widest = max(widest, c.stringWidth(str(label), bold_face, font_size))
-        except Exception:
-            widest = max(widest, len(str(label)) * font_size * 0.55)
-    label_w = min(max(widest + pad_x * 2.0, min(label_col, max_width * 0.42), 36.0), max_width * 0.46)
-    value_w = max(24.0, max_width - label_w - pad_x * 2.0)
-    title_w = max(24.0, max_width - pad_x * 2.0)
-    laid: list[tuple[str, list[str], float]] = []
-    for label, value in rows:
-        if label:
-            wrapped = _wrap_text(c, value, value_w, font_size) or [""]
-        else:
-            wrapped = _wrap_text(c, value, title_w, font_size, bold=True) or [""]
-        rh = max(line_h, len(wrapped) * line_h) + pad_y * 2.0
-        laid.append((label, wrapped, rh))
-    return label_w, laid
-
-
-def _draw_flow_specs(
-    c,
-    rows: list[tuple[str, str]],
-    *,
-    x: float,
-    y: float,
-    max_width: float,
-    set_font,
-    font_size: float = 7.0,
-    line_h: float = 9.5,
-    bottom_limit: float | None = None,
-    new_page=None,
-) -> float:
-    """Flowing labeled paragraphs spanning description+rate width (no skinny bordered table)."""
-    top = y + font_size * 0.85
-    pad = 2.0
-    for label, value in rows:
-        if str(label or "") == "__FLOW__":
-            continue
-        text = f"{label}: {value}" if label else str(value or "")
-        wrapped = _wrap_text(c, text, max(24.0, max_width - pad * 2), font_size, bold=not bool(label)) or [""]
-        rh = max(line_h, len(wrapped) * line_h) + pad
-        if bottom_limit is not None and new_page is not None and top - rh < bottom_limit:
-            top = new_page() + font_size * 0.85
-        set_font(c, font_size, bold=not bool(label))
-        c.setFillColorRGB(0.05, 0.08, 0.14)
-        ty = top - pad - font_size * 0.75
-        for i, line in enumerate(wrapped):
-            if label and i == 0:
-                # Bold label prefix on first wrap line only
-                set_font(c, font_size, bold=True)
-                prefix = f"{label}: "
-                c.drawString(x + pad, ty, prefix)
-                try:
-                    pw = c.stringWidth(prefix, c._fontname, font_size)
-                except Exception:
-                    pw = len(prefix) * font_size * 0.5
-                rest = line[len(prefix):] if line.startswith(prefix) else (
-                    line.split(": ", 1)[1] if ": " in line else line
-                )
-                set_font(c, font_size, bold=False)
-                c.drawString(x + pad + pw, ty, rest)
-            else:
-                set_font(c, font_size, bold=False)
-                c.drawString(x + pad, ty, line)
-            ty -= line_h
-        top = top - rh
-    c.setFillColorRGB(0, 0, 0)
-    return top - 2.0
-
-
-def _draw_spec_rows(
-    c,
-    rows: list[tuple[str, str]],
-    *,
-    x: float,
-    y: float,
-    max_width: float,
-    set_font,
-    font_size: float = 7.0,
-    label_col: float = 72.0,
-    line_h: float = 10.0,
-    bottom_limit: float | None = None,
-    new_page=None,
-) -> float:
-    """Draw specifications as a real label | value table. Returns y under the table."""
-    # Gate / privacy flow layout — spans under Rate & Amount (caller passes wider max_width).
-    if any(str(a or "") == "__FLOW__" for a, _b in rows):
-        return _draw_flow_specs(
-            c, rows, x=x, y=y, max_width=max_width, set_font=set_font,
-            font_size=font_size, line_h=max(line_h - 0.5, 8.5),
-            bottom_limit=bottom_limit, new_page=new_page,
-        )
-    pad_x = 3.0
-    pad_y = 2.0
-    label_w, laid = _spec_table_layout(
-        c, rows, max_width=max_width, font_size=font_size, label_col=label_col, line_h=line_h,
-    )
-    # y is the first-line anchor used by QTY; keep the table top just above it.
-    top = y + font_size * 0.85
-    for label, wrapped, rh in laid:
-        if bottom_limit is not None and new_page is not None and top - rh < bottom_limit:
-            top = new_page() + font_size * 0.85
-        bot = top - rh
-        c.setStrokeColorRGB(0.45, 0.48, 0.52)
-        c.setLineWidth(0.45)
-        if label:
-            c.setFillColorRGB(0.94, 0.95, 0.96)
-            c.rect(x, bot, label_w, rh, stroke=0, fill=1)
-            c.setFillColorRGB(1, 1, 1)
-            c.rect(x + label_w, bot, max_width - label_w, rh, stroke=0, fill=1)
-            c.setStrokeColorRGB(0.45, 0.48, 0.52)
-            c.rect(x, bot, max_width, rh, stroke=1, fill=0)
-            c.line(x + label_w, bot, x + label_w, top)
-            set_font(c, font_size, bold=True)
-            c.setFillColorRGB(0.1, 0.12, 0.16)
-            c.drawString(x + pad_x, top - pad_y - font_size * 0.8, str(label))
-            set_font(c, font_size)
-            c.setFillColorRGB(0, 0, 0)
-            ty = top - pad_y - font_size * 0.8
-            for line in wrapped:
-                c.drawString(x + label_w + pad_x, ty, line)
-                ty -= line_h
-        else:
-            c.setFillColorRGB(0.90, 0.93, 0.96)
-            c.rect(x, bot, max_width, rh, stroke=0, fill=1)
-            c.setStrokeColorRGB(0.45, 0.48, 0.52)
-            c.rect(x, bot, max_width, rh, stroke=1, fill=0)
-            set_font(c, font_size, bold=True)
-            c.setFillColorRGB(0.05, 0.1, 0.2)
-            ty = top - pad_y - font_size * 0.8
-            for line in wrapped:
-                c.drawString(x + pad_x, ty, line)
-                ty -= line_h
-        top = bot
-    c.setFillColorRGB(0, 0, 0)
-    return top - 2.0
-
-
-def _measure_spec_rows(
-    c,
-    rows: list[tuple[str, str]],
-    *,
-    max_width: float,
-    font_size: float = 7.0,
-    label_col: float = 72.0,
-    line_h: float = 10.0,
-) -> float:
-    """Estimate vertical space for the specifications table."""
-    if any(str(a or "") == "__FLOW__" for a, _b in rows):
-        pad = 2.0
-        total = font_size
-        for label, value in rows:
-            if str(label or "") == "__FLOW__":
-                continue
-            text = f"{label}: {value}" if label else str(value or "")
-            wrapped = _wrap_text(c, text, max(24.0, max_width - pad * 2), font_size) or [""]
-            total += max(line_h - 0.5, 8.5) * max(len(wrapped), 1) + pad
-        return max(total, 24.0)
-    _label_w, laid = _spec_table_layout(
-        c, rows, max_width=max_width, font_size=font_size, label_col=label_col, line_h=line_h,
-    )
-    return max(sum(rh for _l, _w, rh in laid) + font_size, 24.0)
-
-
 def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
@@ -1183,15 +1000,14 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     from WEOS.factory.pdf_fonts import ensure_rupee_font, money_text, rupee_prefix, set_active_currency, set_font
 
     ensure_rupee_font()  # register before any drawString with currency glyphs
-    set_active_currency(
-        resolve_currency(
-            payload,
-            payload.get("company"),
-            payload.get("branding") or template.get("branding"),
-            (payload.get("price") or {}),
-            default="INR",
-        )
+    currency = resolve_currency(
+        payload,
+        payload.get("company"),
+        payload.get("branding") or template.get("branding"),
+        (payload.get("price") or {}),
+        default="INR",
     )
+    set_active_currency(currency)
 
     buf = io.BytesIO()
     page = A4
@@ -1318,13 +1134,15 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     set_font(c, 10, bold=True)
     c.drawString(M, y, "To:")
     set_font(c, 10)
-    c.drawString(M + 22, y, str(customer).upper() if customer and customer != "—" else "—")
-    y -= 14
+    for customer_line in _wrap_text(c, str(customer or "—").upper(), name_avail - 22, 10):
+        c.drawString(M + 22, y, customer_line)
+        y -= 14
     set_font(c, 8)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     if cust_profile.get("address"):
-        c.drawString(M + 22, y, str(cust_profile["address"])[:110])
-        y -= 11
+        for address_line in _wrap_text(c, str(cust_profile["address"]), W - 2 * M - 22, 8):
+            c.drawString(M + 22, y, address_line)
+            y -= 11
     cust_phone = _mask_phone_for_print(cust_profile.get("phone"))
     cust_contact = " · ".join(str(x) for x in (cust_profile.get("contactPerson"), cust_phone, cust_profile.get("email")) if x)
     if cust_contact:
@@ -1421,107 +1239,60 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     _cover_footer()
     c.showPage()
 
-    # —— Line items pages ——
-    # Uniform margins on every side; SPEC/QTY/RATE/AMOUNT columns anchored to them.
-    col_spec = M + 218
-    col_qty = W - 165
-    col_rate = W - 105
-    col_amt = W - M
-    # Keep descriptions clear of the QTY column (right-edge of wrapped text).
-    spec_max_w = max(80.0, col_qty - col_spec - 14)
+    # Window blocks share a full-width heading and two content regions.
+    from WEOS.factory.line_kind import design_serial_label
+    from WEOS.factory.customer_pdf_specs import indian_number_groups, is_window, pdf_spec_rows, summary_rows
 
-    def header(page_no: int):
+    def format_amount(text):
+        return indian_number_groups(text) if currency == "INR" else text
+
+    draw_w, draw_h = 207, 210
+    col_spec = M + draw_w + 12
+    spec_width = W - M - col_spec
+    bottom_limit = M + 30
+    page_top = H - M - 44
+    page_no = cover_page + 1
+
+    def header():
         c.setFillColorRGB(*primary)
-        _draw_fit(c, company, M, H - M, (col_qty - 40) - M, 12, bold=True, minimum=8)
+        _draw_fit(c, company, M, H - M, col_spec - M, 12, bold=True, minimum=8)
         set_font(c, 8)
         c.setFillColorRGB(0.25, 0.25, 0.25)
-        c.drawRightString(W - M, H - (M - 4), f"Quote No. {qid}")
-        c.drawRightString(W - M, H - (M + 8), f"Quote Date {qdate}")
-        # Cover page already has a single "Updated on" date — do not reprint it
-        # here (the header rule sat on the divider and looked like a strike-through).
+        c.drawRightString(W - M, H - M + 4, f"Quote No. {qid}")
+        c.drawRightString(W - M, H - M - 8, f"Quote Date {qdate}")
         c.setStrokeColorRGB(*primary)
         c.setLineWidth(1)
-        c.line(M, H - (M + 16), W - M, H - (M + 16))
-        # column headers
-        yy = H - (M + 32)
-        c.setFillColorRGB(*primary)
+        c.line(M, H - M - 16, W - M, H - M - 16)
         set_font(c, 8, bold=True)
-        c.drawString(M, yy, "DESIGN")
-        c.drawString(col_spec, yy, "SPECIFICATIONS")
-        c.drawRightString(col_qty, yy, "QTY")
-        c.drawRightString(col_rate, yy, f"RATE ({_rs})")
-        c.drawRightString(col_amt, yy, f"AMOUNT ({_rs})")
-        c.setStrokeColorRGB(0.75, 0.75, 0.75)
-        c.line(M, yy - 6, W - M, yy - 6)
-        return yy - 18
+        c.setFillColorRGB(*primary)
+        c.drawString(M, page_top + 12, "DESIGN")
+        return page_top
 
-    y = header(cover_page + 1)
-    page_no = cover_page + 1
+    def next_items_page():
+        nonlocal page_no
+        set_font(c, 7)
+        c.setFillColorRGB(0.5, 0.5, 0.5)
+        c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
+        c.showPage()
+        page_no += 1
+        return header()
+
+    y = header()
     total_area = 0.0
     total_qty = 0
     grand = 0.0
-
-    # Elevation cell — tall enough for canvas SVG (plan + elevation) without stubbing.
-    draw_w, draw_h = 200, 210
-    bottom_limit = M + 30  # keep clear of footer + bottom margin
-
-    # Per-line elevations only (no prefetch of all rasters). Windows = ReportLab
-    # vectors; railing/shower/vent = canvas SVG (photo else sanitized PNG).
-    distinct_groups = {line_quote_group(ln) for ln in lines if isinstance(ln, Mapping)}
-    show_group_headers = len(distinct_groups) > 1
+    show_group_headers = len({line_quote_group(line) for line in lines}) > 1
     last_quote_group = None
 
-    # Deleted items stay off the customer print. "Removed since previous version"
-    # is an internal version note, not a quote line.
     for idx, line in enumerate(lines):
-        gname = line_quote_group(line) if isinstance(line, Mapping) else "Main"
-        if show_group_headers and gname != last_quote_group:
-            # Room for section title strip (~22pt) before the line block.
-            if y < bottom_limit + min(draw_h, 80) + 60:
-                set_font(c, 7)
-                c.setFillColorRGB(0.5, 0.5, 0.5)
-                c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-                c.showPage()
-                page_no += 1
-                y = header(page_no)
-            c.setFillColorRGB(*primary)
-            set_font(c, 10, bold=True)
-            c.drawString(M, y, str(gname).upper())
-            c.setStrokeColorRGB(0.75, 0.75, 0.75)
-            c.line(M, y - 4, W - M, y - 4)
-            y -= 18
-            c.setFillColorRGB(0, 0, 0)
-            last_quote_group = gname
-
-        # Specs first so we know how tall the text block is (wrap may exceed draw_h).
+        gname = line_quote_group(line)
+        group = gname.upper() if show_group_headers and gname != last_quote_group else ""
+        last_quote_group = gname
         try:
-            spec_rows = _spec_rows(line)
-            spec_rows = [(a, b) for a, b in spec_rows if str(a or "").upper() not in ("QTY", "RATE", "AMOUNT")]
+            spec_rows = pdf_spec_rows(line, _spec_rows(line))
         except Exception:
-            _log.exception("marqt spec build failed for line %d; using name only", idx)
+            _log.exception("marqt spec build failed for line %d", idx)
             spec_rows = [("", str(line.get("displayName") or line.get("product") or "Window"))]
-        # Gate flow specs use the full band under Rate/Amount (qty/rate/amt stay on first line).
-        line_spec_w = spec_max_w
-        if any(str(a or "") == "__FLOW__" for a, _b in spec_rows):
-            line_spec_w = max(spec_max_w, col_amt - col_spec - 8)
-        text_h = _measure_spec_rows(c, spec_rows, max_width=line_spec_w, font_size=7.0, label_col=72.0)
-        need = max(draw_h, text_h) + 24
-        page_usable = (H - M - 50) - bottom_limit
-        min_block = min(draw_h, 80) + 40
-        if y < bottom_limit + min_block:
-            set_font(c, 7)
-            c.setFillColorRGB(0.5, 0.5, 0.5)
-            c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-            c.showPage()
-            page_no += 1
-            y = header(page_no)
-        elif need <= page_usable and y < bottom_limit + need:
-            set_font(c, 7)
-            c.setFillColorRGB(0.5, 0.5, 0.5)
-            c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-            c.showPage()
-            page_no += 1
-            y = header(page_no)
 
         w = float(line.get("width") or 0)
         h = float(line.get("height") or 0)
@@ -1540,7 +1311,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             total_qty += qty
 
         selling = line.get("selling") or {}
-        rate = selling.get("sellingRate")
+        rate = line.get("pdfSellingRate") if is_window(line) else None
+        if rate in (None, ""):
+            rate = selling.get("sellingRate")
         try:
             from WEOS.factory.customer_line_view import customer_line_amount
 
@@ -1575,145 +1348,121 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         else:
             amount = float(amount or 0)
 
-        from WEOS.factory.line_kind import design_serial_label, line_location_name
-
-        code = f"W{idx + 1}"
-        loc = line_location_name(line)
         design_label = design_serial_label(idx, line)
-        # Version flags stay on the saved line. They must not print beside the
-        # product serial or the product name.
-        c.setFillColorRGB(*accent)
-        max_code_w = draw_w - 6
-        if loc:
-            try:
-                face = set_font(c, 9, bold=True) or "Helvetica-Bold"
-                combined_w = c.stringWidth(design_label, face, 9)
-            except Exception:
-                combined_w = len(design_label) * 5.2
-            if combined_w <= max_code_w:
-                set_font(c, 9, bold=True)
-                c.drawString(M + 2, y + 4, design_label)
-            else:
-                set_font(c, 9, bold=True)
-                c.drawString(M + 2, y + 4, code)
-                _draw_fit(c, loc, M + 2, y - 8, max_code_w, 7.5, bold=True, minimum=6.0)
-        else:
-            set_font(c, 9, bold=True)
-            c.drawString(M + 2, y + 4, code)
+        code = design_label.split(" · ", 1)[0]
+        heading = _wrap_text(c, design_label, W - 2 * M, 10, bold=True)
+        if group:
+            heading = _wrap_text(c, group, W - 2 * M, 10, bold=True) + heading
         if line_cancelled:
-            c.setFillColorRGB(0.72, 0.12, 0.12)
-            set_font(c, 8, bold=True)
-            c.drawString(M + 2, y - 10, "CANCELLED")
-            c.setFillColorRGB(*accent)
-        try:
-            draw_line_elevation(
-                c, line, M, y - draw_h, draw_w, draw_h, project_id=str(payload.get("projectId") or "")
-            )
-        except Exception:
-            _log.exception("marqt elevation draw failed for line %d; leaving cell blank", idx)
+            heading.append("CANCELLED")
 
-        # Specs — tabular LABEL: / value; never overflow into QTY/RATE/AMOUNT
-        c.setFillColorRGB(0, 0, 0)
-        specs_paged = [False]
-
-        def _spec_new_page():
-            nonlocal page_no
-            specs_paged[0] = True
-            set_font(c, 7)
-            c.setFillColorRGB(0.5, 0.5, 0.5)
-            c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-            c.showPage()
-            page_no += 1
-            ny = header(page_no)
-            c.setFillColorRGB(*accent)
-            set_font(c, 8, bold=True)
-            c.drawString(M + 2, ny + 4, f"{code} (continued)")
-            c.setFillColorRGB(0, 0, 0)
-            return ny - 12
-
-        sy = _draw_spec_rows(
-            c,
-            spec_rows,
-            x=col_spec,
-            y=y,
-            max_width=line_spec_w,
-            set_font=set_font,
-            font_size=7.0,
-            label_col=72.0,
-            bottom_limit=bottom_limit,
-            new_page=_spec_new_page,
-        )
-
-        # Qty / Rate / Amount — currency symbol via Unicode font
-        set_font(c, 8)
-        if line_cancelled:
-            c.setFillColorRGB(0.72, 0.12, 0.12)
-        c.drawRightString(col_qty, y, str(qty))
-        rate_str = f"{float(rate):,.1f}" if rate is not None else "—"
-        c.drawRightString(col_rate, y, rate_str)
-        set_font(c, 8, bold=True)
-        amt_str = f"{float(amount):,.2f}"
-        c.drawRightString(col_amt, y, amt_str)
-        if line_cancelled:
-            try:
-                aw = c.stringWidth(amt_str, c._fontname, 8)
-            except Exception:
-                aw = len(amt_str) * 4.5
-            c.setStrokeColorRGB(0.72, 0.12, 0.12)
-            c.setLineWidth(0.7)
-            c.line(col_amt - aw, y + 2, col_amt, y + 2)
-            c.setFillColorRGB(0, 0, 0)
-
-        # Per-window add-ons listed under this design (not orphaned at the bottom)
-        addon_y = min(sy - 2, y - 12)
+        if is_window(line):
+            spec_rows = [(label, value) for label, value in spec_rows if label != "AREA"]
+            spec_rows.insert(2, ("AREA", f"{_area_sqft(w, h):.3f} sq ft per unit · {area:.3f} sq ft total"))
         if line_addon_rows:
             from WEOS.factory.line_addons import addon_label
 
-            for ad in line_addon_rows:
-                if addon_y < bottom_limit + 20:
-                    set_font(c, 7)
-                    c.setFillColorRGB(0.5, 0.5, 0.5)
-                    c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-                    c.showPage()
-                    page_no += 1
-                    addon_y = header(page_no)
-                c.setFillColorRGB(0.25, 0.25, 0.25)
-                set_font(c, 7)
-                lab = addon_label(ad)
-                _draw_fit(c, f"+ {lab}", col_spec, addon_y, spec_max_w, 7.0, bold=False, minimum=6.0)
-                try:
-                    aq = ad.get("qty")
-                    ar = float(ad.get("rate") or 0)
-                    aa = float(ad.get("amount") or 0)
-                except (TypeError, ValueError):
-                    aq, ar, aa = ad.get("qty"), 0.0, 0.0
-                c.drawRightString(col_qty, addon_y, str(aq if aq is not None else ""))
-                c.drawRightString(col_rate, addon_y, f"{ar:,.2f}" if ar else "")
-                if line_cancelled:
-                    c.setFillColorRGB(0.72, 0.12, 0.12)
-                set_font(c, 7, bold=True)
-                c.drawRightString(col_amt, addon_y, f"{aa:,.2f}" if aa else "")
-                c.setFillColorRGB(0, 0, 0)
-                addon_y -= 11
+            for addon in line_addon_rows:
+                details = []
+                if addon.get("qty") is not None:
+                    details.append(f"qty {addon['qty']}")
+                if addon.get("rate"):
+                    details.append(f"rate {format_amount(money_text(addon['rate']))}")
+                if addon.get("amount"):
+                    details.append(format_amount(money_text(addon["amount"])))
+                spec_rows.append(("+ " + addon_label(addon), " · ".join(details)))
 
-        # row separator
-        if specs_paged[0]:
-            row_bottom = addon_y - 2 if line_addon_rows else sy - 2
-        else:
-            row_bottom = min(addon_y - 2 if line_addon_rows else sy - 2, y - draw_h - 10)
+        paragraphs = []
+        for label, value in spec_rows:
+            if label in ("__FLOW__", "QTY", "RATE", "AMOUNT"):
+                continue
+            body = f"{label}: {value}" if label else str(value)
+            paragraphs.append((_wrap_text(c, body, spec_width, 8.5, bold=not label), not label))
+        commercial_h = 34
+        full_height = len(heading) * 13 + max(draw_h, commercial_h + sum(len(parts) * 11 + 2 for parts, _ in paragraphs)) + 14
+        first_height = min(full_height, len(heading) * 13 + draw_h + 14)
+        required = full_height if full_height <= page_top - bottom_limit else min(first_height, page_top - bottom_limit)
+        if y - required < bottom_limit and y < page_top:
+            y = next_items_page()
+
+        for part in heading:
+            if y < bottom_limit + 15:
+                y = next_items_page()
+            set_font(c, 10, bold=True)
+            c.setFillColorRGB(*accent)
+            c.drawString(M, y, part)
+            y -= 13
+        if y < bottom_limit + draw_h + 8:
+            y = next_items_page()
+            set_font(c, 9, bold=True)
+            c.drawString(M, y, f"{code} (continued)")
+            y -= 15
+
+        drawing_bottom = y - draw_h
+        try:
+            draw_line_elevation(c, line, M, drawing_bottom, draw_w, draw_h, project_id=str(payload.get("projectId") or ""))
+        except Exception:
+            _log.exception("marqt elevation draw failed for line %d", idx)
+
+        unit = str(selling.get("saleUnit") or line.get("saleUnit") or "sqft")
+        unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit"}.get(unit, unit)
+        places = 2
+        numeric_rate = float(rate or 0)
+        if abs(numeric_rate - round(numeric_rate, 2)) > 1e-9:
+            places = 4
+        for index, (label, value) in enumerate((
+            ("Qty", str(qty)),
+            (f"Rate / {unit_label}", f"{_rs} {numeric_rate:,.{places}f}"),
+            ("Amount", money_text(amount)),
+        )):
+            edge = col_spec + spec_width * (index + 1) / 3
+            c.setFillColorRGB(*primary)
+            set_font(c, 8, bold=True)
+            c.drawRightString(edge, y - 8, label)
+            c.setFillColorRGB(*((0.72, 0.12, 0.12) if line_cancelled else (0, 0, 0)))
+            set_font(c, 8.5)
+            c.drawRightString(edge, y - 21, format_amount(value))
+
+        y -= commercial_h
+        spec_x = col_spec
+        for parts, bold in paragraphs:
+            if spec_x == M:
+                parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=bold)
+            index = 0
+            while index < len(parts):
+                if y - 11 < bottom_limit:
+                    y = next_items_page()
+                    set_font(c, 9, bold=True)
+                    c.setFillColorRGB(*accent)
+                    c.drawString(M, y, f"{code} (continued)")
+                    y -= 18
+                    drawing_bottom = y
+                    if spec_x != M:
+                        # The continuation has no drawing beside it.
+                        spec_x = M
+                        parts = _wrap_text(c, " ".join(parts[index:]), W - 2 * M, 8.5, bold=bold)
+                        index = 0
+                set_font(c, 8.5, bold=bold)
+                c.setFillColorRGB(0.05, 0.08, 0.14)
+                c.drawString(spec_x, y, parts[index])
+                y -= 11
+                index += 1
+            y -= 2
+
+        y = min(y, drawing_bottom) - 3
         c.setStrokeColorRGB(0.85, 0.85, 0.85)
         c.setLineWidth(0.5)
-        c.line(M, row_bottom, W - M, row_bottom)
-        y = row_bottom - 14
+        c.line(M, y, W - M, y)
+        y -= 14
 
     # Totals block
-    if y < 140:
+    if y < bottom_limit + 84:
         set_font(c, 7)
         c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
         c.showPage()
         page_no += 1
-        y = header(page_no)
+        y = header()
 
     gst_pct = 18.0
     price = payload.get("price") or {}
@@ -1762,20 +1511,16 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         try:
             from WEOS.factory.quote_commercial import format_commercial_totals_rows
 
-            for lab, val in format_commercial_totals_rows(commercial):
+            money_rows = format_commercial_totals_rows({**commercial, "sliding": {}, "casement": {}, "other": {}})
+            for lab, val in summary_rows(lines) + money_rows:
                 if y < bottom_limit + 24:
-                    set_font(c, 7)
-                    c.setFillColorRGB(0.5, 0.5, 0.5)
-                    c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-                    c.showPage()
-                    page_no += 1
-                    y = header(page_no)
+                    y = next_items_page()
                     c.setFillColorRGB(0, 0, 0)
                     set_font(c, 8)
                 if lab == "Grand total":
                     continue
                 c.drawString(M, y, f"{lab}:")
-                c.drawRightString(W - M, y, val)
+                c.drawRightString(W - M, y, format_amount(val))
                 y -= 12
         except Exception:
             commercial = None
@@ -1797,10 +1542,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         y -= 16
     else:
         y -= 4
+    if y < bottom_limit + 12:
+        y = next_items_page()
     set_font(c, 12, bold=True)
     c.setFillColorRGB(*accent)
     c.drawString(M, y, "Grand Total")
-    c.drawRightString(W - M, y, money_text(project))
+    c.drawRightString(W - M, y, format_amount(money_text(project)))
     c.setFillColorRGB(0, 0, 0)
 
     set_font(c, 7)

@@ -32,8 +32,8 @@ def main() -> None:
     _ok(clean_profile_print_name("Slim interlock sg, dg") == "Slim interlock", "strip sg,dg")
     _ok("sg" not in clean_profile_print_name("renf. Int. Sg, dg").lower(), "strip Sg, dg")
 
-    sg_sum = specs_summary_for_series("25mm_eco_gulf", glass_family="single", track_count=2, clean_names=True)
-    dg_sum = specs_summary_for_series("25mm_eco_gulf", glass_family="dgu", track_count=2, clean_names=True)
+    sg_sum = specs_summary_for_series("25mm_prestige", glass_family="single", track_count=2, clean_names=True)
+    dg_sum = specs_summary_for_series("25mm_prestige", glass_family="dgu", track_count=2, clean_names=True)
     for label, summary in (("SG", sg_sum), ("DG", dg_sum)):
         blob = " ".join(str(summary.get(k) or "") for k in ("track", "sash", "interlock")).lower()
         _ok("sg" not in blob.split() or "dg" not in blob.split(), f"{label} print has no dual sg,dg: {blob}")
@@ -51,7 +51,7 @@ def main() -> None:
         "handleName": "C Handle",
         "handleFinish": "black",
         "hardwareBrand": "Ozone",
-        "sectionSeries": "25mm_eco_gulf",
+        "sectionSeries": "25mm_prestige",
         "trackCount": 2,
         "glassShutters": 2,
         "system": "sliding",
@@ -127,7 +127,7 @@ def main() -> None:
         calculate_line({**win_dg, "width": 1440, "height": 1800, "locationName": "Kit"}),
         calculate_line({
             "product": "29mm_sliding", "system": "casement", "width": 1200, "height": 2100, "qty": 1,
-            "glass": "8mm_toughened", "glassShutters": 2, "sellingRate": 950, "sectionSeries": "25mm_eco_gulf",
+            "glass": "8mm_toughened", "glassShutters": 2, "sellingRate": 950, "sectionSeries": "25mm_prestige",
         }),
         calculate_line({
             "product": "shower_partition", "productType": "shower_partition", "width": 1200, "height": 2000, "qty": 1,

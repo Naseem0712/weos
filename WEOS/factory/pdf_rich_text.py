@@ -181,7 +181,13 @@ def _wrap_tokens(c, tokens, max_width: float, font_size: float, set_font: Callab
 
 def _draw_line(c, x: float, y: float, parts: list[tuple[str, bool]], font_size: float, set_font: Callable) -> None:
     cx = x
+    runs: list[tuple[str, bool]] = []
     for text, bold in parts:
+        if runs and runs[-1][1] == bold:
+            runs[-1] = (runs[-1][0] + text, bold)
+        else:
+            runs.append((text, bold))
+    for text, bold in runs:
         if not text:
             continue
         set_font(c, font_size, bold=bold)

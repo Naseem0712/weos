@@ -1,0 +1,238 @@
+"""Customer-print profile and summary views of the calculated quotation."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Mapping
+
+from WEOS.factory.line_kind import line_world, totals_group_for_line
+from WEOS.factory.quote_item_snapshot import get_item_snapshot
+from WEOS.factory.window_specs import casement_panel_roles, clean_profile_print_name, sliding_fixed_indices
+
+
+def is_window(line: Mapping[str, Any]) -> bool:
+    world = line_world(line)
+    if world != "other":
+        return world == "window"
+    layout, options = line.get("layout") or {}, line.get("options") or {}
+    return bool(layout.get("system") or options.get("system") or line.get("system")
+                or totals_group_for_line(line) == "Windows")
+
+
+def window_category(line: Mapping[str, Any]) -> str:
+    from WEOS.factory.quote_commercial import commercial_system_bucket
+
+    if not is_window(line):
+        return totals_group_for_line(line)
+    layout = line.get("layout") or {}
+    opts = line.get("options") or {}
+    system = str(layout.get("system") or opts.get("system") or line.get("system") or "").lower()
+    count = int(layout.get("glassCount") or opts.get("glassShutters") or line.get("glassShutters") or 0)
+    if system in ("fixed", "fix", "fixed_glazing"):
+        return "Fixed Glazing"
+    bucket = commercial_system_bucket(line)
+    if system in ("casement", "openable", "opening", "grid") or (not system and bucket == "casement"):
+        roles = casement_panel_roles(line, count)
+    elif system in ("sliding", "telescopic", "synchron") or (not system and bucket == "sliding"):
+        fixed = set(sliding_fixed_indices(line, count))
+        roles = ["fix" if i in fixed else "sliding" for i in range(count)]
+    else:
+        return totals_group_for_line(line)
+    panels = [p for p in layout.get("panels", []) if isinstance(p, Mapping)]
+    partitions = layout.get("partitions") or line.get("partitions") or opts.get("partitions")
+    has_fixed = "fix" in roles or any(p.get("role") == "fix" for p in panels) or bool(partitions)
+    operable = {role for role in roles if role != "fix"}
+    if has_fixed and not operable:
+        return "Fixed Glazing"
+    if has_fixed or ("sliding" in operable and len(operable) > 1):
+        return "Mixed Configurations"
+    if system in ("sliding", "telescopic", "synchron") or operable == {"sliding"} or (not system and bucket == "sliding"):
+        return "Sliding Windows"
+    return "Casement / Openable Windows"
+
+
+def _profile_role(row: Mapping[str, Any], fixed: bool) -> str:
+    use = str(row.get("use") or row.get("role") or "").lower().replace(" ", "_")
+    side = str(row.get("sides") or row.get("side") or "").lower().replace("_", " ")
+    if use in ("track", "outer_track"):
+        side = side.removeprefix("track ")
+        return {
+            "all sides": "Top, bottom and vertical tracks",
+            "all": "Top, bottom and vertical tracks",
+            "horizontal": "Top and bottom tracks",
+            "top": "Top track",
+            "bottom": "Bottom track",
+            "left": "Left vertical track",
+            "right": "Right vertical track",
+            "vertical": "Left and right vertical tracks",
+            "verticals": "Left and right vertical tracks",
+        }.get(side, "Track" if not side or side == "track" else f"{side.capitalize()} track")
+    if use == "mullion" and "transom" in side:
+        return "Transom"
+    if use.startswith("shutter") or use == "glass_shutter":
+        if "vert" in side or "handle" in side:
+            return "Handle-side vertical shutter"
+        if "hor" in side or "top" in side or "bottom" in side:
+            return {"shutter_top": "Shutter top", "shutter_bottom": "Shutter bottom"}.get(use, "Shutter top and bottom")
+    if use in ("door", "sash", "fixed_panel", "fixed_glazing", "shutter", "glass_shutter"):
+        return "Fixed Panel Profile" if fixed or use in ("fixed_panel", "fixed_glazing") else "Openable sash"
+    if use in ("glass_clip", "glazing_bead"):
+        return "Glazing bead"
+    if use.startswith("interlock"):
+        name = str(row.get("name") or "").lower()
+        if use == "interlock_renf" or any(part in name for part in ("reinforc", "renf", "reinf")):
+            return "Reinforcement interlock"
+        if use == "interlock_slim" or "slim" in name:
+            return "Slim interlock"
+    if use.startswith("mesh_shutter"):
+        return "Mesh shutter profile"
+    return str(row.get("roleLabel") or use.replace("_", " ") or "Profile").capitalize()
+
+
+def selected_profile_rows(line: Mapping[str, Any], *, fixed: bool) -> list[tuple[str, str, bool]]:
+    from WEOS.factory.section_catalogue import get_series
+
+    snapshot = get_item_snapshot(line).get("profile_snapshot") or {}
+    chosen = list(snapshot.get("selectedProfiles") or (line.get("designCost") or {}).get("profiles") or [])
+    opts = line.get("options") or {}
+    fixed_id = snapshot.get("fixedPanelProfileId") or line.get("fixedPanelProfileId") or opts.get("fixedPanelProfileId")
+    if fixed_id:
+        chosen.append({"sectionId": fixed_id, "seriesId": snapshot.get("sectionSeries") or line.get("sectionSeries"),
+                       "use": "fixed_panel"})
+    saved_cards = snapshot.get("sections") or []
+    line_cards = line.get("sectionDetails") or []
+    catalogue = {}
+    grouped = {}
+    for row in chosen:
+        if not isinstance(row, Mapping):
+            continue
+        sid = str(row.get("sectionId") or row.get("profileId") or "")
+        series = str(row.get("seriesId") or "")
+        if series and series not in catalogue:
+            try:
+                catalogue[series] = get_series(series).get("sections") or []
+            except FileNotFoundError:
+                catalogue[series] = []
+        card = next((card for card in (*saved_cards, *line_cards, *catalogue.get(series, []))
+                     if sid and sid == str(card.get("sectionId") or card.get("id") or "")), {})
+        name = clean_profile_print_name(row.get("catalogueName") or row.get("name") or card.get("name"))
+        width = row.get("wMm") or row.get("widthMm") or card.get("wMm") or card.get("widthMm")
+        depth = row.get("hMm") or row.get("depthMm") or card.get("hMm") or card.get("sectionDepthMm")
+        wall = row.get("wallMm") or row.get("wallThicknessMm") or card.get("wallMm") or card.get("wallThicknessMm")
+        role = _profile_role(row, fixed)
+        display_name = "" if role == "Fixed Panel Profile" else name
+        if role in ("Slim interlock", "Reinforcement interlock") or name.casefold() == role.casefold():
+            display_name = ""
+        bits = [display_name] if display_name else []
+        if width and depth:
+            bits.append(f"{width} × {depth} mm")
+        elif width:
+            bits.append(f"width {width} mm")
+        elif depth:
+            bits.append(f"depth {depth} mm")
+        if wall:
+            bits.append(f"wall {wall} mm")
+        complete = bool(width and depth and wall)
+        roles, text, _ = grouped.setdefault((series, sid or name, width, depth, wall, display_name),
+                                            ([], " · ".join(bits), complete))
+        if role not in roles:
+            roles.append(role)
+    return [(" / ".join(roles), text or "Dimensions unavailable", complete)
+            for roles, text, complete in grouped.values()]
+
+
+def profile_warnings(line: Mapping[str, Any], selected: list[tuple[str, str, bool]]) -> list[str]:
+    if not is_window(line):
+        return []
+    if not selected:
+        return ["Selected profile details unavailable"]
+    return [f"{role}: missing width, depth or wall thickness" for role, _, complete in selected if not complete]
+
+
+def count_profile_warnings(lines: list[Mapping[str, Any]]) -> int:
+    return sum(
+        bool(profile_warnings(line, selected_profile_rows(line, fixed=window_category(line) == "Fixed Glazing")))
+        for line in lines if is_window(line)
+    )
+
+
+def indian_number_groups(text: str) -> str:
+    """Format PDF numeric strings already rounded to their display precision."""
+    def group(match: re.Match) -> str:
+        digits = match.group().replace(",", "")
+        head, tail = digits[:-3], digits[-3:]
+        pairs = [head[max(index - 2, 0):index] for index in range(len(head), 0, -2)]
+        return ",".join([*reversed(pairs), tail])
+
+    return re.sub(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])", group, text)
+
+
+def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    if not is_window(line):
+        return base
+    fixed = window_category(line) == "Fixed Glazing"
+    profiles = selected_profile_rows(line, fixed=fixed)
+    if profiles:
+        base = [(a, b) for a, b in base if a not in ("TRACK", "SASH", "FRAME")]
+        layout = line.get("layout") or {}
+        count = layout.get("trackCount") or (line.get("options") or {}).get("trackCount") or line.get("trackCount")
+        if count and any("track" in role.lower() for role, _, _ in profiles):
+            base.insert(2, ("TRACK COUNT", str(count)))
+        base[2:2] = [(role, text) for role, text, _ in profiles]
+    else:
+        # Older quotations without a resolved BOM can still carry explicit saved print data.
+        snapshot = get_item_snapshot(line).get("profile_snapshot") or {}
+        saved = line.get("pdfSavedSectionSpecs") or {}
+        base = [(a, b) for a, b in base if a not in ("TRACK", "SASH", "FRAME")]
+        for label, key in (("TRACK", "trackPrint"), ("FRAME", "framePrint"), ("SASH", "sashPrint")):
+            if saved.get(key):
+                base.insert(2, (label, saved[key]))
+        if fixed and snapshot.get("fixedPanelPrint"):
+            base.insert(2, ("Fixed Panel Profile", snapshot["fixedPanelPrint"]))
+    # Some older fixed quotes stored the selected panel under the saved sash label.
+    saved = line.get("pdfSavedSectionSpecs") or {}
+    if fixed and not any(label in ("Fixed Panel Profile", "SASH") for label, _ in base) and saved.get("sashPrint"):
+        base.insert(2, ("SASH", saved["sashPrint"]))
+    hardware = [row for row in (line.get("designCost") or {}).get("hardware", [])
+                if row.get("source") == "casement.hardwarePack" and row.get("name")]
+    if hardware and not fixed:
+        base = [(label, value) for label, value in base if label not in {
+            "HINGES", "LIMITATION ARM", "SIDE-SWING STAY", "TOP-HUNG STAY", "TOP PIVOT", "FLOOR SPRING", "DOOR CLOSER",
+        }]
+        selected_hardware = []
+        for row in hardware:
+            name, brand = str(row["name"]), str(row.get("brand") or "")
+            label = "LOCKING SYSTEM" if row.get("unit") == "SET" and "point" in name.lower() else "HARDWARE"
+            text = f"{name} · {brand}" if brand and brand.lower() not in name.lower() else name
+            selected_hardware.append((label, text))
+        base.extend(dict.fromkeys(selected_hardware))
+    if fixed:
+        fixed_rows = []
+        for label, value in base:
+            if label == "SASH":
+                dimensions = re.search(r"\d[\d.]*\s*[×x]\s*\d[\d.]*\s*mm.*", value)
+                if dimensions:
+                    fixed_rows.append(("Fixed Panel Profile", dimensions.group()))
+            elif label not in ("HANDLE", "DOOR", "SHUTTER", "TYPE") and not any(
+                hardware in label.upper() for hardware in ("HINGE", "STAY", "LOCK", "SPRING", "LIMITATION")
+            ):
+                fixed_rows.append((label, value))
+        base = fixed_rows
+        base.insert(2, ("TYPE", "Fixed Glazing"))
+    return base + [("PROFILE CHECK", warning) for warning in profile_warnings(line, profiles)]
+
+
+def summary_rows(lines: list[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    from WEOS.factory.line_addons import is_line_cancelled
+    from WEOS.factory.quote_commercial import _area_sqft, _product_amount, _qty
+    from WEOS.factory.pdf_fonts import money_text
+
+    buckets = {}
+    for line in lines:
+        if is_line_cancelled(line):
+            continue
+        label = window_category(line)
+        qty, area, amount = buckets.get(label, (0, 0.0, 0.0))
+        buckets[label] = (qty + _qty(line), area + _area_sqft(line), amount + _product_amount(line))
+    return [(label, f"{qty} Nos · {round(area, 4):g} sft · {money_text(amount)}")
+            for label, (qty, area, amount) in buckets.items()]

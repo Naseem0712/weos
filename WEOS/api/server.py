@@ -80,6 +80,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-Quote-Profile-Warnings"],
 )
 app.add_middleware(BlockRailwayDomainsMiddleware)
 
@@ -772,7 +773,24 @@ def _sanitize_filename_part(value: Any) -> str:
 
 
 def _pdf_filename(quote_no: Any, customer: Any, project_id: str, kind: str, project_name: Any = None) -> str:
-    """Downloaded PDF name = customer_project, with quote/project id as fallback."""
+    """Use the saved customer and quote number for customer PDFs."""
+    if kind == "customer":
+        import re
+        import unicodedata
+
+        def clean(value: Any) -> str:
+            value = unicodedata.normalize("NFC", str(value or ""))
+            value = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', "-", value)
+            return re.sub(r"\s+", " ", value).strip(" .-")
+
+        def trim(value: str, limit: int) -> str:
+            return value.encode("utf-8")[:limit].decode("utf-8", "ignore").rstrip(" .-")
+
+        number = trim(clean(quote_no), 100)
+        name = trim(clean(customer), 237 - len(number.encode("utf-8")) if number else 240)
+        base = " - ".join(part for part in (name, number) if part)
+        return (base or trim(clean(project_id), 240) or "CutList-quotation") + ".pdf"
+
     parts: list[str] = []
     for raw in (customer, project_name):
         part = _sanitize_filename_part(raw)
@@ -784,6 +802,14 @@ def _pdf_filename(quote_no: Any, customer: Any, project_id: str, kind: str, proj
     if kind == "factory":
         base = f"{base}_factory"
     return f"{base}.pdf"
+
+
+def _pdf_disposition(disposition: str, name: str) -> str:
+    from urllib.parse import quote
+
+    fallback = _sanitize_filename_part(name.removesuffix(".pdf")) or "CutList-quotation"
+    encoded = quote(name, safe="")
+    return f"{disposition}; filename=\"{fallback}.pdf\"; filename*=UTF-8''{encoded}"
 
 
 def _public_base_url(request: Request | None) -> str:
@@ -847,7 +873,7 @@ def _coerce_cart_lines(
     return out
 
 
-def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any]) -> list[dict[str, Any]]:
+def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any], *, customer_pdf: bool = False) -> list[dict[str, Any]]:
     """Keep every cart row — overlay calculated prices/specs by lineId or index."""
     if not doc_lines:
         return [dict(ln) for ln in calc_lines if isinstance(ln, Mapping)]
@@ -877,6 +903,13 @@ def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any]) -> list[dict[
             for key in ("designPhoto", "locationName", "positionName", "description"):
                 if src.get(key) and not out.get(key):
                     out[key] = src[key]
+            if customer_pdf:
+                if src.get("sellingRate") not in (None, ""):
+                    out["pdfSellingRate"] = src["sellingRate"]
+                if src.get("sectionSpecs"):
+                    out["pdfSavedSectionSpecs"] = src["sectionSpecs"]
+                if src.get("fixedPanelProfileId"):
+                    out["fixedPanelProfileId"] = src["fixedPanelProfileId"]
             merged.append(out)
         else:
             merged.append(src)
@@ -928,6 +961,10 @@ def _pdf_response(
             "cartQuoteGroups",
             "activeQuoteGroup",
         ):
+            if kind == "customer" and _fld in {
+                "customer", "customerMobile", "customerAddress", "customerGst", "quotationId", "companyGst",
+            }:
+                continue
             if overlay.get(_fld) is not None:
                 # Live cart may still carry the HTML placeholder "WEOS Project".
                 # Never let that clobber a real Project Setup name already on the quote.
@@ -957,7 +994,7 @@ def _pdf_response(
             include_preview=False,
         )
         calc_lines = list(result.get("lines") or [])
-        merged_lines = _merge_calc_lines(list(doc.get("lines") or []), calc_lines)
+        merged_lines = _merge_calc_lines(list(doc.get("lines") or []), calc_lines, customer_pdf=kind == "customer")
         if src_n and len(merged_lines) < src_n:
             _log.warning(
                 "PDF merge returned %s lines, cart had %s — keeping raw cart rows",
@@ -1090,6 +1127,13 @@ def _pdf_response(
             profile = dict(load_customer_profile(cust_name) or {})
     except Exception:
         profile = {}
+    if kind == "customer":
+        if str(profile.get("name") or "").strip().casefold() != cust_name.casefold():
+            profile = {}
+        # Use the saved bill-to fields, including intentionally cleared values.
+        for saved_key, profile_key in (("customerMobile", "phone"), ("customerAddress", "address"), ("customerGst", "gstNo")):
+            if saved_key in doc and doc[saved_key] is not None:
+                profile[profile_key] = doc[saved_key]
     if cust_mobile and not profile.get("phone"):
         profile["phone"] = cust_mobile
     if doc.get("customerAddress") and not profile.get("address"):
@@ -1164,10 +1208,12 @@ def _pdf_response(
     except Exception:
         _log.exception("design photo merge failed for %s", project_id)
 
-    quote_no = payload.get("quotationId") or result.get("quotationId") or project_id
+    quote_no = payload.get("quotationId")
+    if not quote_no and kind == "factory":
+        quote_no = result.get("quotationId") or project_id
     name = _pdf_filename(
         quote_no,
-        doc.get("customer") or payload.get("customer"),
+        cust_name or cust_mobile or (payload.get("customer") if kind == "factory" else None),
         project_id,
         kind,
         project_name=doc.get("name") or payload.get("name"),
@@ -1176,6 +1222,9 @@ def _pdf_response(
         if kind == "factory":
             pdf = build_factory_pdf_bytes(payload)
         else:
+            from WEOS.factory.customer_pdf_specs import count_profile_warnings
+
+            payload["profileWarningCount"] = count_profile_warnings(payload.get("lines") or [])
             pdf = build_customer_pdf_bytes(payload)
     except Exception:
         # build_*_pdf_bytes already degrade internally; this is a final belt-and-
@@ -1194,7 +1243,14 @@ def _pdf_response(
             for _keep in ("customer", "customerMobile", "customerAddress", "customerGst", "name"):
                 if _keep in live_doc:
                     doc[_keep] = live_doc.get(_keep)
-            for _fld in ("description", "terms", "quotationId", "companyGst", "cartQuoteGroups", "activeQuoteGroup"):
+            fields = ("description", "terms", "cartQuoteGroups", "activeQuoteGroup")
+            if kind == "factory":
+                fields += ("quotationId", "companyGst")
+            else:
+                for key in ("quotationId", "quoteNumber", "quoteId", "companyGst"):
+                    if key in live_doc:
+                        doc[key] = live_doc[key]
+            for _fld in fields:
                 if overlay.get(_fld) is not None:
                     doc[_fld] = overlay[_fld]
             doc["lastPdfExport"] = {
@@ -1216,11 +1272,11 @@ def _pdf_response(
         except Exception:
             _log.exception("PDF export snapshot save failed for %s (%s)", project_id, kind)
     disposition = "inline" if inline else "attachment"
-    return Response(
-        content=pdf,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'{disposition}; filename="{name}"'},
-    )
+    headers = {"Content-Disposition": f'{disposition}; filename="{name}"'}
+    if kind == "customer":
+        headers["Content-Disposition"] = _pdf_disposition(disposition, name)
+        headers["X-Quote-Profile-Warnings"] = str(payload.get("profileWarningCount") or 0)
+    return Response(content=pdf, media_type="application/pdf", headers=headers)
 
 
 @app.get("/health")
@@ -2968,7 +3024,10 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
             return Response(
                 content=pdf,
                 media_type="application/pdf",
-                headers={"Content-Disposition": f'inline; filename="quote_{ref}.pdf"'},
+                headers={"Content-Disposition": _pdf_disposition(
+                    "inline", _pdf_filename(payload.get("quotationId") or payload.get("quoteNumber"),
+                                            payload.get("customer"), str(payload.get("projectId") or ref), "customer")
+                )},
             )
         except Exception:
             _log.exception("public quote PDF build failed for %s", ref)

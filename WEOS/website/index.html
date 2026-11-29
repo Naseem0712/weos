@@ -871,6 +871,21 @@ textarea{max-width:100%}
  #coLoginFold .co-login-primary>.btn{grid-column:1/-1;margin-top:0;justify-self:start}
  #coLoginFold .co-login-secondary{grid-template-columns:1fr}
 }
+
+#quoteCopyDialog {
+  position:fixed; margin:0 auto; top:var(--quote-viewport-top, 0px); bottom:auto;
+  width:min(48rem, calc(100% - 1rem)); height:min(42rem, calc(100dvh - 1rem));
+  height:min(42rem, calc(var(--quote-viewport-height, 100dvh) - 1rem));
+  margin-top:.5rem; padding:0; border:1px solid var(--line); border-radius:10px; overflow:hidden;
+}
+#quoteCopyDialog[open] {display:flex; flex-direction:column; min-height:0}
+#quoteCopyDialog::backdrop {background:#0f172a80}
+.quote-copy-header {position:sticky; top:0; background:#fff; padding:.65rem; border-bottom:1px solid var(--line); flex:none}
+.quote-copy-actions {display:flex; flex-wrap:wrap; gap:.35rem}
+.quote-copy-body {min-height:0; flex:1 1 auto; overflow-y:auto; overscroll-behavior:contain; padding:.65rem}
+#quoteCopyDialog .quote-copy-textarea {font-size:16px; min-height:12rem; max-height:none; resize:vertical}
+#quoteCopyDialog .quote-copy-preview {max-height:none; overflow:visible; margin-top:.6rem; overflow-wrap:anywhere}
+
 </style>
 </head>
 <body>
@@ -1072,9 +1087,9 @@ textarea{max-width:100%}
       <div class="cart-shell">
         <div class="cart-topbar">
           <div class="cart-tb-group cart-tb-export">
-            <label class="l" style="margin:0;font-size:.62rem">Print setup</label>
-            <select id="exportSetupSelect" title="Choose which customer account’s bill-to / terms print on the quote"></select>
-            <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
+            <label for="exportSetupSelect" class="l" style="margin:0;font-size:.62rem">Excel / factory setup</label>
+            <select id="exportSetupSelect" aria-label="Excel and factory print setup" title="Choose the bill-to for Excel and factory print"></select>
+            <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
             <div class="actions-inline">
                 <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms.">📄 Quote PDF</a>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
@@ -1085,17 +1100,29 @@ textarea{max-width:100%}
                 <button class="btn ghost sm" id="btnCalc" title="Recalculate and save quotation before export, if needed">Recalculate quote</button>
                 <a class="btn ghost sm" id="linkQuote" href="#" target="_blank" title="Raw quotation data (JSON) — for integrations.">Quote data</a>
               </div>
-            <div id="printCopyPanel" class="hidden" style="width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;padding:.55rem .65rem;background:#fff">
-                <p class="muted" style="margin:0 0 .45rem;font-size:.75rem">This is what the Quote PDF will print. Read it, edit if needed, then generate the PDF. <code>**bold**</code> becomes real bold below.</p>
-                <div id="quoteCopyPreview" class="quote-copy-preview" style="margin:0 0 .55rem;padding:.45rem .55rem;border:1px dashed var(--line);border-radius:8px;background:#faf8f4;font-size:.84rem;min-height:2.2rem"></div>
-                <label class="l">Description</label>
-                <textarea id="printDescription" class="quote-copy-textarea" rows="4" placeholder="Optional note that prints on the customer quotation"></textarea>
+            <dialog id="quoteCopyDialog" aria-label="Quotation description and terms">
+              <header class="quote-copy-header">
+                <div class="quote-copy-actions">
+                  <button class="btn sm" type="button" data-copy-tab="description" aria-pressed="true">Description</button>
+                  <button class="btn ghost sm" type="button" data-copy-tab="terms" aria-pressed="false">Terms &amp; Conditions</button>
+                  <button class="btn ghost sm" type="button" data-copy-action="canvas">Back to Canvas</button>
+                  <button class="btn ghost sm" type="button" data-copy-action="minimize">Minimize</button>
+                  <button class="btn ghost sm" type="button" data-copy-action="close">Close</button>
+                </div>
+              </header>
+              <div class="quote-copy-body" data-copy-panel="description">
+                <label class="l" for="printDescription">Description</label>
+                <textarea id="printDescription" class="quote-copy-textarea" rows="8" placeholder="Optional note that prints on the customer quotation"></textarea>
                 <div class="chip-row" id="printDescChips"></div>
-                <label class="l" style="margin-top:.45rem">Terms</label>
-                <textarea id="printTerms" class="quote-copy-textarea" rows="6" placeholder="Leave blank to use company default terms"></textarea>
-                <div class="chip-row" id="printTermsChips"></div>
+                <div id="quoteCopyPreview" class="quote-copy-preview"></div>
               </div>
-              
+              <div class="quote-copy-body" data-copy-panel="terms" hidden>
+                <label class="l" for="printTerms">Terms &amp; Conditions</label>
+                <textarea id="printTerms" class="quote-copy-textarea" rows="10" placeholder="Leave blank to use company default terms"></textarea>
+                <div class="chip-row" id="printTermsChips"></div>
+                <div id="quoteTermsPreview" class="quote-copy-preview"></div>
+              </div>
+            </dialog>
           </div>
           <div class="cart-tb-group cart-tb-stage" role="toolbar" aria-label="Design canvas tools">
             <p class="muted" id="previewLabel" title="">Select or add a line</p>
@@ -5316,13 +5343,10 @@ function refreshQuoteCopyPreview() {
     || ($('projDescription') && $('projDescription').value) || '';
   const t = ($('printTerms') && $('printTerms').value)
     || ($('projTerms') && $('projTerms').value) || '';
-  const box = $('quoteCopyPreview');
-  if (!box) return;
-  const dh = markdownEmphasisToHtml(d);
-  const th = markdownEmphasisToHtml(t);
-  if (!dh && !th) { box.innerHTML = '<span class="muted">No description / terms yet</span>'; return; }
-  box.innerHTML = (dh ? `<div class="qcp-body">${dh}</div>` : '')
-    + (th ? `<div class="qcp-terms muted">${th}</div>` : '');
+  const description = $('quoteCopyPreview');
+  const terms = $('quoteTermsPreview');
+  if (description) description.innerHTML = markdownEmphasisToHtml(d);
+  if (terms) terms.innerHTML = markdownEmphasisToHtml(t);
 }
 
 function syncLineAddonsIntoSpecs(ln) {
@@ -15008,19 +15032,57 @@ if ($('setupProjectPick') && !$('setupProjectPick')._bound) {
     if (typeof scheduleSave === 'function') scheduleSave();
   });
 });
-if ($('btnPrintCopyToggle')) {
-  $('btnPrintCopyToggle').onclick = () => {
-    const pan = $('printCopyPanel');
-    if (!pan) return;
-    const open = pan.classList.contains('hidden');
-    pan.classList.toggle('hidden', !open);
-    $('btnPrintCopyToggle').textContent = open ? 'Hide description & terms' : 'View / edit description & terms';
-    if (open) {
-      syncPrintCopyTwins('proj');
-      if (typeof refreshQuoteCopySuggestions === 'function') refreshQuoteCopySuggestions();
-      if (typeof refreshQuoteCopyPreview === 'function') refreshQuoteCopyPreview();
-    }
+{
+  const trigger = $('btnPrintCopyToggle');
+  const dialog = $('quoteCopyDialog');
+  let activeTab = 'description';
+  let minimized = false;
+  const selectTab = name => {
+    activeTab = name;
+    dialog.querySelectorAll('[data-copy-tab]').forEach(tab => {
+      const selected = tab.dataset.copyTab === name;
+      tab.setAttribute('aria-pressed', String(selected));
+      tab.classList.toggle('ghost', !selected);
+    });
+    dialog.querySelectorAll('[data-copy-panel]').forEach(panel => {
+      panel.hidden = panel.dataset.copyPanel !== name;
+    });
   };
+  const fitCopyViewport = () => {
+    if (!dialog.open || !window.visualViewport) return;
+    dialog.style.setProperty('--quote-viewport-height', visualViewport.height + 'px');
+    dialog.style.setProperty('--quote-viewport-top', visualViewport.offsetTop + 'px');
+  };
+  trigger.onclick = () => {
+    if (dialog.open) return;
+    syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
+    selectTab(minimized ? activeTab : 'description');
+    minimized = false;
+    trigger.textContent = 'Desc & terms';
+    dialog.showModal();
+    fitCopyViewport();
+    refreshQuoteCopySuggestions();
+    refreshQuoteCopyPreview();
+  };
+  dialog.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.copyTab) selectTab(button.dataset.copyTab);
+    const action = button.dataset.copyAction;
+    if (!action) return;
+    minimized = action === 'minimize';
+    trigger.textContent = minimized ? 'Reopen ' + (activeTab === 'terms' ? 'Terms' : 'Description') : 'Desc & terms';
+    dialog.close();
+    if (!minimized) $('livePreview').scrollIntoView({block: 'nearest'});
+  });
+  dialog.addEventListener('close', () => {
+    scheduleSave();
+    trigger.focus({preventScroll: true});
+  });
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', fitCopyViewport);
+    visualViewport.addEventListener('scroll', fitCopyViewport);
+  }
 }
 if ($('projCustName')) {
   $('projCustName').addEventListener('blur', () => maybeAskCustomerMemory());
@@ -15682,6 +15744,10 @@ function _liveExportBody(brand, opts) {
     activeQuoteGroup: state.activeQuoteGroup || 'Main',
   };
 }
+function showQuoteProfileWarnings(count) {
+  if (!count || !$('pdfMachineNote')) return;
+  $('pdfMachineNote').textContent = `${count} design(s) have incomplete profile specifications. Check the PROFILE CHECK notes before downloading or printing.`;
+}
 async function openProjectPdf(kind, opts) {
   opts = opts || {};
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
@@ -15692,21 +15758,26 @@ async function openProjectPdf(kind, opts) {
   }
   const cacheKind = kind === 'factory' ? 'factory' : 'customer';
   const cacheKey = _exportFingerprint(cacheKind);
-  const downloadName = pdfDownloadFilename(cacheKind);
+  let downloadName = cacheKind === 'factory' ? pdfDownloadFilename(cacheKind) : 'CutList-quotation.pdf';
   if (cacheKind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
-    finishPdfMachine(state._custPdfCache.url, label, !!opts.print, downloadName);
+    finishPdfMachine(state._custPdfCache.url, label, !!opts.print && !state._custPdfCache.warnings, state._custPdfCache.filename);
+    showQuoteProfileWarnings(state._custPdfCache.warnings);
     return state._custPdfCache.url;
   }
   showPdfMachine(label);
   toast('Preparing latest quote data...');
   updatePdfMachineStep('project', 'Checking project, customer and bill-to details...');
   // Persist quote text first so PDF + DB match what is on screen.
-  try { await saveProject(true); } catch (_) { await ensureProject(); }
+  if (kind === 'factory') {
+    try { await saveProject(true); } catch (_) { await ensureProject(); }
+  } else {
+    await saveProject(true);
+  }
   updatePdfMachineStep('design', 'Collecting saved 2D designs and product drawings...');
   const liveSnap = captureBillToForm();
   let swapped = false;
   try {
-    const applied = await ensureExportSetupApplied();
+    const applied = kind === 'factory' ? await ensureExportSetupApplied() : null;
     swapped = !!(applied && applied.swapped);
   } catch (_) {}
   if (typeof syncPrintCopyTwins === 'function') {
@@ -15741,14 +15812,21 @@ async function openProjectPdf(kind, opts) {
     } catch (_) {}
     throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
   }
-  updatePdfMachineStep('pdf', 'Binding cover, drawings, tables and terms into one PDF...');
+  if (cacheKind === 'customer') {
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (encoded) downloadName = decodeURIComponent(encoded[1]);
+  }
+  const warnings = Number(res.headers.get('X-Quote-Profile-Warnings') || 0);
+  updatePdfMachineStep('pdf', 'Binding cover, drawings, specifications and terms into one PDF...');
   const blob = await res.blob();
   if (cacheKind === 'customer' && state._custPdfCache.url) {
     try { URL.revokeObjectURL(state._custPdfCache.url); } catch (_) {}
   }
   const url = URL.createObjectURL(blob);
-  if (cacheKind === 'customer') state._custPdfCache = { key: cacheKey, url: url, blob };
-  finishPdfMachine(url, label, !!opts.print, downloadName);
+  if (cacheKind === 'customer') state._custPdfCache = { key: cacheKey, url, blob, filename: downloadName, warnings };
+  finishPdfMachine(url, label, !!opts.print && !warnings, downloadName);
+  showQuoteProfileWarnings(warnings);
   toast(kind === 'factory' ? 'Factory PDF ready' : 'Quote PDF ready');
   // Save the restored (real) quote — never the temporary print bill-to from another setup.
   saveProject(true).catch(() => {});
@@ -15844,7 +15922,7 @@ if ($('exportSetupSelect')) {
       }
       const doc = await api('/api/projects/'+id);
       const who = (doc.customer || doc.customerMobile || 'selected account').trim();
-      toast('Next PDF bill-to: ' + who + ' — open quote stays on its own customer');
+      toast('Excel and factory bill-to: ' + who);
     } catch (e) {
       toast((e && e.message) || String(e));
     }

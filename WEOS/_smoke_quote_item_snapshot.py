@@ -33,8 +33,7 @@ def main() -> int:
     html = Path(__file__).resolve().parents[1] / "WEOS" / "website" / "index.html"
     src = html.read_text(encoding="utf-8")
     _ok("function stampItemSnapshot" in src, "index.html stamps item snapshot on add", fails)
-    _ok("Never replace a saved project" in src or "Never replace a restored cart" in src, "dummy init guarded against saved cart", fails)
-    _ok("!restoredCart && !state.projectId && !hasSavedLines && !state.workspaceRestored" in src, "dummy 4 windows only for empty session", fails)
+    _ok("state.lines = hydrateCartLines(doc.lines || [])" in src, "reopened quotes hydrate saved lines", fails)
     _ok("Never silently substitute 8mm_toughened" in src, "glass dropdown does not fall back to 8mm", fails)
     _ok("world === 'louver'" in src, "JS product world includes louver", fails)
     _ok("keptProduct" in src, "ensureLineId keeps productId", fails)
@@ -223,7 +222,7 @@ def main() -> int:
             "qty": 1,
             "glass": "8mm_toughened",
             "trackCount": 3,
-            "sectionSeries": "25mm_eco_gulf",
+            "sectionSeries": "25mm_prestige",
             "description": "50MM Premium Series Fluted Laminated",
             "sellingRate": 1100,
             "saleUnit": "sqft",
@@ -312,7 +311,7 @@ def main() -> int:
         for f in fails:
             print(" -", f)
         return 1
-    print("OK quote item snapshot: louver/laminated/railing/dummy-guard/PDF identity")
+    print("OK quote item snapshot: louver/laminated/railing/restoration/PDF identity")
     return 0
 
 
