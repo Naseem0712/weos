@@ -51,20 +51,28 @@ a{color:inherit}
 .rail-tools .rt-shapes{display:flex;flex-wrap:wrap;gap:.25rem}
 .rail-tools .rt-shapes button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:.22rem .45rem;font-size:.72rem;cursor:pointer;line-height:1.2}
 .rail-tools .rt-shapes button.active{background:var(--green);color:#fff;border-color:var(--green)}
-.sec-picker{position:relative;width:100%;min-width:140px}
-.sec-picker-btn{width:100%;text-align:left;padding:.32rem .45rem;font-size:.76rem;border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sec-picker{position:relative;width:100%;min-width:0}
+.sec-picker-btn{width:100%;min-height:42px;text-align:left;padding:.4rem .55rem;font-size:.8rem;border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer;line-height:1.35;overflow-wrap:anywhere}
 .sec-picker-btn:hover{border-color:#94a3b8}
-.sec-picker-panel{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 3px);min-width:280px;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(15,23,42,.14);padding:.45rem;display:none}
-.sec-picker-panel.open{display:block}
-.sec-picker-chips{display:flex;flex-wrap:wrap;gap:.22rem;margin:.2rem 0}
-.sec-picker-chips button{border:1px solid var(--line);background:#f8fafc;border-radius:999px;padding:.15rem .45rem;font-size:.68rem;cursor:pointer;line-height:1.2}
+.sec-picker-panel{position:fixed;inset:0;margin:auto;width:min(34rem,calc(100% - 1.5rem));max-height:calc(100% - 1.5rem);max-height:calc(100dvh - 1.5rem);box-sizing:border-box;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:0;overflow:auto;overscroll-behavior:contain}
+.sec-picker-panel::backdrop{background:#0f172a70}
+.sec-picker-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;background:#fff;border-bottom:1px solid var(--line);padding:.65rem .8rem;z-index:1}
+.sec-picker-body{padding:.65rem .8rem}
+.sec-picker-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.25rem 0 .65rem}
+.sec-picker-chips button{border:1px solid var(--line);background:#f8fafc;border-radius:999px;padding:.35rem .6rem;font-size:.8rem;cursor:pointer}
 .sec-picker-chips button.active{background:#0f172a;color:#fff;border-color:#0f172a}
-.sec-picker-chips button:disabled{opacity:.35;cursor:default}
-.sec-picker-q{width:100%;padding:.28rem .4rem;font-size:.74rem;border:1px solid var(--line);border-radius:7px;margin:.2rem 0 .3rem}
-.sec-picker-list{max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
-.sec-picker-list button{display:block;width:100%;text-align:left;padding:.32rem .45rem;border:0;border-bottom:1px solid #f1f5f9;background:#fff;font-size:.72rem;cursor:pointer;line-height:1.3}
+.sec-picker-filters[hidden]{display:none}
+.sec-picker-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.5rem;margin:.5rem 0}
+.rail-tools .rt-row .sec-picker-panel :is(input,select){width:100%;min-width:0;font-size:16px}
+.sec-picker-list{border:1px solid #e2e8f0;border-radius:8px}
+.sec-picker-list button{display:block;width:100%;text-align:left;padding:.45rem .55rem;border:0;border-bottom:1px solid #f1f5f9;background:#fff;font-size:.8rem;cursor:pointer;line-height:1.35;overflow-wrap:anywhere}
 .sec-picker-list button:hover,.sec-picker-list button.active{background:#eff6ff}
-.sec-picker-list .muted{padding:.4rem;font-size:.7rem;color:var(--muted)}
+.sec-picker-list small{display:block;color:#475569;margin-top:.15rem}
+.sec-picker-list .muted{padding:.5rem}
+#gateTools .rt-row>.grow:has(.sec-picker){flex:1 1 9rem;min-width:0}
+#gtPatternRows [data-pattern-row]{display:grid;grid-template-columns:minmax(0,1fr) 4.65rem auto}
+#gtPatternRows input[data-pat-gap]{width:100%;min-width:0}
+@media(max-width:800px){#gateTools .rt-row input{font-size:16px}}
 .rail-tools .rt-row{display:flex;flex-wrap:wrap;gap:.35rem .5rem;align-items:flex-end;margin-top:.3rem}
 .rail-tools .rt-row input,.rail-tools .rt-row select{padding:.3rem .4rem;font-size:.78rem;border-radius:7px}
 .rail-tools .rt-seg{font-size:.72rem;width:100%;margin-top:.25rem}
@@ -2163,7 +2171,7 @@ textarea{max-width:100%}
                     <option value="pattern">Repeat profiles</option>
                   </select>
                 </div>
-                <div><label class="l" id="gtGapLbl">Clear gap</label><input id="gtGap" type="number" step="any" value="0.082" style="width:64px" title="Default ~25 mm in feet"/></div>
+                <div><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
                 <div><label class="l">Blades</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <div class="rt-row" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
@@ -12509,7 +12517,7 @@ function _secShape(s) {
   return String((s && (s.shapeFamily || s.shape)) || 'custom').toLowerCase();
 }
 function _secLabel(s) {
-  if (!s) return 'Select section…';
+  if (!s) return '';
   if (s.pickerLabel) return s.pickerLabel;
   const id = s.sectionId || s.id || '';
   const dims = [s.widthMm, s.heightMm].filter(v => v != null).map(v => Number(v)).filter(Number.isFinite);
@@ -12520,30 +12528,36 @@ function _filterGateSections(all, { material, shape, q }) {
   // Strict hierarchy: materialFamily + shape must both match when set (never mix Iron/Al).
   const mat = String(material || '').toLowerCase();
   const shp = String(shape || '').toLowerCase();
-  const query = (q || '').trim().toLowerCase();
+  const normalize = text => String(text).toLowerCase().replace(/[×✕]/g, 'x').replace(/\s*x\s*/g, 'x');
+  const query = normalize(q || '').trim();
   const matOk = mat && mat !== 'all' && mat !== 'any';
   const shpOk = shp && shp !== 'all' && shp !== 'any';
   return (all || []).filter(s => {
     if (matOk && _secMatFamily(s) !== mat) return false;
     if (shpOk && _secShape(s) !== shp) return false;
     if (query) {
-      const blob = _secLabel(s).toLowerCase() + ' ' + String(s.sectionId || '');
+      const blob = normalize([_secLabel(s), s.sectionId, gateSectionSize(s), s.thicknessMm].join(' '));
       if (!blob.includes(query)) return false;
     }
     return true;
   });
 }
+function gateSectionSize(section) {
+  const w = section.widthMm ?? section.faceWidthMm;
+  const h = section.heightMm ?? section.depthMm;
+  if (!w) return 'Size unavailable';
+  if (_secShape(section).includes('round')) return `Ø${w} mm`;
+  return h ? `${w} × ${h} mm` : `${w} mm`;
+}
 function _secPickerMatChoices(all) {
-  let iron = 0, al = 0;
-  (all || []).forEach(s => {
-    const f = _secMatFamily(s);
-    if (f === 'iron') iron += 1;
-    else if (f === 'aluminium') al += 1;
-  });
-  return [
-    { id: 'iron', label: 'Iron / MS', count: iron },
-    { id: 'aluminium', label: 'Aluminium', count: al },
-  ].filter(m => m.count > 0);
+  const groups = new Map();
+  for (const section of all || []) {
+    const id = _secMatFamily(section);
+    const group = groups.get(id) || { id, label: section.materialLabel || id, count: 0 };
+    group.count++;
+    groups.set(id, group);
+  }
+  return Array.from(groups.values());
 }
 function _secPickerShapeChoices(all, material, preferShapes) {
   const mat = String(material || '').toLowerCase();
@@ -12571,12 +12585,6 @@ function _secPickerShapeChoices(all, material, preferShapes) {
   });
   return out;
 }
-function _closeAllSecPickers(except) {
-  document.querySelectorAll('.sec-picker-panel.open').forEach(p => {
-    if (except && p === except) return;
-    p.classList.remove('open');
-  });
-}
 function mountGateSectionPicker(selOrId, opts) {
   const sel = typeof selOrId === 'string' ? $(selOrId) : selOrId;
   if (!sel) return null;
@@ -12600,185 +12608,118 @@ function mountGateSectionPicker(selOrId, opts) {
   btn.type = 'button';
   btn.className = 'sec-picker-btn';
   btn.textContent = 'Select section…';
-  const panel = document.createElement('div');
+  const panel = document.createElement('dialog');
   panel.className = 'sec-picker-panel';
-  panel.innerHTML = [
-    '<div class="muted" style="font-size:.68rem;margin:0 0 .15rem">Material</div>',
-    '<div class="sec-picker-chips" data-mat-chips></div>',
-    '<div class="muted" style="font-size:.68rem;margin:.25rem 0 .15rem">Shape</div>',
-    '<div class="sec-picker-chips" data-shape-chips></div>',
-    '<input class="sec-picker-q" type="search" placeholder="Search code / size…"/>',
-    '<div class="sec-picker-list" data-list></div>',
-  ].join('');
-  wrap.appendChild(btn);
-  wrap.appendChild(panel);
+  panel.setAttribute('aria-label', 'Select profile section');
+  btn.setAttribute('aria-haspopup', 'dialog');
+  panel.innerHTML = `
+    <header class="sec-picker-head"><strong>Select profile section</strong><button type="button" class="btn ghost sm" data-close>Close</button></header>
+    <div class="sec-picker-body">
+      <strong>Material</strong><div class="sec-picker-chips" data-mat-chips></div>
+      <strong>Shape</strong><div class="sec-picker-chips" data-shape-chips></div>
+      <div class="sec-picker-filters" hidden>
+        <label>Size<select data-size></select></label>
+        <label>Thickness<select data-thickness></select></label>
+        <label>Search<input class="sec-picker-q" type="search" placeholder="Code or size"/></label>
+      </div>
+      <div class="sec-picker-list" data-list></div>
+    </div>`;
+  wrap.append(btn, panel);
   sel.dataset.pickerMounted = '1';
   sel._secPicker = { wrap, btn, panel };
-  sel._secPickerOpts = Object.assign({
-    preferMaterial: null,
-    preferShapes: null,
-    preferIds: [],
-  }, opts);
-  const st = () => {
-    if (!sel._secPickerState) {
-      // Material required — never default to "All" (Iron and Al must not share one list).
-      const pm = String(sel._secPickerOpts.preferMaterial || '').toLowerCase();
-      sel._secPickerState = {
-        material: (pm === 'iron' || pm === 'aluminium') ? pm : '',
-        shape: '',
-        q: '',
-      };
-    }
-    return sel._secPickerState;
-  };
-  btn.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    const open = !panel.classList.contains('open');
-    _closeAllSecPickers(panel);
-    panel.classList.toggle('open', open);
-    if (open) {
-      // Sync chips from current sectionId so restore opens on the right material/shape.
-      const curId = String(sel.value || '');
-      const curSec = (state._gateSecs || []).find(x => String(x.sectionId || x.id) === curId);
-      const stateObj = st();
-      if (curSec) {
-        stateObj.material = _secMatFamily(curSec);
-        stateObj.shape = _secShape(curSec);
-      } else if (!stateObj.material) {
-        const pm = String(sel._secPickerOpts.preferMaterial || '').toLowerCase();
-        if (pm === 'iron' || pm === 'aluminium') stateObj.material = pm;
-      }
-      renderGateSectionPickerPanel(sel);
-      const qel = panel.querySelector('.sec-picker-q');
-      if (qel) setTimeout(() => qel.focus(), 0);
-    }
+  sel._secPickerOpts = opts;
+  btn.addEventListener('click', () => {
+    sel._secPickerState = { material: '', shape: '', size: '', thickness: '', q: '' };
+    panel.querySelector('.sec-picker-q').value = '';
+    renderGateSectionPickerPanel(sel);
+    panel.showModal();
+    panel.scrollTop = 0;
   });
-  // Keep focus/clicks inside the panel from closing it (chips re-render destroys targets).
-  panel.addEventListener('mousedown', (e) => {
-    e.stopPropagation();
-    // preventDefault only on chips/rows — allow search input to take focus
-    if (e.target && e.target.tagName === 'INPUT') return;
-    e.preventDefault();
+  panel.addEventListener('click', e => {
+    if (e.target === panel || e.target.closest('[data-close]')) panel.close();
   });
-  panel.addEventListener('click', (e) => { e.stopPropagation(); });
-  panel.querySelector('.sec-picker-q').addEventListener('input', (e) => {
-    st().q = e.target.value || '';
+  panel.querySelector('.sec-picker-q').addEventListener('input', e => {
+    sel._secPickerState.q = e.target.value;
     renderGateSectionPickerPanel(sel);
   });
-  // Outside close on mousedown — never on chip/list/search (those are inside wrap).
-  if (!sel._secPickerOutsideBound) {
-    sel._secPickerOutsideBound = true;
-    document.addEventListener('mousedown', (e) => {
-      if (!panel.classList.contains('open')) return;
-      if (wrap.contains(e.target)) return;
-      panel.classList.remove('open');
-    }, true);
+  for (const field of ['size', 'thickness']) {
+    panel.querySelector(`[data-${field}]`).addEventListener('change', e => {
+      sel._secPickerState[field] = e.target.value;
+      if (field === 'size') sel._secPickerState.thickness = '';
+      renderGateSectionPickerPanel(sel);
+    });
   }
   refreshGateSectionPicker(sel);
   return wrap;
 }
 function renderGateSectionPickerPanel(sel) {
-  const panel = sel._secPicker && sel._secPicker.panel;
-  if (!panel) return;
-  if (!sel._secPickerState) {
-    const pm = String((sel._secPickerOpts && sel._secPickerOpts.preferMaterial) || '').toLowerCase();
-    sel._secPickerState = {
-      material: (pm === 'iron' || pm === 'aluminium') ? pm : '',
-      shape: '',
-      q: '',
-    };
-  }
+  const { panel, btn } = sel._secPicker;
   const st = sel._secPickerState;
-  const opts = sel._secPickerOpts || {};
   const all = state._gateSecs || [];
   const matHost = panel.querySelector('[data-mat-chips]');
-  const shpHost = panel.querySelector('[data-shape-chips]');
+  const shapeHost = panel.querySelector('[data-shape-chips]');
+  const filters = panel.querySelector('.sec-picker-filters');
   const list = panel.querySelector('[data-list]');
   const qel = panel.querySelector('.sec-picker-q');
-  // 1) Material chips — Iron / Aluminium only (no All — never mix materials in one list).
-  const mats = _secPickerMatChoices(all);
-  matHost.innerHTML = mats.map(m => {
-    const n = m.count != null ? ` (${m.count})` : '';
-    return `<button type="button" data-mat="${m.id}" class="${st.material === m.id ? 'active' : ''}">${m.label}${n}</button>`;
-  }).join('');
-  matHost.querySelectorAll('button').forEach(b => {
-    b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-    b.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const next = b.getAttribute('data-mat') || '';
-      st.material = next;
-      st.shape = ''; // force re-pick shape for the new material
-      st.q = '';
-      if (qel) qel.value = '';
-      renderGateSectionPickerPanel(sel);
-      panel.classList.add('open');
-    });
-  });
-  // 2) Shape chips — only shapes with count > 0 under selected material.
-  const shapeBtns = _secPickerShapeChoices(all, st.material, opts.preferShapes);
-  if (!st.material) {
-    shpHost.innerHTML = '<span class="muted" style="font-size:.7rem">Pick Iron / MS or Aluminium first</span>';
-  } else if (!shapeBtns.length) {
-    shpHost.innerHTML = '<span class="muted" style="font-size:.7rem">No shapes for this material</span>';
-  } else {
-    // If current shape is not available under this material, clear it.
-    if (st.shape && !shapeBtns.some(s => s.id === st.shape)) st.shape = '';
-    shpHost.innerHTML = shapeBtns.map(s =>
-      `<button type="button" data-shp="${s.id}" class="${st.shape === s.id ? 'active' : ''}">${s.label} (${s.count})</button>`
+
+  function chips(host, entries, field) {
+    host.innerHTML = entries.map(({ id, label, count }) =>
+      `<button type="button" data-key="${esc(id)}" class="${st[field] === id ? 'active' : ''}" aria-pressed="${st[field] === id}">${esc(label)} (${count})</button>`
     ).join('');
-    shpHost.querySelectorAll('button').forEach(b => {
-      b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-      b.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        st.shape = b.getAttribute('data-shp') || '';
+    host.querySelectorAll('button').forEach(button => {
+      button.onclick = () => {
+        const key = button.dataset.key;
+        st[field] = key;
+        if (field === 'material') st.shape = '';
+        Object.assign(st, { size: '', thickness: '', q: '' });
+        qel.value = '';
         renderGateSectionPickerPanel(sel);
-        panel.classList.add('open');
-      });
+        host.querySelector('.active')?.focus({ preventScroll: true });
+      };
     });
   }
-  // 3) Product list — only after material AND shape are both chosen.
-  if (!st.material) {
-    list.innerHTML = '<div class="muted">Select Iron / MS or Aluminium</div>';
+
+  chips(matHost, _secPickerMatChoices(all), 'material');
+  chips(shapeHost, _secPickerShapeChoices(all, st.material, sel._secPickerOpts.preferShapes), 'shape');
+  filters.hidden = !(st.material && st.shape);
+  if (filters.hidden) {
+    list.innerHTML = `<div class="muted">${st.material ? 'Select a shape to see sizes and thicknesses.' : 'Select a material first.'}</div>`;
     return;
   }
-  if (!st.shape) {
-    list.innerHTML = '<div class="muted">Select a shape to see sizes</div>';
-    return;
-  }
-  const rows = _filterGateSections(all, { material: st.material, shape: st.shape, q: st.q });
-  // Hard assert: never leak the other material or another shape into the list.
-  const clean = rows.filter(s => _secMatFamily(s) === st.material && _secShape(s) === st.shape);
-  if (!clean.length) {
-    list.innerHTML = '<div class="muted">No sections for this material + shape' + (st.q ? ' + search' : '') + '</div>';
-    return;
-  }
-  const cur = String(sel.value || '');
-  list.innerHTML = clean.slice(0, 250).map(s => {
-    const id = String(s.sectionId || s.id);
-    return `<button type="button" data-id="${id}" class="${id === cur ? 'active' : ''}">${_secLabel(s)}</button>`;
-  }).join('') + (clean.length > 250 ? `<div class="muted">${clean.length - 250} more — refine search</div>` : '');
-  list.querySelectorAll('button[data-id]').forEach(b => {
-    b.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-    b.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const id = b.getAttribute('data-id');
+
+  const rows = _filterGateSections(all, { material: st.material, shape: st.shape });
+  const thickness = row => String(row.thicknessMm ?? row.wallThicknessMm ?? '');
+  const compare = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+  const fillSelect = (node, entries, placeholder, value) => {
+    node.replaceChildren(new Option(placeholder, ''));
+    entries.forEach(([key, label]) => node.add(new Option(label, key)));
+    node.value = value;
+  };
+  const sizes = [...new Set(rows.map(gateSectionSize))].sort(compare);
+  const bySize = rows.filter(row => !st.size || gateSectionSize(row) === st.size);
+  const thicknesses = [...new Set(bySize.map(thickness).filter(Boolean))].sort((a, b) => a - b);
+  fillSelect(panel.querySelector('[data-size]'), sizes.map(size => [size, size]), 'All sizes', st.size);
+  fillSelect(panel.querySelector('[data-thickness]'), thicknesses.map(t => [t, t + ' mm']), 'All thicknesses', st.thickness);
+
+  const hits = _filterGateSections(bySize, { q: st.q })
+    .filter(row => !st.thickness || thickness(row) === st.thickness)
+    .sort((a, b) => compare(gateSectionSize(a), gateSectionSize(b)) || Number(thickness(a)) - Number(thickness(b)));
+  list.innerHTML = hits.map(row => {
+    const id = String(row.sectionId || row.id);
+    const detail = [gateSectionSize(row), thickness(row) ? `Thickness ${thickness(row)} mm` : '', row.code,
+      row.uncertain ? 'Verify catalogue dimensions' : ''].filter(Boolean);
+    return `<button type="button" data-id="${esc(id)}" class="${id === sel.value ? 'active' : ''}">${esc(row.name || id)}<small>${esc(detail.join(' · '))}</small></button>`;
+  }).join('') || '<div class="muted">No sections match these filters.</div>';
+  list.querySelectorAll('button[data-id]').forEach(button => {
+    button.onclick = () => {
+      const id = button.dataset.id;
+      const section = hits.find(row => String(row.sectionId || row.id) === id);
+      if (![...sel.options].some(option => option.value === id)) sel.add(new Option(_secLabel(section), id));
       sel.value = id;
-      if (![...sel.options].some(o => o.value === id)) {
-        const o = document.createElement('option');
-        o.value = id;
-        o.textContent = b.textContent;
-        sel.appendChild(o);
-        sel.value = id;
-      }
-      const sec = (state._gateSecs || []).find(x => String(x.sectionId || x.id) === id);
-      if (sel._secPicker && sel._secPicker.btn) sel._secPicker.btn.textContent = _secLabel(sec) || id;
-      panel.classList.remove('open');
+      btn.textContent = _secLabel(section);
+      panel.close();
       sel.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    };
   });
 }
 function refreshGateSectionPicker(sel) {
@@ -12793,7 +12734,7 @@ function refreshGateSectionPicker(sel) {
   if (!pick) {
     pick = prefer.find(p => all.some(s => String(s.sectionId || s.id) === p)) || '';
   }
-  if (!pick) {
+  if (!pick && !opts.requireSelection) {
     const pm = String(opts.preferMaterial || '').toLowerCase();
     const ps = (opts.preferShapes && opts.preferShapes[0]) || '';
     // Prefer first matching preferId under material; else first of prefer shape under material.
@@ -12920,8 +12861,7 @@ function populateGateTools(cfg) {
   else if (cfg.heightFt != null) set('gtHeight', u === 'ft' ? cfg.heightFt : toDisp(Number(cfg.heightFt) * 304.8));
   $('gtLeftGate').value = toDisp(cfg.leftGateWidthMm);
   $('gtRightGate').value = toDisp(cfg.rightGateWidthMm);
-  if (cfg.louverGapMm != null) set('gtGap', toDisp(cfg.louverGapMm));
-  else if (cfg.grillSpacingMm != null) set('gtGap', toDisp(cfg.grillSpacingMm));
+  set('gtGap', cfg.louverGapMm ?? cfg.grillSpacingMm ?? 25);
   const gapMode = (Array.isArray(cfg.louverPattern) && cfg.louverPattern.length)
     ? 'pattern'
     : (cfg.louverSpacingMode || cfg.spacingMode || 'fixed_gap');
@@ -12968,7 +12908,7 @@ function populateGateTools(cfg) {
     host.innerHTML = '';
     (cfg.louverPattern || []).forEach((row) => {
       if (!row) return;
-      addGatePatternRow(row.sectionId || row.section_id, toDisp(row.gapAfterMm != null ? row.gapAfterMm : 30));
+      addGatePatternRow(row.sectionId || row.section_id, row.gapAfterMm ?? 30);
       const last = host.lastElementChild;
       if (last && row.sectionId) {
         const sel = last.querySelector('[data-pat-sec]');
@@ -13072,10 +13012,9 @@ function syncGateUnitLabels() {
   const u = gateSizeUnit();
   const tag = u === 'mm' ? 'mm' : (u === 'in' ? 'in' : (u === 'm' ? 'm' : 'ft'));
   const mixed = $('gtBayType').value === 'sliding_swing_gate';
-  [['gtWidthLbl',mixed ? 'Opening width' : 'W total'],['gtHeightLbl','H'],['gtLeftGateLbl',mixed ? 'Left swing width' : 'Left gate'],['gtRightGateLbl',mixed ? 'Right sliding width' : 'Right gate'],['gtGapLbl','Clear gap'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
+  [['gtWidthLbl',mixed ? 'Opening width' : 'W total'],['gtHeightLbl','H'],['gtLeftGateLbl',mixed ? 'Left swing width' : 'Left gate'],['gtRightGateLbl',mixed ? 'Right sliding width' : 'Right gate'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
     if ($(id)) $(id).textContent = base + ' (' + tag + ')';
   });
-  document.querySelectorAll('#gtPatternRows [data-gap-lbl]').forEach(el => { el.textContent = 'Gap (' + tag + ')'; });
 }
 function gatePatternRows() {
   const host = $('gtPatternRows');
@@ -13085,24 +13024,25 @@ function gatePatternRows() {
     const gap = row.querySelector('[data-pat-gap]');
     return {
       sectionId: (sec && sec.value) || '',
-      gapAfterMm: gateToMm(gap && gap.value, gateSizeUnit()),
+      gapAfterMm: Math.max(0, Number(gap.value) || 0),
     };
   }).filter(r => r.sectionId);
 }
-function addGatePatternRow(prefSec, prefGapDisp) {
+function addGatePatternRow(prefSec, gapMm = 25) {
   const host = $('gtPatternRows');
   if (!host) return;
   const row = document.createElement('div');
   row.className = 'rt-row';
   row.setAttribute('data-pattern-row', '1');
   row.innerHTML = `<div class="grow"><label class="l">Section</label><select data-pat-sec style="width:100%;min-width:140px"></select></div>`
-    + `<div><label class="l" data-gap-lbl>Gap</label><input data-pat-gap type="number" min="0" step="any" value="${prefGapDisp != null ? prefGapDisp : gateFromMm(30)}" style="width:64px"/></div>`
+    + `<div><label class="l" >Gap (mm)</label><input aria-label="Gap after profile (mm)" data-pat-gap type="number" min="0" step="any"/></div>`
     + `<div style="align-self:end"><button type="button" class="btn sm sec" data-pat-del>×</button></div>`;
   host.appendChild(row);
+  row.querySelector('[data-pat-gap]').value = gapMm;
   const sel = row.querySelector('[data-pat-sec]');
   mountGateSectionPicker(sel, {
-    preferMaterial: ($('gtBayType').value === 'fixed_grill' || $('gtInfill').value === 'grill') ? 'iron' : 'aluminium',
     preferIds: prefSec ? [prefSec] : [],
+    requireSelection: true,
   });
   const del = row.querySelector('[data-pat-del]');
   if (del) del.onclick = () => { row.remove(); if (state.gateMode) gateCalc(); };
@@ -13111,17 +13051,8 @@ function addGatePatternRow(prefSec, prefGapDisp) {
   });
   syncGateUnitLabels();
 }
-function ensureGatePatternDefaults() {
-  const host = $('gtPatternRows');
-  if (!host || host.children.length) return;
-  const al = (state._gateSecs || []).filter(s => String(s.material || '').toLowerCase().startsWith('al'));
-  const pick = (w, h) => {
-    const hit = al.find(s => Math.abs(Number(s.widthMm) - w) < 0.8 && Math.abs(Number(s.heightMm) - h) < 0.8);
-    return hit ? hit.sectionId : (al[0] && al[0].sectionId);
-  };
-  const grill = $('gtBayType').value === 'fixed_grill' || $('gtInfill').value === 'grill';
-  addGatePatternRow(grill ? 'ms_shs_25x25_2_0' : pick(25, 25), gateFromMm(25));
-  addGatePatternRow(grill ? 'ms_rhs_50x25_2_0' : pick(50, 25), gateFromMm(20));
+function ensureGatePatternRow() {
+  if (!$('gtPatternRows').children.length) addGatePatternRow();
 }
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
@@ -13163,7 +13094,7 @@ function syncGateUiRows() {
   $('gtGap').disabled = equal || pattern || diagonal;
   $('gtBladeCount').readOnly = !equal || diagonal;
   $('gtBladeCount').style.background = equal && !diagonal ? '#fff' : '#f1f5f9';
-  if (pattern && state._gateSecsLoaded) ensureGatePatternDefaults();
+  if (pattern && state._gateSecsLoaded) ensureGatePatternRow();
   syncGateUnitLabels();
 }
 function gateCfgFromUi() {
@@ -13183,7 +13114,7 @@ function gateCfgFromUi() {
   const unit = gateSizeUnit();
   const widthMm = gateToMm(n('gtWidth', unit === 'ft' ? 13 : (unit === 'mm' ? 3962 : 156)), unit);
   const heightMm = gateToMm(n('gtHeight', unit === 'ft' ? 8 : (unit === 'mm' ? 2438 : 96)), unit);
-  const gapMm = gateToMm(n('gtGap', unit === 'ft' ? 25 / 304.8 : 25), unit);
+  const gapMm = Math.max(0, n('gtGap', 25));
   const bladeEl = $('gtBladeCount');
   const bladeN = bladeEl && bladeEl.value !== '' ? parseInt(bladeEl.value, 10) : NaN;
   const slideMainEl = $('gtSlideMain');
@@ -13370,6 +13301,13 @@ async function gateCalc() {
 async function gateAdd(opts) {
   opts = opts || {};
   if (!gateUiSizeValid()) return;
+  if ($('gtGapMode').value === 'pattern' && !$('gtGapMode').disabled) {
+    const slots = $('gtPatternRows').querySelectorAll('[data-pat-sec]');
+    if (!slots.length || Array.from(slots).some(slot => !slot.value)) {
+      $('gateErr').textContent = 'Select a material, shape and section for each pattern row.';
+      return;
+    }
+  }
   clearTimeout(state._gateT);
   const q = await gateCalc();
   if (!q) return;
@@ -14071,15 +14009,10 @@ if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   // Convert currently displayed values from previous unit → mm → new unit
   const prev = state._gateSizeUnit || 'ft';
   const next = gateSizeUnit();
-  const ids = ['gtWidth','gtHeight','gtLeftGate','gtRightGate','gtGap','gtSideWall','gtMidPillar','gtSlideMain','gtSwingLeaf'];
+  const ids = ['gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSideWall','gtMidPillar','gtSlideMain','gtSwingLeaf'];
   ids.forEach(id => {
     const el = $(id);
     if (!el || el.value === '') return;
-    const mm = gateToMm(el.value, prev);
-    if (Number.isFinite(mm)) el.value = String(gateFromMm(mm, next));
-  });
-  document.querySelectorAll('#gtPatternRows [data-pat-gap]').forEach(el => {
-    if (!el.value) return;
     const mm = gateToMm(el.value, prev);
     if (Number.isFinite(mm)) el.value = String(gateFromMm(mm, next));
   });
