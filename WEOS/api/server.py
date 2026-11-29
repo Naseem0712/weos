@@ -3286,6 +3286,8 @@ def _verify_email_otp(request: Request, purpose: str, identity: str, email: str,
         raise HTTPException(403, detail="Request a code from this browser first.")
     try:
         verify(purpose, identity, email, code, browser=browser)
+    except BlockingIOError as exc:
+        raise HTTPException(429, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(403, detail=str(exc)) from exc
     except RuntimeError as exc:

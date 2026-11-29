@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from WEOS.db.engine import init_db, session_scope
@@ -39,8 +39,8 @@ def mask_email(email: str) -> str:
     return f"{local[0]}***@{domain}"
 
 
-def _limit_send(session, purpose: str, value: str, limit: int, now: int) -> None:
-    scope, _ = _challenge("send-limit", purpose, value, "")
+def _take_budget(session, purpose: str, value: str, limit: int, now: int) -> None:
+    scope, _ = _challenge("email-rate", purpose, value, "")
     try:
         with session.begin_nested():
             session.add(EmailRateWindow(scope=scope, expires=now + 900, requests=0))
@@ -51,7 +51,7 @@ def _limit_send(session, purpose: str, value: str, limit: int, now: int) -> None
         EmailRateWindow.scope == scope, EmailRateWindow.requests < limit,
     ).values(requests=EmailRateWindow.requests + 1)).rowcount
     if not accepted:
-        raise BlockingIOError("Too many code requests. Try again in 15 minutes.")
+        raise BlockingIOError("Too many email verification attempts. Try again in 15 minutes.")
 
 
 def issue(purpose: str, identity: str, email: str, *, browser: str = "",
@@ -65,8 +65,8 @@ def issue(purpose: str, identity: str, email: str, *, browser: str = "",
     try:
         with session_scope() as session:
             session.execute(delete(EmailRateWindow).where(EmailRateWindow.expires <= now))
-            _limit_send(session, "recipient", email, 3, now)
-            _limit_send(session, "client", client, 12, now)
+            _take_budget(session, "recipient", email, 3, now)
+            _take_budget(session, "client", client, 12, now)
             session.execute(delete(EmailChallenge).where(EmailChallenge.expires <= now))
             session.execute(delete(EmailChallenge).where(
                 EmailChallenge.scope == scope, EmailChallenge.expires <= now + LIFETIME - COOLDOWN,
@@ -91,16 +91,26 @@ def verify(purpose: str, identity: str, email: str, code: str, *, browser: str =
     if not re.fullmatch(r"[0-9]{6}", code or ""):
         raise PermissionError("Enter the six-digit email code.")
     scope, digest = _challenge(purpose, f"{identity}:{browser}", email, code)
-    active = (EmailChallenge.scope == scope, EmailChallenge.expires > int(time.time()),
+    now = int(time.time())
+    active = (EmailChallenge.scope == scope, EmailChallenge.expires > now,
               EmailChallenge.attempts < MAX_ATTEMPTS)
     init_db()
     with session_scope() as session:
+        session.execute(delete(EmailRateWindow).where(EmailRateWindow.expires <= now))
+        _take_budget(session, "verify", f"{purpose}:{identity}:{email}", MAX_ATTEMPTS, now)
         consumed = session.execute(update(EmailChallenge).where(
             *active, EmailChallenge.digest == digest,
         ).values(attempts=MAX_ATTEMPTS)).rowcount
-        if not consumed:
-            session.execute(update(EmailChallenge).where(
-                *active,
-            ).values(attempts=EmailChallenge.attempts + 1))
-    if not consumed:
-        raise PermissionError("The code is incorrect, expired, or already used. Request a new code if needed.")
+        if consumed:
+            return
+        status = session.execute(select(EmailChallenge.expires, EmailChallenge.attempts).where(
+            EmailChallenge.scope == scope,
+        )).one_or_none()
+        session.execute(update(EmailChallenge).where(
+            *active,
+        ).values(attempts=EmailChallenge.attempts + 1))
+    if status is None or status.expires <= now:
+        raise PermissionError("The code expired or is unavailable. Request a new code.")
+    if status.attempts >= MAX_ATTEMPTS:
+        raise PermissionError("The code was already used or has reached its attempt limit.")
+    raise PermissionError("The code is incorrect.")
