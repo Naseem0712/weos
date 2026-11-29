@@ -1284,7 +1284,16 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     show_group_headers = len({line_quote_group(line) for line in lines}) > 1
     last_quote_group = None
 
+    from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line
+
+    previous_full_page = False
     for idx, line in enumerate(lines):
+        full_page = is_gate_cart_line(line) or is_louver_cart_line(line)
+        if y < page_top and (full_page or previous_full_page):
+            y = next_items_page()
+        previous_full_page = full_page
+        item_spec_width = W - 2 * M if full_page else spec_width
+        item_spec_x = M if full_page else col_spec
         gname = line_quote_group(line)
         group = gname.upper() if show_group_headers and gname != last_quote_group else ""
         last_quote_group = gname
@@ -1372,17 +1381,49 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                     details.append(format_amount(money_text(addon["amount"])))
                 spec_rows.append(("+ " + addon_label(addon), " · ".join(details)))
 
+        if full_page:
+            gate = line.get("gate") or (line.get("options") or {}).get("gateQuote") or {}
+            actual_weight = (gate.get("weight") or {}).get("totalKg") or (line.get("weight") or {}).get("totalKg")
+            spec_rows = [(label, value) for label, value in spec_rows if label not in ("WEIGHT", "DIMS", "THICKNESS", "CHARGE", "AREA")]
+            weight_label = "actual"
+            if is_louver_cart_line(line) and not actual_weight and w > 0 and h > 0:
+                from WEOS.factory.panel_fills import compute_louver_weight, normalize_panel_fill, panel_fill_from_line
+
+                fill = normalize_panel_fill(panel_fill_from_line(line) or {"fillType": "louvers"})
+                weight_label = "estimated blade weight"
+                actual_weight = compute_louver_weight(fill, opening_width_mm=w, opening_height_mm=h)["weightKg"]
+                spec_rows.insert(2, ("MATERIAL", "Aluminium louver blades"))
+                profiles = fill.get("pattern") or fill.get("blades") or []
+                if profiles:
+                    dims = (f"{slot['sizeMm']:g} × {slot['depthMm']:g} × {slot['thicknessMm']:g} mm"
+                            f" · {slot['gapAfterMm']:g} mm gap" for slot in profiles)
+                    spec_rows.append(("PROFILES", " / ".join(dims)))
+            if actual_weight:
+                actual_weight = float(actual_weight)
+                spec_rows.insert(1, ("WEIGHT / PC", f"{actual_weight:.2f} kg {weight_label} · {actual_weight * 1.2:.2f} kg with 20% allowance"))
+            spec_rows.insert(1, ("AREA", f"{_area_sqft(w, h):.3f} sq ft / pc · {area:.3f} sq ft total"))
+            if (gate.get("masonry") or {}).get("midPillarEnabled") and gate.get("visualWidthMm"):
+                installed_width = float(gate["visualWidthMm"])
+                installed_area = gate.get("installedAreaSft") or _area_sqft(installed_width, h)
+                spec_rows.insert(2, ("OPENING WITH PILLAR", f"{installed_width:g} mm · {installed_area:g} sq ft"))
+            notes = str(line.get("notes") or (line.get("description") if not gate else "") or "").strip()
+            if notes and notes != gate.get("description") and ("NOTE", notes) not in spec_rows:
+                spec_rows.append(("NOTE", notes))
+
         paragraphs = []
         for label, value in spec_rows:
             if label in ("__FLOW__", "QTY", "RATE", "AMOUNT"):
                 continue
             body = f"{label}: {value}" if label else str(value)
             # Measure the whole line in bold to allow for the bold label prefix.
-            paragraphs.append((_wrap_text(c, body, spec_width, 8.5, bold=True), label))
+            paragraphs.append((_wrap_text(c, body, item_spec_width, 8.5, bold=True), label))
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
-        full_height = len(heading) * 13 + max(draw_h, specs_height) + 17
-        first_height = min(full_height, len(heading) * 13 + draw_h + 17)
+        item_draw_h = min(340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
+        item_draw_w = item_spec_width if full_page else draw_w
+        combined_height = item_draw_h + specs_height if full_page else max(item_draw_h, specs_height)
+        full_height = len(heading) * 13 + combined_height + 17
+        first_height = min(full_height, len(heading) * 13 + item_draw_h + 17)
         required = full_height if full_height <= page_top - bottom_limit else min(first_height, page_top - bottom_limit)
         if y - required < bottom_limit and y < page_top:
             y = next_items_page()
@@ -1394,18 +1435,20 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             c.setFillColorRGB(*accent)
             c.drawString(M, y, part)
             y -= 13
-        if y < bottom_limit + draw_h + 8:
+        if y < bottom_limit + item_draw_h + 8:
             y = next_items_page()
             set_font(c, 9, bold=True)
             c.drawString(M, y, f"{code} (continued)")
             y -= 15
 
-        drawing_bottom = y - draw_h
+        drawing_bottom = y - item_draw_h
         try:
-            draw_line_elevation(c, line, M, drawing_bottom, draw_w, draw_h, project_id=str(payload.get("projectId") or ""))
+            draw_line_elevation(c, line, M, drawing_bottom, item_draw_w, item_draw_h, project_id=str(payload.get("projectId") or ""))
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
 
+        if full_page:
+            y = drawing_bottom - 5
         unit = str(selling.get("saleUnit") or line.get("saleUnit") or "sqft")
         unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit"}.get(unit, unit)
         places = 2
@@ -1413,11 +1456,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         if abs(numeric_rate - round(numeric_rate, 2)) > 1e-9:
             places = 4
         for index, (label, value) in enumerate((
-            ("Qty", str(qty)),
+            ("Qty", f"{qty} pc" if full_page else str(qty)),
             (f"Rate / {unit_label}", f"{_rs} {numeric_rate:,.{places}f}"),
             ("Amount", money_text(amount)),
         )):
-            edge = col_spec + spec_width * (index + 1) / 3
+            edge = item_spec_x + item_spec_width * (index + 1) / 3
             c.setFillColorRGB(*primary)
             set_font(c, 8, bold=True)
             c.drawRightString(edge, y - 8, label)
@@ -1426,7 +1469,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             c.drawRightString(edge, y - 21, format_amount(value))
 
         y -= commercial_h
-        spec_x = col_spec
+        spec_x = item_spec_x
         for parts, label in paragraphs:
             if spec_x == M:
                 parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=True)

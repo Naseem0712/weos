@@ -78,6 +78,46 @@ def main():
     assert standalone["layout"]["orientation"] == "horizontal"
     assert [b["sizeMm"] for b in standalone["layout"]["blades"][:4]] == [25, 50, 25, 50]
     assert standalone["options"]["panelFill"]["patternMode"] == "repeat"
+    direct = {
+        **cfg, "widthMm": 3365, "chokhatEnabled": False, "directWallMount": True,
+        "mixedSwingSide": "R", "leftGateWidthMm": None, "rightGateWidthMm": 900,
+        "hingesPerJoint": 10,
+    }
+    no_pillar = api_gate_quote(direct)
+    with_pillar_cfg = {**direct, "midPillarEnabled": True, "midPillarWidthMm": 125, "pillarAfterPanel": 1,
+                       "notes": "Confirm pillar finish on site."}
+    with_pillar = api_gate_quote(with_pillar_cfg)
+    before, after = no_pillar["quote"], with_pillar["quote"]
+    assert after["wallPostCount"] == 0 and not any(cut["memberRole"].startswith("outer_") for cut in after["cuts"])
+    assert [(leaf["role"], leaf["outerWidthMm"]) for leaf in after["leaves"]] == [("sliding", 2450), ("swing", 900)]
+    assert [leaf["outerWidthMm"] for leaf in before["leaves"]] == [leaf["outerWidthMm"] for leaf in after["leaves"]]
+    assert after["visualWidthMm"] == before["visualWidthMm"] + 125
+    assert after["installedAreaSft"] > before["installedAreaSft"]
+    assert after["masonry"]["midPillarX0Mm"] == after["leaves"][1]["x0Mm"] - 125
+    assert after["hinges"]["joints"][0]["count"] == 10
+    assert with_pillar["svg"].count('data-gate-hinge="1"') == 10
+    assert next(hw["qty"] for hw in after["hardware"] if hw["catalogueId"] == "hinges_swing") == 10
+
+    fixed_pillar = api_gate_quote({**with_pillar_cfg, "bayType": "fixed_grill"})["quote"]
+    assert len(fixed_pillar["fixedBays"]) == 2
+    assert sum(bay["widthMm"] for bay in fixed_pillar["fixedBays"]) == fixed_pillar["widthMm"]
+    assert fixed_pillar["visualWidthMm"] == fixed_pillar["widthMm"] + 125
+    fold = api_gate_quote({**with_pillar_cfg, "bayType": "folding_door", "rightGateWidthMm": None,
+                          "foldLeft": 2, "foldRight": 2, "hingesPerJoint": 5})["quote"]
+    assert len(fold["leaves"]) == 4
+    assert sum(joint["count"] for joint in fold["hinges"]["joints"]) == 20
+    assert fold["visualWidthMm"] == fold["widthMm"] + 125
+
+    mixed_line = calculate_line({**saved, "serialIndex": 0, "locationName": "Direct wall gate",
+                                 "options": {"gate": with_pillar_cfg}})
+    fixed_line = calculate_line({**saved, "serialIndex": 1, "locationName": "Fixed grill",
+                                 "options": {"gate": {**with_pillar_cfg, "bayType": "fixed_grill"}}})
+    dedicated_pdf = build_customer_pdf_bytes({"quotationId": "GATE/PAGES", "lines": [mixed_line, fixed_line]})
+    pages = [" ".join(page.extract_text().split()) for page in PdfReader(io.BytesIO(dedicated_pdf)).pages]
+    assert any("W1" in page and "W2" not in page and "OPENING WITH PILLAR" in page for page in pages)
+    assert any("W2" in page and "W1" not in page and "20% allowance" in page for page in pages)
+    assert f"{mixed_line['gate']['weight']['totalKg'] * 1.2:.2f} kg with 20% allowance" in " ".join(pages)
+    assert any("Confirm pillar finish on site." in page for page in pages)
     print("OK chokhat, exact mixed widths, pattern cuts and SVG, standalone louver, calculated quote and PDF")
 
 

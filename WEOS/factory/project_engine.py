@@ -885,6 +885,7 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
         "category": str(line.get("category") or "Gates"),
         "status": "gate",
         "description": description,
+        "notes": str(cfg.get("notes") or line.get("notes") or "").strip(),
         "width": float(q["widthMm"] if q.get("bayType") == "sliding_swing_gate" else (line.get("width") or q.get("widthMm") or 0)),
         "height": float(line.get("height") or q.get("heightMm") or 0),
         "qty": qty,

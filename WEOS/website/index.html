@@ -2069,10 +2069,16 @@ textarea{max-width:100%}
                     <option value="folding_door">Folding door</option>
                     <option value="swing_gate">Swing gate</option>
                     <option value="sliding_gate">Sliding gate</option>
-                    <option value="sliding_swing_gate">Left swing + right sliding</option>
+                    <option value="sliding_swing_gate">Swing + sliding</option>
                     <option value="fixed_louvers">Fixed louvers</option>
                     <option value="fixed_grill">Fixed grill</option>
                   </select>
+                </div>
+                <div id="gtSwingSideField"><label class="l" for="gtMixedSwingSide">Swing panel side</label>
+                  <select id="gtMixedSwingSide"><option value="L">Left</option><option value="R">Right</option></select>
+                </div>
+                <div id="gtHingesField"><label class="l" for="gtHinges">Hinges per joint</label>
+                  <input id="gtHinges" type="number" min="1" max="30" step="1" value="3" style="width:64px"/>
                 </div>
                 <div data-gate-leaf-count><label class="l" for="gtFoldLeft">Left panels</label><input id="gtFoldLeft" type="number" min="0" value="2" style="width:52px"/></div>
                 <div data-gate-leaf-count><label class="l" for="gtFoldRight">Right panels</label><input id="gtFoldRight" type="number" min="0" value="2" style="width:52px"/></div>
@@ -2102,7 +2108,7 @@ textarea{max-width:100%}
               </div>
               <div class="rt-row">
                 <div id="gtChokhatField"><label class="l" for="gtChokhat">Outer frame</label>
-                  <select id="gtChokhat"><option value="1" selected>Chokhat (3 sides)</option><option value="0">Side posts</option></select>
+                  <select id="gtChokhat"><option value="1" selected>Chokhat (3 sides)</option><option value="0">Side posts</option><option value="wall">Direct to wall · no frame</option></select>
                 </div>
                 <div class="grow" id="gtFrameSectionField"><label class="l" for="gtFrameSec" id="gtFrameSectionLabel">Chokhat section</label><select id="gtFrameSec" style="width:100%;min-width:160px"></select></div>
               </div>
@@ -2161,7 +2167,9 @@ textarea{max-width:100%}
                     <option value="1">On</option>
                   </select>
                 </div>
-                <div data-gate-pillar><label class="l" id="gtMidPillarLbl">Pillar</label><input id="gtMidPillar" type="number" step="any" min="0" value="0.755" style="width:64px"/></div>
+                <div data-gate-pillar><label class="l" id="gtMidPillarLbl" for="gtMidPillar">Pillar width</label><input id="gtMidPillar" type="number" step="any" min="0" value="0.755" style="width:72px"/></div>
+                <div data-gate-pillar><label class="l" for="gtPillarPosition">Pillar position</label><select id="gtPillarPosition"><option value="">Between groups</option></select></div>
+                <div id="gtInstalledWidth" class="muted" aria-live="polite"></div>
               </div>
               <div class="rt-row">
                 <div><label class="l">Gap mode</label>
@@ -2187,6 +2195,8 @@ textarea{max-width:100%}
                 <div><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
               </div>
               <div class="muted" style="font-size:.72rem;margin:.2rem 0">Material cost = actual BOM (used × rate / bars). Set <b>Your selling rate</b> or Profit % on the quote panel — changing sell does not change cost.</div>
+              <label class="l" for="gtNotes">Design notes for quote PDF</label>
+              <textarea id="gtNotes" rows="2" style="width:100%"></textarea>
               <div id="gateBom" class="rt-bom"></div>
               <div class="err" id="gateErr" style="font-size:.75rem"></div>
             </div>
@@ -12852,7 +12862,12 @@ function populateGateTools(cfg) {
   set('gtInfill', cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill' ? 'grill' : 'louvers');
   set('gtDirection', (cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill'
     ? cfg.grillOrientation : cfg.louverOrientation) || 'vertical');
-  set('gtChokhat', cfg.chokhatEnabled ? '1' : '0');
+  set('gtChokhat', cfg.chokhatEnabled ? '1' : (cfg.directWallMount ? 'wall' : '0'));
+  set('gtMixedSwingSide', cfg.mixedSwingSide || 'L');
+  set('gtHinges', cfg.hingesPerJoint ?? 3);
+  $('gtNotes').value = cfg.notes || '';
+  $('gtPillarPosition').dataset.saved = cfg.pillarAfterPanel ?? '';
+  $('gtMidPillarEn').value = cfg.midPillarEnabled ? '1' : '0';
   set('gtFoldLeft', cfg.foldLeft);
   set('gtFoldRight', cfg.foldRight);
   if (cfg.widthMm != null) set('gtWidth', toDisp(cfg.widthMm));
@@ -13012,7 +13027,8 @@ function syncGateUnitLabels() {
   const u = gateSizeUnit();
   const tag = u === 'mm' ? 'mm' : (u === 'in' ? 'in' : (u === 'm' ? 'm' : 'ft'));
   const mixed = $('gtBayType').value === 'sliding_swing_gate';
-  [['gtWidthLbl',mixed ? 'Opening width' : 'W total'],['gtHeightLbl','H'],['gtLeftGateLbl',mixed ? 'Left swing width' : 'Left gate'],['gtRightGateLbl',mixed ? 'Right sliding width' : 'Right gate'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
+  const swingLeft = $('gtMixedSwingSide').value !== 'R';
+  [['gtWidthLbl',mixed ? 'Opening width' : 'W total'],['gtHeightLbl','H'],['gtLeftGateLbl',mixed ? (swingLeft ? 'Left swing width' : 'Left sliding width') : 'Left gate'],['gtRightGateLbl',mixed ? (swingLeft ? 'Right sliding width' : 'Right swing width') : 'Right gate'],['gtSideWallLbl','Side wall'],['gtMidPillarLbl','Pillar'],['gtSlideMainLbl','Slide main'],['gtSwingLeafLbl','Swing leaf']].forEach(([id, base]) => {
     if ($(id)) $(id).textContent = base + ' (' + tag + ')';
   });
 }
@@ -13073,7 +13089,9 @@ function syncGateUiRows() {
   show('gtDirectionField', !diagonal);
   show('gtChokhatField', !fixed);
   show('gtFrameSectionField', fixed || chokhat);
-  show('gtPostField', !fixed && !chokhat);
+  show('gtPostField', !fixed && $('gtChokhat').value === '0');
+  show('gtSwingSideField', mixed);
+  show('gtHingesField', !fixed && (!sliding || mixed));
   show('gtLeafField', !fixed);
   show('gtLeftGateField', !fixed);
   show('gtRightGateField', !fixed);
@@ -13081,15 +13099,26 @@ function syncGateUiRows() {
   show('gtTrackRow', sliding);
   show('gtSlideSplitRow', sliding && !mixed);
   $('gtFrameSectionLabel').textContent = fixed ? 'Outer frame section' : 'Chokhat section';
-  $('gtWidth').readOnly = mixed;
-  $('gtWidth').title = mixed ? 'Calculated from panel widths, outer frame and clearances' : 'Total gate width';
-  $('gtLeftGate').placeholder = mixed ? 'Required' : 'auto';
-  $('gtRightGate').placeholder = mixed ? 'Required' : 'auto';
-  $('gtLeftGate').title = mixed ? 'Exact left swing panel width, including its frame' : 'Left bay clear size';
-  $('gtRightGate').title = mixed ? 'Exact right sliding panel width, including its frame' : 'Right bay clear size';
+  $('gtWidth').readOnly = false;
+  $('gtWidth').title = 'Opening width before adding any pillar';
+  for (const id of ['gtLeftGate', 'gtRightGate']) {
+    $(id).placeholder = 'Auto';
+    $(id).title = mixed ? 'Enter either panel width to calculate the other from the opening width' : 'Bay width';
+  }
   document.querySelectorAll('[data-gate-leaf-count]').forEach(el => { el.hidden = fixed || mixed; });
-  document.querySelectorAll('[data-gate-pillar]').forEach(el => { el.hidden = fixed || mixed || chokhat; });
-  $('gtMidPillar').disabled = $('gtMidPillarEn').value !== '1';
+  const pillarOn = $('gtMidPillarEn').value === '1';
+  $('gtMidPillar').disabled = !pillarOn;
+  const position = $('gtPillarPosition');
+  const left = Number($('gtFoldLeft').value) || 0;
+  const right = Number($('gtFoldRight').value) || 0;
+  const count = fixed || mixed ? 2 : Math.max(1, Math.min(24, left + right));
+  const previous = position.dataset.saved || position.value;
+  position.replaceChildren(new Option('Left edge', '0'));
+  for (let i = 1; i < count; i++) position.add(new Option(fixed ? 'Between fixed panels' : `After panel ${i}`, String(i)));
+  position.add(new Option('Right edge', String(count)));
+  position.value = previous !== '' ? String(Math.min(Number(previous), count)) : String(fixed || mixed ? 1 : Math.min(left, count));
+  delete position.dataset.saved;
+  position.disabled = !pillarOn;
   $('gtGapMode').disabled = diagonal;
   $('gtGap').disabled = equal || pattern || diagonal;
   $('gtBladeCount').readOnly = !equal || diagonal;
@@ -13151,6 +13180,10 @@ function gateCfgFromUi() {
     patternMode: pattern.length ? 'repeat' : 'uniform',
     fillType,
     chokhatEnabled: chokhat,
+    directWallMount: s('gtChokhat') === 'wall',
+    notes: s('gtNotes'),
+    mixedSwingSide: s('gtMixedSwingSide'),
+    hingesPerJoint: Math.min(30, Math.max(1, Math.trunc(n('gtHinges', 3)))),
     louverOrientation: s('gtDirection'),
     grillStyle,
     grillOrientation: s('gtDirection'),
@@ -13168,7 +13201,8 @@ function gateCfgFromUi() {
     swingLeafWidthMm: gateToMm(n('gtSwingLeaf', 0), unit) || 0,
     handleSide,
     sideWallWidthMm: gateToMm(n('gtSideWall', unit === 'ft' ? 230 / 304.8 : 230), unit),
-    midPillarEnabled: !chokhat && bay !== 'sliding_swing_gate' && s('gtMidPillarEn') === '1',
+    midPillarEnabled: s('gtMidPillarEn') === '1',
+    pillarAfterPanel: n('gtPillarPosition', 1),
     midPillarWidthMm: gateToMm(n('gtMidPillar', unit === 'ft' ? 230 / 304.8 : 230), unit),
     msRatePerKg: n('gtMsRate', 150),
     msBarWeightKg: n('gtMsBarKg', 25),
@@ -13210,10 +13244,14 @@ async function gateCalc() {
     const q = (res && res.quote) || {};
     state._gateQuote = q;
     if (cfg.bayType === 'sliding_swing_gate') {
-      $('gtWidth').value = gateFromMm(q.widthMm, gateSizeUnit());
-      cfg.widthMm = q.widthMm;
-      cfg.widthFt = q.widthMm / 304.8;
+      if (cfg.leftGateWidthMm && cfg.rightGateWidthMm) $('gtWidth').value = gateFromMm(q.widthMm, gateSizeUnit());
+      for (const [id, key] of [['gtLeftGate', 'leftGateWidthMm'], ['gtRightGate', 'rightGateWidthMm']]) {
+        $(id).placeholder = `${gateFromMm(q[key], gateSizeUnit())} auto`;
+      }
     }
+    $('gtInstalledWidth').textContent = q.masonry?.midPillarEnabled
+      ? `With pillar: ${gateFromMm(q.visualWidthMm, gateSizeUnit())} ${gateSizeUnit()} · ${q.installedAreaSft} sq ft`
+      : '';
     if (res && res.svg) {
       setGatePreviewSvg(res.svg);
       markSpecialPreview();
@@ -13332,6 +13370,7 @@ async function gateAdd(opts) {
     qty: cfg.qty || 1,
     colour: cfg.finish || 'wood_finish',
     description: descBits.join(' · '),
+    notes: cfg.notes,
     options: { gate: cfg, gateQuote: q, productType: 'gate' },
     gate: q,
     commercialTotal: (q.cost && q.cost.total) || 0,
@@ -14021,7 +14060,12 @@ if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   if (state.gateMode) gateCalc();
 });
 state._gateSizeUnit = gateSizeUnit();
-['gtBayType','gtChokhat','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftGate'], ['gtWidth','gtRightGate']]) {
+  $(id).addEventListener('input', () => {
+    if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
+  });
+}
+['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
