@@ -1,4 +1,4 @@
-"""Smoke: public scan hides raw mobile and uses last-6 verification language."""
+"""Smoke: public scan uses email OTP and keeps delegated access separate."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ def main() -> None:
         "versionCount": 1,
         "company": {"name": "Demo Co", "gstNo": "GST"},
         "customer": {"name": "Demo Customer", "phone": masked, "phoneMasked": masked, "verifyDigits": 6},
+        "maskedVerificationEmail": "d***@example.com",
         "value": {"totalTaxable": 1000, "totalGst": 180, "totalGrand": 1180, "gstPercent": 18},
         "scanner": {"canApprove": True, "canReject": True, "generatedAt": "2026-01-01T00:00:00+00:00"},
         "approval": {},
@@ -37,8 +38,8 @@ def main() -> None:
     html = render_scan_html(record)
     assert raw not in html
     assert masked in html
-    assert "Customer mobile last 6 digits" in html
-    assert "verifyLast6" in html
+    assert "Email verification code" in html and "d***@example.com" in html
+    assert "emailCode" in html and "verifyLast6" not in html
     assert "Generate monitor link" in html
     assert "Design/details" in html and "PDF/print/import links" in html
     locked = dict(record)
