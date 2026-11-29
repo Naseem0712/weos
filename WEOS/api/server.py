@@ -2524,6 +2524,63 @@ def _require_owned_project(project_id: str, request: Request, gst: str | None = 
     return g, doc
 
 
+class QuoteCartSyncBody(BaseModel):
+    sourceProjectId: str
+    lines: list[dict[str, Any]]
+
+
+_quote_cart_sync_lock = Lock()
+
+
+@app.post("/api/projects/{project_id}/sync-cart")
+def api_sync_quote_cart(project_id: str, body: QuoteCartSyncBody, request: Request) -> dict[str, Any]:
+    """Append the open cart to a selected project without replacing its quote."""
+    from hashlib import sha256
+
+    from WEOS.factory.design_photo import design_photo_bytes, save_design_photo
+
+    if body.sourceProjectId == project_id:
+        raise HTTPException(400, detail="The cart already belongs to this project.")
+    _require_owned_project(body.sourceProjectId, request)
+    incoming = _coerce_cart_lines(body.lines, keep_preview_svg=True)
+    source_ids = [str(line.get("lineId") or line.get("id") or "") for line in incoming]
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", line_id) for line_id in source_ids):
+        raise HTTPException(400, detail="Each cart item needs a valid line ID.")
+
+    with _quote_cart_sync_lock:
+        _, target = _require_owned_project(project_id, request)
+        existing = list(target.get("lines") or [])
+        ids = {str(line.get("lineId") or line.get("id") or "") for line in existing}
+        additions = []
+        for source_id, line in zip(source_ids, incoming):
+            # Same source item to the same destination is safe to retry.
+            digest = sha256(f"{body.sourceProjectId}:{source_id}".encode()).hexdigest()
+            line_id = f"synced-{digest[:32]}"
+            if line_id in ids:
+                continue
+            line["lineId"] = line_id
+            if "id" in line:
+                line["id"] = line_id
+            line.pop("changeFlag", None)
+            photo = line.pop("designPhoto", None)
+            if isinstance(line.get("options"), dict):
+                option_photo = line["options"].pop("designPhoto", None)
+                photo = photo or option_photo
+            if isinstance(photo, dict):
+                raw, mime = design_photo_bytes(body.sourceProjectId, source_id)
+                if raw:
+                    copied = save_design_photo(project_id, line_id, raw,
+                                               filename=photo.get("filename"), content_type=mime)
+                    line["designPhoto"] = {key: copied[key] for key in ("key", "url", "contentType", "filename")}
+            additions.append(line)
+            ids.add(line_id)
+        if additions:
+            target["lines"] = existing + additions
+            target.pop("lastCalculation", None)
+            save_project(target, action="sync-cart")
+    return {"projectId": project_id, "added": len(additions)}
+
+
 @app.post("/api/projects/{project_id}/duplicate")
 def api_duplicate(project_id: str, request: Request, gst: str | None = None) -> dict[str, Any]:
     try:

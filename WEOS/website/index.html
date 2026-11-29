@@ -1095,8 +1095,8 @@ textarea{max-width:100%}
       <div class="cart-shell">
         <div class="cart-topbar">
           <div class="cart-tb-group cart-tb-export">
-            <label for="exportSetupSelect" class="l" style="margin:0;font-size:.62rem">Excel / factory setup</label>
-            <select id="exportSetupSelect" aria-label="Excel and factory print setup" title="Choose the bill-to for Excel and factory print"></select>
+            <label for="exportSetupSelect" class="l" style="margin:0;font-size:.62rem">Project setup</label>
+            <select id="exportSetupSelect" aria-label="Project setup" title="Select a project, then click Save Quote to add the current cart to it"></select>
             <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
             <div class="actions-inline">
                 <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms.">📄 Quote PDF</a>
@@ -3769,6 +3769,7 @@ function wipeLoggedOutUi() {
   state.workspace = null;
   state.workspaceRestored = false;
   state.projectId = null;
+  state.quoteSaveTarget = null;
   state.lines = [];
   state._lineById = {};
   state.selectedLine = null;
@@ -9278,7 +9279,7 @@ function updatePdfLinks(){
 }
 
 function isPlaceholderProjectName(raw) {
-  return !String(raw || '').trim() || /^weos project$/i.test(String(raw).trim());
+  return !String(raw || '').trim() || /^(?:weos|cutlist) project$/i.test(String(raw).trim());
 }
 function projectNameForPayload() {
   const raw = ($('cartName') && $('cartName').value.trim()) || '';
@@ -9532,8 +9533,10 @@ async function refreshExportSetupSelect(){
       const mark = (p.projectId === state.projectId) ? ' (current)' : '';
       return `<option value="${p.projectId}">${label}${mark}</option>`;
     }).join('');
-    if (prev && projects.some(p => p.projectId === prev)) sel.value = prev;
+    const target = state.quoteSaveTarget;
+    if (target && projects.some(p => p.projectId === target)) sel.value = target;
     else if (state.projectId && projects.some(p => p.projectId === state.projectId)) sel.value = state.projectId;
+    else if (prev && projects.some(p => p.projectId === prev)) sel.value = prev;
     refreshSetupSummary();
   } catch(e) {
     sel.innerHTML = `<option value="">${e.message}</option>`;
@@ -10666,14 +10669,17 @@ async function openProject(id) {
   try {
     const doc = await api('/api/projects/'+id);
     state.projectId = doc.projectId;
+    state.quoteSaveTarget = null;
+    state.lastResult = null;
+    state.quoteGroupFilter = 'All';
+    if ($('exportSetupSelect')) $('exportSetupSelect').value = doc.projectId;
     // Always take the fetched cart while hydrating — never keep a ghost starter
     // that appeared while lines were briefly empty during the fetch.
     if (same) adoptServerLines(doc.lines || [], { allowShrink: true });
     else state.lines = hydrateCartLines(doc.lines || []);
     maybeSeedStarterWindow();
     persistCartSession();
-    if (doc.name && !isPlaceholderProjectName(doc.name)) $('cartName').value = doc.name;
-    else if (!projectDisplayName()) $('cartName').value = isPlaceholderProjectName(doc.name) ? '' : (doc.name || '');
+    if ($('cartName')) $('cartName').value = isPlaceholderProjectName(doc.name) ? '' : (doc.name || '');
     if ($('cartCustomer')) $('cartCustomer').value = doc.customer || '';
     if ($('projCustName')) $('projCustName').value = doc.customer || '';
     if ($('projMobile')) $('projMobile').value = doc.customerMobile || '';
@@ -11134,12 +11140,35 @@ $('btnSaveRate').onclick = async () => {
 };
 $('btnCalc').onclick = calculate;
 async function saveQuoteManual() {
+  if (state.manualQuoteSaving) return;
+  state.manualQuoteSaving = true;
   try {
-    syncProjectCustomer();
-    await saveProject(false);
+    const target = state.quoteSaveTarget;
+    if (target && target !== state.projectId) {
+      const source = state.projectId;
+      const lines = serializeCartLines(state.lines);
+      if (!lines.length) throw new Error('This cart has no items to add to the selected project.');
+      if (state._saving) await state._saveTail;
+      if (state.projectId !== source || state.quoteSaveTarget !== target) {
+        throw new Error('Project selection changed. Check the destination and click Save Quote again.');
+      }
+      const sourceProjectId = await ensureProject();
+      const result = await api('/api/projects/' + encodeURIComponent(target) + '/sync-cart', {
+        method: 'POST', body: {sourceProjectId, lines}
+      });
+      await openProject(target);
+      await refreshExportSetupSelect();
+      toast(result.added ? result.added + ' item(s) added to ' + (projectDisplayName() || target)
+                        : 'These items are already on this quote');
+    } else {
+      syncProjectCustomer();
+      await saveProject(false);
+    }
     await refreshCartProjectPick();
   } catch (e) {
     toast((e && e.message) || String(e));
+  } finally {
+    state.manualQuoteSaving = false;
   }
 }
 if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
@@ -15248,6 +15277,7 @@ function resetSetupFormForNew() {
   // (currently we keep the cart empty; user adds products with Add to cart).
   state.allowStarterSeed = true;
   state.quoteHydrating = false;
+  state.quoteSaveTarget = null;
   state.projectId = null;
   state.lines = [];
   maybeSeedStarterWindow();
@@ -16058,21 +16088,11 @@ if ($('linkCustXlsx')) $('linkCustXlsx').addEventListener('click', async (e) => 
   }
 });
 if ($('exportSetupSelect')) {
-  $('exportSetupSelect').onchange = async () => {
+  $('exportSetupSelect').onchange = () => {
     const id = $('exportSetupSelect').value;
-    if (!id) return;
-    try {
-      // Do not rewrite the open quote when picking another account — that mixed
-      // customers onto one quote. Bill-to swap happens only at PDF/Excel time.
-      if (String(id) === String(state.projectId || '')) {
-        toast('Quote will print for this project’s customer');
-        return;
-      }
-      const doc = await api('/api/projects/'+id);
-      const who = (doc.customer || doc.customerMobile || 'selected account').trim();
-      toast('Excel and factory bill-to: ' + who);
-    } catch (e) {
-      toast((e && e.message) || String(e));
+    state.quoteSaveTarget = id && id !== state.projectId ? id : null;
+    if (state.quoteSaveTarget) {
+      toast('Click Save Quote to add the current cart to this project.');
     }
   };
 }
