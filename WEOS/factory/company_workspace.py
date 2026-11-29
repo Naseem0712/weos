@@ -2,8 +2,7 @@
 
 Seller companies are keyed by normalised GSTIN (unique). Opening a workspace
 loads the company profile plus customers, projects, and ledger aggregates
-scoped to that GST. Legacy single-tenant rows (no ``companyGst``) are attached
-to the first/open company so existing data is not orphaned.
+scoped to that GST. Legacy unassigned records require operator review.
 """
 
 from __future__ import annotations
@@ -157,7 +156,6 @@ def open_workspace(
 
     existing = load_company_by_gst(gst)
     created = False
-    enrolled = False
     session_ok = bool(session_token) and verify_workspace_session(gst, session_token)
 
     if existing is None:
@@ -172,7 +170,6 @@ def open_workspace(
         payload["loginPin"] = pin_digits
         company = save_company_by_gst(gst, payload)
         created = True
-        _migrate_legacy_into(gst)
     else:
         has_pin = company_has_login_pin(gst, existing)
         if has_pin:
@@ -183,16 +180,8 @@ def open_workspace(
             elif not session_ok:
                 raise PermissionError("Enter the 4-digit company PIN to open this workspace.")
         else:
-            # Legacy company without a PIN — require enrollment; never open blank.
-            if not pin_digits:
-                if session_ok:
-                    raise PermissionError("Set a 4-digit company PIN before continuing.")
-                raise PermissionError("Set a 4-digit company PIN to open this workspace.")
-            save_company_by_gst(gst, {**existing, "loginPin": pin_digits})
-            enrolled = True
-            existing = load_company_by_gst(gst) or existing
-
-        if pin_provided or session_ok or enrolled:
+            raise PermissionError("Use Forgot PIN to verify Company Setup and set a PIN.")
+        if pin_provided or session_ok:
             patch = {k: prof[k] for k in _FIELDS if k in prof and prof[k] is not None}
             # Never let profile PATCH rewrite login credentials through this path.
             if patch:
@@ -205,7 +194,7 @@ def open_workspace(
     return {
         "ok": True,
         "created": created,
-        "enrolledPin": enrolled,
+        "enrolledPin": False,
         "gstNo": gst,
         "sessionToken": token,
         "company": public_company_profile(company),
@@ -222,6 +211,8 @@ def require_company_gst(request: Any, gst: str | None = None) -> str:
     if request is not None:
         try:
             token = str(request.headers.get("X-WEOS-Session") or "").strip()
+            if not token and request.method in {"GET", "HEAD"}:
+                token = str(request.cookies.get("weos_workspace") or "").strip()
         except Exception:
             token = ""
     session_gst = gst_for_session_token(token) if token else None
@@ -248,32 +239,35 @@ def logout_workspace(gst_no: str | None = None, session_token: str | None = None
     return {"ok": True, "loggedOut": True}
 
 
-def request_pin_reset(query: str, *, base_url: str = "") -> dict[str, Any]:
+def request_pin_reset(query: str, *, phone: str, email_address: str, base_url: str = "") -> dict[str, Any]:
     """Always returns a generic ack. Emails a link when a registered mail exists."""
     from WEOS.factory.company_mail import public_base_url, send_pin_reset_email
 
-    matches = find_companies_for_login(query)
+    gst = normalise_gstin(query)
+    doc = load_company_by_gst(gst) if gst else None
     ack = {
         "ok": True,
-        "sent": False,
-        "message": "If this company has a registered email, a PIN reset link was sent.",
+        "message": "If the details match Company Setup, a PIN reset link will be sent to the registered email.",
     }
-    if len(matches) != 1:
+    if not doc:
         return ack
-    doc = matches[0]
+
+    def mobile(value: str) -> str:
+        digits = "".join(ch for ch in value if ch.isascii() and ch.isdigit())
+        return digits[2:] if len(digits) == 12 and digits.startswith("91") else digits
+
     email = str(doc.get("email") or "").strip()
-    gst = normalise_gstin(doc.get("gstNo"))
-    if not email or "@" not in email or not gst:
+    if ("@" not in email or email.casefold() != email_address.strip().casefold()
+            or not mobile(phone) or mobile(phone) != mobile(str(doc.get("phone") or ""))):
         return ack
     token = mint_pin_reset_token(gst)
     base = (base_url or public_base_url()).rstrip("/")
     reset_url = f"{base}/pin-reset?token={token}" if base else f"/pin-reset?token={token}"
-    sent = send_pin_reset_email(
+    send_pin_reset_email(
         to_email=email,
         company_name=str(doc.get("companyName") or gst),
         reset_url=reset_url,
     )
-    ack["sent"] = bool(sent)
     return ack
 
 

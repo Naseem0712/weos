@@ -819,7 +819,7 @@ def save_public_package_quote(
     base = (_str(base_url) or "http://127.0.0.1:8000").rstrip("/")
     scan_url = f"{base}/q/{token}"
     scan_alt = f"{base}/scan/{token}"
-    pdf_url = f"{base}/api/projects/{saved.get('projectId')}/pdf/customer"
+    pdf_url = f"{scan_url}/all.pdf"
     quote_id = _str(quote.get("quoteId"))
 
     # Merge customer + WeOS project refs into package quote store (costs stay in _internal only)

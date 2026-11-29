@@ -117,7 +117,7 @@ def _customer_phone_for_doc(doc: Mapping[str, Any]) -> str:
         try:
             from WEOS.factory.customer_store import load_customer_profile
 
-            profile = load_customer_profile(customer_name) or {}
+            profile = load_customer_profile(customer_name, company_gst=_norm_gst(doc.get("companyGst"))) or {}
             return _clean_phone(profile.get("phone"))
         except Exception:
             return ""
@@ -646,7 +646,7 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
         if customer_name:
             from WEOS.factory.customer_store import load_customer_profile
 
-            customer_profile = dict(load_customer_profile(customer_name) or {})
+            customer_profile = dict(load_customer_profile(customer_name, company_gst=_norm_gst(doc.get("companyGst"))) or {})
     except Exception:
         customer_profile = {}
 

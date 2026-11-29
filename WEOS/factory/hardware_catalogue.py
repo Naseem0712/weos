@@ -24,6 +24,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from WEOS.factory.tenant_catalogue import merge, read, vendor_gst, write
+
 from WEOS.paths import knowledge_base_dir
 
 HARDWARE_CATEGORIES = [
@@ -100,6 +102,7 @@ def build_hardware_item(spec: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+
 def list_hardware() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for path in sorted(catalogue_dir().glob("*.json")):
@@ -109,10 +112,18 @@ def list_hardware() -> list[dict[str, Any]]:
             items.append(json.loads(path.read_text(encoding="utf-8")))
         except Exception:
             continue
-    return items
+    return merge("hardware", items)
 
 
 def get_hardware(hardware_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        row = read("hardware", hardware_id)
+        if row is not None:
+            if row.get("_hidden"):
+                raise FileNotFoundError(hardware_id)
+            return row
+    if "/" in hardware_id or chr(92) in hardware_id:
+        raise FileNotFoundError(hardware_id)
     path = catalogue_dir() / f"{hardware_id}.json"
     if not path.is_file():
         raise FileNotFoundError(f"Hardware '{hardware_id}' not found")
@@ -121,6 +132,9 @@ def get_hardware(hardware_id: str) -> dict[str, Any]:
 
 def save_hardware(spec: Mapping[str, Any]) -> dict[str, Any]:
     item = build_hardware_item(spec)
+    if vendor_gst.get():
+        write("hardware", item["id"], item)
+        return item
     (catalogue_dir() / f"{item['id']}.json").write_text(
         json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -128,6 +142,11 @@ def save_hardware(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def delete_hardware(hardware_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        if not get_hardware(hardware_id):
+            raise FileNotFoundError(hardware_id)
+        write("hardware", hardware_id, {"id": hardware_id, "_hidden": True})
+        return {"ok": True, "deleted": hardware_id}
     path = catalogue_dir() / f"{hardware_id}.json"
     if path.is_file():
         path.unlink()

@@ -5,14 +5,28 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
+from WEOS.factory.tenant_catalogue import vendor_gst, write
+
 from WEOS.factory.formula import MATERIAL_UNITS, validate_formula
-from WEOS.factory.product_loader import RULE_FILES, load_product, product_dir
+from WEOS.factory.product_loader import RULE_FILES, list_products, load_product, product_dir
 from WEOS.paths import products_dir
 
 PRODUCTS_DIR = products_dir()
+
+
+
+def _save_product_bundle(product_id: str, directory: Path) -> None:
+    meta = _read_json(directory / "product.json")
+    files = {p.relative_to(directory).as_posix(): p.read_text(encoding="utf-8-sig")
+             for p in directory.rglob("*.json") if p.is_file()}
+    write("products", product_id, {
+        "id": product_id, "displayName": meta.get("displayName") or product_id, "files": files,
+    })
 
 _META_KEYS = {
     "id", "displayName", "productType", "category", "units", "version", "status",
@@ -119,7 +133,20 @@ def get_admin_product(product_id: str) -> dict[str, Any]:
 
 def create_product(payload: Mapping[str, Any]) -> dict[str, Any]:
     pid = _slug(str(payload.get("id") or payload.get("displayName") or "new_product"))
-    target = PRODUCTS_DIR / pid
+    if (PRODUCTS_DIR / pid).exists() or pid in dict(list_products()):
+        raise FileExistsError(f"Product '{pid}' already exists")
+    if vendor_gst.get():
+        with tempfile.TemporaryDirectory() as scratch:
+            target = Path(scratch) / pid
+            _create_product_files(pid, target, payload)
+            _save_product_bundle(pid, target)
+    else:
+        _create_product_files(pid, PRODUCTS_DIR / pid, payload)
+        _mirror_to_db(pid)
+    return get_admin_product(pid)
+
+
+def _create_product_files(pid: str, target: Path, payload: Mapping[str, Any]) -> None:
     if target.exists():
         raise FileExistsError(f"Product '{pid}' already exists")
     target.mkdir(parents=True)
@@ -171,8 +198,6 @@ def create_product(payload: Mapping[str, Any]) -> dict[str, Any]:
                 "rates": {},
             },
         )
-    _mirror_to_db(pid)
-    return get_admin_product(pid)
 
 
 def _mirror_to_db(product_id: str) -> None:
@@ -187,6 +212,19 @@ def _mirror_to_db(product_id: str) -> None:
 
 def update_product(product_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     pdir = product_dir(product_id)
+    if vendor_gst.get():
+        with tempfile.TemporaryDirectory() as scratch:
+            target = Path(scratch) / "product"
+            shutil.copytree(pdir, target)
+            _update_product_files(product_id, target, payload)
+            _save_product_bundle(product_id, target)
+    else:
+        _update_product_files(product_id, pdir, payload)
+        _mirror_to_db(product_id)
+    return get_admin_product(product_id)
+
+
+def _update_product_files(product_id: str, pdir: Path, payload: Mapping[str, Any]) -> None:
     meta_path = pdir / "product.json"
     meta = _read_json(meta_path) if meta_path.is_file() else {"id": product_id}
 
@@ -306,8 +344,6 @@ def update_product(product_id: str, payload: Mapping[str, Any]) -> dict[str, Any
         if hw:
             _write_json(pdir / "rules" / "hardware.json", hw)
 
-    _mirror_to_db(product_id)
-    return get_admin_product(product_id)
 
 
 def product_usage(product_id: str) -> dict[str, Any]:
@@ -319,7 +355,7 @@ def product_usage(product_id: str) -> dict[str, Any]:
     try:
         from WEOS.factory.project_store import list_projects, load_project
 
-        for row in list_projects(include_archived=True):
+        for row in list_projects(include_archived=True, company_gst=vendor_gst.get()):
             project_id = str(row.get("projectId") or "")
             if not project_id:
                 continue
@@ -364,6 +400,11 @@ def delete_product(product_id: str, *, hard: bool = False) -> dict[str, Any]:
     Soft-delete (default) archives the product so historical quotes keep resolving.
     Hard delete is allowed only when no live quote lines reference the id.
     """
+    if vendor_gst.get():
+        if hard:
+            raise ValueError("Archive the product to preserve historical quotes.")
+        update_product(product_id, {"status": "archived", "bumpVersion": False, "syncHardware": False})
+        return {"deleted": product_id, "hard": False, "status": "archived", "usage": product_usage(product_id)}
     pdir = product_dir(product_id)
     meta_path = pdir / "product.json"
     if not meta_path.is_file() and not pdir.is_dir():

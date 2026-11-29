@@ -23,7 +23,12 @@ from WEOS.learning.knowledge_base import ensure_kb_dirs
 
 def commercial_dir() -> Path:
     ensure_kb_dirs()
-    d = knowledge_base_dir() / "commercial"
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
+    root = knowledge_base_dir()
+    if http_request.get():
+        root = root / "vendors" / (vendor_gst.get() or "anonymous")
+    d = root / "commercial"
     d.mkdir(parents=True, exist_ok=True)
     (d / "observations").mkdir(parents=True, exist_ok=True)
     (d / "profiles").mkdir(parents=True, exist_ok=True)

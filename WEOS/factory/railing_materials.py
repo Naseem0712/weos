@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from WEOS.factory.tenant_catalogue import merge, read, vendor_gst, write
+
 from WEOS.paths import knowledge_base_dir
 
 RAILING_MATERIAL_CATEGORIES = [
@@ -138,6 +140,7 @@ def build_material(spec: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+
 def list_materials(*, category: str | None = None, active_only: bool = True) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for path in sorted(catalogue_dir().glob("*.json")):
@@ -149,15 +152,27 @@ def list_materials(*, category: str | None = None, active_only: bool = True) -> 
             continue
         if not isinstance(data, dict):
             continue
+        items.append(data)
+    items = merge("railing", items)
+    filtered = []
+    for data in items:
         if active_only and str(data.get("status") or "active") != "active":
             continue
         if category and str(data.get("category") or "") != category:
             continue
-        items.append(data)
-    return items
+        filtered.append(data)
+    return filtered
 
 
 def get_material(material_id: str) -> dict[str, Any] | None:
+    if vendor_gst.get():
+        row = read("railing", material_id)
+        if row is not None:
+            if row.get("_hidden"):
+                return None
+            return row
+    if "/" in material_id or chr(92) in material_id:
+        return None
     path = catalogue_dir() / f"{material_id}.json"
     if not path.exists():
         # also try slug match
@@ -174,12 +189,20 @@ def get_material(material_id: str) -> dict[str, Any] | None:
 
 def save_material(spec: Mapping[str, Any]) -> dict[str, Any]:
     item = build_material(spec)
+    if vendor_gst.get():
+        write("railing", item["id"], item)
+        return item
     path = catalogue_dir() / f"{item['id']}.json"
     path.write_text(json.dumps(item, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return item
 
 
 def delete_material(material_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        if not get_material(material_id):
+            raise FileNotFoundError(material_id)
+        write("railing", material_id, {"id": material_id, "_hidden": True})
+        return {"ok": True, "id": material_id}
     path = catalogue_dir() / f"{material_id}.json"
     if not path.exists():
         raise FileNotFoundError(f"railing material not found: {material_id}")

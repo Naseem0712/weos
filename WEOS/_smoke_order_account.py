@@ -60,7 +60,7 @@ def main():
     assert "Extra window" in response.text and "Next payment" in response.text and "6,350.00" in response.text
     assert response.headers["cache-control"] == "no-store"
     scan_pdf = client.get(scan + "/all.pdf")
-    editor_pdf = client.get(project + "/customer-pdf")
+    editor_pdf = client.get(project + "/customer-pdf", headers=headers)
     verified = client.post(scan + "/order-account", data={"mobile": "9123456789", "action": "pdf"})
     assert all(r.status_code == 200 for r in (scan_pdf, editor_pdf, verified)), verified.text[:200]
 

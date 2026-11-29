@@ -314,9 +314,9 @@ def list_advances_for_account(
     kept = []
     for row in out:
         rg = str(row.get("companyGst") or "").strip().upper()
-        if rg and rg != g:
-            continue
-        kept.append(row)
+        pid = str(row.get("projectId") or "").strip()
+        if rg == g or (not rg and pid in pid_set):
+            kept.append(row)
     return kept
 
 

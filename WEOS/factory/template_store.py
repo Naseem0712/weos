@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from WEOS.factory.tenant_catalogue import merge, read, vendor_gst, write
 from WEOS.paths import PACKAGE_ROOT, data_dir
 
 PACKAGE_TEMPLATES = PACKAGE_ROOT / "templates"
@@ -117,22 +118,23 @@ def _read_template(path: Path) -> dict[str, Any]:
 
 def list_templates(*, brand: str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
     _seed_defaults()
-    out: list[dict[str, Any]] = []
+    shared: list[dict[str, Any]] = []
     for path in sorted(templates_dir().glob("*.json")):
         try:
             doc = _read_template(path)
         except Exception:
             continue
+        doc.setdefault("id", path.stem)
+        shared.append(doc)
+    out = []
+    for doc in merge("templates", shared):
         if brand and str(doc.get("brand", "")).lower() != brand.lower():
             continue
         if kind and str(doc.get("kind", "")).lower() != kind.lower():
             continue
         out.append({
-            "id": doc.get("id", path.stem),
-            "name": doc.get("name", path.stem),
-            "brand": doc.get("brand"),
-            "kind": doc.get("kind"),
-            "pageSize": doc.get("pageSize", "A4"),
+            "id": doc["id"], "name": doc.get("name", doc["id"]), "brand": doc.get("brand"),
+            "kind": doc.get("kind"), "pageSize": doc.get("pageSize", "A4"),
             "blockCount": len(doc.get("blocks") or []),
         })
     return out
@@ -140,6 +142,14 @@ def list_templates(*, brand: str | None = None, kind: str | None = None) -> list
 
 def load_template(template_id: str) -> dict[str, Any]:
     _seed_defaults()
+    tid = template_id.removesuffix(".json")
+    if "/" in tid or chr(92) in tid:
+        raise FileNotFoundError(tid)
+    local = read("templates", tid)
+    if local is not None:
+        if local.get("_hidden"):
+            raise FileNotFoundError(tid)
+        return local
     path = templates_dir() / f"{template_id.replace('.json', '')}.json"
     if not path.is_file():
         # try package
@@ -159,6 +169,9 @@ def save_template(template_id: str, payload: Mapping[str, Any]) -> dict[str, Any
     doc.setdefault("kind", "customer" if "customer" in tid else "factory")
     doc.setdefault("pageSize", "A4")
     doc.setdefault("blocks", [])
+    if vendor_gst.get():
+        write("templates", tid, doc)
+        return doc
     path = templates_dir() / f"{tid}.json"
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # also mirror into package templates for git-tracked defaults when writable
@@ -181,6 +194,10 @@ def create_template(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def delete_template(template_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        load_template(template_id)
+        write("templates", template_id.removesuffix(".json"), {"id": template_id.removesuffix(".json"), "_hidden": True})
+        return {"deleted": template_id}
     path = templates_dir() / f"{template_id.replace('.json', '')}.json"
     if path.is_file():
         path.unlink()

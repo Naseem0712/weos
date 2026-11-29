@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from WEOS.factory.tenant_catalogue import merge, read, vendor_gst, write
+
 from WEOS.paths import knowledge_base_dir
 
 # ── Catalogue of available glass makeups ─────────────────────────────────────
@@ -500,6 +502,7 @@ def size_and_price(
 
 # ── Glass Library persistence (configure once, reuse) ────────────────────────
 
+
 def list_glass() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for path in sorted(catalogue_dir().glob("*.json")):
@@ -509,10 +512,18 @@ def list_glass() -> list[dict[str, Any]]:
             items.append(json.loads(path.read_text(encoding="utf-8")))
         except Exception:
             continue
-    return items
+    return merge("glass", items)
 
 
 def get_glass(glass_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        row = read("glass", glass_id)
+        if row is not None:
+            if row.get("_hidden"):
+                raise FileNotFoundError(glass_id)
+            return row
+    if "/" in glass_id or chr(92) in glass_id:
+        raise FileNotFoundError(glass_id)
     path = catalogue_dir() / f"{glass_id}.json"
     if not path.is_file():
         raise FileNotFoundError(f"Glass '{glass_id}' not found in library")
@@ -545,12 +556,20 @@ def save_glass(spec: Mapping[str, Any]) -> dict[str, Any]:
         fill_gas=str(spec.get("fillGas") or ("argon" if argon else "")),
         rate_breakdown=breakdown,
     )
+    if vendor_gst.get():
+        write("glass", normalized["id"], normalized)
+        return normalized
     path = catalogue_dir() / f"{normalized['id']}.json"
     path.write_text(json.dumps(normalized, indent=2, ensure_ascii=False), encoding="utf-8")
     return normalized
 
 
 def delete_glass(glass_id: str) -> dict[str, Any]:
+    if vendor_gst.get():
+        if not get_glass(glass_id):
+            raise FileNotFoundError(glass_id)
+        write("glass", glass_id, {"id": glass_id, "_hidden": True})
+        return {"ok": True, "deleted": glass_id}
     path = catalogue_dir() / f"{glass_id}.json"
     if path.is_file():
         path.unlink()

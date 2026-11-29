@@ -172,7 +172,7 @@ def fix_catalogue_product_ids() -> dict[str, Any]:
     return {"ok": True, "updatedSeries": changed, "count": len(changed)}
 
 
-def build_profiles_catalogue() -> dict[str, Any]:
+def build_profiles_catalogue(*, persist: bool = True) -> dict[str, Any]:
     """Writable profiles index: name, dims, rates, powder, weight, formulas hooks.
 
     Humans edit via Admin Series Setup / section JSON / this index; import refreshes
@@ -251,6 +251,8 @@ def build_profiles_catalogue() -> dict[str, Any]:
         "seriesCount": len(entries),
         "series": entries,
     }
+    if not persist:
+        return out
     dest = sections_dir() / "profiles_catalogue.json"
     dest.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # Runtime mirror

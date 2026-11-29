@@ -1076,14 +1076,18 @@ def import_excel(path: str | Path | None = None, *, sync_library: bool = True) -
 
 
 def load_catalogue() -> dict[str, Any]:
+    from WEOS.factory.tenant_catalogue import merge
+
     path = catalogue_path()
     if not path.is_file():
-        # Auto-import from known Excel locations
         try:
             import_excel()
         except FileNotFoundError:
-            return {"source": None, "series": [], "seriesCount": 0, "sectionCount": 0}
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+            pass
+    doc = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {"source": None}
+    rows = merge("sections", doc.get("series") or [])
+    return {**doc, "series": rows, "seriesCount": len(rows),
+            "sectionCount": sum(len(row.get("sections") or []) for row in rows)}
 
 
 def list_series() -> list[dict[str, Any]]:
@@ -1106,8 +1110,15 @@ def list_series() -> list[dict[str, Any]]:
 
 
 def get_series(series_id: str) -> dict[str, Any]:
+    from WEOS.factory.tenant_catalogue import read
+
+    if "/" in series_id or chr(92) in series_id:
+        raise FileNotFoundError(series_id)
     path = sections_dir() / f"{series_id}.json"
-    if path.is_file():
+    override = read("sections", series_id)
+    if override is not None:
+        doc = override
+    elif path.is_file():
         doc = json.loads(path.read_text(encoding="utf-8-sig"))
     else:
         doc = None

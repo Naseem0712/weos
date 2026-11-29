@@ -860,15 +860,27 @@ def find_section_by_size(
 def update_structural_section(section_id: str, patch: Mapping[str, Any]) -> dict[str, Any]:
     """Persist admin edits into overrides; rebuild catalogue card."""
     sid = str(section_id).strip()
-    overrides = _load_overrides()
-    cur = dict(overrides.get(sid) or {})
-    cur.update({k: v for k, v in patch.items() if k != "sectionId"})
+    from WEOS.factory.tenant_catalogue import read, vendor_gst, write
+
+    private = bool(vendor_gst.get())
+    overrides = {} if private else _load_overrides()
+    current = read("structural", sid) if private else overrides.get(sid)
+    cur = dict(current or {})
+    cur.update({k: v for k, v in patch.items() if k not in ("sectionId", "id")})
     overrides[sid] = cur
-    save_overrides(overrides)
-    pack = build_structural_catalogue(persist=True)
-    for s in pack.get("sections") or []:
-        if s.get("sectionId") == sid:
-            return s
+    if private:
+        existing = next((s for s in load_structural_catalogue().get("sections", [])
+                         if s.get("sectionId") == sid), None)
+        if existing:
+            card = _apply_override(existing, cur)
+            write("structural", sid, {**card, "id": sid})
+            return card
+    else:
+        save_overrides(overrides)
+        pack = build_structural_catalogue(persist=True)
+        for s in pack.get("sections") or []:
+            if s.get("sectionId") == sid:
+                return s
     # New custom card
     card = _base_card(
         section_id=sid,
@@ -884,13 +896,16 @@ def update_structural_section(section_id: str, patch: Mapping[str, Any]) -> dict
         supplier=str(patch.get("supplier") or "Custom"),
     )
     card = _apply_override(card, cur)
+    if private:
+        write("structural", sid, {**card, "id": sid})
+        return card
     overrides[sid] = {**cur, **{k: card.get(k) for k in ("name", "code", "material", "shape")}}
     save_overrides(overrides)
     build_structural_catalogue(persist=True)
     return card
 
 
-def load_structural_catalogue() -> dict[str, Any]:
+def _load_shared_structural_catalogue() -> dict[str, Any]:
     path = structural_catalogue_path()
     if path.is_file():
         try:
@@ -900,6 +915,16 @@ def load_structural_catalogue() -> dict[str, Any]:
         except Exception:
             pass
     return build_structural_catalogue(persist=True)
+
+
+def load_structural_catalogue() -> dict[str, Any]:
+    from WEOS.factory.tenant_catalogue import merge, vendor_gst
+
+    pack = _load_shared_structural_catalogue()
+    if not vendor_gst.get():
+        return pack
+    sections = merge("structural", [{**s, "id": s["sectionId"]} for s in pack["sections"]])
+    return {**pack, "sections": sections, "sectionCount": len(sections)}
 
 
 def amount_for_purchase(

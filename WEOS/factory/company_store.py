@@ -86,8 +86,8 @@ def normalise_login_pin(pin: str | None) -> str:
 
 
 def validate_login_pin(pin: str | None) -> str:
-    digits = normalise_login_pin(pin)
-    if len(digits) != 4:
+    digits = str(pin or "").strip()
+    if not re.fullmatch(r"[0-9]{4}", digits):
         raise ValueError("Company login PIN must be exactly 4 digits")
     return digits
 
@@ -247,6 +247,10 @@ def _db_get(key: str = _COMPANY_KEY) -> dict[str, Any] | None:
 
 
 def get_active_gst() -> str | None:
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
+    if http_request.get():
+        return vendor_gst.get()
     try:
         from WEOS.db.durable_store import get_json
 
@@ -344,7 +348,12 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def load_company() -> dict[str, Any]:
     """Load active company profile — prefer GST workspace, then legacy key/file."""
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
     base = _empty()
+    if http_request.get():
+        gst = vendor_gst.get()
+        return load_company_by_gst(gst) or base if gst else base
     active_gst = get_active_gst()
     db_doc = load_company_by_gst(active_gst) if active_gst else None
     if db_doc is None:
@@ -461,6 +470,13 @@ def save_logo(raw: bytes, filename: str | None = None, content_type: str | None 
                 }.get(ext)
     ext = ext or ".png"
     ct = ct or "image/png"
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    from WEOS.factory.media_assets import save_media
+
+    gst = vendor_gst.get()
+    if gst:
+        media = save_media(raw, owner="company", kind="logo", filename=filename, content_type=ct)
+        return save_company_by_gst(gst, {"logoPath": media["path"], "logoUrl": media["url"]})
     for old in company_dir().glob("logo.*"):
         try:
             old.unlink()
@@ -527,6 +543,11 @@ def default_logo_file() -> Path | None:
 def logo_file() -> Path | None:
     """Effective logo: the company's uploaded logo when present, else the bundled
     CutList default. Company upload always overrides the default."""
+    from WEOS.factory.tenant_catalogue import http_request
+    from WEOS.factory.media_assets import media_file
+
+    if http_request.get():
+        return media_file("company", "logo") or default_logo_file()
     _ensure_logo_cache()
     doc = load_company()
     p = doc.get("logoPath")

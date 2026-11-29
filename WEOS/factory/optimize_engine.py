@@ -36,6 +36,12 @@ class GlassPiece:
 
 
 def load_stock(path: str | Path | None = None) -> dict[str, Any]:
+    from WEOS.factory.tenant_catalogue import http_request, read, vendor_gst
+
+    if vendor_gst.get():
+        private_stock = read("inventory", "stock")
+        if private_stock is not None:
+            return private_stock
     p = Path(path) if path else DEFAULT_STOCK_PATH
     if not p.is_file():
         return {
@@ -43,7 +49,10 @@ def load_stock(path: str | Path | None = None) -> dict[str, Any]:
             "aluminiumBars": [{"id": "BAR-6500", "lengthMm": 6500}],
             "leftoverStock": [],
         }
-    return json.loads(p.read_text(encoding="utf-8"))
+    stock = json.loads(p.read_text(encoding="utf-8"))
+    if http_request.get():
+        stock["leftoverStock"] = []
+    return stock
 
 
 def expand_pieces(pieces: Sequence[CutPiece]) -> list[tuple[float, str]]:

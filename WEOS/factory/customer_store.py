@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from WEOS.factory.tenant_catalogue import vendor_gst
 from WEOS.paths import data_dir, projects_dir
 
 _log = logging.getLogger("weos.customer_store")
@@ -25,8 +26,8 @@ def _slug(name: str) -> str:
     return s or "customer"
 
 
-def customer_key(customer: str) -> str:
-    return f"customer:{_slug(customer)}"
+def customer_key(customer: str, gst: str = "") -> str:
+    return f"customer:{gst}:{_slug(customer)}" if gst else f"customer:{_slug(customer)}"
 
 
 _FIELDS = (
@@ -44,14 +45,16 @@ _FIELDS = (
 )
 
 
-def customers_dir() -> Path:
+def customers_dir(gst: str = "") -> Path:
     d = data_dir() / "customers"
+    if gst:
+        d = d / "vendors" / gst
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def profile_path(customer: str) -> Path:
-    d = customers_dir() / _slug(customer)
+def profile_path(customer: str, gst: str = "") -> Path:
+    d = customers_dir(gst or vendor_gst.get() or "") / _slug(customer)
     d.mkdir(parents=True, exist_ok=True)
     return d / "profile.json"
 
@@ -94,11 +97,11 @@ def _belongs_to_company(doc: Mapping[str, Any], company_gst: str | None, *, incl
     return False
 
 
-def _db_get(customer: str) -> dict[str, Any] | None:
+def _db_get(customer: str, gst: str = "") -> dict[str, Any] | None:
     try:
         from WEOS.db.durable_store import get_json
 
-        payload = get_json(customer_key(customer))
+        payload = get_json(customer_key(customer, gst))
         return payload if isinstance(payload, dict) else None
     except Exception:
         _log.exception("customer DB get failed")
@@ -112,14 +115,14 @@ def _db_put(doc: dict[str, Any]) -> bool:
     try:
         from WEOS.db.durable_store import put_json
 
-        return put_json(customer_key(name), "customer", doc)
+        return put_json(customer_key(name, _norm_company_gst(doc.get("companyGst"))), "customer", doc)
     except Exception:
         _log.exception("customer DB put failed")
         return False
 
 
-def _read_file(customer: str) -> dict[str, Any] | None:
-    path = profile_path(customer)
+def _read_file(customer: str, gst: str = "", *, legacy: bool = False) -> dict[str, Any] | None:
+    path = customers_dir() / _slug(customer) / "profile.json" if legacy else profile_path(customer, gst)
     if not path.is_file():
         return None
     try:
@@ -129,24 +132,20 @@ def _read_file(customer: str) -> dict[str, Any] | None:
     return doc if isinstance(doc, dict) else None
 
 
-def load_customer_profile(customer: str) -> dict[str, Any]:
+def load_customer_profile(customer: str, *, company_gst: str | None = None) -> dict[str, Any]:
     if not (customer or "").strip():
         return _empty()
     base = _empty(customer)
-    db_doc = _db_get(customer)
-    file_doc = _read_file(customer)
-    if db_doc:
-        base.update(db_doc)
-        try:
-            profile_path(customer).write_text(
-                json.dumps({k: v for k, v in base.items()}, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
-    elif file_doc:
-        base.update(file_doc)
-        _db_put(base)  # migrate
+    gst = _norm_company_gst(company_gst or vendor_gst.get())
+    doc = _db_get(customer, gst) or _read_file(customer, gst)
+    if not doc and gst:
+        legacy = _db_get(customer) or _read_file(customer, legacy=True)
+        if legacy and _belongs_to_company(legacy, gst, include_unscoped=False):
+            doc = legacy
+    if doc and _belongs_to_company(doc, gst, include_unscoped=False):
+        base.update(doc)
+    if gst:
+        base["companyGst"] = gst
     base["name"] = base.get("name") or customer.strip()
     base["slug"] = _slug(base["name"])
     return base
@@ -156,26 +155,16 @@ def save_customer_profile(customer: str, payload: Mapping[str, Any]) -> dict[str
     name = (payload.get("name") or customer or "").strip()
     if not name:
         raise ValueError("Customer name required")
-    doc = load_customer_profile(name)
+    gst = _norm_company_gst(vendor_gst.get() or payload.get("companyGst"))
+    doc = load_customer_profile(name, company_gst=gst)
     for key in _FIELDS:
         if key in payload and payload[key] is not None:
             doc[key] = str(payload[key])
     doc["name"] = name
     doc["slug"] = _slug(name)
-    # Stamp active seller GST when missing so the customer lands in the open workspace.
-    if not _norm_company_gst(doc.get("companyGst")):
-        try:
-            from WEOS.factory.company_store import get_active_gst
-
-            active = get_active_gst()
-            if active:
-                doc["companyGst"] = active
-        except Exception:
-            pass
-    else:
-        doc["companyGst"] = _norm_company_gst(doc.get("companyGst"))
+    doc["companyGst"] = gst
     doc["updatedAt"] = datetime.now(timezone.utc).isoformat()
-    profile_path(name).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    profile_path(name, gst).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     ok = _db_put(doc)
     doc["persisted"] = ok
     try:
@@ -186,7 +175,7 @@ def save_customer_profile(customer: str, payload: Mapping[str, Any]) -> dict[str
         pass
     # Keep the mobile-keyed Customer row in sync when phone is present.
     phone = (doc.get("phone") or "").strip()
-    if phone:
+    if phone and not gst:
         try:
             from WEOS.db.quote_store import upsert_customer_by_mobile
 
@@ -212,13 +201,14 @@ def list_customer_profiles(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    gst = _norm_company_gst(company_gst) if company_gst else ""
+    gst = _norm_company_gst(company_gst or vendor_gst.get())
 
     # Prefer durable DB rows (survive redeploy).
     try:
         from WEOS.db.durable_store import list_payloads
 
-        for row in list_payloads(kind="customer", prefix="customer:"):
+        for row in sorted(list_payloads(kind="customer", prefix="customer:"),
+                          key=lambda row: not row["key"].startswith(f"customer:{gst}:")):
             doc = row.get("payload") or {}
             if not isinstance(doc, dict):
                 continue
@@ -245,8 +235,8 @@ def list_customer_profiles(
     except Exception:
         _log.exception("list customer profiles from DB failed")
 
-    root = customers_dir()
-    for d in sorted(root.iterdir()) if root.is_dir() else []:
+    roots = [customers_dir(gst), customers_dir()] if gst else [customers_dir()]
+    for d in (folder for root in roots for folder in sorted(root.iterdir())):
         p = d / "profile.json"
         if not p.is_file():
             continue
@@ -331,15 +321,15 @@ def find_customers(
     """Search customers by name OR mobile (partial, case-insensitive)."""
     q = (query or "").strip().lower()
     digits = re.sub(r"\D", "", q)
-    gst = _norm_company_gst(company_gst) if company_gst else ""
-    rows = list_customer_profiles(company_gst=gst or None, include_unscoped=bool(gst))
+    gst = _norm_company_gst(company_gst or vendor_gst.get())
+    rows = list_customer_profiles(company_gst=gst or None, include_unscoped=False)
 
     # Also surface project-only bill-to names / mobiles not yet in profiles.
     try:
         from WEOS.factory.project_store import list_projects
 
         seen = {str(r.get("slug") or _slug(r.get("name") or "")).lower() for r in rows}
-        for p in list_projects(include_archived=True, company_gst=gst or None, include_unscoped=bool(gst)):
+        for p in list_projects(include_archived=True, company_gst=gst or None, include_unscoped=False):
             cname = str(p.get("customer") or "").strip()
             cmob = str(p.get("customerMobile") or "").strip()
             label = cname or cmob
@@ -387,13 +377,13 @@ def customer_quotes(customer: str, *, company_gst: str | None = None) -> dict[st
 
     cust = (customer or "").strip()
     target = _slug(cust)
-    gst = _norm_company_gst(company_gst) if company_gst else ""
+    gst = _norm_company_gst(company_gst or vendor_gst.get())
     profile = load_customer_profile(cust) if cust else _empty()
     profile_phone = re.sub(r"\D", "", str((profile or {}).get("phone") or ""))
     rows = list_projects(
         include_archived=True,
         company_gst=gst or None,
-        include_unscoped=bool(gst),
+        include_unscoped=False,
     )
     quotes: list[dict[str, Any]] = []
     for row in rows:
@@ -491,7 +481,10 @@ def bootstrap_customers() -> dict[str, Any]:
             name = (doc.get("name") or "").strip()
             if not name:
                 continue
-            path = profile_path(name)
+            gst = _norm_company_gst(doc.get("companyGst"))
+            if gst and row["key"] != customer_key(name, gst):
+                continue
+            path = profile_path(name, gst)
             path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             n += 1
     except Exception:

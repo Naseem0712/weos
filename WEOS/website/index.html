@@ -2895,7 +2895,8 @@ textarea{max-width:100%}
           </div>
           <p class="muted" style="margin:.25rem 0 0;font-size:.72rem">Prints on the quote under Bank Details, same layout as before.</p>
           <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l">Login PIN (4 digits)</label><input id="coDeletePin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="Set or change PIN"/></div>
+            <div class="grow"><label class="l" for="coOldLoginPin">Current PIN</label><input id="coOldLoginPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"/></div>
+            <div class="grow"><label class="l" for="coDeletePin">New PIN (4 digits)</label><input id="coDeletePin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="Set or change PIN"/></div>
           </div>
           <p class="muted" id="coDeletePinHint" style="margin:.35rem 0 0;font-size:.75rem">4-digit PIN is required to log in on any system. Forgot PIN? use the registered email link above. To delete a project, type DELETE — PIN is not used for delete.</p>
           <div class="row" style="margin-top:.5rem">
@@ -3468,6 +3469,24 @@ textarea{max-width:100%}
   </div>
 </div>
 <div class="toast" id="toast"></div>
+<dialog id="coPinReset" aria-labelledby="coPinResetTitle">
+  <form id="coPinResetForm">
+    <h3 id="coPinResetTitle">Reset company PIN</h3>
+    <p class="muted">Enter the details saved in Company Setup.</p>
+    <label class="l" for="coResetGst">GSTIN</label>
+    <input id="coResetGst" required minlength="15" maxlength="15"/>
+    <label class="l" for="coResetPhone">Registered mobile</label>
+    <input id="coResetPhone" type="tel" required autocomplete="tel"/>
+    <label class="l" for="coResetEmail">Registered email</label>
+    <input id="coResetEmail" type="email" required autocomplete="email"/>
+    <p id="coResetMessage" role="status"></p>
+    <div class="row">
+      <button type="button" class="btn ghost" onclick="document.getElementById('coPinReset').close()">Close</button>
+      <button id="coResetSend" type="submit" class="btn primary">Send reset link</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const state = {
   view: 'dashboard',
@@ -3769,6 +3788,14 @@ function wipeLoggedOutUi() {
   state.packageQuotes = [];
   state.masterJobId = null;
   state.company = null;
+  state._gateSecs = [];
+  state._gateSecsLoaded = false;
+  state._gateSecFacets = null;
+  state._catalogueWorkspace = null;
+  for (const id of ['coLogoImg','coStampImg','coSignImg','cpStampImg','cpSignImg']) {
+    const img = $(id);
+    if (img) { img.removeAttribute('src'); img.style.display = 'none'; }
+  }
   try {
     localStorage.removeItem(WEOS_GST_KEY);
     sessionStorage.removeItem(WEOS_GST_KEY);
@@ -3896,9 +3923,16 @@ async function recordQuoteRefund(projectId, customer, quoteId, version) {
 }
 async function applyWorkspacePayload(ws) {
   if (!ws || !ws.gstNo) return;
+  if (state._catalogueWorkspace !== ws.gstNo) {
+    state._catalogueWorkspace = ws.gstNo;
+    state._gateSecs = [];
+    state._gateSecsLoaded = false;
+    state._gateSecFacets = null;
+  }
   state.workspace = ws;
   persistCompanyGst(ws.gstNo);
   if (ws.sessionToken) persistWorkspaceSession(ws.sessionToken, ws.gstNo);
+  loadProducts().catch(() => {});
   state.workspaceRestored = true;
   updateWorkspacePill();
   state.company = ws.company || state.company;
@@ -4647,11 +4681,11 @@ function invalidatePdfCache() {
 
 const WEOS_SERIES_DESIGNS_KEY = 'weos.seriesDesigns.v1';
 function loadSeriesDesignMap() {
-  try { return JSON.parse(localStorage.getItem(WEOS_SERIES_DESIGNS_KEY) || '{}') || {}; }
+  try { return JSON.parse(localStorage.getItem(WEOS_SERIES_DESIGNS_KEY + ':' + (savedCompanyGst() || 'public')) || '{}') || {}; }
   catch (_) { return {}; }
 }
 function saveSeriesDesignMap(map) {
-  try { localStorage.setItem(WEOS_SERIES_DESIGNS_KEY, JSON.stringify(map || {})); } catch (_) {}
+  try { localStorage.setItem(WEOS_SERIES_DESIGNS_KEY + ':' + (savedCompanyGst() || 'public'), JSON.stringify(map || {})); } catch (_) {}
 }
 function seriesDesignBucketKey(src) {
   const ln = src || {};
@@ -12810,7 +12844,7 @@ function refreshGateSectionPicker(sel) {
   const sec = all.find(s => String(s.sectionId || s.id) === String(sel.value || ''));
   if (sel._secPicker.btn) sel._secPicker.btn.textContent = _secLabel(sec) || (sel.value || 'Select section…');
 }
-const GATE_SECS_CACHE_KEY = 'weos.gateSecs.v1';
+const gateSectionsCacheKey = () => 'weos.gateSecs.v2:' + (savedCompanyGst() || 'public');
 function _mountGateSectionPickers(all) {
   const rows = all || [];
   const msRound = rows.filter(s => _secMatFamily(s) === 'iron' && _secShape(s) === 'solid_round');
@@ -12852,11 +12886,13 @@ async function ensureGateSectionOptions() {
     });
     return state._gateSecs;
   }
-  if (state._gateSecsPromise) return state._gateSecsPromise;
-  state._gateSecsPromise = (async () => {
+  const cacheKey = gateSectionsCacheKey();
+  if (state._gateSecsPromise && state._gateSecsPromiseKey === cacheKey) return state._gateSecsPromise;
+  state._gateSecsPromiseKey = cacheKey;
+  const promise = (async () => {
     // Instant facets from session cache — first paint does not wait on full 694.
     try {
-      const cached = sessionStorage.getItem(GATE_SECS_CACHE_KEY);
+      const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         const pack = JSON.parse(cached);
         if (pack && Array.isArray(pack.sections) && pack.sections.length) {
@@ -12864,8 +12900,8 @@ async function ensureGateSectionOptions() {
           // Refresh catalogue in background; do not block picker/calc.
           api('/api/structural/sections').then((res) => {
             if (!res || !Array.isArray(res.sections) || !res.sections.length) return;
-            try { sessionStorage.setItem(GATE_SECS_CACHE_KEY, JSON.stringify({ sections: res.sections, facets: res.facets || null })); } catch (_) {}
-            _applyGateSecsPack(res, { remount: false });
+            try { sessionStorage.setItem(cacheKey, JSON.stringify({ sections: res.sections, facets: res.facets || null })); } catch (_) {}
+            if (gateSectionsCacheKey() === cacheKey) _applyGateSecsPack(res, { remount: false });
           }).catch(() => {});
           return state._gateSecs;
         }
@@ -12873,19 +12909,21 @@ async function ensureGateSectionOptions() {
     } catch (_) {}
     try {
       const res = await api('/api/structural/sections');
+      if (gateSectionsCacheKey() !== cacheKey) return [];
       const all = _applyGateSecsPack(res || {}, { remount: true });
-      try { sessionStorage.setItem(GATE_SECS_CACHE_KEY, JSON.stringify({ sections: all, facets: (res && res.facets) || null })); } catch (_) {}
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ sections: all, facets: (res && res.facets) || null })); } catch (_) {}
       return all;
     } catch (e) {
       console.warn('structural sections load failed', e);
-      state._gateSecs = [];
+      if (gateSectionsCacheKey() === cacheKey) state._gateSecs = [];
       return [];
     }
   })();
+  state._gateSecsPromise = promise;
   try {
-    return await state._gateSecsPromise;
+    return await promise;
   } finally {
-    state._gateSecsPromise = null;
+    if (state._gateSecsPromise === promise) state._gateSecsPromise = null;
   }
 }
 /** Restore gate designer controls from a saved cart/project cfg (selected sectionIds only). */
@@ -18432,7 +18470,7 @@ function applyCompanyPdfBrand() {
   if (typeof updatePdfLinks === 'function') updatePdfLinks();
 }
 function clearCompanySetupFields() {
-  ['coName','coGst','coAddress','coWebsite','coPhone','coEmail','coTagline','coStateCode','coPan','coBankAcName','coBankName','coBankAcNo','coBankIfsc','coBankBranch','coTerms','coDeletePin'].forEach(id => {
+  ['coName','coGst','coAddress','coWebsite','coPhone','coEmail','coTagline','coStateCode','coPan','coBankAcName','coBankName','coBankAcNo','coBankIfsc','coBankBranch','coTerms','coDeletePin','coOldLoginPin'].forEach(id => {
     if ($(id)) $(id).value = '';
   });
   if ($('coCurrency')) $('coCurrency').value = 'INR';
@@ -18473,9 +18511,11 @@ if ($('btnCoSave')) $('btnCoSave').onclick = async () => {
     if (pin.trim()) {
       if (!/^\d{4}$/.test(pin.trim())) { $('coErr').textContent = 'Login PIN must be exactly 4 digits'; return; }
       body.loginPin = pin.trim();
+      body.oldLoginPin = ($('coOldLoginPin')?.value || '').trim();
     }
     const saved = await api('/api/company', {method:'PUT', body});
     if (saved && saved.gstNo) persistCompanyGst(saved.gstNo);
+    if (saved?.sessionToken) persistWorkspaceSession(saved.sessionToken, saved.gstNo);
     state.company = saved || state.company;
     updateDeletePinHint(saved);
     clearCompanySetupFields();
@@ -18788,16 +18828,30 @@ async function logoutCompanyWorkspace() {
 }
 if ($('btnHubLogout')) $('btnHubLogout').onclick = () => logoutCompanyWorkspace();
 if ($('dashGoLogin')) $('dashGoLogin').onclick = () => setView('company');
-if ($('btnCoGstForgot')) $('btnCoGstForgot').onclick = async () => {
-  if ($('coGstErr')) $('coGstErr').textContent = '';
-  const ident = (($('coGstLogin') && $('coGstLogin').value) || ($('coEmail') && $('coEmail').value) || '').trim();
-  if (!ident) { if ($('coGstErr')) $('coGstErr').textContent = 'Enter GSTIN, name, mobile, or email first'; return; }
+if ($('btnCoGstForgot')) $('btnCoGstForgot').onclick = () => {
+  const dialog = $('coPinReset');
+  dialog.querySelector('form').reset();
+  const login = ($('coGstLogin')?.value || '').trim();
+  if (/^[0-9]{2}[a-z0-9]{13}$/i.test(login)) $('coResetGst').value = login;
+  $('coResetMessage').textContent = '';
+  dialog.showModal();
+};
+if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $('coResetSend');
+  button.disabled = true;
+  $('coResetMessage').textContent = '';
   try {
-    const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: { login: ident } });
-    toast(res.message || 'If email is registered, a reset link was sent');
-    if ($('coGstStatus')) $('coGstStatus').textContent = res.message || 'Check registered email for the PIN reset link';
-  } catch (e) {
-    if ($('coGstErr')) $('coGstErr').textContent = e.message;
+    const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: {
+      gstNo: $('coResetGst').value.trim(),
+      phone: $('coResetPhone').value.trim(),
+      email: $('coResetEmail').value.trim(),
+    } });
+    $('coResetMessage').textContent = res.message;
+  } catch (err) {
+    $('coResetMessage').textContent = err.message;
+  } finally {
+    button.disabled = false;
   }
 };
 if ($('btnCoGstRefresh')) $('btnCoGstRefresh').onclick = () => refreshCompanyHub(state.companyGst || (($('coGstLogin')&&$('coGstLogin').value)||''));

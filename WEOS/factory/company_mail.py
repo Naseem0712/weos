@@ -43,7 +43,7 @@ def send_pin_reset_email(*, to_email: str, company_name: str, reset_url: str) ->
         "If you did not ask for this, ignore this email — your current PIN stays the same.\n"
     )
     if not host or not from_addr:
-        _log.warning("PIN reset email not sent (SMTP not configured). Link: %s", reset_url)
+        _log.warning("PIN reset email not sent (SMTP not configured).")
         return False
     msg = EmailMessage()
     msg["Subject"] = f"CutList PIN reset — {name}"

@@ -10,11 +10,12 @@ import logging
 from pathlib import Path
 from typing import Any, Literal
 
+from WEOS.factory.tenant_catalogue import http_request, vendor_gst
 from WEOS.paths import data_dir
 
 _log = logging.getLogger("weos.media_assets")
 
-Kind = Literal["stamp", "signature"]
+Kind = Literal["stamp", "signature", "logo"]
 Owner = Literal["company", "customer"]
 
 _EXT = {
@@ -35,18 +36,23 @@ def _slug(name: str) -> str:
 
 
 def _owner_dir(owner: Owner, customer: str | None = None) -> Path:
+    root = data_dir()
+    if vendor_gst.get():
+        root = root / "vendor-media" / vendor_gst.get()
     if owner == "company":
-        d = data_dir() / "company"
+        d = root / "company"
     else:
-        d = data_dir() / "customers" / _slug(customer or "customer")
+        d = root / "customers" / _slug(customer or "customer")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def blob_key(owner: Owner, kind: Kind, customer: str | None = None) -> str:
+    gst = vendor_gst.get()
+    prefix = f"vendor-media:{gst}:" if gst else ""
     if owner == "company":
-        return f"company:{kind}"
-    return f"customer:{_slug(customer or 'customer')}:{kind}"
+        return f"{prefix}company:{kind}"
+    return f"{prefix}customer:{_slug(customer or 'customer')}:{kind}"
 
 
 def save_media(
@@ -60,7 +66,7 @@ def save_media(
 ) -> dict[str, Any]:
     if not raw:
         raise ValueError("Empty upload")
-    if kind not in ("stamp", "signature"):
+    if kind not in ("stamp", "signature", "logo"):
         raise ValueError("kind must be stamp or signature")
     ct = (content_type or "").lower() or None
     ext = _EXT.get(ct or "")
@@ -134,6 +140,8 @@ def _ensure_cache(owner: Owner, kind: Kind, customer: str | None = None) -> Path
 
 
 def media_file(owner: Owner, kind: Kind, customer: str | None = None) -> Path | None:
+    if http_request.get() and not vendor_gst.get():
+        return None
     return _ensure_cache(owner, kind, customer)
 
 

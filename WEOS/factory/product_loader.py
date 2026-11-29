@@ -88,7 +88,15 @@ _OVERRIDE_MAP: dict[str, tuple[str, str]] = {
 
 
 def product_dir(product_id: str) -> Path:
-    d = PRODUCTS_DIR / product_id.replace(".json", "")
+    from WEOS.factory.tenant_catalogue import product_bundle_path
+
+    pid = product_id.removesuffix(".json")
+    if not pid or pid in {".", ".."} or "/" in pid or chr(92) in pid:
+        raise FileNotFoundError(product_id)
+    private = product_bundle_path(pid)
+    if private is not None:
+        return private
+    d = PRODUCTS_DIR / pid
     if not d.is_dir():
         known = sorted(p.name for p in PRODUCTS_DIR.iterdir() if p.is_dir()) if PRODUCTS_DIR.is_dir() else []
         raise FileNotFoundError(f"Product '{product_id}' not found. Known: {', '.join(known) or '(none)'}")
@@ -112,7 +120,10 @@ def list_products() -> list[tuple[str, str]]:
             continue
         meta = _read_json(meta_path)
         out.append((meta.get("id", d.name), meta.get("displayName", d.name)))
-    return out
+    from WEOS.factory.tenant_catalogue import merge
+
+    rows = merge("products", [{"id": pid, "displayName": name} for pid, name in out])
+    return sorted((row["id"], row["displayName"]) for row in rows)
 
 
 def list_profiles() -> list[tuple[str, str]]:

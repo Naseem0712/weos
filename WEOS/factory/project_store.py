@@ -158,6 +158,8 @@ def new_quotation_id(company_name: str | None = None) -> str:
 
 
 def project_path(project_id: str) -> Path:
+    if not project_id or project_id in {".", ".."} or "/" in project_id or chr(92) in project_id:
+        raise FileNotFoundError("Project not found")
     return ensure_projects_dir() / f"{project_id}.json"
 
 

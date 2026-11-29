@@ -6,6 +6,10 @@ Engines are never duplicated — always call factory pipeline.
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
+
 import json
 import logging
 import os
@@ -83,6 +87,69 @@ app.add_middleware(
     expose_headers=["Content-Disposition", "X-Quote-Profile-Warnings"],
 )
 app.add_middleware(BlockRailwayDomainsMiddleware)
+
+
+@app.middleware("http")
+async def bind_workspace(request: Request, call_next):
+    from starlette.concurrency import run_in_threadpool
+    from WEOS.factory.company_store import gst_for_session_token
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
+    token = request.headers.get("X-WEOS-Session")
+    if not token and request.method in {"GET", "HEAD"}:
+        token = request.cookies.get("weos_workspace")
+    gst = await run_in_threadpool(gst_for_session_token, token) if token else None
+    scope = vendor_gst.set(gst)
+    request_scope = http_request.set(True)
+    path = request.url.path
+    write = request.method in {"POST", "PUT", "PATCH", "DELETE"}
+    project_parts = path.strip("/").split("/")
+    project_route = path == "/api/projects" or path.startswith("/api/projects/")
+    project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
+    if project_id in {"import", "import-pack"}:
+        project_id = None
+    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/agent")) or path in {
+        "/api/engineering/status", "/api/engineering/stream", "/api/engineering/insights",
+        "/api/commercial/intelligence", "/api/commercial/suggestions",
+        "/api/company/logo", "/api/company/stamp", "/api/company/signature",
+    }
+    shared_edit = write and path.startswith((
+        "/api/sections/", "/api/structural/sections/", "/api/glass/library",
+        "/api/hardware/library", "/api/railing/materials", "/api/templates",
+    ))
+    unavailable_edit = (write and (
+        path in {
+            "/api/profiles/import-hardware", "/api/profiles/consolidate",
+            "/api/glass/seed", "/api/glass/sync-products", "/api/hardware/seed",
+            "/api/railing/materials/seed", "/api/commercial/defaults",
+            "/api/commercial/apply-glass-defaults", "/api/intelligence/defaults",
+            "/api/engineering/seed-formulas",
+        }
+    )) or (
+        path.startswith(("/api/learning/", "/api/memory/", "/api/quotes", "/api/auth/login"))
+        or path in {"/api/memory-audit", "/api/weight/learn-candidate"}
+    )
+    try:
+        if unavailable_edit:
+            return JSONResponse({"detail": "Shared catalogue maintenance requires an operator."}, status_code=403)
+        if (private_resource or shared_edit) and not gst:
+            return JSONResponse({"detail": "Sign in to your company workspace."}, status_code=401)
+        if project_id:
+            from WEOS.factory.project_store import _belongs_to_company
+
+            try:
+                project = await run_in_threadpool(load_project, project_id)
+            except FileNotFoundError:
+                project = None
+            if not project or not _belongs_to_company(project, gst, include_unscoped=False):
+                return JSONResponse({"detail": "Project not found"}, status_code=404)
+        response = await call_next(request)
+        if gst and path.startswith("/api/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
+    finally:
+        vendor_gst.reset(scope)
+        http_request.reset(request_scope)
 
 
 @app.exception_handler(Exception)
@@ -399,7 +466,6 @@ class ProductAdminBody(BaseModel):
 
 
 class CompanyBody(BaseModel):
-    model_config = {"extra": "allow"}
     companyName: str | None = None
     address: str | None = None
     website: str | None = None
@@ -417,6 +483,7 @@ class CompanyBody(BaseModel):
     currency: str | None = None
     deletePin: str | None = None
     loginPin: str | None = None
+    oldLoginPin: str | None = None
     clearDeletePin: bool = False
     clearLoginPin: bool = False
 
@@ -956,7 +1023,20 @@ def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any], *, customer_p
     return merged
 
 
-def _pdf_response(
+def _pdf_response(project_id: str, kind: str, *args: Any, **kwargs: Any) -> Response:
+    from WEOS.factory.company_store import normalise_gstin
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    doc = load_project(project_id)
+    scope = vendor_gst.set(normalise_gstin(doc.get("companyGst")) or None)
+    try:
+        return _render_project_pdf(doc, project_id, kind, *args, **kwargs)
+    finally:
+        vendor_gst.reset(scope)
+
+
+def _render_project_pdf(
+    doc: dict[str, Any],
     project_id: str,
     kind: str,
     brand: str | None = None,
@@ -967,8 +1047,6 @@ def _pdf_response(
     overlay: dict[str, Any] | None = None,
     scanner: bool = False,
 ) -> Response:
-    # load_project raises FileNotFoundError → 404 (handled by the caller).
-    doc = load_project(project_id)
     if scanner:
         from WEOS.factory.quote_line_versions import presentation_doc
         doc = presentation_doc(doc)
@@ -2273,9 +2351,13 @@ def api_project_master_ledger(
 def api_append_package_quote(
     project_id: str,
     body: PackageQuoteBody,
+    request: Request,
     gst: str | None = Query(None),
 ) -> dict[str, Any]:
     """Append an outside / finalized quote onto an existing job. Cart lines stay."""
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
     from WEOS.factory.master_ledger import build_master_ledger
     from WEOS.factory.package_quote import MAX_QUOTES, apply_package_fields, normalize_package_quote
     from WEOS.factory.project_store import load_project, save_project
@@ -3068,6 +3150,7 @@ def _public_quote_summary(record: dict[str, Any]) -> dict[str, Any]:
     clean.pop("accessGrants", None)
     # Project pack may contain bills or other payment documents.
     clean["pack"] = {}
+    clean["customerPdfUrl"] = f"/q/{clean['shareToken']}/all.pdf" if clean.get("shareToken") else None
     return clean
 
 
@@ -3115,13 +3198,8 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
             "templateId": q.get("templateId") or "marqt_customer",
             "publicBaseUrl": base,
         }
-        try:
-            if cust_name:
-                from WEOS.factory.customer_store import load_customer_profile
-
-                payload["customerProfile"] = load_customer_profile(str(cust_name))
-        except Exception:
-            pass
+        if isinstance(cust, dict):
+            payload["customerProfile"] = cust
         try:
             pdf = build_customer_pdf_bytes(payload)
             return Response(
@@ -3497,6 +3575,8 @@ def api_save_public_package_quote(body: PublicPackageQuoteBody, request: Request
     from WEOS.factory.public_package_quote import save_public_package_quote
 
     payload = body.model_dump()
+    if payload.get("projectId"):
+        _require_owned_project(str(payload["projectId"]), request)
     if body.glassThickness and not (body.glass and body.glass != "10mm"):
         payload["glass"] = body.glassThickness
     if body.color and not body.colour:
@@ -3519,12 +3599,16 @@ def api_save_public_package_quote(body: PublicPackageQuoteBody, request: Request
 
 @app.post("/api/projects/import")
 async def api_projects_import(
+    request: Request,
     file: UploadFile = File(...),
     projectId: str | None = Query(None),
     name: str = Query("Imported Project"),
     customer: str = Query(""),
 ) -> dict[str, Any]:
     """Import CSV/Excel into an existing project or create a new one."""
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request)
     data = await file.read()
     try:
         lines = import_bytes(file.filename or "import.csv", data)
@@ -3532,13 +3616,14 @@ async def api_projects_import(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if projectId:
         try:
-            doc = load_project(projectId)
+            _, doc = _require_owned_project(projectId, request)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         doc["lines"] = (doc.get("lines") or []) + lines
         saved = save_project(doc, action="import")
     else:
         doc = empty_project(name=name, customer=customer)
+        doc["companyGst"] = gst
         doc["lines"] = lines
         saved = save_project(doc, action="import")
     return {
@@ -3550,12 +3635,13 @@ async def api_projects_import(
 
 
 @app.post("/api/projects/{project_id}/import")
-async def api_project_import(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
-    return await api_projects_import(file=file, projectId=project_id)
+async def api_project_import(project_id: str, request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    return await api_projects_import(request, file=file, projectId=project_id)
 
 
 @app.post("/api/projects/import-pack")
 async def api_projects_import_pack(
+    request: Request,
     files: list[UploadFile] = File(...),
     customer: str = Form(""),
     customerMobile: str = Form(""),
@@ -3571,6 +3657,11 @@ async def api_projects_import_pack(
     """Preview or save a multi-stage Excel/PDF job as one project + account."""
     from WEOS.factory.project_import import commit_imported_project, merge_previews, parse_upload, plan_import_merge
 
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
+    if projectId.strip():
+        _require_owned_project(projectId.strip(), request)
     packs: list[dict[str, Any]] = []
     errors: list[str] = []
     if not files:
@@ -3876,14 +3967,64 @@ def api_get_company(request: Request, gst: str | None = None) -> dict[str, Any]:
 
 @app.put("/api/company")
 @app.post("/api/company")
-def api_save_company(body: CompanyBody, request: Request, gst: str | None = None) -> dict[str, Any]:
-    from WEOS.factory.company_store import save_company_by_gst
+def api_save_company(body: CompanyBody, request: Request, response: Response, gst: str | None = None) -> dict[str, Any]:
+    from WEOS.factory.company_store import (
+        company_has_login_pin, mint_workspace_session, save_company_by_gst,
+        validate_login_pin, verify_login_pin,
+    )
     from WEOS.factory.company_workspace import require_company_gst
 
     g = require_company_gst(request, gst)
     payload = body.model_dump(exclude_none=True)
+    old_pin = payload.pop("oldLoginPin", None)
+    if payload.pop("clearLoginPin", False):
+        raise HTTPException(status_code=400, detail="A company login PIN is required.")
+    new_pin = payload.get("loginPin") or payload.get("deletePin")
+    if new_pin is not None:
+        try:
+            payload["loginPin"] = validate_login_pin(new_pin)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _limit_pin_attempts(request, "change", g, limit=8)
+        if company_has_login_pin(g) and not verify_login_pin(g, old_pin):
+            raise HTTPException(status_code=400, detail="Current PIN is incorrect.")
+        if verify_login_pin(g, new_pin):
+            raise HTTPException(status_code=400, detail="Choose a different new PIN.")
+        payload.update(loginSessions=[], pinResetHash=None, pinResetExpiresAt=None, pinResetSentTo=None)
+    payload.pop("deletePin", None)
     payload["gstNo"] = g
-    return save_company_by_gst(g, payload)
+    saved = save_company_by_gst(g, payload)
+    if new_pin is not None:
+        saved["sessionToken"] = mint_workspace_session(g)
+        _set_workspace_cookie(response, saved["sessionToken"])
+    return saved
+
+
+_pin_attempts: OrderedDict[tuple[str, str, str], tuple[float, int]] = OrderedDict()
+_pin_attempts_lock = Lock()
+
+
+def _limit_pin_attempts(request: Request, action: str, identity: str, *, limit: int) -> None:
+    client = request.client.host if request.client else ""
+    key = (action, client, identity.strip().upper()[:150])
+    now = monotonic()
+    with _pin_attempts_lock:
+        expiry, count = _pin_attempts.get(key, (0, 0))
+        if now >= expiry:
+            expiry, count = now + 300, 0
+        if count >= limit:
+            raise HTTPException(status_code=429, detail="Too many PIN attempts. Try again in five minutes.")
+        _pin_attempts[key] = expiry, count + 1
+        _pin_attempts.move_to_end(key)
+        if len(_pin_attempts) > 10000:
+            _pin_attempts.popitem(last=False)
+
+
+def _set_workspace_cookie(response: Response, token: str | None) -> None:
+    if token:
+        response.set_cookie("weos_workspace", token, httponly=True, secure=True, samesite="strict", path="/api")
+    else:
+        response.delete_cookie("weos_workspace", path="/api", httponly=True, secure=True, samesite="strict")
 
 
 class CompanyWorkspaceOpenBody(BaseModel):
@@ -3911,7 +4052,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
 
 
 @app.post("/api/company/workspace/open")
-def api_company_workspace_open(body: CompanyWorkspaceOpenBody) -> dict[str, Any]:
+def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request, response: Response) -> dict[str, Any]:
     """Seller login: GST / company name / mobile + 4-digit PIN (or session)."""
     from WEOS.factory.company_workspace import open_workspace
 
@@ -3922,8 +4063,10 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody) -> dict[str, Any]
     pin = dumped.pop("pin", None)
     session_token = dumped.pop("sessionToken", None)
     login = dumped.pop("login", None)
+    if pin:
+        _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
     try:
-        return open_workspace(
+        workspace = open_workspace(
             str(gst or "") or None,
             profile=dumped or None,
             create=create,
@@ -3931,6 +4074,9 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody) -> dict[str, Any]
             session_token=session_token,
             login=login,
         )
+        if workspace.get("sessionToken"):
+            _set_workspace_cookie(response, workspace["sessionToken"])
+        return workspace
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -3945,27 +4091,30 @@ class CompanyWorkspaceLogoutBody(BaseModel):
 
 
 @app.post("/api/company/workspace/logout")
-def api_company_workspace_logout(body: CompanyWorkspaceLogoutBody | None = None) -> dict[str, Any]:
+def api_company_workspace_logout(response: Response, body: CompanyWorkspaceLogoutBody | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import logout_workspace
 
     payload = (body.model_dump(exclude_none=True) if body else {}) or {}
-    return logout_workspace(gst_no=payload.get("gstNo"), session_token=payload.get("sessionToken"))
+    _set_workspace_cookie(response, None)
+    token = payload.get("sessionToken")
+    return logout_workspace(session_token=token) if token else {"ok": True, "loggedOut": True}
 
 
 class CompanyPinResetRequestBody(BaseModel):
-    login: str | None = None
-    gstNo: str | None = None
-    email: str | None = None
+    gstNo: str
+    phone: str
+    email: str
 
 
 @app.post("/api/company/workspace/pin-reset/request")
 def api_company_pin_reset_request(body: CompanyPinResetRequestBody, request: Request) -> dict[str, Any]:
     from WEOS.factory.company_workspace import request_pin_reset
 
-    q = (body.login or body.gstNo or body.email or "").strip()
-    if not q:
-        raise HTTPException(status_code=400, detail="Enter GSTIN, company name, mobile, or registered email.")
-    return request_pin_reset(q, base_url=_public_base_url(request))
+    _limit_pin_attempts(request, "recovery", body.gstNo, limit=5)
+    return request_pin_reset(
+        body.gstNo, phone=body.phone, email_address=body.email,
+        base_url=_public_base_url(request),
+    )
 
 
 class CompanyPinResetConfirmBody(BaseModel):
@@ -3974,11 +4123,13 @@ class CompanyPinResetConfirmBody(BaseModel):
 
 
 @app.post("/api/company/workspace/pin-reset/confirm")
-def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody) -> dict[str, Any]:
+def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Response) -> dict[str, Any]:
     from WEOS.factory.company_workspace import confirm_pin_reset
 
     try:
-        return confirm_pin_reset(body.token, body.pin)
+        workspace = confirm_pin_reset(body.token, body.pin)
+        _set_workspace_cookie(response, workspace.get("sessionToken"))
+        return workspace
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -4267,13 +4418,10 @@ def api_list_customers(
 @app.get("/api/customers/{customer}/profile")
 def api_get_customer_profile(customer: str, request: Request, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import require_company_gst
-    from WEOS.factory.customer_store import _belongs_to_company, load_customer_profile
+    from WEOS.factory.customer_store import load_customer_profile
 
     g = require_company_gst(request, gst)
-    doc = load_customer_profile(customer)
-    if doc.get("name") and not _belongs_to_company(doc, g, include_unscoped=True):
-        raise HTTPException(status_code=404, detail="Customer not found")
-    return doc
+    return load_customer_profile(customer, company_gst=g)
 
 
 @app.put("/api/customers/{customer}/profile")
@@ -4328,6 +4476,8 @@ def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request,
     payload["customerName"] = customer
     pid = str(payload.get("projectId") or "").strip()
     qid = str(payload.get("quoteId") or "").strip()
+    if pid:
+        _require_owned_project(pid, request)
     if pid and qid:
         try:
             from WEOS.factory.project_store import _belongs_to_company, load_project
@@ -4404,10 +4554,14 @@ def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request,
 
 
 @app.delete("/api/customers/{customer}/advances/{advance_id}")
-def api_delete_customer_advance(customer: str, advance_id: int) -> dict[str, Any]:
+def api_delete_customer_advance(customer: str, advance_id: int, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request)
     from WEOS.factory.ledger_store import delete_advance
 
     try:
+        _find_advance(customer, advance_id, gst)
         return delete_advance(customer, advance_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -4416,8 +4570,11 @@ def api_delete_customer_advance(customer: str, advance_id: int) -> dict[str, Any
 
 
 @app.post("/api/projects/{project_id}/master-advances")
-def api_master_advance(project_id: str, body: AdvanceBody, gst: str | None = Query(None)) -> dict[str, Any]:
+def api_master_advance(project_id: str, body: AdvanceBody, request: Request, gst: str | None = Query(None)) -> dict[str, Any]:
     """Record an advance against one quote on this Master Ledger job only."""
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
     from WEOS.factory.ledger_store import add_advance
     from WEOS.factory.master_ledger import build_master_ledger
 
@@ -4462,6 +4619,9 @@ def api_customer_ledger_html(customer: str, request: Request, gst: str | None = 
     from WEOS.factory.ledger_pdf import render_ledger_html
     from WEOS.factory.ledger_store import build_ledger
 
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
     try:
         ledger = build_ledger(customer, company_gst=gst)
     except ValueError as exc:
@@ -4475,7 +4635,10 @@ def api_customer_ledger_html(customer: str, request: Request, gst: str | None = 
 
 
 @app.get("/api/customers/{customer}/ledger.pdf")
-def api_customer_ledger_pdf(customer: str, gst: str | None = Query(None)) -> Response:
+def api_customer_ledger_pdf(customer: str, request: Request, gst: str | None = Query(None)) -> Response:
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
     from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst, logo_file
     from WEOS.factory.ledger_pdf import ledger_filename, render_ledger_pdf
     from WEOS.factory.ledger_store import build_ledger
@@ -4500,7 +4663,10 @@ def api_customer_ledger_pdf(customer: str, gst: str | None = Query(None)) -> Res
 
 
 @app.get("/api/customers/{customer}/ledger.xlsx")
-def api_customer_ledger_xlsx(customer: str, gst: str | None = Query(None)) -> Response:
+def api_customer_ledger_xlsx(customer: str, request: Request, gst: str | None = Query(None)) -> Response:
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request, gst)
     from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst, logo_file
     from WEOS.factory.export_xlsx import export_ledger_xlsx, safe_xlsx_name
     from WEOS.factory.ledger_store import build_ledger
@@ -4564,11 +4730,11 @@ def api_get_customer_signature(customer: str) -> Response:
     return _media_response("customer", "signature", customer)
 
 
-def _find_advance(customer: str, advance_id: int) -> dict[str, Any]:
-    from WEOS.factory.ledger_store import list_advances
+def _find_advance(customer: str, advance_id: int, gst: str) -> dict[str, Any]:
+    from WEOS.factory.ledger_store import build_ledger
 
-    for row in list_advances(customer):
-        if int(row.get("id") or 0) == int(advance_id):
+    for row in build_ledger(customer, company_gst=gst).get("advances", []):
+        if int(row.get("id") or 0) == advance_id:
             return row
     raise FileNotFoundError(f"Advance {advance_id} not found")
 
@@ -4607,13 +4773,16 @@ def _advance_share_payload(adv: dict[str, Any], ledger: Mapping[str, Any], reque
 
 @app.get("/api/customers/{customer}/advances/{advance_id}/slip.pdf")
 def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Response:
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request)
     from WEOS.factory.advance_slip_pdf import advance_slip_filename, render_advance_slip_pdf
     from WEOS.factory.company_store import company_branding, load_company, logo_file
     from WEOS.factory.ledger_store import build_ledger, scope_ledger
 
     try:
-        adv = _find_advance(customer, advance_id)
-        ledger = build_ledger(customer)
+        adv = _find_advance(customer, advance_id, gst)
+        ledger = build_ledger(customer, company_gst=gst)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -4646,14 +4815,17 @@ def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Re
 
 
 @app.get("/api/customers/{customer}/advances/{advance_id}/slip.xlsx")
-def api_advance_slip_xlsx(customer: str, advance_id: int) -> Response:
+def api_advance_slip_xlsx(customer: str, advance_id: int, request: Request) -> Response:
+    from WEOS.factory.company_workspace import require_company_gst
+
+    gst = require_company_gst(request)
     from WEOS.factory.company_store import company_branding, load_company, logo_file
     from WEOS.factory.export_xlsx import export_advance_xlsx, safe_xlsx_name
     from WEOS.factory.ledger_store import build_ledger, scope_ledger
 
     try:
-        adv = _find_advance(customer, advance_id)
-        ledger = build_ledger(customer)
+        adv = _find_advance(customer, advance_id, gst)
+        ledger = build_ledger(customer, company_gst=gst)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -4804,19 +4976,23 @@ def api_get_section_series(series_id: str) -> dict[str, Any]:
 @app.post("/api/sections/import")
 async def api_import_sections(file: UploadFile | None = File(None)) -> dict[str, Any]:
     """Import DETA windows Excel into series-wise section library JSON."""
-    from WEOS.factory.section_catalogue import import_excel
+    from WEOS.factory.section_catalogue import find_excel_path, parse_excel
+    from WEOS.factory.tenant_catalogue import write
     import tempfile
     from pathlib import Path
 
     if file is None:
-        return import_excel()
+        raise HTTPException(status_code=400, detail="Upload the workbook for your workspace.")
     raw = await file.read()
     suffix = Path(file.filename or "sections.xlsx").suffix or ".xlsx"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(raw)
         tmp_path = tmp.name
     try:
-        return import_excel(tmp_path)
+        imported = parse_excel(find_excel_path(tmp_path))
+        for series in imported.get("series", []):
+            write("sections", series["id"], series)
+        return {"ok": True, **imported}
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
@@ -4853,6 +5029,10 @@ def api_profiles_catalogue() -> dict[str, Any]:
     from WEOS.factory.section_catalogue import sections_dir
     import json as _json
 
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    if vendor_gst.get():
+        return build_profiles_catalogue(persist=False)
     path = sections_dir() / "profiles_catalogue.json"
     if not path.is_file():
         consolidate_series(persist=False)
@@ -4874,22 +5054,9 @@ def api_profiles_consolidate() -> dict[str, Any]:
 
 @app.put("/api/sections/{series_id}")
 async def api_put_section_series(series_id: str, request: Request) -> dict[str, Any]:
-    """Update one series section catalogue (rates, dims, powder, weight, names).
-
-    Body is the full series JSON (or ``{sections: [...]}`` patch). Writes
-    ``products/sections/<id>.json``, refreshes catalogue.json + profiles index,
-    and syncs the Product Library catalogue block — quote history is preserved.
-    """
-    from WEOS.factory.section_catalogue import (
-        catalogue_path,
-        get_series,
-        load_catalogue,
-        persist_catalogue,
-        sections_dir,
-        sync_catalogue_to_library,
-    )
-    from WEOS.factory.series_consolidation import build_profiles_catalogue
-    import json as _json
+    """Save an edit to this vendor's section catalogue."""
+    from WEOS.factory.section_catalogue import get_series
+    from WEOS.factory.tenant_catalogue import write
 
     try:
         body = await request.json()
@@ -4915,42 +5082,8 @@ async def api_put_section_series(series_id: str, request: Request) -> dict[str, 
             updated[key] = body[key]
     updated["id"] = series_id
     updated["productId"] = series_id
-    # Persist series file + fold into catalogue.json
-    cat = load_catalogue()
-    series_list = list(cat.get("series") or [])
-    found = False
-    for i, s in enumerate(series_list):
-        if isinstance(s, dict) and s.get("id") == series_id:
-            series_list[i] = updated
-            found = True
-            break
-    if not found:
-        series_list.append(updated)
-    cat["series"] = series_list
-    cat["seriesCount"] = len(series_list)
-    cat["sectionCount"] = sum(len(s.get("sections") or []) for s in series_list if isinstance(s, dict))
-    persist_catalogue(cat)
-    try:
-        sync_catalogue_to_library()
-    except Exception:
-        pass
-    profiles = build_profiles_catalogue()
-    try:
-        from WEOS.db.product_store import snapshot_all, snapshot_dir
-
-        snapshot_dir("sections")
-        snapshot_all()
-        persisted = True
-    except Exception:
-        persisted = False
-    return {
-        "ok": True,
-        "series": updated,
-        "profilesCatalogueSeries": profiles.get("seriesCount"),
-        "persisted": persisted,
-        "path": str(sections_dir() / f"{series_id}.json"),
-        "cataloguePath": str(catalogue_path()),
-    }
+    write("sections", series_id, updated)
+    return {"ok": True, "series": updated, "persisted": True}
 
 
 @app.get("/api/agent")
@@ -6488,14 +6621,8 @@ def _weos_init_database() -> None:
             _log.warning("WEOS DB not ready: %s", res.get("error"))
     except Exception:
         _log.exception("WEOS DB init failed on startup")
-    # Rehydrate the Product Library from the durable DB store (or seed it from the
-    # shipped files on first run). Keeps imported/edited products across redeploys.
-    try:
-        from WEOS.db.product_store import bootstrap as _product_bootstrap
-
-        _log.info("Product Library store: %s", _product_bootstrap())
-    except Exception:
-        _log.exception("Product Library rehydrate failed on startup")
+    # Shared seeds are shipped with the application. Legacy catalogue snapshots
+    # have no vendor owner and must not overwrite the shared seed on startup.
     # Company / customers / projects — same ephemeral-volume problem as products.
     try:
         from WEOS.factory.company_store import bootstrap_company

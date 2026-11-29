@@ -242,8 +242,13 @@ def merge_remnants_into_stock(
     doc = deepcopy(doc) if isinstance(doc, dict) else {}
     doc["leftoverStock"] = leftover
     doc["updatedAt"] = _now()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst, write
+
+    if vendor_gst.get():
+        write("inventory", "stock", doc)
+    elif not http_request.get():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     payload = stock_viewer_payload()
     payload["added"] = added
     payload["skipped"] = False
