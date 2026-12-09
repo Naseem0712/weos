@@ -292,6 +292,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   -webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:.55rem .6rem;
   scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#5c6b74 #e4e0d6
 }
+#casementPanelBox{overflow-anchor:none}
 #view-cart .cart-inspector.cart-tools::-webkit-scrollbar{width:10px}
 #view-cart .cart-inspector.cart-tools::-webkit-scrollbar-track{background:#e4e0d6}
 #view-cart .cart-inspector.cart-tools::-webkit-scrollbar-thumb{background:#5c6b74;border-radius:8px;border:2px solid #e4e0d6}
@@ -1183,7 +1184,8 @@ textarea{max-width:100%}
               </div>
             </div>
             <div class="row">
-              <div class="grow"><label class="l">Product</label><select id="lineProduct"></select></div>
+              <div><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
+              <div class="grow"><label class="l" for="lineProduct">Product / series</label><select id="lineProduct"></select></div>
             </div>
           <div class="row" id="sharedMaterialRow" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div><label class="l">Frame material</label>
@@ -1479,6 +1481,7 @@ textarea{max-width:100%}
             <div id="wrapLineHandle"><label class="l">Handle (type · finish · name)</label>
               <div style="display:flex;gap:.35rem;flex-wrap:wrap">
                 <select id="lineHandle" style="width:95px"><option value="standard">Standard</option><option value="premium" selected>Premium</option></select>
+                <select id="lineHandleStyle" aria-label="Handle drawing style" title="Changes the drawing only, not the hardware model or rate" style="width:155px"><option value="standard" selected>Standard design</option><option value="premium">Premium lever</option><option value="touch">Touch / concealed</option><option value="mortice">Mortice</option></select>
                 <select id="lineHandleFinish" style="width:90px"><option value="auto" selected>Auto</option><option value="silver">Silver</option><option value="black">Black</option></select>
                 <input id="lineHandleName" type="text" placeholder="name (e.g. Ozone lever)" style="width:150px"/>
                 <input id="lineHwBrand" type="text" placeholder="hardware brand" style="width:130px" title="Hardware brand printed on quote"/>
@@ -3349,9 +3352,9 @@ textarea{max-width:100%}
             <button type="button" class="btn ghost sm fold-btn" title="Collapse / expand">▾</button>
           </div>
           <div class="fold-body">
-          <p class="muted" style="font-size:.82rem;margin:.3rem 0 .6rem">Product Gallery · Glass panel: add glass types + rate/sft here (shared catalogue). Quotes only select glass — area × rate apply. <strong>How to add:</strong> Makeup → Thickness → Colour → Toughened → Rate → <em>Save glass</em>, then <em>Sync to products &amp; cart</em>. Sliding series setup points here (not per-series glass rows).</p>
+          <p class="muted" style="font-size:.82rem;margin:.3rem 0 .6rem">Add glass here for your workspace. Set makeup, thickness, colour, rate and unit, then choose <em>Save glass</em>. New glass options load in the quote automatically.</p>
           <div class="row" style="gap:.4rem;margin-bottom:.45rem;flex-wrap:wrap">
-            <button class="btn sm ghost" id="btnGlSync" type="button" title="Push library + defaults into window products and refresh cart">Sync to products &amp; cart</button>
+            <button class="btn sm ghost" id="btnGlSync" type="button" title="Reload the glass choices available to this workspace">Refresh cart glass</button>
             <span class="muted" style="font-size:.72rem;align-self:center" id="glSyncHint"></span>
           </div>
           <div class="row" style="flex-wrap:wrap;gap:.4rem">
@@ -4668,7 +4671,7 @@ function lineIdentityKey(ln) {
     rise,
     String(ln.frameMaterial || (ln.options && ln.options.frameMaterial) || ''),
     String(ln.glass || ''),
-  ].join('|');
+  ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '');
 }
 function stampLinePreviewSvg(ln, svg) {
   if (!ln || typeof ln !== 'object') return;
@@ -4741,6 +4744,7 @@ function captureSeriesDesignFromForm(opts) {
     colour: draft.colour,
     handle: draft.handle,
     handleFinish: draft.handleFinish,
+    handleStyle: draft.handleStyle,
     handleName: draft.handleName,
     hardwareBrand: draft.hardwareBrand,
     meshName: draft.meshName,
@@ -4795,6 +4799,7 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineColour') && entry.colour) $('lineColour').value = entry.colour;
   if ($('lineHandle') && entry.handle) $('lineHandle').value = entry.handle;
   if ($('lineHandleFinish')) $('lineHandleFinish').value = entry.handleFinish || 'auto';
+  if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(entry);
   if ($('lineHandleName')) $('lineHandleName').value = entry.handleName || '';
   if ($('lineHwBrand')) $('lineHwBrand').value = entry.hardwareBrand || '';
   if ($('lineMeshName')) $('lineMeshName').value = entry.meshName || '';
@@ -5905,43 +5910,23 @@ async function loadProducts() {
   const workspace = savedCompanyGst();
   const data = await api('/api/products');
   if (workspace !== savedCompanyGst()) return;
-  // Product list comes ONLY from the real Product Library (file-backed, user add/edit
-  // via Admin · Product Library). No dummy/sample options are injected here.
+  if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
+  state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
   const sel = $('lineProduct');
   const selLn = state.lines && Number.isInteger(state.selectedLine) ? state.lines[state.selectedLine] : null;
   if (sel) {
-    // Cart shows EVERY product in the unified Product Library (same source as
-    // Admin) — manufacturing-ready products AND imported/catalogue ones. Catalogue
-    // products now render a real preview (synthesised geometry) and price via a
-    // manual rate, so nothing is hidden. Only truly invalid rows (no id) are
-    // skipped. Empty library → clear prompt, no dummy options.
-    const selectable = state.products.filter(p => {
-      if (!p || !p.id) return false;
-      const st = String(p.status || '').toLowerCase();
-      return st !== 'hidden' && st !== 'archived' && st !== 'deleted';
-    });
-    if (!selectable.some(p => productLooksLikeRailing(p) || String(p.id).toLowerCase() === 'railing')) {
-      selectable.push({ id: 'railing', displayName: 'Railing (designer)', category: 'Railings', productType: 'railing', manufacturingReady: true });
-    }
-    if (!selectable.some(p => String(p.id).toLowerCase() === 'gates_privacy' || String(p.productType || '').toLowerCase() === 'gate')) {
-      selectable.push({ id: 'gates_privacy', displayName: 'Gate / Privacy screen', category: 'Gates', productType: 'gate', manufacturingReady: true });
-    }
-    if (!selectable.length) {
-      sel.innerHTML = '<option value="" disabled selected>No products yet — add one or Import from Excel in Product Library</option>';
-    } else {
-      const prefer = (selLn && (selLn.productId || selLn.product)) || sel.value;
-      sel.innerHTML = selectable.map(p => `<option value="${p.id}">${p.displayName || p.id}${p.manufacturingReady ? '' : ' (catalogue)'}</option>`).join('');
-      if (prefer && selectable.some(p => p.id === prefer)) sel.value = prefer;
-    }
-    (state.lines || []).forEach((ln, i) => {
-      if (ln && typeof ln === 'object') ensureProductOptionFromLine(ln, { select: i === state.selectedLine });
-    });
+    const preferred = (selLn && (selLn.productId || selLn.product)) || sel.value;
+    const picked = cartProductChoices().find(p => p.id === preferred);
+    renderCartProductOptions(picked ? cartProductFamily(picked) : $('lineProductFamily')?.value || 'sliding', preferred);
     if (selLn) {
       ensureProductOptionFromLine(selLn, { select: true });
       try { await restoreCartLineOntoCanvas(selLn); } catch (e) { console.warn('restore cart line', e); try { applyProductSystem(); } catch (_) {} }
     } else {
-      try { applyProductSystem(); } catch (_) {}
+      try {
+        applyProductSystem();
+        if (!preferred) resetHandleDrawingForProduct();
+      } catch (_) {}
     }
     try { await loadCartGlassOptions(); } catch (_) {}
     try { await loadCartColourOptions(); } catch (_) {}
@@ -5949,11 +5934,9 @@ async function loadProducts() {
   try {
     const sec = await api('/api/sections');
     state.series = sec.series || [];
-    if ($('lineSeries')) {
-      $('lineSeries').innerHTML = '<option value="">— optional —</option>' +
-        state.series.map(s => `<option value="${s.id}">${s.displayName||s.title} (${s.sectionCount})</option>`).join('');
-    }
-  } catch(_) { state.series = []; }
+    renderCartSeriesOptions(selLn?.sectionSeries);
+  } catch(_) { state.series = []; renderCartSeriesOptions(); }
+
 }
 
 /** Populate #lineGlass from product glassOptions, else shared cart catalogue (no 3-option cap). */
@@ -6192,7 +6175,7 @@ function defaultCasementPanel(i, n, widthMm, old) {
   return {
     index: i,
     role,
-    handleSide: (old && old.handleSide) === 'left' ? 'left' : (i === 0 ? 'right' : 'left'),
+    handleSide: ['left','right'].includes(old?.handleSide) ? old.handleSide : (i === 0 ? 'right' : 'left'),
     widthMm: widthMm,
     profileSeries: (old && old.profileSeries) || '',
     doorSize: (old && old.doorSize) || (state.draftCasementDoorSize || 'slim'),
@@ -6418,7 +6401,7 @@ function fillMissingSizes(values, parent) {
   return widths.map(w => +w);
 }
 
-function ensureCasementPanels() {
+function ensureCasementPanels({ render = true } = {}) {
   const layout = ensureCasementLayoutSkeleton();
   const parentW = casementBandWidthMm();
   const parentH = casementBandHeightMm();
@@ -6455,15 +6438,15 @@ function ensureCasementPanels() {
   layout.mullionSize = state.draftCasementMullionSize || 'slim';
   layout.doorSize = state.draftCasementDoorSize || 'slim';
   state.draftCasementLayout = layout;
-  if ($('casementHSplit')) $('casementHSplit').value = String(nBands);
+  if (render && $('casementHSplit')) $('casementHSplit').value = String(nBands);
   const bi = Math.min(Math.max(state.selectedCasementBand || 0, 0), nBands - 1);
   state.selectedCasementBand = bi;
   const selPanels = layout.bands[bi].panels;
-  if ($('casementVSplit')) $('casementVSplit').value = String(Math.min(4, Math.max(1, selPanels.length)));
+  if (render && $('casementVSplit')) $('casementVSplit').value = String(Math.min(4, Math.max(1, selPanels.length)));
   state.draftCasementPanels = flattenCasementLayout(layout);
-  if ($('lineGlassShutters')) $('lineGlassShutters').value = String(Math.max(1, state.draftCasementPanels.length));
+  if (render && $('lineGlassShutters')) $('lineGlassShutters').value = String(selPanels.length);
   const fixIdx = state.draftCasementPanels.filter(p => p.role === 'fix' || p.role === 'sliding').map(p => p.index + 1);
-  if ($('lineFixShutters')) $('lineFixShutters').value = fixIdx.join(',');
+  if (render && $('lineFixShutters')) $('lineFixShutters').value = fixIdx.join(',');
   state.draftHandleOverrides = state.draftHandleOverrides || {};
   state.draftCasementPanels.forEach((p, i) => {
     state.draftHandleOverrides[i] = Object.assign({}, state.draftHandleOverrides[i] || {}, {
@@ -6477,8 +6460,27 @@ function ensureCasementPanels() {
   Object.keys(state.draftHandleOverrides).forEach(k => {
     if (+k >= state.draftCasementPanels.length) delete state.draftHandleOverrides[k];
   });
-  renderCasementBandList();
-  renderCasementPanelList();
+  if (render) {
+    renderCasementBandList();
+    renderCasementPanelList();
+  }
+  return layout;
+}
+
+// Keep the tool in view when the number of panel rows changes, without
+// pulling focus back after an async preview response or blocking user scroll.
+function keepCasementToolPosition(control, update) {
+  const inspector = control?.closest?.('.cart-inspector');
+  const page = document.scrollingElement;
+  const scroll = inspector?.scrollHeight > inspector?.clientHeight ? inspector : page;
+  const top = scroll?.scrollTop;
+  const before = control?.getBoundingClientRect?.().top;
+  update();
+  if (scroll && Number.isFinite(top) && Number.isFinite(before) && control.isConnected) {
+    scroll.scrollTop = top;
+    const delta = control.getBoundingClientRect().top - before;
+    if (Math.abs(delta) > .5) scroll.scrollTop += delta;
+  }
 }
 
 function renderCasementBandList() {
@@ -6710,8 +6712,8 @@ function applyMeshAddonVisibility() {
   // Wire mesh shutters only make sense for the sliding mesh sash
   const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const ms = $('wrapMeshShutters');
-  if (ms && meshOn && addon) ms.style.display = 'none';
-  else if (ms && meshOn && sys === 'sliding') ms.style.display = '';
+  if (ms) ms.style.display = meshOn && !addon && sys === 'sliding' &&
+    productHasTracks(selectedProductMeta(), state.lines[state.selectedLine], sys) ? '' : 'none';
   const hint = $('meshAddonHint');
   if (hint && addon) {
     const d = meshAddonDraftAmount();
@@ -6723,11 +6725,13 @@ function applyMeshAddonVisibility() {
   } else if (hint && meshOn && isIntrackMeshType(mtype)) {
     const W = parseFloat($('lineW') && $('lineW').value) || 0;
     const H = parseFloat($('lineH') && $('lineH').value) || 0;
-    const rate = defaultMeshRateForType(mtype);
-    const area = (W / 2) * H * 10.7639 / 1e6;
+    const rate = Math.max(0, parseFloat($('lineMeshRate')?.value) || 0) || defaultMeshRateForType(mtype);
+    const glassN = Math.max(1, parseInt($('lineGlassShutters')?.value, 10) || 2);
+    const count = Math.max(1, parseInt($('lineMeshShutters')?.value, 10) || 1);
+    const area = count * (W / glassN) * H * 10.7639 / 1e6;
     hint.textContent = area > 0
-      ? `In-track ${mtype}: (W/2)×H = ${area.toFixed(2)} sft × ₹${rate}`
-      : `In-track ${mtype}: (W/2)×H × ₹${rate}/sft`;
+      ? `Estimated fabric for ${count} mesh shutter(s): ${area.toFixed(2)} sft × ₹${rate}`
+      : `In-track ${mtype}: ₹${rate}/sft (per shutter)`;
   }
 }
 // Local estimate of the add-on (mirrors WEOS.factory.mesh_addon) for the hint / live total.
@@ -6756,32 +6760,41 @@ function meshAddonDraftAmount(ln) {
 }
 
 function applyMeshTrackRules() {
-  const meshChk = $('lineMesh') && $('lineMesh').checked;
-  const meshN = $('lineMeshShutters') ? (parseInt($('lineMeshShutters').value, 10) || 0) : 0;
-  const addon = !!meshChk && isAddonMeshType(currentMeshType());
-  // Rolling / collapsible mesh is an add-on — it never forces a mesh track.
-  const mesh = !addon && (!!meshChk || meshN > 0);
+  const enabled = !!$('lineMesh')?.checked;
+  const mode = currentMeshType();
+  const sys = $('lineSystem')?.value || 'sliding';
+  const addon = enabled && isAddonMeshType(mode);
+  const mesh = enabled && !addon && sys === 'sliding';
+  const meshCount = $('lineMeshShutters');
+  if (mesh && meshCount && !(parseInt(meshCount.value, 10) > 0)) meshCount.value = '1';
   const trackEl = $('lineTrack');
   const hint = $('meshHint');
-  if (typeof applyMeshAddonVisibility === 'function') applyMeshAddonVisibility();
+  applyMeshAddonVisibility();
   if (!trackEl) return;
   let tc = parseFloat(trackEl.value) || 2;
+  // Restore only a previous track changed by this rule, never a manual track pick.
+  if (!mesh && trackEl.dataset.meshPreviousTrack) {
+    const previous = trackEl.dataset.meshPreviousTrack;
+    if (Array.from(trackEl.options).some(x => x.value === previous)) trackEl.value = previous;
+    delete trackEl.dataset.meshPreviousTrack;
+    tc = parseFloat(trackEl.value) || 2;
+  }
   if (addon) {
-    const t = currentMeshType();
-    if (hint) hint.textContent = `${t === 'collapsible' ? 'Collapsible' : 'Rolling'} mesh add-on (no mesh track)`;
+    if (hint) hint.textContent = `${mode === 'collapsible' ? 'Collapsible' : 'Rolling'} mesh add-on (no mesh track)`;
     return;
   }
   if (mesh && tc < 2.5) {
-    // Prefer 3-track when mesh forces a shift
-    trackEl.value = '3';
-    tc = 3;
-    if (hint) hint.textContent = 'Mesh needs 2.5/3-track — shifted to 3-track';
-  } else if (mesh) {
-    const t = currentMeshType();
-    if (hint) hint.textContent = `${t === 'premium' ? 'Premium' : 'Standard'} mesh on ${tc}-track · (W/2)×H`;
-  } else if (hint) {
-    hint.textContent = '';
+    const choices = Array.from(trackEl.options).filter(x => !x.disabled);
+    const next = ['3', '2.5', '4'].find(n => choices.some(x => x.value === n));
+    if (!next) {
+      if (hint) hint.textContent = 'No mesh track set up in this series. Select a compatible track before quoting.';
+      return;
+    }
+    trackEl.dataset.meshPreviousTrack = trackEl.value;
+    trackEl.value = next;
+    tc = +next;
   }
+  if (hint) hint.textContent = mesh ? `In-track mesh on ${tc}-track` : '';
 }
 
 function parseNumList(s, fallback) {
@@ -6894,7 +6907,7 @@ function applySystemUiRules(opts) {
   show('wrapLineGlass', !surface);
   show('wrapLineHandle', !surface);
   show('casementPanelBox', casement);
-  if (casement) ensureCasementPanels();
+  if (casement && opts.renderCasement !== false) ensureCasementPanels();
   if (grid) ensureGridUI();
   renderSlidingHandleList();
   const showHwClarity = (sys === 'sliding' || casement) && !bifold && !grid && !shower && !ventilator && !surface;
@@ -6902,7 +6915,9 @@ function applySystemUiRules(opts) {
   show('wrapSlidingWheels', showHwClarity && sys === 'sliding');
   show('wrapCasementHw', showHwClarity && casement);
   if (typeof applyHardwareClarityUi === 'function') applyHardwareClarityUi();
-  const gl = $('glassCountLbl'); if (gl) gl.textContent = casement ? 'Sashes / partitions' : 'Glass shutters';
+  const gl = $('glassCountLbl'); if (gl) gl.textContent = casement ? 'Panels in selected row' : 'Glass shutters';
+  show('lineHandleStyle', casement || sys === 'sliding');
+  syncHandleDrawingChoices(sys);
   const hint = $('handleHint');
   if (hint) hint.textContent = casement
     ? 'Side swing: stay or hinge. Top hung: stay only — pick stay size in Hardware below.'
@@ -6918,8 +6933,7 @@ function applySystemUiRules(opts) {
 }
 
 function casementDraftRoleCounts() {
-  ensureCasementPanels();
-  const panels = flattenCasementLayout(state.draftCasementLayout || { bands: [] });
+  const panels = flattenCasementLayout(ensureCasementLayoutSkeleton());
   let side = 0, top = 0;
   panels.forEach(p => {
     const r = String((p && p.role) || 'openable');
@@ -6954,9 +6968,8 @@ function applyHardwareClarityUi(meta) {
   if (!box || box.style.display === 'none') return;
   meta = meta || state._lastHwClarity || {};
   if (sys === 'sliding') {
-    const meshN = ($('lineMeshShutters') && parseInt($('lineMeshShutters').value, 10)) || 0;
     const meshOn = !!($('lineMesh') && $('lineMesh').checked) && !isAddonMeshType(currentMeshType());
-    const showMesh = meshN > 0 || meshOn;
+    const showMesh = meshOn;
     if ($('wrapMeshWheel')) $('wrapMeshWheel').style.display = showMesh ? '' : 'none';
     const kg = meta.shutterGlassWeightKg;
     if ($('shutterWeightHint')) {
@@ -7042,10 +7055,82 @@ function systemForProduct(p) {
   ) return 'sliding';
   return null; // unknown → leave current selection
 }
+const cartFamilyLabels = {
+  sliding:'Sliding windows / doors', casement:'Casement / openable',
+  fixed:'Fixed glazing', bifold:'Folding', telescopic:'Telescopic / Synchro',
+  style:'Stile / slim doors', grid:'Partition grid', railing:'Railings',
+  pergola:'Pergolas', louver:'Louvers', surface:'Cladding / panels',
+  shower:'Shower partitions', ventilator:'Ventilators', gate:'Gates / grills', other:'Other'
+};
+function cartProductFamily(p, ln) {
+  p = p || {};
+  const id = p.id || ln?.productId || ln?.product || '';
+  const type = p.productType || ln?.productType || ln?.system || '';
+  const special = _worldFromBits(type, id, p.category || ln?.category);
+  if (special) return special === 'staircase_railing' ? 'railing' : special;
+  const key = [type, id, p.setup?.type].join(' ').toLowerCase();
+  if (/casement|openable|side[_ -]?hung|top[_ -]?hung/.test(key)) return 'casement';
+  if (/fixed|fixed_|fixed.glaz/.test(key)) return 'fixed';
+  if (/bifold|folding/.test(key)) return 'bifold';
+  if (/telescop|synchro/.test(key)) return 'telescopic';
+  if (/stile|style|slim[_ -]?doors?/.test(key)) return 'style';
+  if (/partition|grid/.test(key)) return 'grid';
+  if (/sliding|domal/.test(key)) return 'sliding';
+  return 'other';
+}
+function cartProductChoices() {
+  const rows = (state.products || []).filter(p => p?.id && !['hidden','archived','deleted'].includes(String(p.status || '').toLowerCase()));
+  const extras = Object.values(state._savedCartProducts || {}).filter(p => !rows.some(r => r.id === p.id));
+  if (!rows.some(p => cartProductFamily(p) === 'railing'))
+    rows.push({id:'railing', displayName:'Railing (designer)', category:'Railings', productType:'railing', manufacturingReady:true});
+  if (!rows.some(p => cartProductFamily(p) === 'gate'))
+    rows.push({id:'gates_privacy', displayName:'Gate / Privacy screen', category:'Gates', productType:'gate', manufacturingReady:true});
+  return rows.concat(extras.filter(p => !rows.some(r => r.id === p.id)));
+}
+function renderCartProductOptions(family, preferred) {
+  const sel = $('lineProduct'), filter = $('lineProductFamily');
+  if (!sel || !filter) return;
+  const rows = cartProductChoices();
+  const available = Object.keys(cartFamilyLabels).filter(k => rows.some(p => cartProductFamily(p) === k));
+  family = available.includes(family) ? family : available[0];
+  filter.replaceChildren(...available.map(k => new Option(cartFamilyLabels[k], k)));
+  filter.value = family || '';
+  const choices = rows.filter(p => cartProductFamily(p) === family);
+  sel.replaceChildren(...choices.map(p => new Option(
+    (p.displayName || p.id) + (p.manufacturingReady || p.savedOnly ? '' : ' (catalogue)'), p.id)));
+  if (!choices.length) sel.add(new Option('No products in this family', ''));
+  if (choices.some(p => p.id === preferred)) sel.value = preferred;
+  sel.disabled = !choices.length;
+}
+function renderCartSeriesOptions(preferred) {
+  const sel = $('lineSeries');
+  if (!sel) return;
+  const product = selectedProductMeta();
+  const family = cartProductFamily(product);
+  const keep = preferred ?? sel.value;
+  const rows = (state.series || []).filter(s => {
+    const products = state.products || [];
+    const exact = products.find(p => p.id === s.id || p.id === s.productId);
+    const engine = products.find(p => s.engineProductId && p.id === s.engineProductId);
+    const key = exact || engine || {id:s.id, productType:s.productType || s.family};
+    const seriesFamily = cartProductFamily(key);
+    if (seriesFamily === family && family !== 'other') return true;
+    if (seriesFamily !== 'other') return false;
+    const usage = s.usages || [];
+    return (family === 'sliding' && usage.some(u => /^(track|interlock)/.test(u)))
+      || (family === 'casement' && usage.includes('mullion') && !usage.some(u => /^track/.test(u)));
+  });
+  sel.replaceChildren(new Option(rows.length ? '— use product profile —' : 'No separate series for this family', ''),
+    ...rows.map(s => new Option((s.displayName || s.title || s.id) + ' (' + (s.sectionCount ?? 0) + ')', s.id)));
+  sel.disabled = !rows.length;
+  const linked = product?.sectionSeries || product?.catalogue?.sectionSeries;
+  if (rows.some(s => s.id === keep)) sel.value = keep;
+  else if (rows.some(s => s.id === linked)) sel.value = linked;
+}
 function selectedProductMeta() {
   const sel = $('lineProduct');
   if (!sel) return null;
-  return (state.products || []).find(x => x && x.id === sel.value) || null;
+  return cartProductChoices().find(p => p.id === sel.value) || null;
 }
 function lineLocationName(ln) {
   if (!ln) return ($('lineLocation') && $('lineLocation').value.trim()) || '';
@@ -7392,6 +7477,7 @@ function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
+  renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
@@ -7431,7 +7517,6 @@ function applyProductWorld(opts) {
     showVentTools(false);
     showGateTools(true);
     syncAddButton('Add gate to cart');
-    if ($('lineSeries')) $('lineSeries').value = '';
     setSpecialProductToolMode('');
     // Instant elevation: cart SVG / last SVG before catalogue + quote API.
     if (opts.rebuildPreview !== false) {
@@ -7459,7 +7544,6 @@ function applyProductWorld(opts) {
     showGateTools(false);
     if (win) win.classList.remove('hidden');
     if ($('lineSystem')) $('lineSystem').value = world;
-    if ($('lineSeries')) $('lineSeries').value = '';
     if (world === 'louver' && $('lineFillType')) $('lineFillType').value = 'louvers';
     if ((world === 'pergola' || world === 'surface') && $('lineFillType')) $('lineFillType').value = 'glass';
     syncFillFeatureUi();
@@ -7479,7 +7563,6 @@ function applyProductWorld(opts) {
     showGateTools(false);
     showVentTools(true);
     syncAddButton('Add ventilator to cart');
-    if ($('lineSeries')) $('lineSeries').value = '';
     setSpecialProductToolMode('');
     ventCalc();
     return;
@@ -7496,7 +7579,6 @@ function applyProductWorld(opts) {
     showGateTools(false);
     showShowerTools(true);
     syncAddButton('Add shower to cart');
-    if ($('lineSeries')) $('lineSeries').value = '';
     setSpecialProductToolMode('');
     showerCalc();
     return;
@@ -7524,8 +7606,6 @@ function applyProductWorld(opts) {
     setSpecialProductToolMode('');
     showRailTools(true);
     syncAddButton('Add railing to cart');
-    // Drop window series leftovers under the canvas when entering railing world.
-    if ($('lineSeries')) $('lineSeries').value = '';
     railingCalc();
     return;
   }
@@ -7666,8 +7746,12 @@ function syncDraftFromLine(ln) {
       state.draftSlidingHandles = slidingHandlesFromOverrides(clean, gN);
     }
   }
-  if ($('lineMesh')) $('lineMesh').checked = !!ln.mesh;
+  const storedMeshCount = parseInt(ln.meshShutters ?? ln.options?.meshShutters ?? ln.options?.meshCount, 10) || 0;
+  const storedMeshType = normalizeMeshTypeUi(ln.meshType || ln.options?.meshType || 'standard');
+  if ($('lineMesh')) $('lineMesh').checked = !!(ln.mesh ?? ln.options?.mesh) ||
+    (isIntrackMeshType(storedMeshType) && storedMeshCount > 0);
   if ($('lineTrack')) {
+    delete $('lineTrack').dataset.meshPreviousTrack;
     fillLineTrackOptions(ln.trackCount != null ? ln.trackCount : undefined);
     if (ln.trackCount != null) $('lineTrack').value = String(ln.trackCount);
   }
@@ -7685,9 +7769,10 @@ function syncDraftFromLine(ln) {
     else $('lineOpening').value = 'auto';
   }
   if ($('lineGlassShutters') && ln.glassShutters != null) $('lineGlassShutters').value = ln.glassShutters;
-  if ($('lineMeshShutters') && ln.meshShutters != null) $('lineMeshShutters').value = ln.meshShutters;
+  if ($('lineMeshShutters')) $('lineMeshShutters').value = String(storedMeshCount);
   if ($('lineFixShutters')) $('lineFixShutters').value = Array.isArray(ln.fixShutters) ? ln.fixShutters.join(',') : (ln.fixShutters || '');
   if ($('lineHandleFinish')) $('lineHandleFinish').value = ln.handleFinish || 'auto';
+  if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(ln);
   const fm = ln.frameMaterial || (ln.options && ln.options.frameMaterial) || 'aluminium';
   if ($('lineFrameMaterial')) $('lineFrameMaterial').value = String(fm).toLowerCase() === 'upvc' ? 'upvc' : 'aluminium';
   const reinf = ln.reinforcement != null ? ln.reinforcement : (ln.options && ln.options.reinforcement);
@@ -7887,10 +7972,33 @@ function updateHandleLevelLabel() {
   if (el && out) out.textContent = el.value + '%';
 }
 
+function drawingHandleStyle(line) {
+  const style = line?.handleStyle ?? line?.options?.handleStyle;
+  return ['premium','touch','mortice'].includes(style) ? style : 'standard';
+}
+function syncHandleDrawingChoices(system) {
+  const el = $('lineHandleStyle');
+  if (!el) return;
+  for (const option of el.options) {
+    const slidingOnly = option.value === 'premium' || option.value === 'touch';
+    option.hidden = option.disabled = slidingOnly && system !== 'sliding';
+    if (option.value === 'standard') {
+      option.textContent = system === 'casement' ? 'Standard lever' : 'Existing sliding handle';
+    }
+  }
+  if (el.selectedOptions[0]?.disabled) el.value = 'standard';
+}
+function resetHandleDrawingForProduct() {
+  const el = $('lineHandleStyle');
+  if (!el) return;
+  const system = $('lineSystem')?.value;
+  syncHandleDrawingChoices(system);
+  el.value = system === 'sliding' && $('lineHandle')?.value === 'premium' ? 'premium' : 'standard';
+}
 function currentLineDraft() {
   const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
   applyMeshTrackRules();
-  applySystemUiRules();
+  applySystemUiRules({ renderCasement: false });
   const p = selectedProductMeta();
   let sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const dw = productWorldOf(p, null);
@@ -7899,6 +8007,7 @@ function currentLineDraft() {
     if ($('lineSystem')) $('lineSystem').value = sys;
   }
   const finish = ($('lineHandleFinish') && $('lineHandleFinish').value) || 'auto';
+  if (sys === 'casement') ensureCasementPanels({ render: false });
   let sectionSeries = ($('lineSeries') && $('lineSeries').value) || null;
   if (!sectionSeries && p) {
     sectionSeries = p.sectionSeries || (p.catalogue && p.catalogue.sectionSeries) || null;
@@ -7932,6 +8041,7 @@ function currentLineDraft() {
       return $('lineHandle') ? $('lineHandle').value : null;
     })(),
     handleFinish: finish === 'auto' ? null : finish,
+    handleStyle: sys === 'casement' || sys === 'sliding' ? drawingHandleStyle({handleStyle: $('lineHandleStyle')?.value}) : null,
     saleUnit: ($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft',
     sellingRate: rateRaw === '' ? null : +rateRaw,
     description: ($('lineDesc') && $('lineDesc').value.trim()) || null,
@@ -7995,9 +8105,11 @@ function currentLineDraft() {
     })(),
     glassShutters: (function(){
       if (sys === 'louver' || sys === 'pergola' || sys === 'surface') return null;
+      if (sys === 'casement') return Math.max(1, state.draftCasementPanels.length);
       return $('lineGlassShutters') ? (parseInt($('lineGlassShutters').value) || 2) : 2;
     })(),
-    meshShutters: (isAddonMeshType(currentMeshType()) || sys === 'casement') ? 0 : ($('lineMeshShutters') ? (parseInt($('lineMeshShutters').value) || 0) : 0),
+    meshShutters: (sys === 'sliding' && $('lineMesh')?.checked && isIntrackMeshType(currentMeshType()))
+      ? Math.max(1, parseInt($('lineMeshShutters')?.value, 10) || 1) : 0,
     fixShutters: ($('lineFixShutters') && $('lineFixShutters').value.trim()) || null,
     foldLeft: $('lineFoldLeft') ? (parseInt($('lineFoldLeft').value) || 0) : 0,
     foldRight: $('lineFoldRight') ? (parseInt($('lineFoldRight').value) || 0) : 0,
@@ -8029,7 +8141,6 @@ function currentLineDraft() {
     features: (sys === 'pergola' || sys === 'surface' || !currentPanelFill()) ? null : [{ type: 'panel_fill', ...currentPanelFill() }],
     casementLayout: (function(){
       if (sys !== 'casement') return null;
-      ensureCasementPanels();
       const layout = state.draftCasementLayout;
       if (!layout || !Array.isArray(layout.bands) || !layout.bands.length) return null;
       return {
@@ -8051,7 +8162,6 @@ function currentLineDraft() {
     })(),
     casementPanels: (function(){
       if (sys !== 'casement') return null;
-      ensureCasementPanels();
       return flattenCasementLayout(state.draftCasementLayout || { bands: [] });
     })(),
     mullionSize: (sys === 'casement' && $('casementMullionSize')) ? ($('casementMullionSize').value || 'slim') : null,
@@ -8727,7 +8837,7 @@ function renderCart() {
       refreshPreview();
       updateLocalTotalHint();
       // sync draft fields + live price when editing a line
-      if ($('lineProduct')) $('lineProduct').value = ln.product;
+      ensureProductOptionFromLine(ln);
       if ($('lineW')) $('lineW').value = ln.width;
       if ($('lineH')) $('lineH').value = ln.height;
       if ($('lineQty')) $('lineQty').value = ln.qty;
@@ -9105,6 +9215,7 @@ async function refreshPreview() {
       foldRight: ln.foldRight != null ? ln.foldRight : null,
       sectionSizes: ln.sectionSizes || (ln.system === 'casement' ? casementSectionSizesForDraft(ln) : null),
       handleFinish: ln.handleFinish || null,
+      handleStyle: drawingHandleStyle(ln),
       handleLevel: ln.handleLevel != null ? ln.handleLevel : null,
       handleOverrides: ln.handleOverrides || null,
       grid: (ln.system === 'grid') ? (ln.grid || currentGridSpec()) : null,
@@ -10358,17 +10469,20 @@ function stampItemSnapshot(ln, overwriteIdentity) {
 }
 function ensureProductOptionFromLine(ln, { select = true } = {}) {
   const sel = $('lineProduct');
-  if (!sel || !ln) return;
+  if (!sel || !ln || !select) return;
   const snap = ln.itemSnapshot || ln.item_snapshot || {};
   const pid = String(ln.productId || ln.product || snap.product_id || '').trim();
   if (!pid) return;
-  if (![...sel.options].some(o => o.value === pid)) {
-    const opt = document.createElement('option');
-    opt.value = pid;
-    opt.textContent = snap.product_name_snapshot || ln.displayName || pid;
-    sel.appendChild(opt);
+  let product = cartProductChoices().find(p => p.id === pid);
+  if (!product) {
+    product = {id: pid, displayName: snap.product_name_snapshot || ln.displayName || pid,
+      productType: ln.productType || ln.system, category: ln.category || snap.category_snapshot, savedOnly: true};
+    state._savedCartProducts = Object.assign(Object.create(null), state._savedCartProducts);
+    state._savedCartProducts[pid] = product;
   }
-  if (select) sel.value = pid;
+  const family = cartProductFamily(product, ln);
+  renderCartProductOptions(family, pid);
+  renderCartSeriesOptions(ln.sectionSeries || '');
 }
 
 function ensureLineId(ln) {
@@ -14827,6 +14941,13 @@ function stampSelectedDraftAmount() {
   }
   updateLiveCartTotal();
 }
+$('lineProductFamily')?.addEventListener('focus', () => {
+  try { state._seriesDesignBucketBefore = seriesDesignBucketKey(currentLineDraft()); } catch (_) {}
+});
+$('lineProductFamily')?.addEventListener('change', e => {
+  renderCartProductOptions(e.target.value);
+  $('lineProduct')?.dispatchEvent(new Event('change'));
+});
 ['lineW','lineH','lineQty','lineColour','lineGlass','lineProduct','lineSeries','lineSaleUnit','lineSellRate','lineProfitPct','lineHandle','lineDesc','cartCustomer','lineTrack','partSize','lineFrameMaterial','lineReinfPresent','lineReinfMaterial','lineHwBrand','lineWheel','lineMeshWheel','lineSideStayInch','lineTopHungStayInch','lineHingeQty'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('focus', () => {
@@ -14887,6 +15008,7 @@ function stampSelectedDraftAmount() {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
       applyProductSystem({ rebindSeries: true });
+      resetHandleDrawingForProduct();
       loadCartGlassOptions(); loadCartColourOptions();
       if (typeof suggestLineDescription === 'function') suggestLineDescription({ fillIfEmpty: true });
       deselectCartIfSeriesChanged(prevBucket);
@@ -14938,7 +15060,7 @@ function stampSelectedDraftAmount() {
       if (typeof applyHardwareClarityUi === 'function') applyHardwareClarityUi(state._lastHwClarity);
     }
     if (id === 'cartCustomer') maybeAskCustomerMemory();
-    if (id === 'lineTrack') applyMeshTrackRules();
+    if (id === 'lineTrack') { delete el.dataset.meshPreviousTrack; applyMeshTrackRules(); }
   });
 });
 ['sideOpenStay','sideOpenHinge','lineSideStayInch','lineTopHungStayInch','lineHingeQty','lineMeshShutters','lineMesh'].forEach(id => {
@@ -15007,22 +15129,40 @@ applyFrameMaterialUi({ skipColourDefault: true });
 // Flexible window-config + Fold & Sliding controls
 if ($('casementHSplit')) {
   $('casementHSplit').addEventListener('change', () => {
-    applyCasementHeightSplit(($('casementHSplit') && $('casementHSplit').value) || 1, { keepRoles: true });
+    const control = $('casementHSplit');
+    keepCasementToolPosition(control, () => applyCasementHeightSplit(control.value, { keepRoles: true }));
     refreshPreview();
     scheduleLivePrice();
   });
 }
 if ($('casementVSplit')) {
   $('casementVSplit').addEventListener('change', () => {
-    applyCasementVerticalSplit(($('casementVSplit') && $('casementVSplit').value) || 1, { keepRoles: true });
+    const control = $('casementVSplit');
+    keepCasementToolPosition(control, () => applyCasementVerticalSplit(control.value, { keepRoles: true }));
     refreshPreview();
     scheduleLivePrice();
   });
 }
 ['lineSystem','lineFoldPreset','lineGlassShutters','lineMeshShutters','lineFixShutters','lineOpening',
- 'lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
+ 'lineHandleStyle','lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
   const el = $(id); if (!el) return;
-  const handler = () => {
+  const handler = event => {
+    if (id === 'lineGlassShutters' && $('lineSystem')?.value === 'casement') {
+      // Keep steppers live; a later change event must not rebuild the same row.
+      const layout = ensureCasementLayoutSkeleton();
+      const current = layout.bands[state.selectedCasementBand].panels.length;
+      const next = Number(el.value);
+      if (!Number.isInteger(next) || next < 1 || next > 4) {
+        if (event.type === 'change') el.value = String(current);
+        return;
+      }
+      if (next === current) return;
+      keepCasementToolPosition(el, () => applyCasementVerticalSplit(next, { keepRoles: true }));
+      refreshPreview();
+      scheduleLivePrice();
+      return;
+    }
+    if (id === 'lineHandleStyle' && event.type !== 'change') return;
     if (id === 'lineFoldPreset') applySystemUiRules({ applyFoldPreset: true });
     else if (id === 'lineSystem') applySystemUiRules({ applyFoldPreset: ($('lineSystem') && $('lineSystem').value) === 'bifold' });
     if (id === 'lineSystem' || id === 'lineGlassShutters') {
@@ -15034,9 +15174,6 @@ if ($('casementVSplit')) {
         state.selectedCasementBand = 0;
         state.selectedCasementPanel = null;
       }
-    }
-    if (id === 'lineGlassShutters' && (($('lineSystem') && $('lineSystem').value) || 'sliding') === 'casement') {
-      applyCasementVerticalSplit(($('lineGlassShutters') && $('lineGlassShutters').value) || 2, { keepRoles: true });
     }
     if (id === 'lineGlassShutters' || id === 'lineOpening') renderSlidingHandleList();
     if (id === 'lineMeshShutters') applyMeshTrackRules();
@@ -19997,22 +20134,22 @@ if ($('btnGlSave')) $('btnGlSave').onclick = async () => {
   if (mk==='single') body.thicknessMm=t; else body.overallMm=t;
   try {
     const r=await api('/api/glass/library',{method:'POST',body});
-    // live preview: compute size+weight+price with 12mm engagement
-    const c=await api('/api/glass/compute',{method:'POST',body:{spec:r.glass, clearWidthMm:650, clearHeightMm:1700, glassRules:{glassInsertion:{sameAllSides:true,engagementMm:12}}, qty:1}});
-    $('glCompute').textContent = `Saved. Sample 650×1700 → ${c.print.sizeMm} mm, ${c.weight.weightKg} kg, ${c.price.amount!=null?('₹'+c.price.amount):'no rate'}`;
-    toast('Glass saved — click Sync to products & cart so Windows see it'); await loadGlassList();
+    toast('Glass saved');
+    await loadGlassList();
+    await refreshWorkspaceGlassOptions();
+    // Preview failure must not imply that the successful save failed.
+    try {
+      const c=await api('/api/glass/compute',{method:'POST',body:{spec:r.glass, clearWidthMm:650, clearHeightMm:1700, glassRules:{glassInsertion:{sameAllSides:true,engagementMm:12}}, qty:1}});
+      $('glCompute').textContent = `Saved. Sample 650×1700 → ${c.print.sizeMm} mm, ${c.weight.weightKg} kg, ${c.price.amount!=null?('₹'+c.price.amount):'no rate'}`;
+    } catch (_) { $('glCompute').textContent = 'Glass saved. Sample calculation unavailable.'; }
   } catch(e){ toast(e.message); }
 };
-if ($('btnGlSync')) $('btnGlSync').onclick = async () => {
-  try {
-    const r = await api('/api/glass/sync-products', { method: 'POST' });
-    await loadProducts();
-    await loadCartGlassOptions();
-    await loadRailGlassLibrary();
-    if ($('glSyncHint')) $('glSyncHint').textContent = `Synced ${r.optionCount||0} options → ${(r.updated||[]).length} products`;
-    toast(`Glass synced to ${(r.updated||[]).length} products`);
-  } catch(e) { toast(e.message); }
-};
+async function refreshWorkspaceGlassOptions() {
+  await loadCartGlassOptions();
+  await loadRailGlassLibrary();
+  if ($('glSyncHint')) $('glSyncHint').textContent = 'Cart glass choices refreshed';
+}
+if ($('btnGlSync')) $('btnGlSync').onclick = () => refreshWorkspaceGlassOptions().catch(e => toast(e.message));
 
 async function loadHardwareList(){
   try {

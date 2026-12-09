@@ -2,7 +2,7 @@
 
 In-track (sliding shutters)
   ``standard`` / ``premium`` — mesh sash on its own track.
-  Area = (window width / 2) × height in sft.
+  Use verified fabric cuts when present; otherwise estimate per mesh shutter.
   Rates: Standard ₹150/sft · Premium ₹220/sft.
 
 Add-ons (no extra track)
@@ -23,6 +23,7 @@ Line / options keys: ``meshType``, ``meshGrade``, ``meshPlacement``,
 from __future__ import annotations
 
 from typing import Any, Mapping
+from math import isfinite
 
 MESH_TYPES: dict[str, str] = {
     "standard": "Standard mesh (in-track)",
@@ -173,16 +174,20 @@ def _line_qty(line: Mapping[str, Any]) -> int:
 
 def _mesh_applied(line: Mapping[str, Any]) -> bool:
     mesh_flag = _pick(line, "mesh")
+    mesh_n = _num(_pick(line, "meshShutters", "meshCount", "mesh_count")) or 0.0
+    # Older cart lines could store shutter count separately from the checkbox.
+    # Keep their fabric aligned with the shutters already drawn and costed.
+    if mesh_n > 0 and is_intrack_mesh(line):
+        return True
     if mesh_flag is False or (
         isinstance(mesh_flag, str) and mesh_flag.strip().lower() in ("false", "no", "0", "off")
     ):
         return False
-    mesh_n = _num(_pick(line, "meshShutters", "meshCount", "mesh_count")) or 0.0
     placement_raw = _pick(line, "meshPlacement", "mesh_placement")
     rate = _num(_pick(line, "meshRate", "mesh_rate"))
     mw_in = _num(_pick(line, "meshW", "meshWidthMm", "mesh_w"))
     mh_in = _num(_pick(line, "meshH", "meshHeightMm", "mesh_h"))
-    if bool(mesh_flag) or mesh_n > 0:
+    if bool(mesh_flag):
         return True
     if placement_raw not in (None, "") or rate is not None or bool(mw_in and mh_in):
         return True
@@ -245,19 +250,34 @@ def mesh_fabric_for_line(line: Mapping[str, Any] | None) -> dict[str, Any] | Non
             "memberMm": MESH_MEMBER_MM,
         }
 
-    # In-track standard / premium — (W/2) × H
+    # In-track fabric area is per sash, not once for the entire window.
     mesh_n = _num(_pick(line, "meshShutters", "meshCount", "mesh_count")) or 0.0
     if mesh_n <= 0 and not _pick(line, "mesh"):
         return None
-    if mesh_n <= 0:
-        mesh_n = 1.0
-    mw, mh = width / 2.0, height
+    mesh_n = max(1, int(mesh_n)) if isfinite(mesh_n) else 1
+    glass_n = max(_num(_pick(line, "glassShutters", "glassCount")) or 2.0, 1)
+    mw, mh = width / glass_n, height
+    supplied = _pick(line, "meshFabricCutsMm")
+    cuts = []
+    if isinstance(supplied, (list, tuple)) and len(supplied) == mesh_n:
+        for cut in supplied:
+            w = _num(cut.get("widthMm")) if isinstance(cut, Mapping) else None
+            h = _num(cut.get("heightMm")) if isinstance(cut, Mapping) else None
+            if w is None or h is None or not (isfinite(w) and isfinite(h) and w > 0 and h > 0):
+                cuts = []
+                break
+            cuts.append({"widthMm": w, "heightMm": h})
+    verified = len(cuts) == mesh_n
+    if not verified:
+        cuts = [{"widthMm": mw, "heightMm": mh} for _ in range(mesh_n)]
+    else:
+        mw, mh = cuts[0]["widthMm"], cuts[0]["heightMm"]
     rate_n = (
         float(rate_override)
         if rate_override is not None and rate_override > 0
         else default_mesh_rate(mtype)
     )
-    area_sqft = _mm_to_sft(mw, mh)
+    area_sqft = round(sum(c["widthMm"] * c["heightMm"] for c in cuts) * SQFT_PER_MM2, 4)
     amount_unit = round(area_sqft * rate_n, 2)
     amount = round(amount_unit * qty, 2)
     name = _pick(line, "meshName", "mesh_name")
@@ -265,7 +285,7 @@ def mesh_fabric_for_line(line: Mapping[str, Any] | None) -> dict[str, Any] | Non
     label_bits = [
         MESH_TYPES.get(mtype, "Standard mesh"),
         f"{int(mesh_n)} shutter" + ("s" if int(mesh_n) != 1 else ""),
-        f"(W/2)×H {mw:g}×{mh:g} mm",
+        ("Individual fabric cuts" if verified else f"estimated {mw:g}×{mh:g} mm each"),
     ]
     if name:
         label_bits.append(str(name))
@@ -277,7 +297,7 @@ def mesh_fabric_for_line(line: Mapping[str, Any] | None) -> dict[str, Any] | Non
         "typeLabel": MESH_TYPES.get(mtype, mtype.title()),
         "grade": grade,
         "placement": "half",
-        "placementLabel": "Half window width × height",
+        "placementLabel": "Per mesh shutter",
         "collapseStyle": None,
         "widthMm": round(mw, 1),
         "heightMm": round(mh, 1),
@@ -288,7 +308,9 @@ def mesh_fabric_for_line(line: Mapping[str, Any] | None) -> dict[str, Any] | Non
         "amount": amount,
         "name": str(name) if name else None,
         "label": " · ".join(label_bits),
-        "formula": "(window width / 2) × height",
+        "formula": "Sum of fabric cuts" if verified else "Estimated mesh shutters × (window width / glass shutters) × height",
+        "fabricVerified": verified,
+        "fabricCutsMm": cuts,
         "meshShutters": int(mesh_n),
         "memberMm": MESH_MEMBER_MM,
     }
@@ -315,7 +337,8 @@ def mesh_fabric_material_row(fabric: Mapping[str, Any]) -> dict[str, Any]:
         "name": str(fabric.get("typeLabel") or "Mesh"),
         "catalogueName": str(fabric.get("typeLabel") or "Mesh"),
         "qty": round(float(fabric.get("areaSqft") or 0.0), 4),
-        "pcs": 1,
+        "pcs": int(fabric.get("meshShutters") or 1),
+        "fabricCutsMm": fabric.get("fabricCutsMm"),
         "unit": "sft",
         "unitRate": float(fabric.get("rate") or 0.0),
         "amount": float(fabric.get("amountUnit") or 0.0),

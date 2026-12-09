@@ -89,7 +89,19 @@ def _profile_role(row: Mapping[str, Any], fixed: bool) -> str:
     return str(row.get("roleLabel") or use.replace("_", " ") or "Profile").capitalize()
 
 
-def selected_profile_rows(line: Mapping[str, Any], *, fixed: bool) -> list[tuple[str, str, bool]]:
+_FACTORY_PROFILE_USES = frozenset({
+    "mesh_adapter", "glass_reducer", "glass_clip", "glazing_bead",
+    "interlock_mesh_slim", "track_rail",
+})
+_FACTORY_PROFILE_NAME = re.compile(
+    r"\b(?:glass[ _-]+reducer|mesh[ _-]+(?:adapter|adaptor|adepetr)|glazing[ _-]+bead)\b",
+    re.IGNORECASE,
+)
+
+
+def selected_profile_rows(
+    line: Mapping[str, Any], *, fixed: bool, customer_only: bool = False,
+) -> list[tuple[str, str, bool]]:
     from WEOS.factory.section_catalogue import get_series
 
     snapshot = get_item_snapshot(line).get("profile_snapshot") or {}
@@ -116,11 +128,26 @@ def selected_profile_rows(line: Mapping[str, Any], *, fixed: bool) -> list[tuple
         card = next((card for card in (*saved_cards, *line_cards, *catalogue.get(series, []))
                      if sid and sid == str(card.get("sectionId") or card.get("id") or "")), {})
         name = clean_profile_print_name(row.get("catalogueName") or row.get("name") or card.get("name"))
+        use = str(row.get("use") or row.get("role") or card.get("use") or "").strip().lower().replace(" ", "_")
+        if customer_only and (use in _FACTORY_PROFILE_USES or (
+            use in ("", "other", "section", "profile") and _FACTORY_PROFILE_NAME.search(name)
+        )):
+            continue
         width = row.get("wMm") or row.get("widthMm") or card.get("wMm") or card.get("widthMm")
         depth = row.get("hMm") or row.get("depthMm") or card.get("hMm") or card.get("sectionDepthMm")
         wall = row.get("wallMm") or row.get("wallThicknessMm") or card.get("wallMm") or card.get("wallThicknessMm")
         role = _profile_role(row, fixed)
+        if customer_only and role == "Mesh shutter profile":
+            role = {
+                "mesh_shutter_vertical": "Mesh shutter side frame",
+                "mesh_shutter_horizontal": "Mesh shutter top and bottom",
+            }.get(use, role)
         display_name = "" if role == "Fixed Panel Profile" else name
+        if customer_only:
+            # Keep the chosen item geometry, not catalogue fabrication annotations.
+            display_name = re.sub(r"\s*\(\s*(?:no\s+need\s+clip|no\s+clip)\s*\)", "", display_name, flags=re.I)
+            if "shutter" in role.casefold():
+                display_name = ""
         if role in ("Slim interlock", "Reinforcement interlock") or name.casefold() == role.casefold():
             display_name = ""
         bits = [display_name] if display_name else []
@@ -133,7 +160,8 @@ def selected_profile_rows(line: Mapping[str, Any], *, fixed: bool) -> list[tuple
         if wall:
             bits.append(f"wall {wall} mm")
         complete = bool(width and depth and wall)
-        roles, text, _ = grouped.setdefault((series, sid or name, width, depth, wall, display_name),
+        mesh_role = customer_only and use.startswith("mesh_shutter")
+        roles, text, _ = grouped.setdefault((series, sid or name, width, depth, wall, display_name, mesh_role),
                                             ([], " · ".join(bits), complete))
         if role not in roles:
             roles.append(role)
@@ -232,7 +260,7 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
     if not is_window(line):
         return base
     fixed = window_category(line) == "Fixed Glazing"
-    profiles = selected_profile_rows(line, fixed=fixed)
+    profiles = selected_profile_rows(line, fixed=fixed, customer_only=True)
     if profiles:
         base = [(a, b) for a, b in base if a not in ("TRACK", "SASH", "FRAME")]
         layout = line.get("layout") or {}

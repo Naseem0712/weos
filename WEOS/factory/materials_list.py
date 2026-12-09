@@ -313,6 +313,7 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
             "areaSft": m.get("areaSft") or m.get("qty"),
             "widthMm": m.get("widthMm"),
             "heightMm": m.get("heightMm"),
+            "fabricCutsMm": m.get("fabricCutsMm"),
             "unitRate": m.get("unitRate") if m.get("unitRate") is not None else m.get("rate"),
             "amount": m.get("amount"),
             "sides": _str(m.get("formula") or m.get("type") or ""),
@@ -390,6 +391,8 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
         "balanceCost": design.get("balanceCost"),
         "nestGroups": design.get("nestGroups") if isinstance(design.get("nestGroups"), list) else None,
         "costEngine": design.get("costEngine"),
+        "costIssues": design.get("costIssues") or [],
+        "usedProfileKgPerWindow": design.get("usedProfileKgPerWindow"),
         "designCost": design.get("total") if design.get("ok") else None,
         "aluminiumCost": design.get("aluminiumCost"),
         "coatingCost": design.get("coatingCost"),
@@ -458,6 +461,8 @@ def build_quote_materials_list(
             rows[i]["wastagePercent"] = waste.get("wastagePercent")
         rows[i]["quoteNestFamily"] = cost.get("quoteNestFamily")
         rows[i]["wastageShare"] = cost.get("wastageShare")
+        for k in ("usedCutCostPerWindow", "stockBasisCostPerWindow", "stockBalanceCost"):
+            rows[i][k] = cost.get(k)
 
     # Roll up by catalogue name
     mat_roll: dict[str, dict[str, Any]] = {}
@@ -558,6 +563,10 @@ def materials_list_html(pack: Mapping[str, Any]) -> str:
             pcs = m.get("qty")
         if pcs is not None and pcs != "":
             bits.append(f"{esc(pcs)} pcs")
+        if m.get("kind") == "mesh" and m.get("areaSft") is not None:
+            bits.append(f"{esc(m['areaSft'])} sq ft/window")
+            if m.get("amount") is not None:
+                bits.append(f"₹{esc(m['amount'])}/window")
         if m.get("lengthM") is not None:
             bits.append(f"{esc(round(_f(m.get('lengthM')), 3))} m cut")
         if m.get("cutLengthM") and not _f(m.get("aluminiumPerM")):
@@ -668,6 +677,17 @@ def materials_list_html(pack: Mapping[str, Any]) -> str:
                 f"</p>"
             )
             inter_note = (inter_note or "") + purch_note
+        if ln.get("usedCutCostPerWindow") is not None:
+            inter_note += (
+                f"<p class=muted>Cost per window before profit: used cuts ₹{esc(ln['usedCutCostPerWindow'])}"
+                f" · new-stock basis ₹{esc(ln.get('stockBasisCostPerWindow'))}."
+                f" Stock balance for this line ₹{esc(ln.get('stockBalanceCost'))} (already included in new-stock basis)."
+                + (f" · Used profile weight {esc(ln['usedProfileKgPerWindow'])} kg/window"
+                   if ln.get("usedProfileKgPerWindow") is not None else "")
+                + "</p>"
+            )
+        if ln.get("costIssues"):
+            inter_note += "<p><strong>Estimate only:</strong> " + "; ".join(esc(x) for x in ln["costIssues"]) + "</p>"
         waste_note = ""
         if ln.get("wastageM") is not None:
             waste_note = (
@@ -761,6 +781,8 @@ def _purchase_list_html(pack: Mapping[str, Any]) -> str:
         f"<tr><td>{esc(it.get('sectionName') or it.get('key'))}</td>"
         f"<td>{esc(it.get('profileFamily') or '')}</td>"
         f"<td class=num>{esc(it.get('bars'))}</td>"
+        f"<td class=num>{esc(it['usedKg']) if it.get('usedKg') is not None else '—'}</td>"
+        f"<td class=num>{esc(it['purchaseKg']) if it.get('purchaseKg') is not None else '—'}</td>"
         f"<td class=num>{esc(it.get('stdLengthFt') if it.get('stdLengthFt') is not None else round(_f(it.get('stdLengthM')) / 0.3048, 2) if _f(it.get('stdLengthM')) else '')}</td>"
         f"<td class=num>{esc(round(_f(it.get('purchasedMetres')), 3) if it.get('purchasedMetres') is not None else '')}</td>"
         f"<td class=num>{esc(round(_f(it.get('aluminiumCost')), 2) if it.get('aluminiumCost') is not None else '')}</td>"
@@ -781,7 +803,7 @@ def _purchase_list_html(pack: Mapping[str, Any]) -> str:
     return (
         f"<h2>Purchase list (full bars)</h2>"
         f"<table><thead><tr>"
-        f"<th>Section</th><th>Family</th><th>Bars</th><th>Std ft</th>"
+        f"<th>Section</th><th>Family</th><th>Bars</th><th>Used kg</th><th>Purchase kg</th><th>Std ft</th>"
         f"<th>Bought m</th><th>Al ₹</th><th>Powder ₹</th><th>Balance m</th>"
         f"</tr></thead><tbody>{body}</tbody></table>{foot}"
     )

@@ -65,6 +65,7 @@ def line_export_fingerprint(line: Mapping[str, Any] | None, *, extra: str = "") 
             "gs": line.get("glassShutters"),
             "op": line.get("opening"),
             "ss": line.get("sectionSeries"),
+            "handleStyle": line.get("handleStyle") or opts.get("handleStyle"),
             "photo": (photo or {}).get("key") if isinstance(photo, Mapping) else None,
             "rail": {
                 "shape": (rail or {}).get("shape") if isinstance(rail, Mapping) else None,

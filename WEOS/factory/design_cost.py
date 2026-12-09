@@ -720,8 +720,12 @@ def nest_cuts_by_section(
         total_purch_m += purch_m
         total_balance_m += balance_m
         total_balance_cost += bal_cost
+        weights = {_f(spec.get("weightKgPerM")) for spec in specs}
+        kg_m = next(iter(weights)) if len(weights) == 1 and 0.0 not in weights else None
         groups.append({
             "key": key,
+            "usedKg": round(net_m * kg_m, 3) if kg_m is not None else None,
+            "purchaseKg": round(purch_m * kg_m, 3) if kg_m is not None else None,
             "pack": pack,
             "aluminiumCost": round(al_cost, 2),
             "coatingCost": round(coat_cost, 2),
@@ -1403,6 +1407,8 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
 def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, qty: float, order: Mapping[str, Any]) -> dict[str, Any]:
     area_sft = _f(order.get("areaSft"))
     rate = 0.0
+    source_unit = "sqft"
+    rate_source = None
     name = _str(line.get("glass") or line.get("glassName") or "Glass")
     breakdown = None
     gid = _str(line.get("glass"))
@@ -1424,6 +1430,8 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
             name = _str(g.get("name") or g.get("label") or g.get("displayName") or name)
             pack_name = name
             rate = _f(g.get("rate") or g.get("ratePerSft") or g.get("ratePerSqft"))
+            source_unit = _str(g.get("rateUnit")).lower() if g.get("rate") else "sqft"
+            rate_source = "catalogue"
             thickness_mm = g.get("thicknessMm") or g.get("overallMm")
             glass_colour = _str(g.get("colour") or g.get("color") or "")
             kind = _str(g.get("makeup") or g.get("kind") or g.get("type") or "")
@@ -1432,6 +1440,9 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
             priced = commercial_rate_for_spec(g)
             if priced and str(g.get("makeup") or "").lower() in ("dgu", "laminated"):
                 rate = _f(priced.get("rate"), rate)
+                if priced.get("rate") is not None:
+                    source_unit = _str(priced.get("rateUnit")).lower() or "sqft"
+                    rate_source = "commercial_formula"
                 if isinstance(priced.get("rateBreakdown"), Mapping):
                     breakdown = dict(priced["rateBreakdown"])
             # Never leave catalogue glass at ₹0 — fall back to commercial leaf rates.
@@ -1441,6 +1452,7 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
                 if leaf:
                     tough = bool(g.get("toughened"))
                     rate = float(leaf) if tough else round(float(leaf) * 0.7, 2)
+                    source_unit, rate_source = "sqft", "commercial_fallback"
                     breakdown = {
                         "leafRate": rate,
                         "formula": "fallback clear-tuff leaf" if tough else "fallback annealed (~70% of tuff)",
@@ -1449,6 +1461,8 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
             for opt in cart_glass_options(merge_library=True):
                 if str(opt.get("id") or "") == gid:
                     rate = _f(opt.get("rate") or opt.get("ratePerSft"))
+                    source_unit = _str(opt.get("rateUnit")).lower() if opt.get("rate") else "sqft"
+                    rate_source = "cart_catalogue"
                     name = _str(opt.get("label") or opt.get("name") or name)
                     pack_name = name
                     thickness_mm = opt.get("thicknessMm") or thickness_mm
@@ -1459,6 +1473,9 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
                     priced = commercial_rate_for_spec(opt)
                     if priced and str(opt.get("makeup") or "").lower() in ("dgu", "laminated"):
                         rate = _f(priced.get("rate"), rate)
+                        if priced.get("rate") is not None:
+                            source_unit = _str(priced.get("rateUnit")).lower() or "sqft"
+                            rate_source = "commercial_formula"
                         if isinstance(priced.get("rateBreakdown"), Mapping):
                             breakdown = dict(priced["rateBreakdown"])
                     if rate <= 0:
@@ -1467,12 +1484,23 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
                         if leaf:
                             tough = bool(opt.get("toughened"))
                             rate = float(leaf) if tough else round(float(leaf) * 0.7, 2)
+                            source_unit, rate_source = "sqft", "commercial_fallback"
                     break
     except Exception:
         pass
-    rate = _f(line.get("glassRate") or (line.get("options") or {}).get("glassRate"), rate)
+    # Quote-line override is the existing ₹/sq ft override; catalogue inputs
+    # may instead be ₹/m². Keep unitRate in ₹/sq ft for existing callers.
+    override = line.get("glassRate") or (line.get("options") or {}).get("glassRate")
+    if override is not None and override != "":
+        try:
+            rate = float(override)
+            source_unit, rate_source = "sqft", "line_override"
+        except (TypeError, ValueError):
+            pass
+    source_unit = "sqm" if source_unit == "sqm" else "sqft"
+    normalized_rate = rate * 92903.04 / 1_000_000 if source_unit == "sqm" else rate
     q = max(qty, 1.0)
-    amt = area_sft * rate * q
+    amt = area_sft * normalized_rate * q
     out = {
         "name": name,
         "packName": pack_name or name,
@@ -1487,7 +1515,11 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
         "thicknessMm": _f(thickness_mm) if thickness_mm is not None else None,
         "colour": glass_colour or None,
         "kind": kind or None,
-        "unitRate": rate,
+        "unitRate": normalized_rate,
+        "unitRateUnit": "sqft",
+        "sourceRate": rate if rate_source else None,
+        "sourceRateUnit": source_unit if rate_source else None,
+        "rateSource": rate_source,
         "amount": round(amt, 2),
         "catalogueName": name,
         "glassId": gid or None,
@@ -1974,25 +2006,10 @@ def compute_sliding_design_cost(
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
     colour = _str(line.get("colour") or opts.get("colour") or "white")
     shutters = max(_f(line.get("glassShutters") or opts.get("glassCount") or opts.get("glassShutters"), 2), 1)
-    # Rolling / collapsible are fabric add-ons — never count as in-track mesh sashes.
-    _addon_mesh = False
-    try:
-        from WEOS.factory.mesh_addon import is_addon_mesh
-
-        _addon_mesh = is_addon_mesh(line)
-    except Exception:
-        _addon_mesh = False
-    mesh_n = max(
-        _f(
-            line.get("meshShutters")
-            or opts.get("meshCount")
-            or opts.get("meshShutters")
-            or (0 if _addon_mesh else (1 if (line.get("mesh") or opts.get("mesh")) else 0))
-        ),
-        0,
-    )
-    if _addon_mesh:
-        mesh_n = 0.0
+    # Use the same positive count and top-level-vs-saved precedence as
+    # the drawing. Explicit zero must not pull an old count from options.
+    from WEOS.factory.layout_options import line_layout_options
+    mesh_n = _f(line_layout_options(line).get("meshCount"))
     opening = _str(
         line.get("opening")
         or line.get("openingType")
@@ -2007,7 +2024,31 @@ def compute_sliding_design_cost(
             norm = with_active_track(norm, track_count=track_c)
         except Exception:
             pass
+    verified_cuts = None
+    geometry_warning = ""
+    series_id = _str(product.get("id") or line.get("product"))
+    active_track = _str((norm.get("sliding") or {}).get("activeTrackOption"))
+    if (series_id in {"35mm_gulf", "35mm_prestige", "35mm_gulf_slim"}
+        and _f(track_c or active_track) == 2 and shutters == 2 and not mesh_n
+        and not _line_opt(line, "partitions")):
+        from WEOS.factory.s35_cut_geometry import two_track_two_glass
+        from WEOS.factory.glass_catalogue import get_glass
+
+        try:
+            spec = get_glass(_str(line.get("glass")))
+            makeup = _str(spec.get("makeup")).lower()
+            glazing = "dgu" if makeup == "dgu" else "laminated" if makeup == "laminated" else "sgu"
+            verified_cuts = two_track_two_glass(W, H, product.get("s35CutGeometry"), glazing=glazing)
+        except ValueError as exc:
+            geometry_warning = str(exc)
+        except FileNotFoundError:
+            geometry_warning = "Select a catalogue glazing pack to verify S35 cut geometry."
     order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm)
+    if verified_cuts:
+        gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
+        order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(2)],
+                     paneCount=2, paneWidthMm=gw, paneHeightMm=gh, areaSft=2*gw*gh/92903.04,
+                     perimeterM=4*(gw+gh)/1000, basis="verified S35 cut geometry")
     # Glass weight → suggest/filter wheels; mesh shutters → regular mesh wheels
     norm, wheel_meta = _apply_sliding_wheel_clarity(
         norm,
@@ -2061,6 +2102,8 @@ def compute_sliding_design_cost(
             length_mm = H if "vertical" in role or "left" in role or "right" in role else W
             if "all" in role:
                 length_mm = (2 * W + 2 * H) / max(_f(tf.get("qty"), 4), 1)
+        if verified_cuts:
+            length_mm = verified_cuts["jambMm" if role in ("track_vertical", "track_left", "track_right") else "horizontalTrackMm"]
         q = _f(tf.get("qty"), 1)
         Lm = length_mm / 1000.0
         al_m = _section_rate_per_m(s)
@@ -2131,13 +2174,20 @@ def compute_sliding_design_cost(
             Lm = _f(il.get("lengthM"))
             if Lm <= 0:
                 Lm = H / 1000.0
+            use_tag = _str(il.get("use") or default_use)
+            if verified_cuts:
+                if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom"}:
+                    Lm = verified_cuts["sashHorizontalMm"] / 1000
+                elif use_tag in {"shutter_vertical", "shutter_handle"} or use_tag.startswith("interlock") or default_use == "interlock":
+                    Lm = verified_cuts["sashVerticalMm"] / 1000
+                elif use_tag == "track_rail":
+                    Lm = verified_cuts["railMm"] / 1000
             al_m = _section_rate_per_m(s)
             coat_m = _coating_per_m(s, colour=colour)
             al_amt_l = Lm * q * al_m
             coat_amt_l = Lm * q * coat_m
             kg_m = _section_weight_kg_per_m(s)
             std_m = _section_std_m(s, fallback=5.85)
-            use_tag = _str(il.get("use") or default_use)
             display = _str(il.get("catalogueName") or il.get("name") or s.get("name") or use_tag or default_use)
             ident = _section_identity(s, series=series_label, use=use_tag)
             key = _section_pool_key(s, series=series_label, colour=colour, use=use_tag)
@@ -2193,6 +2243,10 @@ def compute_sliding_design_cost(
     # Separate track rail (rules: keep rail apart from outer aluminium track)
     rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
     for rail in rail_pack.get("lines") or []:
+        if verified_cuts:
+            run = verified_cuts["railMm"] / 1000
+            rail = dict(rail, lengthM=run, metres=run*_f(rail["qty"]),
+                        remarks=f"{rail['qty']:g} rail run(s) × {run:g} m clear seat")
         section = rail.get("section") or {}
         unit = _str(section.get("rateUnit")).lower()
         if unit in ("rft", "ft", "m", "rm", "rmt"):
@@ -2370,6 +2424,32 @@ def compute_sliding_design_cost(
     unit_total = cost_before + profit_amt
     engine = "live" if (profile_amt > 0 or hw_amt > 0 or mesh_amt > 0 or labour_amt > 0 or install_amt > 0) else "stub"
     suggested = round(unit_total / area_sft, 1) if area_sft > 0 else None
+    missing_rates = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("aluminiumPerM"))]
+    missing_kg = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("weightKgPerM"))]
+    missing_hardware = [p["name"] for p in hw_lines if p["qty"] > 0 and p["unitRate"] <= 0]
+    issues = ([geometry_warning] if geometry_warning else []) + [
+        f"Missing profile rate: {name}" for name in dict.fromkeys(missing_rates)
+    ] + [f"Missing profile weight: {name}" for name in dict.fromkeys(missing_kg)] + [
+        f"Missing hardware rate: {name}" for name in dict.fromkeys(missing_hardware)
+    ]
+    if _f(track_c) and _f(active_track) and _f(track_c) != _f(active_track):
+        issues.append(
+            f"Requested {_f(track_c):g}-track not configured; "
+            f"these quantities are for the {_f(active_track):g}-track fallback only."
+        )
+    if glass["areaSft"] > 0 and glass["unitRate"] <= 0:
+        issues.append("Missing glass rate.")
+    if mesh_n and not (mesh_pack.get("mesh") or {}).get("fabricVerified"):
+        issues.append("Mesh fabric area estimated; confirm individual fabric cuts.")
+    if issues:
+        suggested = None
+    from WEOS.factory.glass_catalogue import get_glass, glass_weight
+    try:
+        gs = get_glass(_str(line.get("glass")))
+    except FileNotFoundError:
+        gs = None
+    pane_kg = [glass_weight(gs, width_mm=p["widthMm"], height_mm=p["heightMm"], qty=1)["weightKg"]
+               for p in order["panes"]] if isinstance(gs, Mapping) else []
     try:
         coat_mult = coating_multiplier_for_colour(colour)
         finish_family = finish_family_for_colour(colour)
@@ -2381,8 +2461,15 @@ def compute_sliding_design_cost(
     return {
         "ok": True,
         "costEngine": engine,
-        "missingMaterialRates": [p["name"] for p in profile_lines
-                                 if p.get("lengthM") and not _f(p.get("aluminiumPerM"))],
+        "missingMaterialRates": missing_rates,
+        "missingProfileWeights": missing_kg,
+        "costComplete": not issues,
+        "costIssues": issues,
+        "geometryVerified": bool(verified_cuts),
+        "cutGeometry": verified_cuts,
+        "glassPaneWeightsKg": pane_kg,
+        "rollerLoadVerified": False,
+        "usedProfileKgPerWindow": None if missing_kg else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
         "system": "sliding",
         "currency": "INR",
         "qty": qty,
@@ -2637,6 +2724,8 @@ def _purchase_list_from_nest(nest: Mapping[str, Any]) -> list[dict[str, Any]]:
             "bars": bars,
             "stdLengthM": round(std_m, 4),
             "stdLengthFt": round(std_m / 0.3048, 2) if std_m else None,
+            "usedKg": g.get("usedKg"),
+            "purchaseKg": g.get("purchaseKg"),
             "purchasedMetres": round(_f(pack.get("purchasedMetres")), 4),
             "aluminiumCost": round(_f(g.get("aluminiumCost")), 2),
             "coatingCost": round(_f(g.get("coatingCost")), 2),
@@ -2853,6 +2942,11 @@ def compute_quote_design_costs(
         cost["unitTotal"] = round(unit_total, 2)
         cost["total"] = round(unit_total * qty, 2)
         cost["perWindowCost"] = round(cost_before, 2)
+        cost["usedCutCostPerWindow"] = round((used_al + used_coat + hw + glass + mesh + labour + install) / qty, 2)
+        cost["stockBasisCostPerWindow"] = round(cost_before, 2)
+        cost["stockBalanceCost"] = round(waste_al + waste_coat, 2)
+        if cost.get("costComplete") is False:
+            suggested = None
         cost["profitAmount"] = round(profit_amt * qty, 2)
         cost["suggestedSellRate"] = suggested
         cost["costPerUnit"] = suggested

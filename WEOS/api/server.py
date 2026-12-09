@@ -212,6 +212,7 @@ class CartLine(BaseModel):
     foldRight: int | None = None
     sectionSizes: dict[str, Any] | None = None
     handleFinish: str | None = None
+    handleStyle: str | None = None
     handleLevel: float | None = None
     handleOverrides: dict[str, Any] | None = None
     grid: dict[str, Any] | None = None
@@ -237,6 +238,7 @@ class LivePriceRequest(BaseModel):
     glass: str = "5mm_clear"
     colour: str = "white"
     handle: str = "standard"
+    handleStyle: str | None = None
     sectionSeries: str | None = None
     saleUnit: str | None = "sqft"
     sellingRate: float | None = None
@@ -403,6 +405,8 @@ class PreviewRequest(BaseModel):
     foldRight: int | None = None
     sectionSizes: dict[str, Any] | None = None
     handleFinish: str | None = None
+    handleStyle: str | None = None
+    options: dict[str, Any] | None = None
     handleLevel: float | None = None
     handleOverrides: dict[str, Any] | None = None
     handleName: str | None = None
@@ -1988,6 +1992,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
                     fold_right=body.foldRight,
                     section_sizes=body.sectionSizes,
                     handle_finish=body.handleFinish,
+                    handle_style=body.handleStyle or (getattr(body, "options", None) or {}).get("handleStyle"),
                     handle_level=body.handleLevel,
                     handle_overrides=body.handleOverrides,
                     grid=body.grid if str(body.system or "").lower() == "grid" else None,

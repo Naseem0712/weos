@@ -620,6 +620,7 @@ def line_layout_options(line: Mapping[str, Any] | None) -> dict[str, Any]:
         "foldRight": fold_right,
         "sectionSizes": section_sizes,
         "handleFinish": pick("handleFinish", "handle_finish"),
+        "handleStyle": pick("handleStyle", "handle_style"),
         "handleLevel": handle_level,
         "handleOverrides": handle_overrides,
         "handleName": pick("handleName", "handle_name"),

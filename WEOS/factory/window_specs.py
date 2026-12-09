@@ -892,7 +892,14 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
         mesh_n_i = 0
     mesh_bits = ["yes" if mesh_on else "no"]
     if mesh_addon:
-        mesh_bits.append(str(mesh_addon.get("label") or mesh_addon.get("typeLabel") or ""))
+        if factory:
+            mesh_bits.append(str(mesh_addon.get("label") or mesh_addon.get("typeLabel") or ""))
+        else:
+            mesh_bits.append(str(mesh_addon.get("typeLabel") or ""))
+            if mesh_addon.get("widthMm") and mesh_addon.get("heightMm"):
+                mesh_bits.append(
+                    f"{_mm_txt(mesh_addon['widthMm'])} × {_mm_txt(mesh_addon['heightMm'])} mm"
+                )
         if mesh_brand:
             mesh_bits.append(str(mesh_brand))
         if mesh_colour:
@@ -906,10 +913,8 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
         mesh_bits.append(f"{mesh_n_i} shutter" + ("s" if mesh_n_i != 1 else ""))
         if mesh_fabric and mesh_fabric.get("kind") == "intrack":
             mesh_bits.append(str(mesh_fabric.get("typeLabel") or ""))
-            mesh_bits.append(
-                f"{mesh_fabric.get('areaSqft'):g} sft × ₹{mesh_fabric.get('rate'):g}"
-                if mesh_fabric.get("areaSqft") else ""
-            )
+            if factory and mesh_fabric.get("areaSqft"):
+                mesh_bits.append(f"{mesh_fabric.get('areaSqft'):g} sft × ₹{mesh_fabric.get('rate'):g}")
         if mesh_name:
             mesh_bits.append(str(mesh_name))
         if mesh_brand:

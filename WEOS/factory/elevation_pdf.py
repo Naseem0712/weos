@@ -254,6 +254,39 @@ def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_s
         dv(float(rowTop[i + 1]), float(rowTop[i]), W + 12.0 / max(scale, 1e-6), str(mm_n(float(rowTop[i]) - float(rowTop[i + 1]))), fs=5.5)
 
 
+def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol):
+    from WEOS.factory.window_handle_symbol import TOUCH_POCKET, symbol_dimensions, symbol_orientation
+
+    x, y, w, h, radius, ly = symbol_dimensions(symbol)
+    angle, sx = symbol_orientation(side)
+    c.saveState()
+    try:
+        c.translate(cx, cy)
+        c.rotate(-angle)
+        c.scale(size * sx, -size)
+        c.setFillColorRGB(1, 1, 1)
+        c.setStrokeColorRGB(*stroke)
+        c.setLineWidth(1.45)
+        c.roundRect(x, y, w, h, radius, fill=1, stroke=1)
+        if symbol == "touch":
+            c.roundRect(*TOUCH_POCKET, fill=0, stroke=1)
+            return
+        if symbol == "mortice":
+            c.circle(0, 25, 2.6, fill=0, stroke=1)
+        arm = c.beginPath()
+        arm.moveTo(-66, ly - 4.8)
+        arm.lineTo(-0.2, ly - 4.8)
+        # Cubic segments equivalent to the two quadratic SVG return corners.
+        arm.curveTo(1.333333, ly - 4.8, 2.1, ly - 4.033333, 2.1, ly - 2.5)
+        arm.lineTo(2.1, ly + 2.5)
+        arm.curveTo(2.1, ly + 4.033333, 1.333333, ly + 4.8, -0.2, ly + 4.8)
+        arm.lineTo(-66, ly + 4.8)
+        arm.close()
+        c.drawPath(arm, fill=1, stroke=1)
+    finally:
+        c.restoreState()
+
+
 def draw_model_elevation(
     c,
     model: DrawingModel,
@@ -493,6 +526,9 @@ def draw_model_elevation(
             continue
         hx0, hy0, hx1, hy1 = float(h["x0"]), float(h["y0"]), float(h["x1"]), float(h["y1"])
         _draw_casement_hinge_pdf(c, px, py, scale, hx0, hy0, hx1, hy1, fc["stroke"], lw=0.40)
+    from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol, symbol_scale
+
+    symbol = resolve_window_handle_symbol(meta.get("system"), meta.get("handle_style"))
     for sp in meta.get("shutters") or []:
         if not isinstance(sp, Mapping):
             continue
@@ -501,6 +537,12 @@ def draw_model_elevation(
             continue
         hx0, hy0, hx1, hy1 = float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])
         hcx, hcy = (hx0 + hx1) / 2.0, (hy0 + hy1) / 2.0
+        if symbol:
+            _draw_reference_handle_pdf(
+                c, cx=px(hcx), cy=py(hcy), size=symbol_scale(W, H) * scale,
+                side=sp.get("handleSide"), stroke=fc["stroke"], symbol=symbol,
+            )
+            continue
         pw, ph = (hx1 - hx0), (hy1 - hy0)
         rx = max(pw * 0.60, 2.0)
         ry = max(ph * 0.5, 4.0)
@@ -915,6 +957,7 @@ def draw_line_model_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
             fold_right=lo.get("foldRight"),
             section_sizes=lo.get("sectionSizes"),
             handle_finish=lo.get("handleFinish"),
+            handle_style=lo.get("handleStyle"),
             handle_level=lo.get("handleLevel"),
             handle_overrides=lo.get("handleOverrides"),
             grid=lo.get("gridSpec"),

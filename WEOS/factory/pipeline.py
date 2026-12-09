@@ -139,6 +139,7 @@ def generate_job(
     fold_right: int | None = None,
     section_sizes: Mapping[str, Any] | None = None,
     handle_finish: str | None = None,
+    handle_style: str | None = None,
     handle_level: float | None = None,
     handle_overrides: Mapping[Any, Any] | None = None,
     grid: Mapping[str, Any] | None = None,
@@ -336,6 +337,9 @@ def generate_job(
         in ("casement", "openable", "opening", "bifold", "fold", "fold_sliding", "fold_and_sliding", "ventilator")
         else "sliding35"
     )
+    from WEOS.factory.window_handle_symbol import normalize_window_handle_style
+
+    meta["handle_style"] = normalize_window_handle_style(handle_style)
     if handle_finish:
         meta["handle_finish"] = str(handle_finish)
     elif colour and ("black" in str(colour).lower() or "dark" in str(colour).lower()):

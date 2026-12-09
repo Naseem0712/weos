@@ -490,6 +490,31 @@ def _draw_lever_handle(
     parts.append("".join(group))
 
 
+def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size):
+    from WEOS.factory.window_handle_symbol import LEVER_PATH_SVG, TOUCH_POCKET, symbol_dimensions, symbol_orientation
+
+    x0, y0, x1, y1 = rect
+    cx, cy = tx((x0 + x1) / 2.0), ty((y0 + y1) / 2.0)
+    x, y, w, h, radius, lever_y = symbol_dimensions(symbol)
+    angle, sx = symbol_orientation(side)
+    stroke = _handle_finish_colors(finish)["stroke"]
+    tag = "" if panel_index is None else f' data-handle="{int(panel_index)}"'
+    keyhole = '<circle cx="0" cy="25" r="2.6" fill="none"/>' if symbol == "mortice" else ""
+    if symbol == "touch":
+        ix, iy, iw, ih, ir = TOUCH_POCKET
+        insert = f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="{ir}" fill="none"/>'
+    else:
+        insert = f'<path d="{LEVER_PATH_SVG}" transform="translate(0 {lever_y})"/>'
+    parts.append(
+        f'<g class="weos-handle" data-handle-symbol="{symbol}"{tag} style="cursor:grab">'
+        f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({angle}) scale({size * sx:.5f} {size:.5f})" '
+        f'stroke="{stroke}" fill="#fff" stroke-width="1.45">'
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}"/>'
+        f'{keyhole}{insert}'
+        '</g></g>'
+    )
+
+
 def _draw_casement_hinge_svg(
     parts: list[str],
     *,
@@ -534,6 +559,9 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
             parts, tx=tx, ty=ty, x0=x0, y0=y0, x1=x1, y1=y1,
             stroke=c["stroke"], stroke_width=max(0.50, min(0.38 * k, 0.85)),
         )
+    from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol, symbol_scale
+
+    symbol = resolve_window_handle_symbol(meta.get("system"), meta.get("handle_style"))
     # Handles
     for sp in meta.get("shutters") or []:
         if not isinstance(sp, Mapping):
@@ -541,11 +569,17 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         hd = sp.get("handle")
         if not isinstance(hd, Mapping):
             continue
-        _draw_lever_handle(
-            parts, tx=tx, ty=ty,
-            rect=(float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])),
-            side=sp.get("handleSide"), finish=finish, k=k, panel_index=sp.get("index"),
-        )
+        rect = tuple(float(hd[key]) for key in ("x0", "y0", "x1", "y1"))
+        if symbol:
+            _draw_reference_handle_svg(
+                parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"), finish=finish,
+                panel_index=sp.get("index"), symbol=symbol, size=symbol_scale(model.width, model.height),
+            )
+        else:
+            _draw_lever_handle(
+                parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"),
+                finish=finish, k=k, panel_index=sp.get("index"),
+            )
 
 
 def _draw_grid_svg(
@@ -1805,6 +1839,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
             fold_right=lo.get("foldRight"),
             section_sizes=lo.get("sectionSizes"),
             handle_finish=lo.get("handleFinish"),
+            handle_style=lo.get("handleStyle"),
             handle_level=lo.get("handleLevel"),
             handle_overrides=lo.get("handleOverrides"),
             grid=lo.get("gridSpec"),

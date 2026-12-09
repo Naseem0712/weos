@@ -300,8 +300,13 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         design_cost = None
 
     if design_cost is not None:
-        cost_total = float(design_cost["total"])
-        cost_unit = float(design_cost.get("unitTotal") or (cost_total / max(qty, 1)))
+        unit_before_profit = design_cost.get("perWindowCost")
+        if unit_before_profit is None:
+            cost_total = float(design_cost["total"])
+            cost_unit = float(design_cost.get("unitTotal") or (cost_total / max(qty, 1)))
+        else:
+            cost_unit = float(unit_before_profit)
+            cost_total = float(design_cost["total"]) - float(design_cost.get("profitAmount") or 0)
     else:
         cost_total = float((calc.get("price") or {}).get("total") or 0)
         if cost_total <= 0:
@@ -378,6 +383,8 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
     if design_cost and design_cost.get("ok"):
         cost_block.update({
             "costEngine": design_cost.get("costEngine"),
+            "costComplete": design_cost.get("costComplete"),
+            "costIssues": design_cost.get("costIssues") or [],
             "perWindowCost": design_cost.get("perWindowCost"),
             "profitAmount": design_cost.get("profitAmount"),
             "profitPercent": design_cost.get("profitPercent"),
