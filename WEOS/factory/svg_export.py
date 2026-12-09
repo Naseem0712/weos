@@ -1770,9 +1770,9 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
         if svg:
             return str(svg)
         try:
-            from WEOS.factory.special_schematics import pergola_svg
+            from WEOS.factory.pergola_engine import calculate, drawing
 
-            return str(pergola_svg(line))
+            return drawing(calculate(line))
         except Exception:
             return None
 

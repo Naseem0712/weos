@@ -265,6 +265,51 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         paragraph(join(f"Colour: {colour or 'Not specified'}", f"Finish: {finish}" if finish else "",
                        f"Coating: {brand}" if brand else "", f"Frame material: {material}" if material else ""))
 
+        if line_world(line) == "pergola":
+            from WEOS.factory.pergola_engine import calculate, drawing
+            from xml.etree import ElementTree
+
+            pg = obj(line.get("pergola")) or calculate(line)
+            svg = drawing(pg)
+            if svg:
+                scale = (right - left) / 680
+                drawing_h = 445 * scale
+                room(drawing_h + 8)
+                root = ElementTree.fromstring(svg)
+                for shape in root:
+                    tag = shape.tag.rsplit("}", 1)[-1]
+                    if tag == "rect" and shape.get("data-role"):
+                        x, yy, ww, hh = (float(shape.get(k)) for k in ("x", "y", "width", "height"))
+                        c.setLineWidth(.55)
+                        c.setDash(2, 1) if shape.get("stroke-dasharray") else c.setDash()
+                        c.rect(left + x*scale, y - (yy+hh)*scale, ww*scale, hh*scale, fill=0)
+                    elif tag == "text":
+                        x, yy = float(shape.get("x")), float(shape.get("y"))
+                        c.setFont("Helvetica", float(shape.get("font-size"))*scale)
+                        c.drawString(left + x*scale, y - yy*scale, desc(shape.text)[:110])
+                c.setDash()
+                y -= drawing_h + 8
+            else:
+                paragraph("Pergola drawing unavailable: " + "; ".join(pg.get("errors") or []))
+            section("Metal cuts (all quantities on this line)", [
+                join(desc(cut["role"]), desc(cut["name"]), f"{cut['pcs']} pcs x {number(cut['lengthMm'])} mm", "90 deg")
+                for cut in rows(pg.get("cuts"))
+            ])
+            section("Roof panel cuts (all quantities on this line)", [
+                join(desc(panel["name"]), desc(panel.get("spec")),
+                     f"{panel['pcs']} pcs x {number(panel['widthMm'])} x {number(panel['heightMm'])} mm",
+                     f"{number(panel['thicknessMm'])} mm thick")
+                for panel in rows(pg.get("covers"))
+            ])
+            section("Stock to order / offcuts", [
+                join(desc(group["name"]), f"{group['barCount']} bars x {number(group['stockLengthMm'])} mm",
+                     f"Offcut {number(group['offcutMm'])} mm", f"Kerf {number(group['kerfTotalMm'])} mm")
+                for group in rows(pg.get("stock"))
+            ])
+            section("Before fabrication", [desc(note) for note in pg.get("warnings", [])])
+            current = ""
+            continue
+
         # Generate factory elevation from the drawing model, not a customer photo/quote SVG.
         if line_world(line) in {"window", "other"} and w and h:
             # The drawing backend reserves points for plan + three dimension tiers.

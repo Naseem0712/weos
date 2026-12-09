@@ -394,6 +394,7 @@ class PreviewRequest(BaseModel):
     product: str = "29mm_sliding"
     width: float = 1440
     height: float = 1800
+    qty: int = 1
     colour: str = "white"
     glass: str = "5mm_clear"
     handle: str = "standard"
@@ -1870,28 +1871,16 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
         or "pergola" in prod
         or "pergola" in str(getattr(body, "category", "") or "").lower()
     ):
-        from WEOS.factory.special_schematics import pergola_svg
+        from WEOS.factory.pergola_engine import calculate, drawing
 
-        w = float(getattr(body, "width", 0) or 0)
-        h = float(getattr(body, "height", 0) or 0)
-        cfg = {
-            "width": w,
-            "height": h,
-            "productType": "pergolas",
-            "category": "Pergolas",
-        }
+        cfg = {"width": body.width, "height": body.height, "qty": body.qty, "options": body.options}
+        plan = calculate(cfg)
         return {
-            "svg": pergola_svg(cfg),
+            "svg": drawing(plan),
             "system": "pergola",
             "productType": "pergolas",
-            "specifications": {
-                "type": "Pergola",
-                "size": f"{w:g} x {h:g} mm" if w and h else "",
-                "fixing": "Floor / wall / garden as specified",
-                "materials": "Posts, rafters, louvers / glass / polycarbonate",
-            },
-            "layout": {"system": "pergola", "widthMm": w, "heightMm": h, "trackCount": None},
-            "sectionSpecs": {},
+            "pergola": plan,
+            "layout": {"system": "pergola", "widthMm": body.width, "heightMm": body.height},
         }
     if (
         world == "surface"

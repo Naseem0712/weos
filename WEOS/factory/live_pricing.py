@@ -281,6 +281,19 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         calc
     ) in ("railing", "staircase_railing", "shower", "ventilator")
 
+    if line_world(calc) == "pergola":
+        price = calc.get("price") or {}
+        return {
+            "product": product_id, "displayName": calc.get("displayName"),
+            "metrics": area_metrics(width, height), "qty": qty,
+            "saleUnit": calc.get("saleUnit"), "saleUnits": SALE_UNITS,
+            "selling": calc.get("selling"), "margin": calc.get("margin"),
+            "cost": {"currency": "INR", "total": price.get("total"), "unitTotal": price.get("unitTotal"),
+                     "breakdown": price.get("breakdown"), "status": "pergola"},
+            "pergola": calc.get("pergola"), "weight": calc.get("weight"),
+            "lineCalc": {"price": price, "cutList": calc.get("cutList")},
+        }
+
     # Window live strip: design_cost (cut × kg/m × rate) is the only Al/Coat source.
     # Legacy quotation.json / weight×aluminiumPerKg from calculate_line must not
     # supply a size-blind aluminium total that fights the canvas.

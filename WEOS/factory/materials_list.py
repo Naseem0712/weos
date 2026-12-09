@@ -196,6 +196,38 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
     except Exception:
         pass
 
+    from WEOS.factory.line_kind import is_pergola_cart_line
+    if is_pergola_cart_line(line):
+        from WEOS.factory.pergola_engine import calculate
+        pg = calculate(line)
+        metals = [
+            {**cut, "kind": "profile", "qty": cut["pcs"], "unit": "RM",
+             "cutLengthM": cut["lengthMm"]/1000, "roleLabel": cut["role"],
+             "purchaseKg": None, "colour": _colour_label(line)}
+            for cut in pg["cuts"]
+        ]
+        metals.extend(
+            {"kind": "section_total", "name": stock["name"], "sectionId": stock["sectionId"],
+             "pcs": stock["barCount"], "qty": stock["barCount"], "unit": "bars",
+             "stock": f"{stock['stockLengthMm']:g} mm",
+             "purchaseKg": stock["purchaseKg"], "amount": stock["amount"],
+             "remarks": f"Offcuts {stock['offcutMm']:g} mm; kerf {stock['kerfTotalMm']:g} mm"}
+            for stock in pg["stock"]
+        )
+        coverings = [
+            {"kind": "roof_cover", "name": cover["name"], "pcs": cover["pcs"], "qty": cover["pcs"], "unit": "PC",
+             "remarks": f"{cover['widthMm']:g} x {cover['heightMm']:g} x {cover['thicknessMm']:g} mm · {cover['spec']}"}
+            for cover in pg["covers"]
+        ]
+        return {
+            "lineId": line.get("lineId"), "product": _product_label(line), "productId": pid,
+            "qty": pg.get("qty"), "size": f"{pg['width']} × {pg['depth']} × {pg['postHeight']} mm",
+            "colour": _colour_label(line), "materials": metals + coverings, "hardware": [],
+            "glass": {"name": "—", "areaSft": 0}, "designCost": pg["total"],
+            "costBreakdown": pg["costs"], "weight": pg["weights"],
+            "incomplete": pg["errors"] + pg["missing"], "nests": {},
+        }
+
     design = compute_design_cost(line, product=product)
     materials: list[dict[str, Any]] = []
     hardware: list[dict[str, Any]] = []

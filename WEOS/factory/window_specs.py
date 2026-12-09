@@ -559,15 +559,23 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
             add("MATERIAL", "Aluminium louver blades and outer frame")
         elif world == "pergola":
             pergola = opts.get("pergola") if isinstance(opts.get("pergola"), Mapping) else {}
-            fixing = pergola.get("fixing") or pergola.get("mount") or opts.get("fixing") or "Floor / wall / garden as specified"
-            post = pergola.get("post") or pergola.get("postSection") or "Posts as specified"
-            rafter = pergola.get("rafter") or pergola.get("rafterSection") or "Rafters as specified"
-            cover = pergola.get("cover") or pergola.get("roofFill") or "Louvers / glass / polycarbonate as specified"
-            add("TYPE", "Pergola catalogue design")
-            add("FIXING", fixing)
-            add("POSTS", post)
-            add("RAFTERS", rafter)
-            add("ROOF", cover)
+            plan = line.get("pergola") if isinstance(line.get("pergola"), Mapping) else {}
+            profiles = plan.get("profiles") or {}
+            add("TYPE", "Rectangular pergola")
+            if plan.get("postHeight"):
+                add("POST HEIGHT", f"{_mm_txt(plan['postHeight'])} mm")
+            for role, label in (("post", "POSTS"), ("front", "FRONT / BACK BEAMS"), ("side", "SIDE BEAMS"), ("rafter", "RAFTERS")):
+                profile = profiles.get(role) or {}
+                if profile.get("name"):
+                    add(label, profile["name"])
+            cover = plan.get("roof") or pergola.get("cover") or pergola.get("roofFill")
+            if cover:
+                panes = plan.get("covers") or []
+                spec = (panes[0].get("spec") or "") if panes else ""
+                thick = f"{panes[0]['thicknessMm']:g} mm" if panes else ""
+                add("ROOF", " · ".join(x for x in (str(cover).title(), thick, spec) if x))
+            if profiles.get("louver"):
+                add("LOUVERS", profiles["louver"]["name"])
         else:
             blob = " ".join(str(x or "").lower() for x in (line.get("productType"), line.get("product"), line.get("productId"), title))
             if "acp" in blob:

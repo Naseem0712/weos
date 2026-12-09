@@ -1255,7 +1255,7 @@ textarea{max-width:100%}
           <div id="windowCartTools">
           <div class="row" style="margin-top:.5rem">
             <div><label class="l">W (mm)</label><input id="lineW" type="number" value="2050" style="width:90px"/></div>
-            <div><label class="l">H (mm)</label><input id="lineH" type="number" value="1970" style="width:90px"/></div>
+            <div><label class="l" id="lineDepthLabel">H (mm)</label><input id="lineH" type="number" value="1970" style="width:90px"/></div>
             <div><label class="l">Qty</label><input id="lineQty" type="number" value="1" min="1" style="width:70px"/></div>
             <div id="wrapCurvedTop" style="display:flex;gap:.35rem;align-items:flex-end;flex-wrap:wrap">
               <label class="chk" style="font-size:.82rem;display:flex;align-items:center;gap:.35rem;cursor:pointer;margin:0 0 .15rem" title="Draw an arched / curved head on the elevation">
@@ -1270,6 +1270,32 @@ textarea{max-width:100%}
               </div>
             </div>
           </div>
+          <section id="pergolaTools" hidden style="margin:.6rem 0">
+            <strong>Pergola geometry &amp; purchase estimate</strong>
+            <p class="muted">Rectangular, four inset corner posts. Front/back beams run full width; side beams and rafters fit between them.</p>
+            <div class="row" style="flex-wrap:wrap">
+              <label class="l">Post cut height (mm) <input type="number" data-pg="postHeightMm" min="1" step="any" style="width:8rem"></label>
+              <label class="l">Max rafter centres (mm) <input type="number" data-pg="rafterMaxPitchMm" min="1" step="any" style="width:8rem"></label>
+              <label class="l">Saw kerf per cut (mm) <input type="number" data-pg="kerfMm" min="0" step="any" style="width:7rem"></label>
+              <label class="l">Roof <select data-pg="roof"><option value="">Choose roof</option><option value="open">Open frame</option><option value="louvers">Fixed louvers</option><option value="glass">Glass panels</option><option value="polycarbonate">Polycarbonate sheets</option></select></label>
+            </div>
+            <div id="pergolaSections"></div>
+            <div id="pgLouverFields" hidden><label class="l">Clear louver gap (mm) <input type="number" data-pg="louverGapMm" min="0" step="any" style="width:7rem"></label></div>
+            <div id="pgSheetFields" hidden>
+              <label class="l">Glass / sheet spec <input data-pg="coverSpec" maxlength="80" placeholder="e.g. laminated or multiwall"></label>
+              <label class="l">Thickness (mm) <input type="number" data-pg="coverThicknessMm" min=".01" step="any" style="width:7rem"></label>
+              <label class="l">Panel setback from each bay edge (mm) <input type="number" data-pg="coverSetbackMm" min="0" step="any" style="width:7rem"></label>
+              <label class="l">Roof ₹/sq ft (cut area) <input type="number" data-pg="coverRate" min="0" step="any" style="width:7rem"></label>
+            </div>
+            <div class="row" style="flex-wrap:wrap">
+              <label class="l">Labour ₹/sq ft <input type="number" data-pg="labourRate" min="0" step="any" style="width:7rem"></label>
+              <label class="l">Installation ₹/sq ft <input type="number" data-pg="installRate" min="0" step="any" style="width:7rem"></label>
+              <label class="l">Coating + fixings ₹/pergola <input type="number" data-pg="extrasPerUnit" min="0" step="any" style="width:7rem"></label>
+            </div>
+            <p class="muted">Set metal rates and stock lengths in the Structural catalogue. Enter 0 for costs excluded from this estimate. Confirm drainage, roof bearing, span and anchors separately.</p>
+            <div id="pgStatus" class="muted" aria-live="polite"></div>
+            <button class="btn ghost sm" type="button" id="pgReload">Reload catalogue</button>
+          </section>
           <div class="row" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div><label class="l">Fix / partition</label>
               <select id="partSide" style="width:100px">
@@ -4699,6 +4725,7 @@ function lineIdentityKey(ln) {
     rise,
     String(ln.frameMaterial || (ln.options && ln.options.frameMaterial) || ''),
     String(ln.glass || ''),
+    world === 'pergola' ? JSON.stringify([ln.qty, ln.options?.pergola || null, ln.sellingRate, ln.saleUnit]) : '',
   ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '');
 }
 function stampLinePreviewSvg(ln, svg) {
@@ -7484,7 +7511,121 @@ function fillLineTrackOptions(preferId) {
   if (prev && opts.some(o => String(o.id) === prev)) sel.value = prev;
   else sel.value = String(opts[0].id);
 }
+const pergolaRoles = {post:'Posts', front:'Front / back beams', side:'Side beams', rafter:'Rafters', louver:'Louvers'};
+let pergolaCatalogue = null, pergolaLoading = false;
+function pergolaConfig() {
+  const cfg = {sections:{}};
+  const pane = $('pergolaTools');
+  if (!pane) return cfg;
+  pane.querySelectorAll('[data-pg]').forEach(el => {
+    cfg[el.dataset.pg] = el.type === 'number' ? (el.value === '' ? null : el.valueAsNumber) : el.value;
+  });
+  for (const role of Object.keys(pergolaRoles)) {
+    const el = $('pgSection_' + role);
+    cfg.sections[role] = {id: el?.value || '', rotate: !!$('pgRotate_' + role)?.checked};
+  }
+  return cfg;
+}
+function syncPergolaRoof() {
+  const roof = $('pergolaTools')?.querySelector('[data-pg="roof"]')?.value;
+  $('pgLouverFields').hidden = roof !== 'louvers';
+  $('pgSheetFields').hidden = !['glass','polycarbonate'].includes(roof);
+  if ($('pgRow_louver')) $('pgRow_louver').hidden = roof !== 'louvers';
+}
+function renderPergolaSections(cfg) {
+  const rows = Object.entries(pergolaRoles);
+  const catalogue = pergolaCatalogue || [];
+  const items = ['aluminium','iron'].map(family =>
+    '<optgroup label="' + (family === 'iron' ? 'Iron / MS' : 'Aluminium') + '">' +
+    catalogue.filter(x => x.materialFamily === family && x.shape !== 'sheet').map(x =>
+      '<option value="' + esc(x.sectionId) + '">' + esc(x.pickerLabel || x.name) + '</option>').join('') +
+    '</optgroup>').join('');
+  $('pergolaSections').innerHTML = rows.map(([key,label]) =>
+    '<div id="pgRow_' + key + '"><label class="l">' + esc(label) +
+    ' <select id="pgSection_' + key + '" style="max-width:100%"><option value="">Select section</option>' + items +
+    '</select></label> <label><input type="checkbox" id="pgRotate_' + key + '"> Swap face/depth</label></div>').join('');
+  for (const [key] of rows) {
+    const v = cfg?.sections?.[key];
+    const select = $('pgSection_' + key);
+    const id = typeof v === 'string' ? v : v?.id;
+    if (id && ![...select.options].some(o => o.value === id)) {
+      select.add(new Option('Unavailable: ' + id, id));
+    }
+    select.value = id || '';
+    $('pgRotate_' + key).checked = v?.rotate === true;
+  }
+  syncPergolaRoof();
+}
+function restorePergolaConfig(cfg) {
+  cfg = cfg || {};
+  $('pergolaTools').querySelectorAll('[data-pg]').forEach(el => { el.value = cfg[el.dataset.pg] ?? ''; });
+  renderPergolaSections(cfg);
+}
+async function loadPergolaSections(force = false) {
+  if ((!force && pergolaCatalogue) || pergolaLoading || !$('pergolaTools')) return;
+  pergolaLoading = true;
+  try {
+    const data = await api('/api/structural/sections');
+    const cfg = pergolaConfig();
+    pergolaCatalogue = data.sections || [];
+    renderPergolaSections(cfg);
+    $('pgStatus').textContent = pergolaCatalogue.length ? '' : 'No catalogue sections available.';
+  } catch (_) {
+    $('pgStatus').textContent = 'Catalogue could not be loaded. Use Reload catalogue to retry.';
+  } finally { pergolaLoading = false; }
+}
+const pgPane = $('pergolaTools');
+if (pgPane) {
+  // Catalog is loaded on entering the product, not by the normal window editor.
+  $('pgReload').onclick = async () => { await loadPergolaSections(true); refreshPreview(); };
+  let pgTimer;
+  pgPane.addEventListener('input', () => {
+    syncPergolaRoof();
+    ++_previewGen;
+    state.pergolaPreview = null;
+    $('liveCost').textContent = '₹ —';
+    clearTimeout(pgTimer);
+    pgTimer = setTimeout(() => { if (designerWorld() === 'pergola') refreshPreview(); }, 240);
+  });
+}
+function displayPergolaPlan(plan, draft) {
+  if (!plan) return;
+  state.pergolaPreview = {key:lineIdentityKey(draft), plan};
+  const notes = [...(plan.errors || []), ...(plan.missing || [])];
+  if ($('pgStatus')) $('pgStatus').textContent = notes.length ? notes.join(' · ') : 'Purchase estimate ready';
+  if ($('liveCost')) $('liveCost').textContent = plan.total == null ? '₹ —' : money(plan.total);
+  for (const id of ['liveCostBreak','liveCostParts']) if ($(id)) $(id).style.display = 'none';
+  const sell = draft.sellingRate != null ? lineLiveAmount(draft) : null;
+  setSellDisplay(sell == null ? '₹ —' : money(sell));
+  updateStickyProfit(plan.total ?? NaN, sell || 0, plan.total != null && sell != null);
+  const rows = [
+    ...(plan.cuts || []).map(c => [c.role, c.pcs + ' × ' + c.lengthMm + ' mm · ' + c.name]),
+    ...(plan.covers || []).map(c => [[c.name,c.spec].filter(Boolean).join(" · "), c.pcs + ' × ' + c.widthMm + ' × ' + c.heightMm + ' mm · t ' + c.thicknessMm + ' mm']),
+    ...Object.entries(plan.weights || {}).map(([k,v]) => [k === 'ironKg' ? 'Iron / MS' : 'Aluminium', v == null ? 'Weight missing' : v.toFixed(2) + ' kg']),
+    ...Object.entries(plan.costs || {}).map(([k,v]) => [k, v == null ? 'Missing' : money(v)]),
+    ...(plan.warnings || []).map(v => ['Check before fabrication',v]),
+  ];
+  $('lineSpecs').innerHTML = rows.map(([k,v]) => '<div><span class="muted">' + esc(k) + '</span><div>' + esc(v) + '</div></div>').join('');
+  for (const group of plan.stock || []) {
+    const info = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = group.name + ': ' + group.barCount + ' bars × ' + +group.stockLengthMm.toFixed(2) +
+      ' mm · offcuts ' + +group.offcutMm.toFixed(2) + ' mm · kerf ' + +group.kerfTotalMm.toFixed(2) + ' mm';
+    info.appendChild(title);
+    group.bars.forEach((bar,i) => {
+      const row = document.createElement('div');
+      row.textContent = 'Bar ' + (i+1) + ': ' + bar.cuts.map(c => c.role + ' ' + c.lengthMm).join(' + ') +
+        ' mm; remainder ' + +bar.remainingMm.toFixed(2) + ' mm';
+      info.appendChild(row);
+    });
+    $('lineSpecs').appendChild(info);
+  }
+}
 function setSpecialProductToolMode(world) {
+  const pane = $('pergolaTools');
+  if (pane) pane.hidden = world !== 'pergola';
+  if ($('lineDepthLabel')) $('lineDepthLabel').textContent = world === 'pergola' ? 'Projection (mm)' : 'H (mm)';
+  if (world === 'pergola') loadPergolaSections();
   const win = $('windowCartTools');
   if (win) {
     const special = world === 'louver' || world === 'pergola' || world === 'surface';
@@ -7752,6 +7893,7 @@ function syncCasementMullionFaceInput() {
 
 function syncDraftFromLine(ln) {
   if (!ln) return;
+  if (productWorldOf(null, ln) === 'pergola' && $('pergolaTools')) restorePergolaConfig(ln.options?.pergola);
   state.draftPartitions = Array.isArray(ln.partitions) ? ln.partitions.map(p => ({...p})) : [];
   const lnSys = String(ln.system || (ln.options && ln.options.system) || systemForProduct(selectedProductMeta()) || 'sliding').toLowerCase();
   const lnOv = (ln.handleOverrides && typeof ln.handleOverrides === 'object') ? ln.handleOverrides : {};
@@ -8369,6 +8511,7 @@ function currentLineDraft({forceNew = false} = {}) {
       const n = $('lineCurveRise') ? parseFloat($('lineCurveRise').value) : 200;
       return Math.max(40, isFinite(n) ? n : 200);
     })(),
+    ...(sys === 'pergola' ? {options:{pergola:pergolaConfig()}} : {}),
     // Gate / privacy — attach designer config so /api/quote/live uses BOM cost
     ...(function(){
       const isGate = state.gateMode || sys === 'gate' || (typeof productWorldOf === 'function' && productWorldOf(selectedProductMeta(), null) === 'gate');
@@ -8566,6 +8709,7 @@ async function refreshLivePrice() {
     updateStickyProfit(NaN, 0, false);
     return;
   }
+  if (draft.system === 'pergola') return; // preview supplies authoritative pergola cost and drawing
   // Respect a deliberately cleared selling-rate field; never borrow an older rate.
   const localSell = lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft));
   const explicitRate0 = draft.sellingRate != null && Number(draft.sellingRate) >= 0 && $('lineSellRate') && $('lineSellRate').value !== '';
@@ -9340,6 +9484,7 @@ async function refreshPreview() {
   try {
     const prev = await api('/api/preview', {method:'POST', body:{
       product: ln.product, width:+ln.width, height:+ln.height,
+      options: ln.system === 'pergola' ? ln.options : null,
       colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
       partitions: ln.partitions || [],
       mesh: !!ln.mesh,
@@ -9391,6 +9536,16 @@ async function refreshPreview() {
       topShape: ln.topShape || 'flat',
       curveRiseMm: ln.curveRiseMm != null ? ln.curveRiseMm : null,
     }});
+    if (gen !== _previewGen) return;
+    if (ln.system === 'pergola') {
+      displayPergolaPlan(prev.pergola, ln);
+      $('livePreview').innerHTML = prev.svg || '<span class="muted">Fill the required pergola dimensions and profiles to draw the plan.</span>';
+      const saved = state.lines.find(x => x && previewTargetId && (x.lineId === previewTargetId || x.id === previewTargetId));
+      if (prev.svg && saved && sameIdentity) stampLinePreviewSvg(saved, prev.svg);
+      markLivePreviewLine(prev.svg && sameIdentity ? saved : null, lineIdentityKey(ln));
+      fitPreviewToStage({reset:true});
+      return;
+    }
     if (prev.meshTrack && prev.meshTrack.shifted && $('lineTrack')) {
       $('lineTrack').value = String(prev.trackCount || 3);
       if ($('meshHint')) $('meshHint').textContent = prev.meshTrack.reason || 'Track shifted for mesh';
@@ -9509,7 +9664,14 @@ async function refreshPreview() {
     const addonFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#lineAddonsList');
     if (!addonFocus && typeof renderLineAddonsPanel === 'function') renderLineAddonsPanel();
   } catch(e) {
+    if (gen !== _previewGen) return;
     const msg = (e && e.message) || String(e);
+    if (world === 'pergola') {
+      state.pergolaPreview = null;
+      if ($('pgStatus')) $('pgStatus').textContent = 'Preview not updated: ' + msg;
+      if ($('liveCost')) $('liveCost').textContent = '₹ —';
+      return;
+    }
     // Never wipe a good specialty drawing with a window-validator error.
     if (state.gateMode || designerWorld() === 'gate') {
       if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
@@ -11209,6 +11371,13 @@ function addDraftLineToCart(overrides, opts) {
     draft.category = 'Pergolas';
     draft.displayName = draft.displayName || (p && p.displayName) || 'Pergola';
     draft.system = 'pergola';
+    const computed = state.pergolaPreview;
+    if (!computed || computed.key !== lineIdentityKey(draft)) {
+      refreshPreview();
+      toast('Wait for the updated pergola takeoff, then add it.');
+      return;
+    }
+    if (computed.plan.errors.length) { toast(computed.plan.errors[0]); return; }
     draft.panelFill = null;
     draft.features = null;
     draft.glass = null;
@@ -11240,10 +11409,10 @@ function addDraftLineToCart(overrides, opts) {
   // Snapshot live design-cost breakdown (Al / coat / glass / HW / labour / waste)
   try {
     const live = state.livePrice;
-    if (live && live.designCost && live.designCost.ok) {
+    if (world !== 'pergola' && live && live.designCost && live.designCost.ok) {
       draft.designCost = live.designCost;
       draft.costBreakdown = live.designCost.breakdown || (live.cost && live.cost.breakdown) || null;
-    } else if (live && live.cost && live.cost.breakdown) {
+    } else if (world !== 'pergola' && live && live.cost && live.cost.breakdown) {
       draft.costBreakdown = live.cost.breakdown;
     }
   } catch (_) {}
@@ -15132,6 +15301,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       if (rounded != null) $('lineSellRate').value = formatRateInput(rounded);
     }
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
+    if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     if (isRailingMode() || isShowerMode() || isVentMode() || isGateMode()) {
       if (isGateMode()) {
         // lineW/H while gate: only refresh when values parse positive — else keep SVG.
@@ -15193,6 +15363,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       stampSelectedDraftAmount();
     }
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
+    if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     const ln = state.lines[state.selectedLine];
     if (ln && id === 'lineGlass') {
       ln.glass = $('lineGlass').value;

@@ -61,17 +61,11 @@ def main() -> None:
     prows = short_window_spec_rows(pcalc)
     _ok(is_pergola_cart_line(pcalc), "pergola cart line not detected", fails)
     _ok(line_world(pcalc) == "pergola", f"pergola world wrong: {line_world(pcalc)!r}", fails)
-    _ok("<svg" in psvg and 'data-model-system="pergola"' in psvg, "pergola SVG missing", fails)
-    _ok("Pergola 2D shop drawing" in psvg, "pergola 2D title missing", fails)
-    _ok('data-role="post"' in psvg and 'data-role="rafter"' in psvg, "pergola posts/rafters missing", fails)
-    _ok('data-role="roof-fill"' in psvg, "pergola roof fill missing", fails)
-    _ok("Fixing plate detail" in psvg, "pergola fixing plate detail missing", fails)
-    _ok("<polygon" not in psvg, "pergola should not use solid isometric polygons", fails)
-    _ok('stroke-width="5"' not in psvg and 'stroke-width="6"' not in psvg, "pergola strokes too solid", fails)
+    _ok(not psvg, "unconfigured pergola must not display placeholder fabrication geometry", fails)
+    _ok(bool(pcalc.get("incomplete")), "unconfigured pergola must report missing data", fails)
     _ok("TRACK" not in _labels(prows), f"pergola printed TRACK: {prows}", fails)
     _ok("SASH" not in _labels(prows), f"pergola printed SASH: {prows}", fails)
     _ok("SHUTTER" not in _labels(prows), f"pergola printed SHUTTER: {prows}", fails)
-    _ok(any(a == "FIXING" for a, _ in prows), f"pergola fixing missing: {prows}", fails)
 
     acp = {
         "product": "acp_stub",

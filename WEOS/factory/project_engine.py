@@ -381,7 +381,7 @@ def _louver_line_result(line: Mapping[str, Any], *, include_preview: bool = True
 
 
 def _pergola_line_result(line: Mapping[str, Any], *, include_preview: bool = True) -> dict[str, Any]:
-    """Pergola product: catalogue-style drawing/specs. Never window sections."""
+    """Pergola product: material takeoff and estimate from structural profiles."""
     from WEOS.factory.live_pricing import apply_selling_to_line_result
     from WEOS.factory.quote_item_snapshot import attach_snapshot, product_id_of
 
@@ -412,7 +412,28 @@ def _pergola_line_result(line: Mapping[str, Any], *, include_preview: bool = Tru
     h = float(frozen.get("height") or 0)
     opts = dict(result.get("options") or {})
     opts["productType"] = "pergolas"
-    opts.setdefault("pergola", {})
+    original = frozen.get("options") or {}
+    opts["pergola"] = original.get("pergola") or {}
+    from WEOS.factory.pergola_engine import calculate, drawing
+
+    plan = calculate({**frozen, "options": opts})
+    result.update(
+        pergola=plan, materials=plan["cuts"] + plan["covers"],
+        cutList=plan["cuts"], bom=plan["cuts"] + plan["covers"],
+        weight={**plan["weights"], "totalKg": (
+            sum(plan["weights"].values()) if plan["weights"] and None not in plan["weights"].values() else None
+        )},
+        incomplete=plan["errors"] + plan["missing"],
+    )
+    total = plan["total"]
+    result["price"] = {"currency": "INR", "total": total, "subtotal": total,
+                       "unitTotal": total / result["qty"] if total is not None else None,
+                       "breakdown": plan["costs"]}
+    result["sectionDetails"] = [
+        {"name": item["name"], "use": role, "wMm": item["face"], "hMm": item["depth"]}
+        for role, item in plan.get("profiles", {}).items()
+    ]
+    result["specifications"] = {"roof": plan["roof"], "postHeightMm": plan["postHeight"]}
     opts.pop("system", None)
     result["options"] = opts
     result["layout"] = {
@@ -423,15 +444,19 @@ def _pergola_line_result(line: Mapping[str, Any], *, include_preview: bool = Tru
         "depthMm": h,
         "trackCount": None,
     }
-    try:
-        from WEOS.factory.special_schematics import pergola_svg
-
-        svg = _special_line_preview_svg(result, include_preview=include_preview, builder=lambda: pergola_svg(result))
-        result["preview"] = {"svg": svg, "pdfSvg": svg} if svg else {"svg": None}
-    except Exception:
-        result["preview"] = {"svg": None}
-    result["note"] = "Pergola product — catalogue plan and material drawing"
-    return apply_selling_to_line_result(result, frozen)
+    svg = drawing(plan) if include_preview and not plan["errors"] else None
+    result["preview"] = {"svg": svg, "pdfSvg": svg}
+    result["note"] = "Pergola takeoff only — confirm structure and roof installation details before fabrication"
+    output = apply_selling_to_line_result(result, frozen)
+    if output.get("sellingRate") is None and not output.get("cancelled"):
+        # Material purchase estimate is internal. Only explicit selling is commercial.
+        output["commercialTotal"] = output.get("addonsAmount", 0)
+        if output.get("selling"):
+            output["selling"]["windowAmount"] = 0
+            output["selling"]["sellingAmount"] = output["commercialTotal"]
+    if total is None:
+        output.pop("margin", None)
+    return output
 
 
 def _surface_line_result(line: Mapping[str, Any], *, include_preview: bool = True) -> dict[str, Any]:
@@ -1701,15 +1726,20 @@ def combine_lines(line_results: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         total_items += int(r.get("qty", 0) or 0)
         currency = (r.get("price") or {}).get("currency", currency)
-        total = float((r.get("price") or {}).get("total", 0))
+        total = float((r.get("price") or {}).get("total") or 0)
         grand += total
-        if r.get("commercialTotal") is not None and r.get("selling"):
+        if r.get("status") == "pergola":
+            # A procurement estimate must never become a customer quote by default.
             has_commercial = True
-            commercial_grand += float(r.get("commercialTotal") or 0)
+            quoted = float(r.get("commercialTotal") or 0)
+        elif r.get("commercialTotal") is not None and r.get("selling"):
+            has_commercial = True
+            quoted = float(r.get("commercialTotal") or 0)
         else:
-            commercial_grand += total
+            quoted = total
+        commercial_grand += quoted
         cat = r.get("category") or "Windows"
-        by_category[cat] = by_category.get(cat, 0.0) + float(r.get("commercialTotal") or total)
+        by_category[cat] = by_category.get(cat, 0.0) + quoted
         w = r.get("weight") or {}
         alu += float(w.get("aluminiumKg") or 0)
         glass_kg += float(w.get("glassKg") or 0)
