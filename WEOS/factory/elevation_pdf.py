@@ -255,7 +255,7 @@ def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_s
 
 
 def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol):
-    from WEOS.factory.window_handle_symbol import TOUCH_POCKET, symbol_dimensions, symbol_orientation
+    from WEOS.factory.window_handle_symbol import TOUCH_POCKET, lever_tip_x, symbol_dimensions, symbol_orientation
 
     x, y, w, h, radius, ly = symbol_dimensions(symbol)
     angle, sx = symbol_orientation(side)
@@ -274,13 +274,13 @@ def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol):
         if symbol == "mortice":
             c.circle(0, 25, 2.6, fill=0, stroke=1)
         arm = c.beginPath()
-        arm.moveTo(-66, ly - 4.8)
+        arm.moveTo(lever_tip_x(symbol), ly - 4.8)
         arm.lineTo(-0.2, ly - 4.8)
         # Cubic segments equivalent to the two quadratic SVG return corners.
         arm.curveTo(1.333333, ly - 4.8, 2.1, ly - 4.033333, 2.1, ly - 2.5)
         arm.lineTo(2.1, ly + 2.5)
         arm.curveTo(2.1, ly + 4.033333, 1.333333, ly + 4.8, -0.2, ly + 4.8)
-        arm.lineTo(-66, ly + 4.8)
+        arm.lineTo(lever_tip_x(symbol), ly + 4.8)
         arm.close()
         c.drawPath(arm, fill=1, stroke=1)
     finally:
@@ -539,7 +539,7 @@ def draw_model_elevation(
         hcx, hcy = (hx0 + hx1) / 2.0, (hy0 + hy1) / 2.0
         if symbol:
             _draw_reference_handle_pdf(
-                c, cx=px(hcx), cy=py(hcy), size=symbol_scale(W, H) * scale,
+                c, cx=px(hcx), cy=py(hcy), size=symbol_scale(W, H, symbol) * scale,
                 side=sp.get("handleSide"), stroke=fc["stroke"], symbol=symbol,
             )
             continue

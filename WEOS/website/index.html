@@ -310,6 +310,16 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   background:rgba(255,252,247,.98);box-shadow:0 6px 18px rgba(20,20,16,.1);backdrop-filter:blur(6px)
 }
 #view-cart .cart-inspector .inspector-sticky .insp-sticky-loc{min-width:0}
+#view-cart .cart-inspector .inspector-sticky.rates-unpinned{position:static;top:auto;z-index:auto}
+#view-cart .cart-inspector .inspector-sticky.rates-pinned{position:sticky;top:0;z-index:6}
+.quote-location-toolbar{display:flex;gap:.3rem;align-items:center;flex-wrap:wrap}
+.quote-location-toolbar strong{flex:1;font-size:.78rem}
+.quote-rate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-top:.35rem}
+.quote-rate-grid input,.quote-rate-grid select{width:100%;min-width:0}
+.quote-window-service{border-top:1px dashed var(--line);margin-top:.35rem}
+#applyWindowServiceRates{margin-top:.35rem}
+#quoteWindowServiceStatus{display:block;font-size:.68rem;margin-top:.2rem}
+#quoteLocationFields[hidden],#quoteWindowServiceFields[hidden]{display:none!important}
 #view-cart .cart-inspector .inspector-sticky .insp-sticky-loc input{width:100%}
 #view-cart .cart-inspector .insp-sticky-act{
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .45rem;align-items:center
@@ -780,7 +790,7 @@ textarea{max-width:100%}
  #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{width:100%;justify-content:center}
  #view-cart .cart-topbar .btn,#view-cart .cart-topbar select{min-height:36px}
  #view-cart .cart-inspector.cart-tools{overflow:visible!important;contain:none}
- #view-cart .cart-inspector .inspector-sticky{position:sticky!important;top:calc(env(safe-area-inset-top, 0px) + 8px)!important;z-index:30!important;box-shadow:0 3px 12px rgba(0,0,0,.10)}
+ #view-cart .cart-inspector .inspector-sticky.rates-pinned{position:sticky!important;top:calc(env(safe-area-inset-top, 0px) + 8px)!important;z-index:30!important;box-shadow:0 3px 12px rgba(0,0,0,.10)}
  #view-cart .cart-inspector .setup-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;padding:.4rem}
  #view-cart .cart-inspector .setup-summary>.btn{width:auto;flex:1 1 125px;min-width:0}
  #view-cart .cart-inspector .setup-summary>strong{min-width:0}
@@ -1150,6 +1160,7 @@ textarea{max-width:100%}
             <select id="cartVersionPick" title="Select a saved quote / project to load"></select>
             <button class="btn ghost sm" id="btnLoadQuote" type="button" title="Load the selected saved quote">Load</button>
             <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server">Save Quote</button>
+            <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Save this quote and open the no-price factory sheet">Save + Factory PDF</button>
             <button class="btn ghost sm" id="btnAutosave" title="Save this cart as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnToggleInspector" type="button" title="Hide / show product inspector">Specs</button>
             <button class="btn ghost sm" id="btnToggleQuoteLines" type="button" title="Open Quote lines window — rates, amounts, totals">Lines</button>
@@ -1170,9 +1181,35 @@ textarea{max-width:100%}
               <button class="btn ghost sm" id="btnCartOutsideQuote" type="button">Add outside quote</button>
             </div>
             <div class="inspector-sticky" id="inspectorStickyBar">
+              <div class="quote-location-toolbar">
+                <strong>Location &amp; rates</strong>
+                <button class="btn ghost sm" id="toggleQuoteRatePin" type="button" aria-pressed="true">Unpin</button>
+                <button class="btn ghost sm" id="toggleQuoteRatePanel" type="button" aria-expanded="true" aria-controls="quoteLocationFields">Hide</button>
+              </div>
+              <div id="quoteLocationFields">
               <div class="insp-sticky-loc">
                 <label class="l" for="lineLocation">Location / Position</label>
                 <input id="lineLocation" placeholder="e.g. Master Bedroom, Kitchen" style="width:100%" title="Optional. Prints with serial on quote PDF, e.g. W8 · Master Bedroom"/>
+              </div>
+                <div class="quote-rate-grid">
+              <div class="quote-rate-field"><label class="l" for="lineSaleUnit">Sale unit</label>
+                <select id="lineSaleUnit">
+                  <option value="sqft">Per Sq.Ft.</option>
+                  <option value="sqm">Per Sq.M.</option>
+                  <option value="opening">Per Opening</option>
+                  <option value="rft">Per Running Ft</option>
+                </select>
+              </div>
+              <div class="quote-rate-field"><label class="l" for="lineSellRate">Selling rate</label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
+                </div>
+                <div id="quoteWindowServiceFields" class="quote-window-service" hidden>
+                  <div class="quote-rate-grid">
+                    <div><label class="l" for="quoteLabourRate">Labour ₹/sq ft</label><input type="number" id="quoteLabourRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
+                    <div><label class="l" for="quoteInstallRate">Install ₹/sq ft</label><input type="number" id="quoteInstallRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
+                  </div>
+                  <button class="btn ghost sm" type="button" id="applyWindowServiceRates">Apply &amp; remember rates</button>
+                  <small id="quoteWindowServiceStatus" class="muted" role="status">For this draft and future windows.</small>
+                </div>
               </div>
               <div class="insp-sticky-act">
                 <div class="insp-sticky-sell">
@@ -1481,7 +1518,7 @@ textarea{max-width:100%}
             <div id="wrapLineHandle"><label class="l">Handle (type · finish · name)</label>
               <div style="display:flex;gap:.35rem;flex-wrap:wrap">
                 <select id="lineHandle" style="width:95px"><option value="standard">Standard</option><option value="premium" selected>Premium</option></select>
-                <select id="lineHandleStyle" aria-label="Handle drawing style" title="Changes the drawing only, not the hardware model or rate" style="width:155px"><option value="standard" selected>Standard design</option><option value="premium">Premium lever</option><option value="touch">Touch / concealed</option><option value="mortice">Mortice</option></select>
+                <select id="lineHandleStyle" aria-label="Handle drawing style" title="Changes the drawing only, not the hardware model or rate" style="width:155px"><option value="standard" selected>Premium lever (default)</option><option value="touch">Touch / concealed</option><option value="mortice">Mortice</option></select>
                 <select id="lineHandleFinish" style="width:90px"><option value="auto" selected>Auto</option><option value="silver">Silver</option><option value="black">Black</option></select>
                 <input id="lineHandleName" type="text" placeholder="name (e.g. Ozone lever)" style="width:150px"/>
                 <input id="lineHwBrand" type="text" placeholder="hardware brand" style="width:130px" title="Hardware brand printed on quote"/>
@@ -2308,17 +2345,8 @@ textarea{max-width:100%}
             </div>
             <div class="row muted" id="liveCostParts" style="display:none;gap:.45rem;flex-wrap:wrap;margin:0 0 .2rem;font-size:.72rem"></div>
             <div class="row2">
-              <div class="kpi grow"><label class="l">Sale unit</label>
-                <select id="lineSaleUnit">
-                  <option value="sqft">Per Sq.Ft.</option>
-                  <option value="sqm">Per Sq.M.</option>
-                  <option value="opening">Per Opening</option>
-                  <option value="rft">Per Running Ft</option>
-                </select>
-              </div>
               <div class="kpi grow"><label class="l">Actual cost / unit</label><div class="big" style="font-size:1rem" id="lineCostRate">₹ —</div></div>
               <div class="kpi grow"><label class="l">Profit %</label><input id="lineProfitPct" type="number" step="0.1" min="0" placeholder="e.g. 100" title="Selling rate = cost × (1 + profit%/100)"/></div>
-              <div class="kpi grow"><label class="l">Your selling rate</label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
               <div class="kpi" style="grid-column:1 / -1"><label class="l">Sell amount</label><div class="big" style="font-size:1.1rem" id="liveSell">₹ —</div></div>
             </div>
             <div class="live-actions">
@@ -4682,6 +4710,9 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (/^(casement|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
+      drawingHandleStyle(ln) === 'standard' && p.svg.includes('class="weos-handle"') &&
+      !p.svg.includes('data-handle-revision="lever-100-v1"')) return false;
   if (!p.key) return true;
   return p.key === lineIdentityKey(ln);
 }
@@ -5913,6 +5944,8 @@ async function loadProducts() {
   if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
   state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
+  await loadWindowServiceRates(workspace);
+  if (workspace !== savedCompanyGst()) return;
   const sel = $('lineProduct');
   const selLn = state.lines && Number.isInteger(state.selectedLine) ? state.lines[state.selectedLine] : null;
   if (sel) {
@@ -7477,6 +7510,7 @@ function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
+  if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
   const win = $('windowCartTools');
@@ -7972,18 +8006,132 @@ function updateHandleLevelLabel() {
   if (el && out) out.textContent = el.value + '%';
 }
 
+function windowServiceRateSystem(system) {
+  return ['sliding','casement','bifold','grid','telescopic','synchron','synchro','style'].includes(system);
+}
+function validatedWindowServiceRates(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const rates = {};
+  for (const name of ['labourPerSft','installationPerSft']) {
+    const value = payload[name];
+    if (value == null || String(value).trim() === '' || typeof value === 'boolean' ||
+        !Number.isFinite(Number(value)) || Number(value) < 0) return null;
+    rates[name] = Number(value);
+  }
+  return rates;
+}
+function quoteDraftWindowServiceRates(system, world, forceNew) {
+  if (world !== 'window' || !windowServiceRateSystem(system)) return null;
+  const idx = forceNew ? -1 : editingTargetIndex();
+  if (idx >= 0) {
+    const ln = state.lines?.[idx], edit = state.quoteServiceRateEdit;
+    if (edit && edit.lineId === state.editingLineId && edit.projectId === state.projectId) return edit.rates;
+    return validatedWindowServiceRates(ln?.windowServiceRates ?? ln?.options?.windowServiceRates);
+  }
+  return state.quoteServiceRatesWorkspace === savedCompanyGst() ? state.quoteServiceRates || null : null;
+}
+function refreshWindowServiceRateInputs(effective) {
+  if (state.quoteServiceFieldsEdited || state.quoteServiceRatesSaving) return;
+  const fields = ['quoteLabourRate','quoteInstallRate'].map($);
+  if (fields.includes(document.activeElement)) return;
+  const current = validatedWindowServiceRates(effective);
+  const rates = editingTargetIndex() >= 0 && current ? current : state.quoteServiceRates || current;
+  if (!rates) return;
+  if (fields[0]) fields[0].value = String(rates.labourPerSft);
+  if (fields[1]) fields[1].value = String(rates.installationPerSft);
+}
+async function loadWindowServiceRates(workspace) {
+  if (state.quoteServiceRatesWorkspace !== workspace) {
+    state.quoteServiceRatesWorkspace = workspace;
+    state.quoteServiceRates = null;
+    state.quoteServiceRateEdit = null;
+    state.quoteServiceFieldsEdited = false;
+    if ($('quoteLabourRate')) $('quoteLabourRate').value = '';
+    if ($('quoteInstallRate')) $('quoteInstallRate').value = '';
+  }
+  loadQuoteRatePanelDisplay();
+  if (!workspace || !isCompanyLoggedIn()) return;
+  const requestVersion = state.quoteServiceRatesVersion || 0;
+  try {
+    const response = await api('/api/company/window-service-rates');
+    if (workspace !== savedCompanyGst() || requestVersion !== (state.quoteServiceRatesVersion || 0)) return;
+    state.quoteServiceRates = validatedWindowServiceRates(response.rates);
+    refreshWindowServiceRateInputs();
+  } catch (_) {
+    if (workspace === savedCompanyGst() && $('quoteWindowServiceStatus'))
+      $('quoteWindowServiceStatus').textContent = 'Could not load saved rates. Confirm before quoting.';
+  }
+}
+async function saveWindowServiceRatesFromQuote() {
+  if (state.quoteServiceRatesSaving) return;
+  const workspace = savedCompanyGst(), lineId = state.editingLineId, projectId = state.projectId;
+  const status = $('quoteWindowServiceStatus'), button = $('applyWindowServiceRates');
+  const rates = validatedWindowServiceRates({labourPerSft:$('quoteLabourRate').value, installationPerSft:$('quoteInstallRate').value});
+  if (!rates) { status.textContent = 'Enter both rates. Use 0 if a service is not charged.'; return; }
+  state.quoteServiceRatesSaving = true;
+  state.quoteServiceRatesVersion = (state.quoteServiceRatesVersion || 0) + 1;
+  button.disabled = true;
+  status.textContent = 'Saving rates…';
+  try {
+    const response = await api('/api/company/window-service-rates',{method:'PUT',body:rates});
+    if (workspace !== savedCompanyGst()) return;
+    const saved = validatedWindowServiceRates(response.rates);
+    if (!saved) throw new Error('Could not confirm the saved rates.');
+    state.quoteServiceRatesVersion = (state.quoteServiceRatesVersion || 0) + 1;
+    state.quoteServiceRatesWorkspace = workspace;
+    state.quoteServiceRates = saved;
+    if (lineId && lineId === state.editingLineId && projectId === state.projectId)
+      state.quoteServiceRateEdit = {lineId, projectId, rates:saved};
+    state.quoteServiceFieldsEdited = false;
+    status.textContent = 'Saved for this draft and new windows. Existing lines unchanged.';
+    scheduleLivePrice();
+  } catch (e) { status.textContent = e.message || 'Could not save the rates.'; }
+  finally { state.quoteServiceRatesSaving = false; button.disabled = false; }
+}
+function syncQuoteRatePanelDisplay() {
+  const panel = $('inspectorStickyBar'), fields = $('quoteLocationFields');
+  const pin = $('toggleQuoteRatePin'), hide = $('toggleQuoteRatePanel');
+  if (!panel || !fields || !pin || !hide) return;
+  const pinned = state.quoteRatePanelPinned !== false;
+  const visible = state.quoteRatePanelVisible !== false;
+  panel.classList.toggle('rates-unpinned', !pinned);
+  panel.classList.toggle('rates-pinned', state.quoteRatePanelPinned === true);
+  fields.hidden = !visible;
+  pin.textContent = pinned ? 'Unpin' : 'Pin';
+  pin.setAttribute('aria-pressed', String(pinned));
+  hide.textContent = visible ? 'Hide' : 'Show';
+  hide.setAttribute('aria-expanded', String(visible));
+}
+function quoteRatePanelPreferenceKey() {
+  return 'weos_quote_location_rates_' + (savedCompanyGst() || 'guest');
+}
+function saveQuoteRatePanelDisplay() {
+  try {localStorage.setItem(quoteRatePanelPreferenceKey(), JSON.stringify({pin:state.quoteRatePanelPinned, show:state.quoteRatePanelVisible}));} catch (_) {}
+  syncQuoteRatePanelDisplay();
+}
+function loadQuoteRatePanelDisplay() {
+  let data = {};
+  try { data = JSON.parse(localStorage.getItem(quoteRatePanelPreferenceKey()) || '{}') || {}; } catch (_) {}
+  state.quoteRatePanelPinned = typeof data.pin === 'boolean' ? data.pin : !matchMedia('(max-width: 1000px)').matches;
+  state.quoteRatePanelVisible = data.show !== false;
+  syncQuoteRatePanelDisplay();
+}
+$('toggleQuoteRatePin')?.addEventListener('click',()=>{state.quoteRatePanelPinned = state.quoteRatePanelPinned === false;saveQuoteRatePanelDisplay();});
+$('toggleQuoteRatePanel')?.addEventListener('click',()=>{state.quoteRatePanelVisible = state.quoteRatePanelVisible === false;saveQuoteRatePanelDisplay();});
+$('applyWindowServiceRates')?.addEventListener('click',saveWindowServiceRatesFromQuote);
+for (const id of ['quoteLabourRate','quoteInstallRate']) $(id)?.addEventListener('input',()=>{state.quoteServiceFieldsEdited = true;});
 function drawingHandleStyle(line) {
   const style = line?.handleStyle ?? line?.options?.handleStyle;
-  return ['premium','touch','mortice'].includes(style) ? style : 'standard';
+  return ['touch','mortice'].includes(style) ? style : 'standard';
 }
 function syncHandleDrawingChoices(system) {
   const el = $('lineHandleStyle');
   if (!el) return;
   for (const option of el.options) {
-    const slidingOnly = option.value === 'premium' || option.value === 'touch';
+    const slidingOnly = option.value === 'touch';
     option.hidden = option.disabled = slidingOnly && system !== 'sliding';
     if (option.value === 'standard') {
-      option.textContent = system === 'casement' ? 'Standard lever' : 'Existing sliding handle';
+      option.textContent = 'Premium lever (default)';
     }
   }
   if (el.selectedOptions[0]?.disabled) el.value = 'standard';
@@ -7993,9 +8141,9 @@ function resetHandleDrawingForProduct() {
   if (!el) return;
   const system = $('lineSystem')?.value;
   syncHandleDrawingChoices(system);
-  el.value = system === 'sliding' && $('lineHandle')?.value === 'premium' ? 'premium' : 'standard';
+  el.value = 'standard';
 }
-function currentLineDraft() {
+function currentLineDraft({forceNew = false} = {}) {
   const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
   applyMeshTrackRules();
   applySystemUiRules({ renderCasement: false });
@@ -8015,6 +8163,7 @@ function currentLineDraft() {
   return {
     product: $('lineProduct').value,
     productId: $('lineProduct').value,
+    windowServiceRates: quoteDraftWindowServiceRates(sys, dw, forceNew),
     sectionSeries,
     productType: (p && p.productType) || null,
     category: (p && p.category) || null,
@@ -8438,6 +8587,7 @@ async function refreshLivePrice() {
       && $('lineSellRate') && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(localSell || 0) : 0;
     const design = live.designCost || live.cost || {};
+    refreshWindowServiceRateInputs(design);
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
     const profitAmt = Number(design.profitAmount != null ? design.profitAmount : (live.cost && live.cost.profitAmount)) || 0;
     if (design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
@@ -10965,11 +11115,13 @@ function beginLineEdit(i) {
   if (ln.serialIndex == null || ln.serialIndex === '') ln.serialIndex = i;
   stampSerialSlot(ln, i);
   state.editingLineId = ln.lineId;
+  state.quoteServiceRateEdit = null;
   state.selectedLine = i;
   syncAddButton();
 }
 function clearLineEdit() {
   state.editingLineId = null;
+  state.quoteServiceRateEdit = null;
   syncAddButton();
 }
 function commitCartLine(line, opts) {
@@ -11019,7 +11171,8 @@ if ($('btnAddAsNew')) $('btnAddAsNew').onclick = () => addCurrentDesign({ forceN
 /** Build a cart line from the current design form, optionally overriding size/qty/location/rate. */
 function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
-  const draft = currentLineDraft();
+  if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
+  const draft = currentLineDraft({forceNew: !!opts.forceNew});
   if (overrides && typeof overrides === 'object') {
     if (overrides.width != null && overrides.width !== '') draft.width = +overrides.width;
     if (overrides.height != null && overrides.height !== '') draft.height = +overrides.height;
@@ -11220,6 +11373,7 @@ function clearBulkSizeRows() {
   renderBulkSizeRows();
 }
 function addAllBulkSizesToCart() {
+  if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   if (isRailingMode() || isVentMode() || state.ventMode || isShowerMode() || state.showerMode) {
     toast('Multi-size works for windows / louvers / ACP-style products — switch product first');
     return;
@@ -11268,9 +11422,10 @@ $('btnSaveRate').onclick = async () => {
 };
 $('btnCalc').onclick = calculate;
 async function saveQuoteManual() {
-  if (state.manualQuoteSaving) return;
+  if (state.manualQuoteSaving) return null;
   state.manualQuoteSaving = true;
   try {
+    let savedId;
     const target = state.quoteSaveTarget;
     if (target && target !== state.projectId) {
       const source = state.projectId;
@@ -11285,16 +11440,20 @@ async function saveQuoteManual() {
         method: 'POST', body: {sourceProjectId, lines}
       });
       await openProject(target);
+      savedId = target;
       await refreshExportSetupSelect();
       toast(result.added ? result.added + ' item(s) added to ' + (projectDisplayName() || target)
                         : 'These items are already on this quote');
     } else {
       syncProjectCustomer();
-      await saveProject(false);
+      const saved = await saveProject(false);
+      savedId = saved?.projectId || state.projectId;
     }
     await refreshCartProjectPick();
+    return savedId || null;
   } catch (e) {
     toast((e && e.message) || String(e));
+    return null;
   } finally {
     state.manualQuoteSaving = false;
   }
@@ -11323,6 +11482,8 @@ for (const id of ['btnFabricationReport', 'btnSetupFabrication']) {
 }
 if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
 if ($('btnSaveQuote')) $('btnSaveQuote').onclick = () => saveQuoteManual();
+if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => saveQuoteAndFactoryPdf($('btnSaveFactoryPdf'));
+
 if ($('btnLoadQuote')) $('btnLoadQuote').onclick = () => applyCartProjectPick().catch(e => toast((e && e.message) || String(e)));
 
 /* ── Railing designer (compact tools on shared Live Preview canvas) ── */
@@ -16102,16 +16263,16 @@ function showQuoteProfileWarnings(count) {
   if (!count || !$('pdfMachineNote')) return;
   $('pdfMachineNote').textContent = `${count} design(s) have incomplete profile specifications. Review the saved product details before downloading or printing.`;
 }
-async function fetchProjectExport(path, body, mime) {
+async function fetchProjectExport(path, body, mime, { method = 'POST' } = {}) {
   const token = savedSessionToken();
   if (!token) throw new Error('Log in again before exporting this project.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 90000);
   try {
     const response = await fetch(API_BASE + path, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-WEOS-Session': token},
-      body: JSON.stringify(body),
+      method,
+      headers: method === 'GET' ? {'X-WEOS-Session': token} : {'Content-Type': 'application/json', 'X-WEOS-Session': token},
+      ...(method === 'GET' ? {} : {body: JSON.stringify(body)}),
       signal: controller.signal,
     });
     if (!response.ok) {
@@ -16130,6 +16291,34 @@ async function fetchProjectExport(path, body, mime) {
   }
 }
 
+async function saveQuoteAndFactoryPdf(button) {
+  if (state.manualQuoteSaving || state._exportBusy) return;
+  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
+    toast('Add a window to the quote before exporting a factory sheet.');
+    return;
+  }
+  const label = 'Factory PDF · no rates';
+  state._exportBusy = true;
+  setButtonBusy(button,true,'Saving...');
+  try {
+    const projectId = await saveQuoteManual();
+    if (!projectId) return; // Save failure is reported by the normal Save Quote flow.
+    if (state.projectId !== projectId) throw new Error('The selected quote changed. Open the saved quote before exporting.');
+    showPdfMachine(label);
+    updatePdfMachineStep('specs','Reading saved drawings, sections, hardware and glass...');
+    const {blob} = await fetchProjectExport('/api/projects/' + encodeURIComponent(projectId) + '/factory-pdf',
+                                            null, 'application/pdf', {method:'GET'});
+    const url = URL.createObjectURL(blob);
+    finishPdfMachine(url,label,false,pdfDownloadFilename('factory'));
+    toast('No-rate factory PDF ready');
+  } catch (e) {
+    updatePdfMachineStep(null,e.message || String(e));
+    toast(e.message || String(e));
+  } finally {
+    setButtonBusy(button,false);
+    state._exportBusy = false;
+  }
+}
 async function openProjectPdf(kind, opts) {
   opts = opts || {};
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
@@ -16201,11 +16390,12 @@ async function openProjectPdf(kind, opts) {
   const a = $(id); if (!a) return;
   a.addEventListener('click', async (e) => {
     e.preventDefault();
+    if (id === 'linkFact') return saveQuoteAndFactoryPdf(a);
     if (!(state.projectId || (state.lines && state.lines.length))) { toast('Save / calculate a project first'); return; }
     if (state._exportBusy) return;
     state._exportBusy = true;
-    const kind = id === 'linkFact' ? 'factory' : 'customer';
-    const label = id === 'linkFact' ? 'Factory PDF' : (id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF');
+    const kind = 'customer';
+    const label = id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF';
     showPdfMachine(label);
     setButtonBusy(a, true, 'Generating...');
     try {

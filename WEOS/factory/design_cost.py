@@ -1678,17 +1678,11 @@ def compute_casement_design_cost(
     mesh_amt = _f(mesh_pack.get("meshCost"))
 
     area_sft = (W * H / 1_000_000.0) * 10.7639
-    from WEOS.factory.commercial_defaults import (
-        coating_multiplier_for_colour,
-        default_coating_brand,
-        finish_family_for_colour,
-        installation_per_sft,
-        labour_per_sft,
-    )
+    from WEOS.factory.commercial_defaults import coating_multiplier_for_colour, default_coating_brand, finish_family_for_colour
+    from WEOS.factory.window_service_rates import window_service_rates_for_cost
 
-    labour_rate = labour_per_sft(costing.get("labourPerSft"))
+    labour_rate, install_rate = window_service_rates_for_cost(line, costing)
     labour_amt = area_sft * labour_rate
-    install_rate = installation_per_sft(costing.get("installationPerSft") or costing.get("installPerSft"))
     install_amt = area_sft * install_rate
     # Live total uses cut-metre Al/Coat (size-reactive). Purchase kept for nest report.
     material_sub = profile_net + hw_amt + glass_amt + mesh_amt
@@ -2380,17 +2374,11 @@ def compute_sliding_design_cost(
     mesh_pack = _mesh_fabric_pack(line)
     mesh_amt = _f(mesh_pack.get("meshCost"))
     area_sft = (W * H / 1_000_000.0) * 10.7639
-    from WEOS.factory.commercial_defaults import (
-        coating_multiplier_for_colour,
-        default_coating_brand,
-        finish_family_for_colour,
-        installation_per_sft,
-        labour_per_sft,
-    )
+    from WEOS.factory.commercial_defaults import coating_multiplier_for_colour, default_coating_brand, finish_family_for_colour
+    from WEOS.factory.window_service_rates import window_service_rates_for_cost
 
-    labour_rate = labour_per_sft(costing.get("labourPerSft"))
+    labour_rate, install_rate = window_service_rates_for_cost(line, costing)
     labour_amt = area_sft * labour_rate
-    install_rate = installation_per_sft(costing.get("installationPerSft") or costing.get("installPerSft"))
     install_amt = area_sft * install_rate
     reuse = bool(costing.get("projectWastageReuse", True))
     remnant_pool: dict[str, list[float]] = {}

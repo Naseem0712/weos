@@ -7,7 +7,7 @@ from reportlab.pdfgen import canvas
 
 from WEOS.api.server import PreviewRequest, api_preview
 from WEOS.factory import elevation_pdf
-from WEOS.factory.elevation_cache import line_export_fingerprint
+from WEOS.factory.elevation_cache import line_export_fingerprint, svg_for_line
 from WEOS.factory.project_engine import calculate_line
 
 SVG = {"s": "http://www.w3.org/2000/svg"}
@@ -30,17 +30,19 @@ def main():
         stock, alternate = handle_groups(standard), handle_groups(mortice)
         assert len(stock) == len(alternate) == 2
         assert [g.get("data-handle") for g in stock] == [g.get("data-handle") for g in alternate]
-        if system == "casement":
-            assert all(g.get("data-handle-symbol") == "casement-lever" for g in stock)
-            for g in stock:
-                assert g.find(".//s:ellipse", SVG) is None
-                assert g.find(".//s:rect", SVG).get("height") == "29.0"
-            # Shape changes can only alter glyph internals, not existing center anchors.
-            assert [g[0].get("transform").split(" rotate")[0] for g in stock] == [
-                g[0].get("transform").split(" rotate")[0] for g in alternate]
-        else:
-            assert all(g.get("data-handle-symbol") is None and g.find(".//s:ellipse", SVG) is not None for g in stock)
-            assert standard == api_preview(PreviewRequest(**line, handleStyle="standard"))["svg"]
+        for g in stock:
+            assert g.get("data-handle-symbol") == "casement-lever"
+            assert g.get("data-handle-revision") == "lever-100-v1"
+            plate = g.find(".//s:rect", SVG)
+            assert (float(plate.get("width")), float(plate.get("height"))) == (25, 100)
+            tip = float(g.find(".//s:path", SVG).get("d").split(",")[0][1:])
+            assert float(plate.get("x")) - tip == 100
+            assert "1.00000" in g[0].get("transform")
+        assert [g[0].get("transform").split(" rotate")[0] for g in stock] == [
+            g[0].get("transform").split(" rotate")[0] for g in alternate]
+        assert standard == api_preview(PreviewRequest(**line, handleStyle="standard"))["svg"]
+        stale = '<svg><g class="weos-handle"><ellipse/></g></svg>'
+        assert 'lever-100-v1' in svg_for_line(dict(line, preview={"svg": stale}))
         for g in alternate:
             assert g.get("data-handle-symbol") == "mortice"
             assert g.find(".//s:ellipse", SVG) is None
@@ -51,7 +53,7 @@ def main():
         assert calc["options"]["handleStyle"] == "mortice"
         assert calc["price"] == orig["price"] and calc["bom"] == orig["bom"]
 
-        styles = [(None, "casement-lever" if system == "casement" else None), ("mortice", "mortice")]
+        styles = [(None, "casement-lever"), ("mortice", "mortice")]
         if system == "sliding":
             styles.extend((("premium", "casement-lever"), ("touch", "touch")))
             for style, label in styles[-2:]:
@@ -79,6 +81,13 @@ def main():
                 assert [c.kwargs["symbol"] for c in draw_handle.call_args_list] == ([expected] * 2 if expected else [])
             pdf.save()
             assert buf.getvalue().startswith(b"%PDF")
+    # Reproduce the screenshot scale: no opening-size multiplier on the default glyph.
+    big = api_preview(PreviewRequest(product="35mm_gulf", system="sliding", width=2974,
+                                     height=2090, trackCount=3, glassShutters=2, glass="8mm_toughened"))["svg"]
+    for g in handle_groups(big):
+        assert g.get("data-handle-revision") == "lever-100-v1"
+        assert g[0].get("transform").endswith("1.00000)")
+        assert float(g.find(".//s:rect", SVG).get("height")) == 100
     print("Reference handle SVG, PDF, saved options and unchanged SKU pricing verified.")
 
 

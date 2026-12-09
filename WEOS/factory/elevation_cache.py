@@ -77,7 +77,7 @@ def line_export_fingerprint(line: Mapping[str, Any] | None, *, extra: str = "") 
             }
             if isinstance(rail, Mapping)
             else None,
-            "slim": "canvas-print-v4",
+            "slim": "canvas-print-v5",
             "svgLen": len(svg),
             "svgHead": svg[:240],
         }
@@ -118,7 +118,9 @@ def svg_for_line(line: Mapping[str, Any], *, style: str = "preview") -> str | No
         return hit
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live_svg = str((prev or {}).get("svg") or "").strip()
-    svg = live_svg if live_svg and "<svg" in live_svg.lower() else ""
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+    svg = (live_svg if live_svg and "<svg" in live_svg.lower()
+           and not is_stale_default_handle_svg(line, live_svg) else "")
     if not svg:
         try:
             from WEOS.factory.svg_export import elevation_svg_for_line

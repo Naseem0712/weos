@@ -491,7 +491,7 @@ def _draw_lever_handle(
 
 
 def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size):
-    from WEOS.factory.window_handle_symbol import LEVER_PATH_SVG, TOUCH_POCKET, symbol_dimensions, symbol_orientation
+    from WEOS.factory.window_handle_symbol import DEFAULT_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
 
     x0, y0, x1, y1 = rect
     cx, cy = tx((x0 + x1) / 2.0), ty((y0 + y1) / 2.0)
@@ -499,14 +499,15 @@ def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index
     angle, sx = symbol_orientation(side)
     stroke = _handle_finish_colors(finish)["stroke"]
     tag = "" if panel_index is None else f' data-handle="{int(panel_index)}"'
+    revision = f' data-handle-revision="{DEFAULT_HANDLE_REVISION}"' if symbol == "casement-lever" else ""
     keyhole = '<circle cx="0" cy="25" r="2.6" fill="none"/>' if symbol == "mortice" else ""
     if symbol == "touch":
         ix, iy, iw, ih, ir = TOUCH_POCKET
         insert = f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="{ir}" fill="none"/>'
     else:
-        insert = f'<path d="{LEVER_PATH_SVG}" transform="translate(0 {lever_y})"/>'
+        insert = f'<path d="{lever_path_svg(symbol)}" transform="translate(0 {lever_y})"/>'
     parts.append(
-        f'<g class="weos-handle" data-handle-symbol="{symbol}"{tag} style="cursor:grab">'
+        f'<g class="weos-handle" data-handle-symbol="{symbol}"{revision}{tag} style="cursor:grab">'
         f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({angle}) scale({size * sx:.5f} {size:.5f})" '
         f'stroke="{stroke}" fill="#fff" stroke-width="1.45">'
         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}"/>'
@@ -573,7 +574,7 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         if symbol:
             _draw_reference_handle_svg(
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"), finish=finish,
-                panel_index=sp.get("index"), symbol=symbol, size=symbol_scale(model.width, model.height),
+                panel_index=sp.get("index"), symbol=symbol, size=symbol_scale(model.width, model.height, symbol),
             )
         else:
             _draw_lever_handle(
@@ -1620,8 +1621,9 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
 
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
-    # Always prefer the live-canvas SVG (slim strokes). Never a thickened pdfSvg.
-    if live_svg and "<svg" in live_svg.lower():
+    # Prefer saved slim strokes unless they carry the retired default handle.
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

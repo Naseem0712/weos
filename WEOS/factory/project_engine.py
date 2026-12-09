@@ -127,6 +127,11 @@ def _persist_window_options(
         _v = lo.get(_k) or line.get(_k) or (_opts_in or {}).get(_k)
         if _v is not None and _v != "":
             options[_k] = _v
+    # Snapshot the actual quote-line rates; never read new workspace defaults here.
+    from WEOS.factory.window_service_rates import line_window_service_rates
+    service_rates = line_window_service_rates(line)
+    if service_rates is not None:
+        options["windowServiceRates"] = service_rates
     # Optional panel fill (glass → louvers / sheet) — composable feature, not a product type.
     pf = lo.get("panelFill") or line.get("panelFill") or (_opts_in or {}).get("panelFill")
     if isinstance(pf, Mapping) and str(pf.get("fillType") or "glass") != "glass":

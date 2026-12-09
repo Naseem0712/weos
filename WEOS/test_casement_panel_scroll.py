@@ -27,7 +27,7 @@ markup+="""
 <select id="casementHSplit"><option>1</option><option>2</option><option>3</option><option>4</option></select>
 <select id="casementVSplit"><option>1</option><option>2</option><option>3</option><option>4</option></select>
 <select id="lineHandle"><option value="premium">Premium SKU</option></select>
-<select id="lineHandleStyle"><option value="standard">Standard</option><option value="premium">Premium lever</option><option value="touch">Touch</option><option value="mortice">Mortice</option></select>
+<select id="lineHandleStyle"><option value="standard">Premium lever (default)</option><option value="touch">Touch</option><option value="mortice">Mortice</option></select>
 <span id="casementVSplitHint"></span><div id="casementBandList"></div><div id="casementPanelList"></div>
 </section><div class="tail"></div></div>
 <script>
@@ -68,7 +68,7 @@ def main():
             assert page.evaluate("drawingHandleStyle({options:{handleStyle:'mortice'}})")=='mortice'
             assert page.evaluate("drawingHandleStyle({handleStyle:'touch'})")=='touch'
             page.evaluate("$('lineSystem').value='sliding'; resetHandleDrawingForProduct()")
-            assert page.locator('#lineHandleStyle').input_value()=='premium'
+            assert page.locator('#lineHandleStyle').input_value()=='standard'
             page.evaluate("syncHandleDrawingChoices('casement')")
             assert page.locator('#lineHandleStyle').input_value()=='standard'
             assert page.locator('#lineHandleStyle option[value=touch]').is_disabled()

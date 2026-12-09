@@ -228,7 +228,13 @@ class CartLine(BaseModel):
     options: dict[str, Any] | None = None
 
 
+class WindowServiceRatesBody(BaseModel):
+    labourPerSft: float = Field(ge=0, allow_inf_nan=False, strict=True)
+    installationPerSft: float = Field(ge=0, allow_inf_nan=False, strict=True)
+
+
 class LivePriceRequest(BaseModel):
+    windowServiceRates: WindowServiceRatesBody | None = None
     model_config = {"extra": "allow"}
 
     product: str = "29mm_sliding"
@@ -1351,9 +1357,12 @@ def _render_project_pdf(
         # build_*_pdf_bytes already degrade internally; this is a final belt-and-
         # suspenders guard so a PDF is ALWAYS returned instead of a bare 500.
         _log.exception("PDF build failed for %s (%s); returning minimal PDF", project_id, kind)
-        from WEOS.factory.pdf_engine import _minimal_text_pdf
+        from WEOS.factory.pdf_engine import _minimal_text_pdf, build_factory_unavailable_pdf
 
-        pdf = _minimal_text_pdf(f"CutList {kind.title()} PDF", payload)
+        if kind == "factory":
+            pdf = build_factory_unavailable_pdf(payload)
+        else:
+            pdf = _minimal_text_pdf(f"CutList {kind.title()} PDF", payload)
     if overlay and overlay.get("persist"):
         try:
             from datetime import datetime as _dt, timezone as _tz
@@ -4076,6 +4085,28 @@ def api_list_templates(brand: str | None = None, kind: str | None = None) -> dic
 
 
 # ── Live pricing + sections + learning agent ─────────────────────────────────
+
+@app.get("/api/company/window-service-rates")
+def api_workspace_window_service_rates(request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.window_service_rates import read_workspace_window_service_rates
+
+    return {"rates": read_workspace_window_service_rates(require_company_gst(request))}
+
+
+@app.put("/api/company/window-service-rates")
+def api_save_workspace_window_service_rates(request: Request, body: WindowServiceRatesBody) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.window_service_rates import save_workspace_window_service_rates
+
+    gst = require_company_gst(request)
+    try:
+        return {"rates": save_workspace_window_service_rates(gst, body.model_dump())}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 
 @app.post("/api/quote/live")
 def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:

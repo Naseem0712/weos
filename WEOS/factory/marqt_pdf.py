@@ -278,7 +278,8 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     """Live canvas SVG: keep ``preview.svg`` or regenerate from the designer engine."""
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
-    if live and "<svg" in live.lower():
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+    if live and "<svg" in live.lower() and not is_stale_default_handle_svg(line, live):
         return live
     try:
         from WEOS.factory.svg_export import elevation_svg_for_line

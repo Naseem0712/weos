@@ -2,7 +2,19 @@
 
 CASEMENT_SYSTEMS = frozenset(("casement", "casements", "openable", "opening"))
 SLIDING_SYSTEMS = frozenset(("sliding", "telescopic", "synchron", "synchro"))
-LEVER_PATH_SVG = "M-66,-4.8 H-.2 Q2.1,-4.8 2.1,-2.5 V2.5 Q2.1,4.8 -.2,4.8 H-66 Z"
+DEFAULT_HANDLE_REVISION = "lever-100-v1"
+DEFAULT_PLATE_WIDTH_MM = 25.0
+DEFAULT_VISIBLE_LEVER_MM = 100.0
+
+
+def lever_tip_x(symbol):
+    # Draw the visible projection from the edge of the plate, not from its centre.
+    return -DEFAULT_PLATE_WIDTH_MM / 2 - DEFAULT_VISIBLE_LEVER_MM if symbol == "casement-lever" else -66.0
+
+
+def lever_path_svg(symbol):
+    x = lever_tip_x(symbol)
+    return f"M{x:g},-4.8 H-.2 Q2.1,-4.8 2.1,-2.5 V2.5 Q2.1,4.8 -.2,4.8 H{x:g} Z"
 
 
 TOUCH_POCKET = (-4.5, -24.0, 9.0, 48.0, 2.0)
@@ -21,12 +33,14 @@ def resolve_window_handle_symbol(system, style):
         return "mortice"
     if system in SLIDING_SYSTEMS and style == "touch":
         return "touch"
-    if system in CASEMENT_SYSTEMS or (system in SLIDING_SYSTEMS and style == "premium"):
+    if system in CASEMENT_SYSTEMS | SLIDING_SYSTEMS:
         return "casement-lever"
     return ""
 
 
-def symbol_scale(width, height):
+def symbol_scale(width, height, symbol):
+    if symbol == "casement-lever":
+        return 1.0  # actual model mm at every opening size
     # Drawing scale only; actual hardware form/dimensions are not changed.
     return max(0.60, min(1.25, max(float(width), float(height)) / 1700.0))
 
@@ -36,7 +50,7 @@ def symbol_dimensions(symbol):
         return -9.0, -56.0, 18.0, 112.0, 1.7, -11.0
     if symbol == "touch":
         return -8.0, -38.0, 16.0, 76.0, 3.8, 0.0
-    return -5.2, -14.5, 10.4, 29.0, 5.2, 0.0
+    return -DEFAULT_PLATE_WIDTH_MM / 2, -50.0, DEFAULT_PLATE_WIDTH_MM, 100.0, 12.5, 0.0
 
 
 def symbol_orientation(side):
@@ -48,3 +62,21 @@ def symbol_orientation(side):
     if side == "top":
         return -90, 1
     return 0, 1
+
+
+
+def is_stale_default_handle_svg(line, svg):
+    """Refresh cached window elevations, not stored documents or specialty models."""
+    from WEOS.factory.layout_options import line_layout_options
+    from WEOS.factory.line_kind import line_world
+
+    if 'class="weos-handle"' not in svg or DEFAULT_HANDLE_REVISION in svg:
+        return False
+    world = line_world(line)
+    if world not in ("window", "other"):
+        return False
+    layout = line_layout_options(line)
+    system = layout.get("system")
+    if world == "other" and not (line.get("system") or (line.get("options") or {}).get("system")):
+        return False
+    return resolve_window_handle_symbol(system, layout.get("handleStyle")) == "casement-lever"
