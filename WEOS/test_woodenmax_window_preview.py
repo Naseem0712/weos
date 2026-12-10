@@ -75,3 +75,28 @@ class WindowPreviewTests(unittest.TestCase):
         }):
             self.assertEqual(domal_preview(1500, 1200, 2, "6mm_toughened", "black", 3)["priceBeforeGst"],
                              {"unitPrice": 150.20, "lineTotal": 450.6})
+
+class Euro50WindowTests(unittest.TestCase):
+    def test_real_casement_drawing_and_package_for_each_opening(self):
+        existing = {}
+        for opening in ("side_hung_left", "side_hung_right", "top_hung", "fixed"):
+            with self.subTest(opening=opening), patch(
+                "WEOS.factory.woodenmax_window_preview.compute_design_cost", wraps=compute_design_cost,
+            ) as cost:
+                result = locked_window_preview("system-casement-window-price", 609.6, 1219.2,
+                                               "6mm_toughened", "black", qty=2, opening=opening)
+                self.assertEqual((result["product"], result["system"], result["opening"]),
+                                 ("50mm_casement_prestige", "casement", opening))
+                self.assertEqual((result["trackCount"], result["glassShutters"]), (None, 1))
+                args, kw = cost.call_args
+                d = compute_design_cost(*args, **kw)
+                self.assertEqual((d["labourPerSft"], d["installationPerSft"]), (120, 30))
+                self.assertEqual(result["priceBeforeGst"], customer_price(d["perWindowCost"], 2))
+                self.assertEqual(result["priceBasis"], "indicative")
+                self.assertNotIn("perWindowCost", result)
+                existing[opening] = result["previewSvg"]
+        self.assertEqual(len(set(existing.values())), 4)
+
+    def test_unconfigured_glazing_does_not_get_an_sgu_price(self):
+        with self.assertRaises(ValueError):
+            locked_window_preview("system-casement-window-price", 609.6, 1219.2, "dgu_5_8_5", "black")

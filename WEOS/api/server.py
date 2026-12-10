@@ -3624,6 +3624,7 @@ class WoodenMaxLockedWindowPreviewBody(BaseModel):
     glass: str
     finish: str
     qty: int = 1
+    opening: str | None = None
 
 
 @app.post("/api/public/woodenmax/window-preview")
