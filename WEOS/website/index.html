@@ -1292,7 +1292,7 @@ textarea{max-width:100%}
               <label style="display:block"><input type="checkbox" id="pgCrossEnabled"> Add rafters in the second direction</label>
               <div id="pgCrossFields" hidden>
                 <p id="pgCrossDirection" class="muted"></p>
-                <label>Cross rafter section <select id="pgCrossSection" style="max-width:100%"></select></label>
+                <div><label for="pgCrossSection">Cross rafter section</label><select id="pgCrossSection" style="max-width:100%"></select></div>
                 <label><input type="checkbox" id="pgCrossRotate"> Swap face/depth</label>
                 <div class="row" style="flex-wrap:wrap">
                   <label>Set cross rafters by <select data-pg="roofGridLayoutMode" id="pgCrossMode"><option value="spacing">Spacing</option><option value="count">Number of rafter rows</option></select></label>
@@ -1319,7 +1319,7 @@ textarea{max-width:100%}
                 <label>Treatment <select id="pgEdgeMode_front"><option value="open">Open</option><option value="wall">Wall (drawing only)</option><option value="louvers">Louvers</option><option value="rafters">Rafters</option></select></label>
                 <div hidden id="pgEdgeFields_front">
                   <label>Direction <select id="pgEdgeDirection_front"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
-                  <label>Section <select id="pgEdgeSection_front" style="max-width:100%"></select></label>
+                  <div><label for="pgEdgeSection_front">Section</label><select id="pgEdgeSection_front" style="max-width:100%"></select></div>
                   <label>Clear gap (mm) <input id="pgEdgeGap_front" type="number" min="0" step="any" style="width:7rem"></label>
                 </div>
               </fieldset>
@@ -1327,7 +1327,7 @@ textarea{max-width:100%}
                 <label>Treatment <select id="pgEdgeMode_back"><option value="open">Open</option><option value="wall">Wall (drawing only)</option><option value="louvers">Louvers</option><option value="rafters">Rafters</option></select></label>
                 <div hidden id="pgEdgeFields_back">
                   <label>Direction <select id="pgEdgeDirection_back"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
-                  <label>Section <select id="pgEdgeSection_back" style="max-width:100%"></select></label>
+                  <div><label for="pgEdgeSection_back">Section</label><select id="pgEdgeSection_back" style="max-width:100%"></select></div>
                   <label>Clear gap (mm) <input id="pgEdgeGap_back" type="number" min="0" step="any" style="width:7rem"></label>
                 </div>
               </fieldset>
@@ -1335,7 +1335,7 @@ textarea{max-width:100%}
                 <label>Treatment <select id="pgEdgeMode_left"><option value="open">Open</option><option value="wall">Wall (drawing only)</option><option value="louvers">Louvers</option><option value="rafters">Rafters</option></select></label>
                 <div hidden id="pgEdgeFields_left">
                   <label>Direction <select id="pgEdgeDirection_left"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
-                  <label>Section <select id="pgEdgeSection_left" style="max-width:100%"></select></label>
+                  <div><label for="pgEdgeSection_left">Section</label><select id="pgEdgeSection_left" style="max-width:100%"></select></div>
                   <label>Clear gap (mm) <input id="pgEdgeGap_left" type="number" min="0" step="any" style="width:7rem"></label>
                 </div>
               </fieldset>
@@ -1343,7 +1343,7 @@ textarea{max-width:100%}
                 <label>Treatment <select id="pgEdgeMode_right"><option value="open">Open</option><option value="wall">Wall (drawing only)</option><option value="louvers">Louvers</option><option value="rafters">Rafters</option></select></label>
                 <div hidden id="pgEdgeFields_right">
                   <label>Direction <select id="pgEdgeDirection_right"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
-                  <label>Section <select id="pgEdgeSection_right" style="max-width:100%"></select></label>
+                  <div><label for="pgEdgeSection_right">Section</label><select id="pgEdgeSection_right" style="max-width:100%"></select></div>
                   <label>Clear gap (mm) <input id="pgEdgeGap_right" type="number" min="0" step="any" style="width:7rem"></label>
                 </div>
               </fieldset>
@@ -7525,18 +7525,103 @@ function syncPergolaRoof() {
     $('pgEdgeFields_'+edge).hidden = !['louvers','rafters'].includes($('pgEdgeMode_'+edge).value);
   }
 }
+function pergolaSectionSearchKey(value) {
+  return String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/\s*[×✕*x]\s*/g, 'x').replace(/\s+/g, ' ').trim();
+}
+function filterPergolaSections(catalogue, material, shape, rawSearch) {
+  if (!material) return [];
+  const query = pergolaSectionSearchKey(rawSearch).replace(/\s*mm$/, '').trim();
+  if (!shape && !query) return [];
+  const sizes = /^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)+$/.test(query) ? query.split('x').map(Number) : null;
+  const ordered = (want, got) => want.every((n, i) => got[i] === n);
+  return catalogue.filter(row => {
+    if (row.shape === 'sheet' || row.materialFamily !== material || (shape && row.shape !== shape)) return false;
+    if (!query) return true;
+    const text = pergolaSectionSearchKey([row.name,row.code,row.sectionId,row.pickerLabel].filter(Boolean).join(' '));
+    if (!sizes) return text.includes(query);
+    const chains = [...text.matchAll(/(?:^|[^\d.])(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)+)(?=$|[^\dx.])/g)]
+      .map(m => m[1].split('x').map(Number));
+    const dimensions = [row.widthMm, row.heightMm, row.thicknessMm ?? row.wallThicknessMm];
+    if (dimensions[0] != null && dimensions[1] != null) chains.push(dimensions.map(Number));
+    const swapped = [sizes[1],sizes[0],...sizes.slice(2)];
+    return chains.some(chain => ordered(sizes, chain) || ordered(swapped, chain));
+  });
+}
+function mountPergolaSectionPicker(select, savedId) {
+  if (!select) return;
+  const catalogue = (pergolaCatalogue || []).filter(row => row.shape !== 'sheet');
+  const saved = catalogue.find(row => row.sectionId === savedId);
+  const caption = row => row?.pickerLabel || row?.name || row?.sectionId;
+  const wrapper = select.parentElement;
+  if (!wrapper) return;
+  // The helpers only narrow the choices; they never change a selected section.
+  let filters = select._pergolaFilters;
+  if (!filters) {
+    filters = document.createElement('div');
+    filters.style.cssText = 'display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0';
+    filters.innerHTML = '<select data-pg-filter="material" aria-label="Section material"><option value="">1. Material</option><option value="iron">Iron / MS</option><option value="aluminium">Aluminium</option></select>' +
+      '<select data-pg-filter="shape" aria-label="Section shape"></select>' +
+      '<input data-pg-filter="search" type="search" aria-label="Search section size" placeholder="Search e.g. 100×100" style="width:9.7rem">' +
+      '<small data-pg-result aria-live="polite" class="muted" style="flex-basis:100%"></small>';
+    wrapper.insertBefore(filters,select);
+    select._pergolaFilters = filters;
+  }
+  const material = filters.querySelector('[data-pg-filter="material"]');
+  const shape = filters.querySelector('[data-pg-filter="shape"]');
+  const search = filters.querySelector('[data-pg-filter="search"]');
+  const status = filters.querySelector('[data-pg-result]');
+  material.value = saved?.materialFamily || '';
+  search.value = '';
+  let selectedId = savedId || '';
+  function choices(nextShape) {
+    const shapes = new Map();
+    for (const row of catalogue) {
+      if (row.materialFamily === material.value && row.shape && !shapes.has(row.shape)) {
+        shapes.set(row.shape,row.shapeLabel || row.shape.replaceAll('_',' '));
+      }
+    }
+    shape.replaceChildren(new Option('2. Shape', ''));
+    for (const [key, label] of [...shapes.entries()].sort((a,b) => a[1].localeCompare(b[1],undefined,{numeric:true}))) {
+      shape.add(new Option(label,key));
+    }
+    shape.value = shapes.has(nextShape) ? nextShape : '';
+    shape.disabled = !material.value;
+    search.disabled = !material.value;
+  }
+  function paint() {
+    const matches = filterPergolaSections(catalogue,material.value,shape.value,search.value);
+    const limit = 60;
+    const visible = matches.slice(0,limit);
+    const selected = catalogue.find(row => row.sectionId === selectedId);
+    const showSaved = selectedId && !visible.some(row => row.sectionId === selectedId);
+    const placeholder = !catalogue.length ? 'Waiting for catalogue' : !material.value ? 'Choose material first' :
+      !shape.value && !search.value.trim() ? 'Choose shape or search size' : matches.length ? '3. Select section' : 'No matching section';
+    select.replaceChildren(new Option(placeholder,''));
+    for (const row of visible) select.add(new Option(caption(row),row.sectionId));
+    if (showSaved) {
+      const option = new Option(selected ? 'Current: ' + caption(selected) : 'Unavailable: ' + selectedId,selectedId);
+      option.hidden = true;
+      select.add(option);
+    }
+    select.value = selectedId;
+    status.textContent = matches.length > limit ? `Showing ${limit} of ${matches.length}. Search by size to narrow.` :
+      matches.length ? `${matches.length} matching section${matches.length === 1 ? '' : 's'}` :
+        material.value && (shape.value || search.value.trim()) ? 'No matches. Check size or shape.' : '';
+  }
+  select.onchange = () => { selectedId = select.value; };
+  material.onchange = () => { search.value = ''; choices(''); paint(); };
+  shape.onchange = paint;
+  search.oninput = paint;
+  choices(saved?.shape);
+  paint();
+}
 function renderPergolaSections(cfg) {
   const rows = Object.entries(pergolaRoles);
-  const catalogue = pergolaCatalogue || [];
-  const items = ['aluminium','iron'].map(family =>
-    '<optgroup label="' + (family === 'iron' ? 'Iron / MS' : 'Aluminium') + '">' +
-    catalogue.filter(x => x.materialFamily === family && x.shape !== 'sheet').map(x =>
-      '<option value="' + esc(x.sectionId) + '">' + esc(x.pickerLabel || x.name) + '</option>').join('') +
-    '</optgroup>').join('');
   const sectionRow = ([key,label]) =>
-    '<div id="pgRow_' + key + '"><label class="l">' + esc(label) +
-    ' <select id="pgSection_' + key + '" style="max-width:100%"><option value="">Select section</option>' + items +
-    '</select></label> <label><input type="checkbox" id="pgRotate_' + key + '"> Swap face/depth</label></div>';
+    '<div id="pgRow_' + key + '" style="margin:.35rem 0"><label class="l" for="pgSection_' + key + '">' + esc(label) +
+    '</label><select id="pgSection_' + key + '" aria-label="' + esc(label) + ' section" style="max-width:100%"></select>' +
+    ' <label><input type="checkbox" id="pgRotate_' + key + '"> Swap face/depth</label></div>';
   const rowsIn = (id, key) => {
     if ($(id)) $(id).innerHTML = rows.filter(([k]) => k === key).map(sectionRow).join('');
   };
@@ -7546,22 +7631,11 @@ function renderPergolaSections(cfg) {
   rowsIn('pgLouverSection','louver');
   for (const [key] of rows) {
     const v = cfg?.sections?.[key];
-    const select = $('pgSection_' + key);
-    const id = typeof v === 'string' ? v : v?.id;
-    if (id && ![...select.options].some(o => o.value === id)) {
-      select.add(new Option('Unavailable: ' + id, id));
-    }
-    select.value = id || '';
+    mountPergolaSectionPicker($('pgSection_' + key), typeof v === 'string' ? v : v?.id);
     $('pgRotate_' + key).checked = v?.rotate === true;
   }
-  const fill = (select, id) => {
-    if (!select) return;
-    select.innerHTML = '<option value="">Select section</option>' + items;
-    if (id && ![...select.options].some(o => o.value === id)) select.add(new Option('Unavailable: '+id,id));
-    select.value = id || '';
-  };
-  fill($('pgCrossSection'), cfg?.roofGrid?.crossSectionId);
-  for (const edge of pergolaEdges) fill($('pgEdgeSection_'+edge),cfg?.sides?.[edge]?.sectionId);
+  mountPergolaSectionPicker($('pgCrossSection'), cfg?.roofGrid?.crossSectionId);
+  for (const edge of pergolaEdges) mountPergolaSectionPicker($('pgEdgeSection_'+edge),cfg?.sides?.[edge]?.sectionId);
   syncPergolaRoof();
 }
 function restorePergolaConfig(cfg) {
@@ -7632,7 +7706,8 @@ if (pgPane) {
   };
   $('pgReload').onclick = async () => { await loadPergolaSections(true); refreshPreview(); };
   let pgTimer;
-  pgPane.addEventListener('input', () => {
+  pgPane.addEventListener('input', event => {
+    if (event?.target?.dataset?.pgFilter) return;
     syncPergolaRoof();
     ++_previewGen;
     state.pergolaPreview = null;
