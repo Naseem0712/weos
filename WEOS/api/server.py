@@ -3615,6 +3615,28 @@ def api_woodenmax_domal_preview(body: WoodenMaxDomalPreviewBody) -> Response:
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
+class WoodenMaxLockedWindowPreviewBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    page: str
+    width: float
+    height: float
+    glass: str
+    finish: str
+    qty: int = 1
+
+
+@app.post("/api/public/woodenmax/window-preview")
+def api_woodenmax_locked_window_preview(body: WoodenMaxLockedWindowPreviewBody) -> Response:
+    from WEOS.factory.woodenmax_window_preview import locked_window_preview
+
+    try:
+        result = locked_window_preview(**body.model_dump())
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Preview unavailable for this selection.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 class PublicPackageQuoteBody(BaseModel):
     """Customer calculator input — WoodenMax / public sites. No cost fields accepted back."""
 
