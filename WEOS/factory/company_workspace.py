@@ -110,6 +110,7 @@ def open_workspace(
     pin: str | None = None,
     session_token: str | None = None,
     login: str | None = None,
+    include_summary: bool = True,
 ) -> dict[str, Any]:
     """Login / open seller company workspace by GSTIN, name, or mobile + PIN.
 
@@ -190,7 +191,7 @@ def open_workspace(
 
     set_active_gst(gst)
     token = mint_workspace_session(gst)
-    summary = build_workspace_summary(gst)
+    summary = build_workspace_summary(gst) if include_summary else {}
     return {
         "ok": True,
         "created": created,

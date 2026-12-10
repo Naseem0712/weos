@@ -888,7 +888,7 @@ textarea{max-width:100%}
 <div class="app" id="appRoot">
   <aside class="side" id="side">
     <div class="brand">
-      <img id="brandLogo" src="/static/cutlist-logo.png" alt="CutList"/>
+      <img id="brandLogo" loading="lazy" decoding="async" src="/static/cutlist-logo.png" alt="CutList"/>
     </div>
     <button class="navbtn active" data-view="dashboard">Dashboard</button>
     <button class="navbtn" data-view="setup">Project Setup</button>
@@ -916,6 +916,10 @@ textarea{max-width:100%}
     </div>
 
     <!-- DASHBOARD -->
+    <div id="workspaceStartupNotice" class="panel hidden" role="status" style="margin:.55rem 0">
+      <span id="workspaceStartupText">Restoring your workspace…</span>
+      <button id="workspaceStartupRetry" class="btn ghost sm" type="button" hidden>Retry refresh</button>
+    </div>
     <section id="view-dashboard" class="grid">
       <div class="panel" id="dashLocked">
         <strong>Company login required</strong>
@@ -3015,7 +3019,7 @@ textarea{max-width:100%}
           <div class="fold-body">
           <div id="coPreview" style="border:1px solid var(--line);border-radius:10px;padding:1rem;margin-top:.6rem;min-height:120px">
             <div style="display:flex;gap:1rem;align-items:center">
-              <img id="coLogoImg" src="/api/company/logo" alt="" style="max-height:60px;max-width:150px;display:none"/>
+              <img id="coLogoImg" alt="" style="max-height:60px;max-width:150px;display:none"/>
               <div>
                 <div id="coPrevName" style="font-family:Fraunces,serif;font-size:1.3rem;font-weight:600;text-transform:uppercase"></div>
                 <div id="coPrevTag" class="muted" style="font-size:.82rem"></div>
@@ -3589,6 +3593,8 @@ function wipeLoggedOutUi() {
   state.companyGst = null;
   state.workspace = null;
   state.workspaceRestored = false;
+  state.workspaceRestoreDeferred = false;
+  state._companyMediaKey = null;
   state.projectId = null;
   state.quoteSaveTarget = null;
   state.lines = [];
@@ -3741,7 +3747,7 @@ async function recordQuoteRefund(projectId, customer, quoteId, version) {
     },
   });
 }
-async function applyWorkspacePayload(ws) {
+async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   if (!ws || !ws.gstNo) return;
   if (state._catalogueWorkspace !== ws.gstNo) {
     state._catalogueWorkspace = ws.gstNo;
@@ -3752,8 +3758,9 @@ async function applyWorkspacePayload(ws) {
   state.workspace = ws;
   persistCompanyGst(ws.gstNo);
   if (ws.sessionToken) persistWorkspaceSession(ws.sessionToken, ws.gstNo);
-  loadProducts().catch(() => {});
   state.workspaceRestored = true;
+  state.workspaceRestoreDeferred = false;
+  if (loadCatalogue) loadProducts().catch(() => {});
   updateWorkspacePill();
   state.company = ws.company || state.company;
   if ($('coGstLogin') && ws.gstNo) $('coGstLogin').value = ws.gstNo;
@@ -3766,29 +3773,48 @@ async function applyWorkspacePayload(ws) {
     const configured = !!(state.company && (state.company.companyName || state.company.gstNo));
     setFold('coSetupFold', configured);
   }
-  if (typeof renderCompanyHub === 'function') renderCompanyHub(ws);
+  if (ws.totals && typeof renderCompanyHub === 'function') renderCompanyHub(ws);
+  if (state.view === 'company') loadCompanyMedia();
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
   if ($('coGstStatus')) $('coGstStatus').textContent = 'Workspace open · GSTIN ' + ws.gstNo;
   // Do not prefetch every quote/payment/customer on login — fetch the open view only.
   if (typeof updatePdfLinks === 'function') updatePdfLinks();
-  try { if (typeof loadHubCustomers === 'function') loadHubCustomers(); } catch (_) {}
+  try { if (state.view === 'company' && ws.totals && typeof loadHubCustomers === 'function') loadHubCustomers(); } catch (_) {}
 }
-async function restoreCompanyWorkspace() {
-  const gst = savedCompanyGst();
-  const token = savedSessionToken();
+function showWorkspaceStartup(text, retry = false) {
+  if ($('workspaceStartupNotice')) $('workspaceStartupNotice').classList.toggle('hidden', !text);
+  if ($('workspaceStartupText')) $('workspaceStartupText').textContent = text || '';
+  if ($('workspaceStartupRetry')) {
+    $('workspaceStartupRetry').hidden = !retry;
+    $('workspaceStartupRetry').onclick = () => location.reload();
+  }
+}
+async function restoreCompanyWorkspace(options = {}) {
+  const gst = savedCompanyGst(), token = savedSessionToken();
   if (!gst || !token) return null;
+  const onRefresh = options.loadCatalogue === false;
+  if (onRefresh) showWorkspaceStartup('Restoring your workspace…');
   try {
     const ws = await api('/api/company/workspace/open', {
       method: 'POST',
-      body: { gstNo: gst, sessionToken: token, create: false },
+      timeoutMs: onRefresh ? 8000 : 20000,
+      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh },
     });
-    if (ws && ws.needPick) return null;
-    await applyWorkspacePayload(ws);
+    if (gst !== savedCompanyGst() || token !== savedSessionToken() || ws?.needPick) return null;
+    await applyWorkspacePayload(ws, options);
+    if (onRefresh) showWorkspaceStartup('');
     return ws;
   } catch (e) {
-    console.warn('GST workspace restore failed', e);
-    if (/pin|log in|401/i.test(String((e && e.message) || ''))) clearWorkspaceSession();
-    if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
+    if (gst !== savedCompanyGst() || token !== savedSessionToken()) return null;
+    const expired = e?.httpStatus === 401 || e?.httpStatus === 404;
+    if (expired) {
+      clearWorkspaceSession();
+      if (onRefresh) showWorkspaceStartup('');
+      if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
+    } else {
+      state.workspaceRestoreDeferred = true;
+      showWorkspaceStartup('Workspace connection is slow. Your local draft was not cleared.', true);
+    }
     return null;
   }
 }
@@ -3838,7 +3864,11 @@ async function api(path, opts={}) {
     });
     const ct = res.headers.get('content-type')||'';
     const data = ct.includes('application/json') ? await res.json() : await res.blob();
-    if (!res.ok) throw new Error((data && data.detail) ? (typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)) : res.statusText);
+    if (!res.ok) {
+      const e = new Error((data && data.detail) ? (typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)) : res.statusText);
+      e.httpStatus = res.status;
+      throw e;
+    }
     return data;
   } catch (e) {
     if (e && (e.name === 'AbortError' || e.name === 'TimeoutError')) {
@@ -4030,7 +4060,7 @@ function setView(v) {
   if (v==='cart') { renderCart(); refreshPreview(); refreshSetupSummary(); refreshExportSetupSelect(); refreshCartProjectPick(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers();
-  if (v==='company') initCompany();
+  if (v==='company' && !state.workspaceRestoreDeferred) initCompany();
   if (v==='scan' && window.WEOS_SCAN_TOKEN) loadPublicScan(window.WEOS_SCAN_TOKEN);
   if (v==='templates') initTemplates();
   if (v==='engines') initEngines();
@@ -5693,15 +5723,27 @@ async function loadProjectsMore(offset) {
   } catch (e) { toast(e.message); }
 }
 
-async function loadProducts() {
-  const workspace = savedCompanyGst();
-  const data = await api('/api/products');
-  if (workspace !== savedCompanyGst()) return;
+let ongoingProductLoad;
+function loadProducts() {
+  const workspace = savedCompanyGst(), session = savedSessionToken();
+  if (ongoingProductLoad?.workspace === workspace && ongoingProductLoad.session === session)
+    return ongoingProductLoad.promise;
+  const pending = {workspace, session};
+  ongoingProductLoad = pending;
+  pending.promise = loadWorkspaceProducts(workspace, session).finally(() => {
+    if (ongoingProductLoad === pending) ongoingProductLoad = null;
+  });
+  return pending.promise;
+}
+async function loadWorkspaceProducts(workspace, session) {
+  const current = () => workspace === savedCompanyGst() && session === savedSessionToken();
+  // These independent reads need one network round rather than three.
+  const sectionsPromise = api('/api/sections').catch(() => null);
+  const [data] = await Promise.all([api('/api/products'), loadWindowServiceRates(workspace)]);
+  if (!current()) return;
   if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
   state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
-  await loadWindowServiceRates(workspace);
-  if (workspace !== savedCompanyGst()) return;
   const sel = $('lineProduct');
   const selLn = state.lines && Number.isInteger(state.selectedLine) ? state.lines[state.selectedLine] : null;
   if (sel) {
@@ -5717,21 +5759,22 @@ async function loadProducts() {
         if (!preferred) resetHandleDrawingForProduct();
       } catch (_) {}
     }
-    try { await loadCartGlassOptions(); } catch (_) {}
-    try { await loadCartColourOptions(); } catch (_) {}
+    if (!current()) return;
   }
-  try {
-    const sec = await api('/api/sections');
-    state.series = sec.series || [];
-    renderCartSeriesOptions(selLn?.sectionSeries);
-  } catch(_) { state.series = []; renderCartSeriesOptions(); }
-
+  const optionLoads = sel ? Promise.allSettled([loadCartGlassOptions(), loadCartColourOptions()]) : Promise.resolve();
+  const sec = await sectionsPromise;
+  if (current()) {
+    state.series = sec?.series || [];
+    renderCartSeriesOptions(state.lines?.[state.selectedLine]?.sectionSeries);
+  }
+  await optionLoads;
 }
 
 /** Populate #lineGlass from product glassOptions, else shared cart catalogue (no 3-option cap). */
 async function loadCartGlassOptions(preferId) {
   const sel = $('lineGlass');
   if (!sel) return;
+  const workspace = savedCompanyGst(), session = savedSessionToken();
   const prev = preferId || sel.value;
   let opts = [];
   const pid = sel && $('lineProduct') ? $('lineProduct').value : '';
@@ -5819,6 +5862,7 @@ async function loadCartGlassOptions(preferId) {
     });
     seen.add(keepId);
   }
+  if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
   state.glassOptions = cleaned;
   sel.innerHTML = cleaned.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
   if (keepId && cleaned.some(o => o.id === keepId)) sel.value = keepId;
@@ -5851,6 +5895,7 @@ async function loadCartGlassOptions(preferId) {
 async function loadCartColourOptions(preferId) {
   const sel = $('lineColour');
   if (!sel) return;
+  const workspace = savedCompanyGst(), session = savedSessionToken();
   const prev = preferId || sel.value;
   let opts = [];
   try {
@@ -5865,6 +5910,7 @@ async function loadCartColourOptions(preferId) {
     seen.add(id);
     cleaned.push({ id, label: o.label || o.name || id.replace(/_/g, ' ') });
   }
+  if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
   state._colourOptions = cleaned;
   fillColourSelect(prev);
 }
@@ -11518,7 +11564,14 @@ function showRailTools(on) {
   const el = $('railTools');
   if (!el) return;
   el.classList.toggle('hidden', !on);
-  if (on) { syncRailWizardUi(); syncRailShapeUi(); }
+  if (on) { syncRailWizardUi(); syncRailShapeUi(); ensureRailToolLibraries(); }
+}
+function ensureRailToolLibraries() {
+  const scope = savedSessionToken() || '';
+  if (state._railToolsScope === scope) return;
+  state._railToolsScope = scope;
+  loadRailingMaterialsIntoTools();
+  loadRailGlassLibrary();
 }
 function railIsStairs() {
   return (state.railMode === 'staircase') || (state.railShape === 'staircase');
@@ -11841,8 +11894,6 @@ function populateRailTools(cfg) {
   if ($('rGapLive') && cfg.gapMm) $('rGapLive').value = cfg.gapMm;
   syncRailWizardUi();
   showRailTools(true);
-  loadRailingMaterialsIntoTools();
-  loadRailGlassLibrary();
   refreshRailHwPresetSelect();
 }
 function parseSegmentList(text) {
@@ -14885,9 +14936,7 @@ try { refreshSeriesDesignSelect(); syncCurvedTopUi(); } catch (_) {}
   });
   el.addEventListener('input', () => { clearTimeout(state._railT); state._railT = setTimeout(go, 280); });
 });
-// Prefetch railing materials gallery for tool dropdowns
-loadRailingMaterialsIntoTools();
-loadRailGlassLibrary();
+// Railing catalogues load when its dedicated tools are opened.
 refreshRailHwPresetSelect();
 $('btnUndo').onclick = async () => { if(!state.projectId) return; const d=await api('/api/projects/'+state.projectId+'/undo',{method:'POST'}); state.lines=hydrateCartLines(d.lines||[]); persistCartSession(); renderCart(); toast('Undo'); };
 $('btnRedo').onclick = async () => { if(!state.projectId) return; const d=await api('/api/projects/'+state.projectId+'/redo',{method:'POST'}); state.lines=hydrateCartLines(d.lines||[]); persistCartSession(); renderCart(); toast('Redo'); };
@@ -17982,6 +18031,12 @@ if ($('btnFxWeight')) $('btnFxWeight').onclick = async () => {
 /* ── Company Setup + GST workspace hub ─────────────────────────────────────── */
 async function initCompany() {
   const saved = savedCompanyGst();
+  if (isCompanyLoggedIn() && state.workspace) {
+    loadCompanyMedia();
+    if (!state.workspace.totals) await refreshCompanyHub(saved, {loadCatalogue:false});
+    else renderCompanyHub(state.workspace);
+    return;
+  }
   if (saved && savedSessionToken()) {
     const ws = await restoreCompanyWorkspace();
     if (ws) return;
@@ -17998,8 +18053,7 @@ async function initCompany() {
     if (c.gstNo) persistCompanyGst(c.gstNo);
     if (typeof updateDeletePinHint === 'function') updateDeletePinHint(c);
     renderCompanyPreview();
-    const img = $('coLogoImg');
-    if (img) { img.src = API_BASE+'/api/company/logo?t='+Date.now(); img.onload = () => img.style.display=''; img.onerror = () => img.style.display='none'; }
+    loadCompanyMedia();
     const configured = !!(c.companyName || c.gstNo);
     if (typeof setFold === 'function') {
       if (savedSessionToken()) setFold('coLoginFold', true);
@@ -18256,13 +18310,22 @@ async function uploadCompanyMedia(kind, fileInputId, imgId) {
 }
 uploadCompanyMedia('stamp', 'coStampFile', 'coStampImg');
 uploadCompanyMedia('signature', 'coSignFile', 'coSignImg');
-['coStampImg','coSignImg'].forEach(id => {
-  const img = $(id); if (!img) return;
-  const kind = id === 'coStampImg' ? 'stamp' : 'signature';
-  img.src = API_BASE+'/api/company/'+kind+'?t='+Date.now();
-  img.onload = () => img.style.display = '';
-  img.onerror = () => img.style.display = 'none';
-});
+function loadCompanyMedia() {
+  if (!isCompanyLoggedIn() || state.view !== 'company') return;
+  const key = savedSessionToken();
+  if (state._companyMediaKey === key) return;
+  state._companyMediaKey = key;
+  for (const [id, kind] of [['coLogoImg','logo'],['coStampImg','stamp'],['coSignImg','signature']]) {
+    const img = $(id);
+    if (!img) continue;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.onload = () => { if (savedSessionToken() === key) img.style.display = ''; };
+    img.onerror = () => { if (savedSessionToken() === key) img.style.display = 'none'; };
+    img.style.display = '';
+    img.src = API_BASE + '/api/company/' + kind;
+  }
+}
 
 function renderCompanyHub(ws) {
   const hub = $('coHubPanel');
@@ -18350,12 +18413,13 @@ function renderCompanyHub(ws) {
       </tr>`).join('') || '<tr><td colspan="5" class="muted">No accounts yet</td></tr>';
   }
 }
-async function refreshCompanyHub(gst) {
+async function refreshCompanyHub(gst, options) {
   try {
     const g = gst || state.companyGst || savedCompanyGst();
     const qs = g ? ('?gst='+encodeURIComponent(g)) : '';
     const ws = await api('/api/company/workspace'+qs);
-    await applyWorkspacePayload(ws);
+    await applyWorkspacePayload(ws, options);
+    if (options?.loadCatalogue === false) return;
     if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
     if (typeof refreshExportSetupSelect === 'function') refreshExportSetupSelect().catch(() => {});
   } catch(e) {
@@ -18420,6 +18484,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       return;
     }
     await applyWorkspacePayload(ws);
+    showWorkspaceStartup('');
     if ($('coGstPin')) $('coGstPin').value = '';
     if ($('coGstErr')) $('coGstErr').textContent = '';
     toast(ws.created ? 'Company created — logged in' : (ws.enrolledPin ? 'PIN saved — logged in' : 'Logged in'));
@@ -19700,9 +19765,9 @@ async function pingEngine(){
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();
   // Auto-restore company workspace only when a PIN session exists.
-  try { await restoreCompanyWorkspace(); } catch (e) { console.warn(e); }
+  try { await restoreCompanyWorkspace({loadCatalogue:false}); } catch (e) { console.warn(e); }
   if (isCompanyLoggedIn()) restoreCartSession();
-  else wipeLoggedOutUi();
+  else if (!state.workspaceRestoreDeferred) wipeLoggedOutUi();
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
   updatePdfLinks();
   updateWorkspacePill();
@@ -19711,8 +19776,8 @@ async function pingEngine(){
   viewPersistenceReady = true;
   if (resumeView) restoreViewScroll(resumeView);
   else saveViewPosition();
+  if (state.workspaceRestoreDeferred) return;
   try { await loadProducts(); } catch (e) { console.warn('Product catalog unavailable', e); }
-  try { state.adminMeta = await api('/api/admin/meta', { timeoutMs: 8000 }); } catch(_){}
   const hasSavedLines = Array.isArray(state.lines) && state.lines.some(ln => ln && typeof ln === 'object' && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
   // Never auto-seed starter/default windows on editor load or empty-list flicker.
   // Starter seed is gated behind explicit New Quote (allowStarterSeed) only.
@@ -19735,7 +19800,6 @@ async function pingEngine(){
   persistCartSession();
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
   scheduleLivePrice();
-  if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
 })();
 </script>
 </body>
