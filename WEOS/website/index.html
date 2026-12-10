@@ -1132,7 +1132,7 @@ textarea{max-width:100%}
             <select id="cartVersionPick" title="Select a saved quote / project to load"></select>
             <button class="btn ghost sm" id="btnLoadQuote" type="button" title="Load the selected saved quote">Load</button>
             <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server">Save Quote</button>
-            <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Save this quote and open the no-price factory sheet">Save + Factory PDF</button>
+            <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Open the no-price factory sheet without saving the cart">Factory PDF</button>
             <button class="btn ghost sm" id="btnAutosave" title="Save this cart as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnToggleInspector" type="button" title="Hide / show product inspector">Specs</button>
             <button class="btn ghost sm" id="btnToggleQuoteLines" type="button" title="Open Quote lines window — rates, amounts, totals">Lines</button>
@@ -11584,7 +11584,7 @@ for (const id of ['btnFabricationReport', 'btnSetupFabrication']) {
 }
 if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
 if ($('btnSaveQuote')) $('btnSaveQuote').onclick = () => saveQuoteManual();
-if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => saveQuoteAndFactoryPdf($('btnSaveFactoryPdf'));
+if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactoryPdf($('btnSaveFactoryPdf'));
 
 if ($('btnLoadQuote')) $('btnLoadQuote').onclick = () => applyCartProjectPick().catch(e => toast((e && e.message) || String(e)));
 
@@ -16317,31 +16317,6 @@ if ($('btnMlThisJob')) $('btnMlThisJob').onclick = () => {
   loadMasterLedger({ projectId: state.projectId });
 };
 state._custPdfCache = { key: '', url: '', blob: null };
-function _exportFingerprint(kind) {
-  try {
-    return JSON.stringify({
-      k: kind || 'customer',
-      id: state.projectId || '',
-      brand: (typeof activePdfBrand === 'function' && activePdfBrand()) || '',
-      cust: ($('cartCustomer') && $('cartCustomer').value) || '',
-      name: ($('cartName') && $('cartName').value) || '',
-      bill: projectBillTo(),
-      n: (state.lines || []).length,
-      lines: (state.lines || []).map(l => ({
-        id: l.lineId, p: l.product, w: l.width, h: l.height, q: l.qty,
-        g: l.glass, c: l.colour, sr: l.sellingRate, su: l.saleUnit,
-        loc: l.locationName, qg: l.quoteGroup || (l.options && l.options.quoteGroup),
-        photo: l.designPhoto && l.designPhoto.key,
-        pv: (l.preview && l.preview.svg && l.preview.svg.length) || 0,
-        rs: l.options && l.options.railing && [
-          l.options.railing.handrailSize, l.options.railing.bottomSize,
-          l.options.railing.anchorSpacingFt, l.options.railing.handrailBarLengthFt,
-        ].join('|'),
-      })),
-      groups: state.cartQuoteGroups || [],
-    });
-  } catch (e) { return String(Date.now()); }
-}
 function _liveExportBody(brand, opts) {
   opts = opts || {};
   return {
@@ -16388,108 +16363,62 @@ async function fetchProjectExport(path, body, mime, { method = 'POST' } = {}) {
   }
 }
 
-async function saveQuoteAndFactoryPdf(button) {
-  if (state.manualQuoteSaving || state._exportBusy) return;
-  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
-    toast('Add a window to the quote before exporting a factory sheet.');
-    return;
-  }
-  const label = 'Factory PDF · no rates';
+async function exportFactoryPdf(button) {
+  if (state._exportBusy) return;
   state._exportBusy = true;
-  setButtonBusy(button,true,'Saving...');
+  setButtonBusy(button, true, 'Generating...');
   try {
-    const projectId = await saveQuoteManual();
-    if (!projectId) return; // Save failure is reported by the normal Save Quote flow.
-    if (state.projectId !== projectId) throw new Error('The selected quote changed. Open the saved quote before exporting.');
-    showPdfMachine(label);
-    updatePdfMachineStep('specs','Reading saved drawings, sections, hardware and glass...');
-    const {blob} = await fetchProjectExport('/api/projects/' + encodeURIComponent(projectId) + '/factory-pdf',
-                                            null, 'application/pdf', {method:'GET'});
-    const url = URL.createObjectURL(blob);
-    finishPdfMachine(url,label,false,pdfDownloadFilename('factory'));
-    toast('No-rate factory PDF ready');
-  } catch (e) {
-    updatePdfMachineStep(null,e.message || String(e));
-    toast(e.message || String(e));
+    await openProjectPdf('factory', {label:'Factory PDF · no rates'});
+  } catch (error) {
+    showPdfExportError(error);
   } finally {
-    setButtonBusy(button,false);
+    setButtonBusy(button, false);
     state._exportBusy = false;
   }
 }
-async function openProjectPdf(kind, opts) {
-  opts = opts || {};
+function showPdfExportError(error) {
+  const reason = String(error?.message || error);
+  const network = /failed to fetch|networkerror|load failed|timed out/i.test(reason);
+  const message = network ? 'Connection interrupted during export. Your cart was not changed. Retry the export when connected.' : reason;
+  updatePdfMachineStep(null, message);
+  if ($('pdfMachineSub')) $('pdfMachineSub').textContent = 'PDF generation stopped. ' + message;
+  toast(message);
+}
+async function openProjectPdf(kind, opts = {}) {
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
-  // Never merge designer draft into the quote here — membership is Add to cart only.
-  // Lock in the live description/terms before any setup reload can wipe them.
+  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
+    toast('Add products to the cart before exporting.');
+    return;
+  }
   if (typeof syncPrintCopyTwins === 'function') {
     syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
   }
-  const cacheKind = kind === 'factory' ? 'factory' : 'customer';
-  const cacheKey = _exportFingerprint(cacheKind) + JSON.stringify(quoteSavePayload());
-  let downloadName = cacheKind === 'factory' ? pdfDownloadFilename(cacheKind) : 'CutList-quotation.pdf';
-  if (cacheKind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
+  const source = confirmedQuoteSaveForExport();
+  const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
+  const body = _liveExportBody(brand, {persist:false});
+  body.quoteDiscount = state.quoteDiscount || null;
+  // A confirmed and unchanged saved quote can use its online acceptance link.
+  // Otherwise print the current cart without creating a quote or a QR target.
+  if (source?.projectId) body.sourceProjectId = source.projectId;
+  const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
+  let downloadName = kind === 'factory' ? pdfDownloadFilename(kind) : 'CutList-quotation.pdf';
+  if (kind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
     finishPdfMachine(state._custPdfCache.url, label, !!opts.print && !state._custPdfCache.warnings, state._custPdfCache.filename);
     showQuoteProfileWarnings(state._custPdfCache.warnings);
     return state._custPdfCache.url;
   }
   showPdfMachine(label);
-  toast('Preparing latest quote data...');
-  updatePdfMachineStep('project', 'Checking project, customer and bill-to details...');
-  // Save bill-to and commercial data once before the authenticated render.
-  try {
-    const saved = confirmedQuoteSaveForExport() || await saveProject(true, {timeoutMs:60000});
-    if (!saved?.projectId || saved.projectId !== state.projectId) {
-      throw new Error('Open the saved quote again before exporting.');
-    }
-  } catch (e) {
-    const reason = String(e?.message || e);
-    const connectionLost = e?.name === 'RequestTimeout' || /failed to fetch|networkerror|load failed/i.test(reason);
-    const next = connectionLost
-      ? 'Your draft is still in this tab. Check Saved Projects before retrying Save Quote, then reopen the PDF.'
-      : reason;
-    throw new Error('Could not confirm the quote was saved. PDF generation did not start. ' + next);
-  }
-  updatePdfMachineStep('design', 'Collecting saved 2D designs and product drawings...');
-  const liveSnap = captureBillToForm();
-  let swapped = false;
-  try {
-    const applied = kind === 'factory' ? await ensureExportSetupApplied() : null;
-    swapped = !!(applied && applied.swapped);
-  } catch (_) {}
-  if (typeof syncPrintCopyTwins === 'function') {
-    syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
-  }
-  // If another account was picked only for bill-to, keep THIS quote's description/terms/number.
-  if (swapped && liveSnap) {
-    if ($('projQuoteNo')) $('projQuoteNo').value = liveSnap.quoteNo || '';
-    if ($('projDescription')) $('projDescription').value = liveSnap.description || '';
-    if ($('projTerms')) $('projTerms').value = liveSnap.terms || '';
-    if ($('printDescription')) $('printDescription').value = liveSnap.printDescription || liveSnap.description || '';
-    if ($('printTerms')) $('printTerms').value = liveSnap.printTerms || liveSnap.terms || '';
-  }
-  updatePdfLinks();
-  const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
-  const body = _liveExportBody(brand, { swapped });
-  // Restore this quote's customer form so a print-only bill-to swap cannot contaminate save.
-  if (swapped && liveSnap) restoreBillToForm(liveSnap);
-  toast(kind === 'factory' ? 'Generating factory PDF...' : 'Generating quote PDF...');
-  updatePdfMachineStep('specs', 'Calculating specs, totals, notes and terms...');
-  const {headers, blob} = await fetchProjectExport(
-    '/api/projects/' + encodeURIComponent(state.projectId) + '/' + kind + '-pdf?brand=' + encodeURIComponent(brand),
-    body, 'application/pdf',
-  );
-  if (cacheKind === 'customer') {
-    const disposition = headers.get('Content-Disposition') || '';
-    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    if (encoded) { try { downloadName = decodeURIComponent(encoded[1]); } catch (_) {} }
-  }
+  updatePdfMachineStep('design', 'Generating from the current cart. No quote will be saved.');
+  const {headers, blob} = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
+  const disposition = headers.get('Content-Disposition') || '';
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) { try { downloadName = decodeURIComponent(encoded[1]); } catch (_) {} }
   const warnings = Number(headers.get('X-Quote-Profile-Warnings') || 0);
-  updatePdfMachineStep('pdf', 'Binding cover, drawings, specifications and terms into one PDF...');
-  if (cacheKind === 'customer' && state._custPdfCache.url) {
+  if (kind === 'customer' && state._custPdfCache.url) {
     try { URL.revokeObjectURL(state._custPdfCache.url); } catch (_) {}
   }
   const url = URL.createObjectURL(blob);
-  if (cacheKind === 'customer') state._custPdfCache = { key: cacheKey, url, blob, filename: downloadName, warnings };
+  if (kind === 'customer') state._custPdfCache = {key:cacheKey, url, blob, filename:downloadName, warnings};
   finishPdfMachine(url, label, !!opts.print && !warnings, downloadName);
   showQuoteProfileWarnings(warnings);
   toast(kind === 'factory' ? 'Factory PDF ready' : 'Quote PDF ready');
@@ -16499,21 +16428,16 @@ async function openProjectPdf(kind, opts) {
   const a = $(id); if (!a) return;
   a.addEventListener('click', async (e) => {
     e.preventDefault();
-    if (id === 'linkFact') return saveQuoteAndFactoryPdf(a);
-    if (!(state.projectId || (state.lines && state.lines.length))) { toast('Save / calculate a project first'); return; }
+    if (id === 'linkFact') return exportFactoryPdf(a);
     if (state._exportBusy) return;
     state._exportBusy = true;
     const kind = 'customer';
     const label = id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF';
-    showPdfMachine(label);
     setButtonBusy(a, true, 'Generating...');
     try {
       await openProjectPdf(kind, { label, print: id === 'linkCustPrint' });
     } catch(err) {
-      const message = err.message || String(err);
-      updatePdfMachineStep(null, message);
-      if ($('pdfMachineSub')) $('pdfMachineSub').textContent = 'PDF generation stopped. ' + message;
-      toast(err.message || String(err));
+      showPdfExportError(err);
     } finally {
       state._exportBusy = false;
       setButtonBusy(a, false);

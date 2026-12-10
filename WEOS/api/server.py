@@ -356,6 +356,15 @@ class PdfExportBody(BaseModel):
     persist: bool = False
 
 
+class CartPdfExportBody(PdfExportBody):
+    """Render current cart contents without creating or updating a quote."""
+
+    sourceProjectId: str | None = None
+    quoteDiscount: dict[str, Any] | None = None
+    cartQuoteGroups: list[Any] | None = None
+    activeQuoteGroup: str | None = None
+
+
 class PreviewRequest(BaseModel):
     model_config = {"extra": "allow"}
 
@@ -886,6 +895,8 @@ def _render_project_pdf(
     inline: bool = False,
     overlay: dict[str, Any] | None = None,
     scanner: bool = False,
+    read_only: bool = False,
+    unpublished: bool = False,
 ) -> Response:
     if scanner:
         from WEOS.factory.quote_line_versions import presentation_doc
@@ -929,7 +940,7 @@ def _render_project_pdf(
                 doc[_fld] = overlay[_fld]
         # Customer export persists the same live design in lastPdfExport below;
         # avoid a duplicate write before PDF generation so the button responds faster.
-        if kind == "factory" and overlay.get("persist") and overlay.get("lines") is not None:
+        if not read_only and kind == "factory" and overlay.get("persist") and overlay.get("lines") is not None:
             try:
                 save_project(doc, action="pdf-flush")
             except ValueError as exc:
@@ -966,12 +977,13 @@ def _render_project_pdf(
         # real traceback and still print the live cart lines.
         _log.exception("calculate_project failed for %s during %s PDF export", project_id, kind)
         result = {"lines": list(doc.get("lines") or []), "combined": {}, "price": {}}
-    try:
-        from WEOS.factory.quote_line_versions import stamp_change_flags
+    if not unpublished:
+        try:
+            from WEOS.factory.quote_line_versions import stamp_change_flags
 
-        stamp_change_flags(doc)
-    except Exception:
-        _log.debug("quote change flags skipped for %s", project_id, exc_info=True)
+            stamp_change_flags(doc)
+        except Exception:
+            _log.debug("quote change flags skipped for %s", project_id, exc_info=True)
     created_at = doc.get("createdAt")
     updated_at = doc.get("updatedAt")
     version = int(doc.get("version") or 1)
@@ -1003,6 +1015,7 @@ def _render_project_pdf(
         # Absolute base + stable ref so the PDF QR opens the quote from the DB.
         "publicBaseUrl": _public_base_url(request),
         "quoteRef": doc.get("quotationId") or doc.get("quoteNumber") or doc.get("quoteId") or project_id,
+        "unpublishedQuote": unpublished,
         "removedLines": list(doc.get("removedLines") or []),
     }
     try:
@@ -1026,8 +1039,10 @@ def _render_project_pdf(
         from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst
 
         gst = str(doc.get("companyGst") or "").strip()
-        co = (load_company_by_gst(gst) if gst else None) or load_company() or {}
-        branding = company_branding(gst=gst or None)
+        co = (load_company_by_gst(gst) if gst else None) or {}
+        if not read_only and not co:
+            co = load_company() or {}
+        branding = company_branding(gst=gst or None) if (co or not read_only) else {}
         if co:
             payload["company"] = {
                 "companyName": co.get("companyName") or co.get("name") or "",
@@ -1052,18 +1067,27 @@ def _render_project_pdf(
                 payload["brand"] = "marqt"
     except Exception:
         _log.debug("PDF company branding overlay skipped", exc_info=True)
-    try:
-        from WEOS.factory.quote_share import ensure_project_share_token
+    if read_only:
+        # Never mint or index tokens on download. Saved quotes keep their
+        # existing reference; unsaved carts have no public acceptance page.
+        if unpublished:
+            payload["quoteRef"] = None
+        elif doc.get("shareToken"):
+            payload["shareToken"] = doc["shareToken"]
+            payload["quoteShareToken"] = doc["shareToken"]
+    else:
+        try:
+            from WEOS.factory.quote_share import ensure_project_share_token
 
-        token = ensure_project_share_token(doc, persist=True)
-        payload["shareToken"] = token
-        payload["quoteShareToken"] = token
-        # Keep quoteRef as the human quote number shown on the PDF; shareToken is
-        # still on the payload for legacy scans that encoded the opaque token.
-        if not payload.get("quoteRef"):
-            payload["quoteRef"] = token
-    except Exception:
-        _log.debug("share token mint during PDF skipped", exc_info=True)
+            token = ensure_project_share_token(doc, persist=True)
+            payload["shareToken"] = token
+            payload["quoteShareToken"] = token
+            # Keep quoteRef as the human quote number shown on the PDF; shareToken is
+            # still on the payload for legacy scans that encoded the opaque token.
+            if not payload.get("quoteRef"):
+                payload["quoteRef"] = token
+        except Exception:
+            _log.debug("share token mint during PDF skipped", exc_info=True)
     if kind == "customer" and not payload.get("templateId"):
         # Company branding (AllKraft/WoodenMax/etc.) should change logos/colors,
         # not downgrade the customer quote to the old single-page table layout.
@@ -1193,7 +1217,7 @@ def _render_project_pdf(
             pdf = build_factory_unavailable_pdf(payload)
         else:
             pdf = _minimal_text_pdf(f"CutList {kind.title()} PDF", payload)
-    if overlay and overlay.get("persist"):
+    if not read_only and overlay and overlay.get("persist"):
         try:
             from datetime import datetime as _dt, timezone as _tz
 
@@ -2971,6 +2995,57 @@ def api_quotation(project_id: str) -> dict[str, Any]:
     }
 
 
+@app.post("/api/quote/cart-pdf/{kind}")
+def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Response:
+    """Quote or no-rate factory PDF, with no quote save or number allocation."""
+    from copy import deepcopy
+    from datetime import datetime, timezone
+
+    from WEOS.factory.project_store import _belongs_to_company
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    gst = vendor_gst.get()
+    if not gst:
+        raise HTTPException(status_code=401, detail="Log in to a company workspace before exporting.")
+    if kind not in ("customer", "factory"):
+        raise HTTPException(status_code=404, detail="Unknown PDF format.")
+    lines = _coerce_cart_lines(body.lines, keep_preview_svg=True)
+    if not any(not line.get("cancelled") and not line.get("isCancelled")
+               and str(line.get("status") or "").lower() not in ("cancelled", "canceled")
+               for line in lines):
+        raise HTTPException(status_code=400, detail="Add products to the cart before exporting.")
+
+    existing = None
+    if body.sourceProjectId:
+        try:
+            existing = load_project(body.sourceProjectId)
+        except FileNotFoundError:
+            pass
+        if not existing or not _belongs_to_company(existing, gst, include_unscoped=False):
+            raise HTTPException(status_code=404, detail="Saved quote not found in this workspace.")
+
+    stamp = datetime.now(timezone.utc).isoformat()
+    doc = deepcopy(existing) if existing else {
+        "projectId": "draft",
+        "status": "draft",
+        "createdAt": stamp,
+        "updatedAt": stamp,
+        "quotationId": (body.quotationId or "").strip() or "DRAFT",
+    }
+    # Whitelist the bill-to and commercial data. Company identity and any saved
+    # public reference come from the authenticated workspace, not the request.
+    for key in ("customer", "name", "customerMobile", "customerAddress", "customerGst",
+                "description", "terms", "quoteDiscount", "cartQuoteGroups", "activeQuoteGroup"):
+        value = getattr(body, key)
+        if value is not None:
+            doc[key] = value
+    doc.update(lines=lines, companyGst=gst)
+    response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
+                                   request=request, read_only=True, unpublished=not existing)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @app.get("/api/projects/{project_id}/customer-pdf")
 def api_customer_pdf(
     project_id: str,
@@ -3899,7 +3974,8 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
         project_name=body.get("projectName") or body.get("project"),
     )
     html = await run_in_threadpool(render_workshop_export, pack)
-    return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
+    return HTMLResponse(content=html, media_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/api/stock")

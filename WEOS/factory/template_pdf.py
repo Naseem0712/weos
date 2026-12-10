@@ -225,7 +225,7 @@ def _render_reportlab(template: Mapping[str, Any], payload: Mapping[str, Any]) -
             c.drawString(x, y - 10, str(block.get("text") or f"{company} · CutList"))
             c.setFillColorRGB(0, 0, 0)
 
-        elif btype == "qr":
+        elif btype == "qr" and not payload.get("unpublishedQuote"):
             # Absolute public URL → opens the quote from the database when scanned.
             from WEOS.factory.pdf_qr import quote_url
 

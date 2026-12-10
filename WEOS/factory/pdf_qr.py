@@ -95,6 +95,8 @@ def draw_quote_qr(
     label: str = "Scan to view quote",
 ) -> bool:
     """Draw a labelled QR (encoding the absolute quote URL) at (x, y). Best-effort."""
+    if payload.get("unpublishedQuote"):
+        return False
     try:
         from reportlab.lib.utils import ImageReader
 
