@@ -34,7 +34,10 @@ class WindowPreviewTests(unittest.TestCase):
                 self.assertIn("<svg", r["previewSvg"])
                 self.assertNotIn("perWindowCost", r)
                 args, kw = price_calc.call_args
-                expected_cost = compute_design_cost(*args, **kw)["perWindowCost"]
+                cost = compute_design_cost(*args, **kw)
+                self.assertEqual((cost["labourPerSft"], cost["installationPerSft"]),
+                                 (80, 20) if series == "27mm_domal" else (120, 30))
+                expected_cost = cost["perWindowCost"]
                 self.assertEqual(r["priceBeforeGst"], customer_price(expected_cost, 2))
                 if tracks == 3:
                     self.assertTrue(any("Mesh is included" in s for s in r["priceNotes"]))
@@ -62,7 +65,7 @@ class WindowPreviewTests(unittest.TestCase):
             domal_preview(1500, 1200, 2, "dgu_5_8_5", "black", 1)
 
     def test_exact_markup_ignores_engine_profit(self):
-        self.assertEqual(customer_price(100.13, 3), {"unitPrice": 200.26, "lineTotal": 600.78})
+        self.assertEqual(customer_price(100.13, 3), {"unitPrice": 150.20, "lineTotal": 450.6})
         with patch("WEOS.factory.woodenmax_window_preview.load_product", return_value={
             "sectionSeries": "27mm_domal", "catalogue": {"trackOptions": [2]}, "woodenmaxVerifiedOptions": ["2:6mm_toughened:black"]
         }), patch("WEOS.factory.woodenmax_window_preview._render_preview", return_value={
@@ -71,4 +74,4 @@ class WindowPreviewTests(unittest.TestCase):
             "costComplete": True, "geometryVerified": True, "perWindowCost": 100.13, "unitTotal": 250,
         }):
             self.assertEqual(domal_preview(1500, 1200, 2, "6mm_toughened", "black", 3)["priceBeforeGst"],
-                             {"unitPrice": 200.26, "lineTotal": 600.78})
+                             {"unitPrice": 150.20, "lineTotal": 450.6})

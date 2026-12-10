@@ -7,6 +7,13 @@ from WEOS.factory.product_loader import load_product
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 
 DOMAL = "27mm_domal"
+# WoodenMax retail estimates only. Do not change vendor workspace defaults.
+WOODENMAX_MARKUP = Decimal("1.50")
+
+
+def _woodenmax_service_rates(product_id):
+    making, installation = (80, 20) if product_id == DOMAL else (120, 30)
+    return {"labourPerSft": making, "installationPerSft": installation}
 # Public page IDs, not client-supplied product, track, or shutter overrides.
 WINDOW_PAGES = {
     "domal-window-price": (DOMAL, 2),
@@ -33,8 +40,8 @@ _ALLOWED_ESTIMATE_ISSUES = {
 
 
 def customer_price(cost_per_window, qty):
-    """Double the unmarked unit cost exactly once, then extend the line."""
-    unit = (Decimal(str(cost_per_window)) * 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    """Apply the 50% markup to unmarked cost exactly once, then extend the line."""
+    unit = (Decimal(str(cost_per_window)) * WOODENMAX_MARKUP).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"unitPrice": float(unit), "lineTotal": float(unit * qty)}
 
 
@@ -66,6 +73,8 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
         "glass": glass, "colour": "wood_oak" if finish == "oak" else finish, "lockType": "single_point",
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
+    if show_estimate:
+        line["windowServiceRates"] = _woodenmax_service_rates(product_id)
     product = _apply_lock_override(load_product(product_id, strict=True), "single_point")
     track_options = (product.get("catalogue") or {}).get("trackOptions") or []
     if product.get("sectionSeries") != product_id or tracks not in track_options:
@@ -73,7 +82,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     drawing = _render_preview(line, product)
     if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, 2, int(mesh)):
         raise ValueError("Preview is unavailable for this size and layout.")
-    # The requested price is the engine's unmarked cost × 2. Do not turn
+    # The requested price is the engine's unmarked cost × 1.5. Do not turn
     # indicative geometry into a fabrication release or a binding price.
     verified = product.get("woodenmaxVerifiedOptions") or []
     sku = f"{tracks}:{glass}:{finish}"
