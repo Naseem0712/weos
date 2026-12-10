@@ -1,5 +1,6 @@
 """Regression at the existing WEOS V1 UI and HTTP entry points, no stored-data writes."""
 from copy import deepcopy
+import re
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -10,6 +11,10 @@ from WEOS.api import server
 def test_active_shell_and_api_keep_only_deterministic_workflows():
     client = TestClient(server.app)
     shell = client.get("/").text
+    bundle_path = re.search(r'<script defer src="(/weos-app/[0-9a-f]{64}\.js)"', shell)[1]
+    bundle = client.get(bundle_path)
+    assert bundle.status_code == 200
+    shell += bundle.text
     for retired in ("AI suggest", "id=\"view-learning\"", "id=\"memoryBanner\"", "/api/agent", "/api/learning", "/api/memory", "/api/brain", "/api/intelligence", "Formula Builder", "id=\"view-formulas\"", "/api/formulas/"):
         assert retired not in shell
     for tool in ("function esc(", "Material Libraries", "id=\"btnGlSave\"", "id=\"btnHwSave\"", "id=\"btnFxWeight\"", "id=\"linkCust\""):

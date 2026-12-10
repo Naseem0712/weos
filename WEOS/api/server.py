@@ -5838,11 +5838,17 @@ def app_favicon() -> FileResponse:
 
 
 @app.get("/", response_class=HTMLResponse)
-def website_index() -> HTMLResponse:
-    index = WEBSITE_DIR / "index.html"
-    if not index.is_file():
-        return HTMLResponse("<h1>CutList</h1><p>UI missing.</p>")
-    return HTMLResponse(index.read_text(encoding="utf-8"))
+def website_index(request: Request) -> Response:
+    from WEOS.api.web_shell import serve_index
+
+    return serve_index(WEBSITE_DIR / "index.html", request)
+
+
+@app.get("/weos-app/{revision}.js", include_in_schema=False)
+def website_script(revision: str) -> Response:
+    from WEOS.api.web_shell import serve_script
+
+    return serve_script(WEBSITE_DIR / "index.html", revision)
 
 
 if WEBSITE_DIR.is_dir():

@@ -916,9 +916,9 @@ textarea{max-width:100%}
     </div>
 
     <!-- DASHBOARD -->
-    <div id="workspaceStartupNotice" class="panel hidden" role="status" style="margin:.55rem 0">
-      <span id="workspaceStartupText">Restoring your workspace…</span>
-      <button id="workspaceStartupRetry" class="btn ghost sm" type="button" hidden>Retry refresh</button>
+    <div id="workspaceStartupNotice" class="panel" role="status" style="margin:.55rem 0">
+      <span id="workspaceStartupText">Loading CutList…</span>
+      <button id="workspaceStartupRetry" class="btn ghost sm" type="button" hidden>Retry connection</button>
     </div>
     <section id="view-dashboard" class="grid">
       <div class="panel" id="dashLocked">
@@ -3786,7 +3786,7 @@ function showWorkspaceStartup(text, retry = false) {
   if ($('workspaceStartupText')) $('workspaceStartupText').textContent = text || '';
   if ($('workspaceStartupRetry')) {
     $('workspaceStartupRetry').hidden = !retry;
-    $('workspaceStartupRetry').onclick = () => location.reload();
+    $('workspaceStartupRetry').onclick = retry ? resumeWorkspaceAndCart : null;
   }
 }
 async function restoreCompanyWorkspace(options = {}) {
@@ -3841,7 +3841,7 @@ async function api(path, opts={}) {
   const url = path.startsWith('http') ? path : (API_BASE + path);
   const timeoutMs = Number(opts.timeoutMs);
   const wait = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20000;
-  const { timeoutMs: _ignored, headers: extraHeaders, body, signal, ...rest } = opts;
+  const { timeoutMs: _ignored, skipWorkspaceAuth, headers: extraHeaders, body, signal, ...rest } = opts;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), wait);
   if (signal) {
@@ -3856,7 +3856,7 @@ async function api(path, opts={}) {
           ? Object.assign({'Content-Type':'application/json'}, extraHeaders || {})
           : Object.assign({}, extraHeaders || {});
         const tok = typeof savedSessionToken === 'function' ? savedSessionToken() : '';
-        if (tok && !h['X-WEOS-Session']) h['X-WEOS-Session'] = tok;
+        if (!skipWorkspaceAuth && tok && !h['X-WEOS-Session']) h['X-WEOS-Session'] = tok;
         return h;
       })(),
       signal: ctrl.signal,
@@ -19738,7 +19738,7 @@ async function pingEngine(){
   try {
     // Lightweight reachability, not the full database diagnostics every 30s.
     // Do not change green to amber merely because a background probe started.
-    const h = await api('/health', { timeoutMs: 10000 });
+    const h = await api('/health', { timeoutMs: 10000, skipWorkspaceAuth: true, credentials: 'omit', cache: 'no-store' });
     if (h.status !== 'ok') throw new Error('Unexpected health response');
     engineHealthFailures = 0;
     paint('#166534','Server reachable — click to recheck');
@@ -19764,7 +19764,12 @@ async function pingEngine(){
   }
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();
-  // Auto-restore company workspace only when a PIN session exists.
+  await resumeWorkspaceAndCart();
+})();
+
+async function resumeWorkspaceAndCart(){
+  // Retry the connection in place rather than reloading the entire page.
+  showWorkspaceStartup(savedSessionToken() ? 'Restoring your workspace…' : '');
   try { await restoreCompanyWorkspace({loadCatalogue:false}); } catch (e) { console.warn(e); }
   if (isCompanyLoggedIn()) restoreCartSession();
   else if (!state.workspaceRestoreDeferred) wipeLoggedOutUi();
@@ -19800,7 +19805,7 @@ async function pingEngine(){
   persistCartSession();
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
   scheduleLivePrice();
-})();
+}
 </script>
 </body>
 </html>

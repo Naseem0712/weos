@@ -6,7 +6,10 @@ import os
 
 from playwright.sync_api import sync_playwright
 
-HTML = (Path(__file__).resolve().parent / "website/index.html").read_text()
+from WEOS.api.web_shell import _assets
+
+HTML, REVISION, SCRIPT, _ = _assets(Path(__file__).resolve().parent / "website/index.html")
+SCRIPT_PATH = f"/weos-app/{REVISION}.js"
 
 
 def main():
@@ -33,9 +36,13 @@ def main():
                 counts[path] += 1
                 if path == "/":
                     return r.fulfill(status=200,content_type="text/html",body=HTML)
+                if path == SCRIPT_PATH:
+                    return r.fulfill(status=200, content_type="application/javascript", body=SCRIPT)
+                if path == "/health":
+                    assert "x-weos-session" not in r.request.headers
                 if path == "/api/company/workspace/open":
                     assert r.request.post_data_json["includeSummary"] is False
-                    if offline:
+                    if offline and counts[path] == 1:
                         return r.abort("timedout")
                 if path.startswith("/api/") or path=="/health":
                     return r.fulfill(status=200,json=payloads.get(path,{}))
@@ -52,6 +59,13 @@ def main():
                 assert page.get_by_role("status").get_by_text("Your local draft was not cleared.",exact=False).count() >= 1
                 assert "draft-must-survive" in page.evaluate("sessionStorage.getItem('weos.cart.v1')")
                 assert page.evaluate("sessionStorage.getItem('weos.workspaceSession')") == "synthetic-refresh"
+                with page.expect_response(lambda r: urlparse(r.url).path == "/api/products"):
+                    page.get_by_role("button", name="Retry connection").click()
+                page.locator("#workspaceStartupNotice").wait_for(state="hidden")
+                assert counts["/"] == counts[SCRIPT_PATH] == 1, counts
+                assert counts["/api/company/workspace/open"] == 2, counts
+                assert counts["/api/products"] == 1, counts
+                assert not page.locator("#workspaceStartupNotice").is_visible()
             else:
                 assert counts["/api/products"] == 1 and counts["/api/sections"] == 1
                 page.evaluate("window.setView('company')")
@@ -62,7 +76,7 @@ def main():
             assert not errors, errors
             page.close()
         browser.close()
-    print("Refresh: single lightweight auth/catalogue, no hidden-media/railing preload, draft survives connection loss")
+    print("Refresh: single lightweight auth/catalogue, no hidden-media/railing preload, draft survives and retry stays on the page")
 
 
 if __name__ == "__main__":
