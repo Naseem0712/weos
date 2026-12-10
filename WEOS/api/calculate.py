@@ -216,6 +216,13 @@ def _resolve_glass_spec(product_id: str, glass_id: str | None) -> dict[str, Any]
 
 
 def products_catalog() -> list[dict[str, Any]]:
+    from WEOS.factory.tenant_catalogue import batch_product_reads
+
+    with batch_product_reads():
+        return _build_products_catalog()
+
+
+def _build_products_catalog() -> list[dict[str, Any]]:
     items = []
     for pid, name in list_products():
         try:
