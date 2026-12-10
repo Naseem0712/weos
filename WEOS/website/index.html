@@ -1245,6 +1245,10 @@ textarea{max-width:100%}
           </div>
           <section id="pergolaTools" hidden style="margin:.6rem 0">
             <strong>Pergola design</strong>
+            <div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap">
+              <button class="btn ghost sm" id="pgSixPostReference" type="button">Use six-column reference</button>
+              <span class="muted">13 × 23 ft roof; 10 × 20 ft column centres. Height, sections and rates stay editable.</span>
+            </div>
             <p class="muted">Set width and projection above and pillar height here. The layout appears before you choose any sections.</p>
             <label class="l">1 · Pillar height (mm) <input type="number" data-pg="postHeightMm" min="1" step="any" style="width:8rem"></label>
             <p class="muted">Height is the pillar cut height. The drawing shows the overall height once beams are selected.</p>
@@ -1255,8 +1259,14 @@ textarea{max-width:100%}
                 <label>Posts along width <input id="pgPost_xCount" type="number" min="2" max="20" value="2" style="width:5rem"></label>
                 <label>Posts along projection <input id="pgPost_zCount" type="number" min="2" max="20" value="2" style="width:5rem"></label>
               </div>
+              <label><input type="checkbox" id="pgPostCentreEnabled"> Position posts by centre-to-centre frame size</label>
+              <div id="pgPostCentres" hidden>
+                <label>Width between end post centres (mm) <input id="pgPost_centerSpanWidthMm" type="number" min="1" step="any" style="width:7rem"></label>
+                <label>Projection between end post centres (mm) <input id="pgPost_centerSpanDepthMm" type="number" min="1" step="any" style="width:7rem"></label>
+                <p class="muted">Centre spans are centred on the roof outline. Select the pillar profile to see post faces and clear spans.</p>
+              </div>
               <p class="muted">Counts include corners. Insets are measured from the outside roof edge to the outside post face.</p>
-              <div class="row" style="flex-wrap:wrap">
+              <div class="row" id="pgManualPostInsets" style="flex-wrap:wrap">
                 <label>Left inset (mm) <input id="pgPost_insetLeftMm" type="number" min="0" step="any" value="0" style="width:6rem"></label>
                 <label>Right inset (mm) <input id="pgPost_insetRightMm" type="number" min="0" step="any" value="0" style="width:6rem"></label>
                 <label>Front inset (mm) <input id="pgPost_insetFrontMm" type="number" min="0" step="any" value="0" style="width:6rem"></label>
@@ -1337,6 +1347,27 @@ textarea{max-width:100%}
                   <label>Clear gap (mm) <input id="pgEdgeGap_right" type="number" min="0" step="any" style="width:7rem"></label>
                 </div>
               </fieldset>
+            </details>
+            <details id="pgFloorFixingsFields">
+              <summary>6 · Floor and fixing allowance</summary>
+              <label><input id="pgFloorEnabled" type="checkbox"> Include floor in drawing &amp; estimate</label>
+              <div id="pgFloorFields" hidden>
+                <label>Floor area <select id="pgFloorScope"><option value="footprint">Full roof footprint</option><option value="post_frame">Outside post frame</option><option value="custom">Custom width × depth</option></select></label>
+                <div id="pgFloorCustom" hidden><label>Width mm <input id="pgFloorWidth" type="number" min="1" step="any"></label>
+                <label>Projection mm <input id="pgFloorDepth" type="number" min="1" step="any"></label></div>
+                <label>Finish / paving description <input id="pgFloorSpec" type="text" maxlength="100" placeholder="e.g. stone pavers"></label>
+                <label>Floor ₹/sq ft <input id="pgFloorRate" type="number" min="0" step="any"></label>
+              </div>
+              <label style="display:block"><input id="pgFixingEnabled" type="checkbox"> Include post bases and anchors in estimate</label>
+              <div id="pgFixingFields" hidden>
+                <label>Base / plate description <input id="pgBaseSpec" type="text" maxlength="100"></label>
+                <label>Bases per post <input id="pgBasesPerPost" type="number" min="1" step="1"></label>
+                <label>Base ₹/pc <input id="pgBaseRate" type="number" min="0" step="any"></label>
+                <label>Anchor description <input id="pgAnchorSpec" type="text" maxlength="100"></label>
+                <label>Anchors per base <input id="pgAnchorsPerBase" type="number" min="0" step="1"></label>
+                <label>Anchor ₹/pc <input id="pgAnchorRate" type="number" min="0" step="any"></label>
+                <p class="muted">Estimate only. Confirm plate, fixing and substrate details before fabrication. Don’t repeat these costs in extras.</p>
+              </div>
             </details>
             <div class="row" style="flex-wrap:wrap">
               <label class="l">Labour ₹/sq ft <input type="number" data-pg="labourRate" min="0" step="any" style="width:7rem"></label>
@@ -2175,6 +2206,22 @@ textarea{max-width:100%}
             </div>
           </div>
           <div id="gateTools" class="rail-tools hidden">
+            <div class="rt-row" style="flex-wrap:wrap">
+              <button class="btn ghost sm" type="button" id="gtReferenceBifold">Start 2+2 patio bifold</button>
+              <button class="btn ghost sm" type="button" id="gtReferenceWave">Study frameless wave</button>
+            </div>
+            <dialog id="gtWaveStudy" style="width:min(92vw,850px)">
+              <form method="dialog"><button class="btn ghost sm" type="submit">Close</button></form>
+              <h3>Four-bay wave · elevation study</h3>
+              <p>Editable visual reference only. Does not change the quote or estimate curved slats, roller tracks or fixings.</p>
+              <div class="rt-row" style="flex-wrap:wrap">
+                <label>Width (ft) <input id="gtWaveW" type="number" min="1" max="100" step="0.1" value="16" style="width:64px"></label>
+                <label>Ends (ft) <input id="gtWaveEnd" type="number" min="1" max="30" step="0.1" value="5" style="width:64px"></label>
+                <label>Peak (ft) <input id="gtWavePeak" type="number" min="1" max="30" step="0.1" value="8" style="width:64px"></label>
+                <button class="btn ghost sm" type="button" id="gtWavePrint">Print concept</button>
+              </div>
+              <div id="gtWaveDrawing"></div>
+            </dialog>
             <div class="rt-head">
               <strong style="font-size:.82rem">Gate / grill / louvers</strong>
               <div class="row" style="gap:.3rem;margin:0">
@@ -7417,6 +7464,25 @@ function pergolaConfig() {
     cfg.sections[role] = {id: el?.value || '', rotate: !!$('pgRotate_' + role)?.checked};
   }
   if ($('pgPostFields')) cfg.posts = Object.fromEntries(Object.keys(pergolaPostFields).map(k => [k,pergolaNumber('pgPost_'+k)]));
+  if ($('pgPostCentreEnabled')?.checked) {
+    cfg.posts.useCenterSpans = true;
+    cfg.posts.centerSpanWidthMm = pergolaNumber('pgPost_centerSpanWidthMm');
+    cfg.posts.centerSpanDepthMm = pergolaNumber('pgPost_centerSpanDepthMm');
+    // Keep the backend's paired validation active even with just one value.
+    if (cfg.posts.centerSpanWidthMm == null) cfg.posts.centerSpanWidthMm = '';
+    if (cfg.posts.centerSpanDepthMm == null) cfg.posts.centerSpanDepthMm = '';
+  }
+  if ($('pgFloorEnabled')) cfg.floor = {
+    enabled: $('pgFloorEnabled').checked, scope: $('pgFloorScope').value || 'footprint',
+    widthMm: pergolaNumber('pgFloorWidth'), depthMm: pergolaNumber('pgFloorDepth'),
+    spec: $('pgFloorSpec').value.trim(), ratePerSqft: pergolaNumber('pgFloorRate')
+  };
+  if ($('pgFixingEnabled')) cfg.fixings = {
+    enabled: $('pgFixingEnabled').checked, baseSpec: $('pgBaseSpec').value.trim(),
+    basesPerPost: pergolaNumber('pgBasesPerPost'), baseRate: pergolaNumber('pgBaseRate'),
+    anchorsPerBase: pergolaNumber('pgAnchorsPerBase'), anchorSpec: $('pgAnchorSpec').value.trim(),
+    anchorRate: pergolaNumber('pgAnchorRate')
+  };
   if ($('pgGridFields')) cfg.roofGrid = {
     crossEnabled: !!$('pgCrossEnabled').checked, crossSectionId: $('pgCrossSection').value,
     crossGapMm: pergolaNumber('pgCrossGap'), crossRotate: !!$('pgCrossRotate')?.checked
@@ -7432,6 +7498,15 @@ function syncPergolaRoof() {
   $('pgLouverFields').hidden = roof !== 'louvers';
   $('pgSheetFields').hidden = !['glass','polycarbonate'].includes(roof);
   if ($('pgRow_louver')) $('pgRow_louver').hidden = roof !== 'louvers';
+  if ($('pgFloorFields')) {
+    $('pgFloorFields').hidden = !$('pgFloorEnabled').checked;
+    $('pgFloorCustom').hidden = $('pgFloorScope').value !== 'custom';
+  }
+  if ($('pgFixingFields')) $('pgFixingFields').hidden = !$('pgFixingEnabled').checked;
+  if ($('pgPostCentres')) {
+    $('pgPostCentres').hidden = !$('pgPostCentreEnabled').checked;
+    $('pgManualPostInsets').hidden = $('pgPostCentreEnabled').checked;
+  }
   if ($('pgCrossFields')) $('pgCrossFields').hidden = !$('pgCrossEnabled').checked;
   for (const [mode, spacing, count, legacy, key] of [
     ['pgMainMode','pgMainSpacingWrap','pgMainCountWrap','pgLegacyMainGap','rafterClearGapMm'],
@@ -7501,6 +7576,21 @@ function restorePergolaConfig(cfg) {
   for (const [k,dflt] of Object.entries(pergolaPostFields)) if ($('pgPost_'+k)) {
     $('pgPost_'+k).value = cfg?.posts?.[k] ?? dflt;
   }
+  if ($('pgPostCentreEnabled')) {
+    $('pgPostCentreEnabled').checked = cfg.posts?.useCenterSpans === true || cfg.posts?.centerSpanWidthMm != null || cfg.posts?.centerSpanDepthMm != null;
+    $('pgPost_centerSpanWidthMm').value = cfg.posts?.centerSpanWidthMm ?? '';
+    $('pgPost_centerSpanDepthMm').value = cfg.posts?.centerSpanDepthMm ?? '';
+  }
+  const set = (id, value) => { if ($(id)) $(id).value = value ?? ''; };
+  const floor = cfg.floor || {};
+  const fix = cfg.fixings || {};
+  if ($('pgFloorEnabled')) $('pgFloorEnabled').checked = floor.enabled === true;
+  if ($('pgFixingEnabled')) $('pgFixingEnabled').checked = fix.enabled === true;
+  for (const [id, v] of Object.entries({
+    pgFloorScope:floor.scope || 'footprint',pgFloorWidth:floor.widthMm,pgFloorDepth:floor.depthMm,
+    pgFloorSpec:floor.spec,pgFloorRate:floor.ratePerSqft,pgBaseSpec:fix.baseSpec,pgBasesPerPost:fix.basesPerPost,
+    pgBaseRate:fix.baseRate,pgAnchorsPerBase:fix.anchorsPerBase,pgAnchorSpec:fix.anchorSpec,pgAnchorRate:fix.anchorRate,
+  })) set(id,v);
   if ($('pgCrossEnabled')) $('pgCrossEnabled').checked = cfg?.roofGrid?.crossEnabled === true;
   if ($('pgCrossRotate')) $('pgCrossRotate').checked = cfg?.roofGrid?.crossRotate === true;
   if ($('pgCrossGap')) $('pgCrossGap').value = cfg?.roofGrid?.crossGapMm ?? '';
@@ -7528,6 +7618,18 @@ async function loadPergolaSections(force = false) {
 const pgPane = $('pergolaTools');
 if (pgPane) {
   // Catalog is loaded on entering the product, not by the normal window editor.
+  if ($('pgSixPostReference')) $('pgSixPostReference').onclick = () => {
+    // Only the supplied dimensions and six-column count; never invent a height,
+    // profile, rafter size, rate or structural connection from a photo.
+    const cfg = pergolaConfig();
+    cfg.posts = {...cfg.posts, xCount:2, zCount:3, centerSpanWidthMm:3048, centerSpanDepthMm:6096};
+    $('lineW').value = 3962.4;
+    $('lineH').value = 7010.4;
+    restorePergolaConfig(cfg);
+    ++_previewGen;
+    state.pergolaPreview = null;
+    refreshPreview();
+  };
   $('pgReload').onclick = async () => { await loadPergolaSections(true); refreshPreview(); };
   let pgTimer;
   pgPane.addEventListener('input', () => {
@@ -7571,6 +7673,12 @@ function displayPergolaPlan(plan, draft) {
   updateStickyProfit(plan.total ?? NaN, sell || 0, plan.total != null && sell != null);
   const roofSummary = (count, pitch) => String(count) + ' interior' + (Number.isFinite(pitch) ? ' · ' + pitch.toFixed(1) + ' mm centres' : '');
   const rows = [
+    ...(plan.postFrame ? [
+      ['Post layout', plan.postCount + ' posts · ' + plan.postFrame.width.centerSpanMm + ' × ' + plan.postFrame.depth.centerSpanMm + ' mm centres'],
+      ['Clear inside post faces', plan.postFrame.width.overallClearMm + ' × ' + plan.postFrame.depth.overallClearMm + ' mm']
+    ] : []),
+    ...(plan.floor && plan.floor.areaSqft != null ? [['Floor allowance', plan.floor.areaSqft.toFixed(2) + ' sq ft (' + plan.floor.scope.replaceAll('_',' ') + ')']] : []),
+    ...(plan.fixings || []).filter(x => x.qty != null).map(x => [x.name, x.qty + ' pc · ' + (x.spec || 'Specify before ordering')]),
     ...(Number.isFinite(plan.rafterCount) ? [['Main rafters', roofSummary(plan.rafterCount, plan.rafterPitch)]] : []),
     ...(Number.isFinite(plan.roofGridCount) ? [['Cross rafter rows', roofSummary(plan.roofGridCount, plan.roofGridPitch)]] : []),
     ...(plan.cuts || []).map(c => [c.role.replaceAll('_',' '), c.pcs + ' × ' + c.lengthMm + ' mm · ' + c.name]),
@@ -14797,6 +14905,56 @@ if ($('btnRailCollapse')) $('btnRailCollapse').onclick = () => {
 if ($('btnRailCalc')) $('btnRailCalc').onclick = railingCalc;
 if ($('btnRailAdd')) $('btnRailAdd').onclick = railingAdd;
 if ($('btnShowerCalc')) $('btnShowerCalc').onclick = showerCalc;
+function renderGateWaveStudy() {
+  const [ft, ends, peak] = ['gtWaveW','gtWaveEnd','gtWavePeak'].map(id => Number($(id).value));
+  const host = $('gtWaveDrawing');
+  if (!(ft >= 1 && ft <= 100 && ends >= 1 && peak >= ends && peak <= 30)) {
+    host.textContent = 'Enter a valid width and a peak at least as high as the ends.';
+    $('gtWavePrint').disabled = true; return;
+  }
+  $('gtWavePrint').disabled = false;
+  const sc = Math.min(650 / ft, 230 / peak);
+  const x0 = 405 - ft * sc / 2, x1 = 405 + ft * sc / 2, base = 325;
+  const y = h => base - sc * h;
+  const mm = n => +(n * 304.8).toFixed(1);
+  const profile = t => ends + (peak - ends) * Math.sin(Math.PI * t);
+  const heft = Math.min(5, (x1-x0)/112);
+  const slats = Array.from({length:64}, (_, i) => {
+    const t = (i+.5)/64, xx = x0 + (x1-x0)*t, top = y(profile(t));
+    return `<path d="M${xx-heft/2} ${top}l${heft} 2v${base-top-2}h-${heft}z" fill="#655244"/>`;
+  }).join('');
+  const axis = (a,b,y0) => `<line x1="${a}" x2="${b}" y1="${y0}" y2="${y0}" stroke="#8b1e1a" marker-start="url(#gsA)" marker-end="url(#gsA)"/>`;
+  const bays = ['FIX','SLIDE LEFT','SLIDE RIGHT','FIX'].map((role,i) => {
+    const a = x0+i*(x1-x0)/4, b = a+(x1-x0)/4, mid = (a+b)/2;
+    return `${axis(a+2,b-2,352)}<text x="${(i+.5)*810/4}" y="376">P${i+1} · ${role}: ${mm(ft/4)} mm</text><text x="${mid}" y="344">P${i+1}</text>`;
+  }).join('');
+  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 810 450" role="img" aria-label="Four-bay wave gate concept" style="width:100%;height:auto"><defs><marker id="gsA" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 L6 3.5 L0 7" fill="none" stroke="#8b1e1a"/></marker></defs><rect width="810" height="450" fill="white"/><g fill="#111" font-family="sans-serif" font-size="13" text-anchor="middle">${slats}<path d="M${x0} ${base}H${x1}" stroke="#111"/>${bays}${axis(x0,x1,398)}<text x="405" y="416">Overall ${mm(ft)} mm</text><text x="405" y="${y(peak)-12}">Peak ${mm(peak)} mm</text><text x="${x0+28}" y="${y(ends)-12}">Ends ${mm(ends)} mm</text><text x="405" y="442">Concept only · Opening targets, not slat cut lengths</text></g></svg>`;
+}
+if ($('gtReferenceBifold')) $('gtReferenceBifold').onclick = () => {
+  for (const [id, value] of Object.entries({gtBayType:'folding_door',gtFoldLeft:'2',gtFoldRight:'2',
+    gtMidPillarEn:'0',gtLeftGate:'',gtRightGate:'',gtInfill:'louvers',gtDirection:'vertical'})) {
+    if ($(id)) $(id).value = value;
+  }
+  syncGateUiRows();
+  gateCalc();
+};
+if ($('gtReferenceWave')) $('gtReferenceWave').onclick = () => {
+  renderGateWaveStudy();
+  $('gtWaveStudy').showModal();
+};
+for (const id of ['gtWaveW','gtWaveEnd','gtWavePeak']) $(id)?.addEventListener('input',renderGateWaveStudy);
+if ($('gtWavePrint')) $('gtWavePrint').onclick = () => {
+  const svg = $('gtWaveDrawing').querySelector('svg');
+  if (!svg) return;
+  const tab = window.open('','_blank');
+  if (!tab) { toast('Allow pop-ups to print this concept.'); return; }
+  tab.opener = null;
+  tab.document.write('<!doctype html><meta charset="utf-8"><title>Wave gate concept</title><h2>Wave gate concept (not for fabrication)</h2>' + svg.outerHTML);
+  tab.document.close();
+  tab.focus();
+  tab.print();
+};
+
 if ($('btnGateCalc')) $('btnGateCalc').onclick = gateCalc;
 if ($('btnGateAdd')) $('btnGateAdd').onclick = gateAdd;
 $('gtBayType').addEventListener('change', () => {

@@ -463,6 +463,15 @@ def draw_line_elevation(
         except Exception:
             _log.exception("design photo embed failed; falling back to canvas SVG")
 
+    if is_pergola_cart_line(line):
+        # Print this tall annotated drawing as vectors to keep centre-span text readable.
+        from WEOS.factory.pergola_engine import calculate, draw_pdf
+
+        plan = line.get("pergola")
+        if not isinstance(plan, Mapping) or not plan.get("width"):
+            plan = calculate(line)
+        return draw_pdf(c, plan, x, y, box_w, box_h)
+
     special = (
         is_railing_cart_line(line)
         or is_shower_cart_line(line)
@@ -1293,11 +1302,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     show_group_headers = len({line_quote_group(line) for line in lines}) > 1
     last_quote_group = None
 
-    from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line
+    from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line, is_pergola_cart_line
 
     previous_full_page = False
     for idx, line in enumerate(lines):
-        full_page = is_gate_cart_line(line) or is_louver_cart_line(line)
+        pergola_line = is_pergola_cart_line(line)
+        full_page = is_gate_cart_line(line) or is_louver_cart_line(line) or pergola_line
         if y < page_top and (full_page or previous_full_page):
             y = next_items_page()
         previous_full_page = full_page
@@ -1419,6 +1429,27 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if notes and notes != gate.get("description") and ("NOTE", notes) not in spec_rows:
                 spec_rows.append(("NOTE", notes))
 
+        if pergola_line:
+            from WEOS.factory.pergola_engine import calculate
+            pg = line.get("pergola")
+            if not isinstance(pg, Mapping) or not pg.get("width"):
+                pg = calculate(line)
+            frame = pg.get("postFrame")
+            if frame:
+                for key, title in (("outsideMm", "OUTSIDE POST FRAME"), ("centerSpanMm", "POST CENTRES"),
+                                   ("overallClearMm", "CLEAR BETWEEN END POSTS")):
+                    spec_rows.append((title, f"{frame['width'][key]:g} × {frame['depth'][key]:g} mm"))
+            floor = pg.get("floor") or {}
+            if floor.get("areaSqft") is not None:
+                spec_rows.append(("FLOOR ALLOWANCE", f"{floor['areaSqft']:.2f} sq ft total · {floor.get('spec') or floor['scope']}"))
+            fixings = [
+                f"{f['name']}: {f['qty']} pc" for f in pg.get("fixings") or [] if f.get("qty") is not None
+            ]
+            if fixings:
+                spec_rows.append(("FIXING ALLOWANCE", " · ".join(fixings)))
+            if pg.get("errors"):
+                spec_rows.append(("DRAFT", "Pergola options incomplete. Do not release for fabrication."))
+
         paragraphs = []
         for label, value in spec_rows:
             if label in ("__FLOW__", "QTY", "RATE", "AMOUNT"):
@@ -1428,7 +1459,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             paragraphs.append((_wrap_text(c, body, item_spec_width, 8.5, bold=True), label))
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
-        item_draw_h = min(340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
+        item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
         item_draw_w = item_spec_width if full_page else draw_w
         combined_height = item_draw_h + specs_height if full_page else max(item_draw_h, specs_height)
         full_height = len(heading) * 13 + combined_height + 17

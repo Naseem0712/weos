@@ -67,6 +67,8 @@ def render_workshop_export(pack: Mapping) -> str:
     job_blocked = not pack.get("customer") or pack["customer"] == "—"
     if job_blocked:
         conflicts.insert(0, ("Job", "No customer attached. Verify the customer before issuing this document."))
+    floors = [[row.get("serial"), m.get("name"), f"{n(m.get('widthMm'))} × {n(m.get('depthMm'))}",
+               n(m.get("qty"))] for row in lines for m in row.get("materials") or [] if m.get("kind") == "floor"]
     order = (
         "<section id='order'><h1>1. Purchase estimate</h1>"
         "<p>Buy quantities are full new bars, not cut pieces. Existing offcuts and supplier pack sizes are not applied. Confirm the cutting inputs, stock and saw allowance before ordering.</p>"
@@ -79,6 +81,7 @@ def render_workshop_export(pack: Mapping) -> str:
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
         + "<h2>Hardware requirements</h2>"
         + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
+        + ("<h2>Floor allowances (area only)</h2>" + table(["Item","Floor finish","Size (mm)","Total sq ft"], floors,"") if floors else "")
         + "<h2>Glass area estimate</h2>"
         + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
         + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"

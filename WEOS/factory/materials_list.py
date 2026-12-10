@@ -221,10 +221,17 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
              "remarks": f"{cover['widthMm']:g} x {cover['heightMm']:g} x {cover['thicknessMm']:g} mm · {cover['spec']}"}
             for cover in pg["covers"]
         ]
+        floor = pg.get("floor") or {}
+        if floor.get("areaSqft") is not None:
+            coverings.append(dict(kind="floor", name=floor.get("spec") or "Floor allowance",
+                                  qty=floor["areaSqft"], unit="sft", widthMm=floor["widthMm"],
+                                  depthMm=floor["depthMm"], remarks=f"Scope: {floor['scope']}"))
+        fixes = [{"kind":"hardware", "name":" · ".join(filter(None, (f["name"],f.get("spec")))),
+                  "qty":f["qty"], "unit":"PC"} for f in pg.get("fixings") or [] if f.get("qty") is not None]
         return {
             "lineId": line.get("lineId"), "product": _product_label(line), "productId": pid,
             "qty": pg.get("qty"), "size": f"{pg['width']} × {pg['depth']} × {pg['postHeight']} mm",
-            "colour": _colour_label(line), "materials": metals + coverings, "hardware": [],
+            "colour": _colour_label(line), "materials": metals + coverings, "hardware": fixes,
             "glass": {"name": "—", "areaSft": 0}, "designCost": pg["total"],
             "costBreakdown": pg["costs"], "weight": pg["weights"],
             "incomplete": pg["errors"] + pg["missing"], "nests": {},

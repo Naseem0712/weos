@@ -2843,6 +2843,12 @@ def gate_customer_spec_rows(
         size_bits.append(f"{q.get('areaSft')} Sq.Ft.")
     if size_bits:
         rows.append(("SIZE", " · ".join(size_bits)))
+    if kind in ("folding_door", "folding_privacy") and q.get("leaves"):
+        rows.append(("PANELS", " · ".join(
+            f"P{i}: {mm_n(leaf.get('outerWidthMm'))} × {mm_n(leaf.get('outerHeightMm'))} mm"
+            for i, leaf in enumerate(q["leaves"], 1)
+            if leaf.get("outerWidthMm") and leaf.get("outerHeightMm")
+        )))
 
     if q.get("bayType") == "sliding_swing_gate":
         rows.append(("PANELS", " · ".join(f"{b['label']} {b['widthMm']:g} mm" for b in q.get("bayDims") or [])))

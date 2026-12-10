@@ -22,6 +22,15 @@ def _perimeter_posts(cfg, w, d, pw, pd):
     xc = number(post_cfg.get("xCount", 2), 2, 20)
     zc = number(post_cfg.get("zCount", 2), 2, 20)
     insets = [number(post_cfg.get(f"inset{edge}Mm", 0)) for edge in ("Left", "Right", "Front", "Back")]
+    pair = [post_cfg.get("centerSpanWidthMm"), post_cfg.get("centerSpanDepthMm")]
+    if post_cfg.get("useCenterSpans") is True or any(v not in (None, "") for v in pair):
+        cx, cz = (number(value, 1) for value in pair)
+        if cx is None or cz is None:
+            raise ValueError("Enter both overall post-centre spans or clear both to use face insets.")
+        dx, dz = (w - cx - pw) / 2, (d - cz - pd) / 2
+        if min(dx,dz) < -1e-8:
+            raise ValueError("Post-centre spans plus the selected post faces exceed the roof footprint.")
+        insets = [max(0,value) for value in (dx,dx,dz,dz)]
     if xc is None or zc is None or int(xc) != xc or int(zc) != zc or None in insets:
         raise ValueError("Use whole perimeter post counts (2–20 along each axis) and non-negative edge insets.")
     left, right, front, back = insets
@@ -34,6 +43,74 @@ def _perimeter_posts(cfg, w, d, pw, pd):
     post_positions = [dict(xMm=round(x, 3), zMm=round(z, 3)) for i, x in enumerate(xs)
                       for j, z in enumerate(zs) if i in (0, len(xs)-1) or j in (0, len(zs)-1)]
     return xs, zs, post_positions, insets
+
+
+def _measure_post_frame(xs, zs, insets, pw, pd):
+    """Roof offsets to outside column faces; post centres and clear openings are distinct."""
+    def chain(points, face):
+        centres = [round(pos + face/2, 3) for pos in points]
+        return {
+            "outsideMm": round(points[-1] - points[0] + face, 3),
+            "overallClearMm": round(points[-1] - points[0] - face, 3),
+            "centerSpanMm": round(points[-1] - points[0], 3),
+            "centresMm": centres,
+            "bayCentresMm": [round(b-a, 3) for a,b in zip(centres, centres[1:])],
+            "clearBaysMm": [round(b-a-face, 3) for a,b in zip(centres, centres[1:])],
+        }
+    return dict(width=chain(xs, pw), depth=chain(zs, pd),
+                insetsMm=dict(zip(("left","right","front","back"), insets)))
+
+
+def _add_allowances(cfg, out, q):
+    """Optional job allowances use only the entered scope, counts and rates."""
+    floor = cfg.get("floor")
+    if isinstance(floor, Mapping) and floor.get("enabled") is True:
+        scope = floor.get("scope")
+        if scope == "footprint":
+            w,d = out["width"],out["depth"]
+        elif scope == "post_frame":
+            frame = out["postFrame"]
+            w,d = frame["width"]["outsideMm"],frame["depth"]["outsideMm"]
+        elif scope == "custom":
+            w,d = (number(floor.get(k), 1) for k in ("widthMm","depthMm"))
+        else:
+            w,d = None,None
+        floor_area = w*d*q/304.8**2 if w and d else None
+        rate = number(floor.get("ratePerSqft"), 0, 1e9)
+        spec = str(floor.get("spec") or "").strip()[:120]
+        if floor_area is None:
+            out["missing"].append("Select a floor scope and enter both dimensions for a custom floor.")
+        if rate is None:
+            out["missing"].append("Enter a floor rate per sq ft (use 0 if excluded).")
+        name = "Floor covering"
+        amount = round(floor_area*rate,2) if floor_area is not None and rate is not None else None
+        out["floor"] = dict(scope=scope, spec=spec, widthMm=w, depthMm=d, areaSqft=floor_area,
+                            qty=q, ratePerSqft=rate, amount=amount)
+        out["costs"][name] = amount
+        out["warnings"].append("Floor allowance is area-based only. Foundations, slab thickness and floor fixing details are not inferred.")
+
+    fixings = cfg.get("fixings")
+    if isinstance(fixings, Mapping) and fixings.get("enabled") is True:
+        bases = number(fixings.get("basesPerPost"), 0, 100)
+        anchors = number(fixings.get("anchorsPerBase"), 0, 100)
+        base_qty = int(bases)*out["postCount"]*q if bases is not None and int(bases) == bases else None
+        anchor_qty = (0 if base_qty == 0 else int(anchors)*base_qty
+                      if base_qty is not None and anchors is not None and int(anchors) == anchors else None)
+        if base_qty is None or anchor_qty is None:
+            out["missing"].append("Enter whole base and anchor counts (per post and per base).")
+        out["fixings"] = []
+        for name, qty, spec_key, rate_key in (
+            ("Post base fixings", base_qty, "baseSpec", "baseRate"),
+            ("Base anchors", anchor_qty, "anchorSpec", "anchorRate"),
+        ):
+            rate = number(fixings.get(rate_key), 0, 1e9)
+            spec = str(fixings.get(spec_key) or "").strip()[:120]
+            if qty and rate is None:
+                out["missing"].append(f"Enter a rate per piece for {name.lower()} (use 0 if excluded).")
+            amount = 0 if qty == 0 else round(qty*rate,2) if qty is not None and rate is not None else None
+            out["fixings"].append(dict(name=name, spec=spec, qty=qty, unit="pc", rate=rate, amount=amount))
+            out["costs"][name] = amount
+        out["warnings"].append("Fixing counts and rates are user-entered allowances, not anchor selection or approval.")
 
 
 def calculate(line, lookup=None):
@@ -135,6 +212,7 @@ def calculate(line, lookup=None):
         else:
             out["postPositions"] = post_positions
             out["postCount"] = len(post_positions)
+            out["postFrame"] = _measure_post_frame(xs, zs, insets, *cards["post"][1:])
     if errors:
         return out
     out["draft"] = False
@@ -177,6 +255,8 @@ def calculate(line, lookup=None):
     out["sideWork"], out["roofCrossMembers"] = {}, []
     out["roofGridCount"] = 0
     out["roofRafters"] = [roof_rect(u0 + i*step - rf/2, v0, rf, along) for i in range(1, intervals)]
+    out["rafterCentresMm"] = [round(u0 + i*step, 3) for i in range(1, intervals)]
+    out["roofGridCentresMm"] = []
     def fill_positions(span, face, gap):
         count = int((span + gap + 1e-8) // (face + gap))
         inset = (span - count * face - (count - 1) * gap) / 2
@@ -242,6 +322,7 @@ def calculate(line, lookup=None):
                 out["roofGridPitch"] = face + gap
         if positions is not None:
             out["roofGridCount"] = len(positions)
+            out["roofGridCentresMm"] = [round(v + face/2, 3) for v in positions]
             bays = [(u0 + i*step + (rf/2 if i else 0),
                      step - (rf/2 if i else 0) - (rf/2 if i < intervals-1 else 0)) for i in range(intervals)]
             for u, length in bays:
@@ -367,6 +448,7 @@ def calculate(line, lookup=None):
         out["costs"][label] = round(rate * measure, 2) if rate is not None else None
         if rate is None:
             missing.append(f"Enter {label.lower()} rate (use 0 if excluded).")
+    _add_allowances(cfg, out, q)
     if all(v is not None for v in out["costs"].values()) and not errors:
         out["total"] = round(sum(out["costs"].values()), 2)
     return out
@@ -381,7 +463,10 @@ def drawing(p, *, allow_draft=True):
     x, y = 38, 88
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION, _cad_dimension_marks
 
-    rows = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 940" role="img" data-model-system="pergola" data-weos-dimension-style="{CAD_DIMENSION_REVISION}">',
+    floor = p.get("floor") or {}
+    floor_draw = not draft and bool(floor.get("widthMm") and floor.get("depthMm"))
+    canvas_h = 1130 if floor_draw else 940
+    rows = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 {canvas_h}" role="img" data-model-system="pergola" data-weos-dimension-style="{CAD_DIMENSION_REVISION}">',
             '<rect width="100%" height="100%" fill="white"/>']
     def label(a,b,t,size=11):
         rows.append(f'<text x="{a:g}" y="{b:g}" font-family="Arial" font-size="{size}" fill="#17212f">{escape(str(t))}</text>')
@@ -498,6 +583,47 @@ def drawing(p, *, allow_draft=True):
     label(426,102,f"Perimeter posts: {counts}")
     label(426,122,"All dimensions in mm",10)
     label(426,142,"Inset posts are dashed in plan",10)
+    post_frame = p.get("postFrame")
+    if post_frame:
+        width_info, depth_info = post_frame["width"], post_frame["depth"]
+        wi, di = width_info["outsideMm"], depth_info["outsideMm"]
+        inset = post_frame["insetsMm"]
+        # Separate support diagram so column and roof dimensions never alias.
+        fx, fy = 470, 183
+        fs = min(151/w, 96/d)
+        a, b = fx+inset["left"]*fs, fy+inset["front"]*fs
+        label(426,166,"Post frame inside roof envelope",10)
+        rect(fx,fy,w*fs,d*fs,"post-roof-reference",True)
+        rect(a,b,wi*fs,di*fs,"post-frame")
+        for point in p["postPositions"]:
+            rect(fx+point["xMm"]*fs,fy+point["zMm"]*fs,post["face"]*fs,post["depth"]*fs,"support-post")
+        dimension(a,b+di*fs,a+wi*fs,b+di*fs,wi,"post-frame-width",fy+d*fs+9)
+        dimension(a,b,a,b+di*fs,di,"post-frame-depth",fx-10)
+        wc, dc = width_info["centresMm"], depth_info["centresMm"]
+        dimension(fx+wc[0]*fs,b+di*fs,fx+wc[-1]*fs,b+di*fs,width_info["centerSpanMm"],
+                  "post-centres-width",fy+d*fs+23)
+        dimension(a+wi*fs,fy+dc[0]*fs,a+wi*fs,fy+dc[-1]*fs,depth_info["centerSpanMm"],
+                  "post-centres-depth",fx+w*fs+18)
+        def sizes(values):
+            if len(values) > 1 and max(values)-min(values) < .002:
+                return f"{len(values)} × {values[0]:.1f}"
+            return " / ".join(f"{v:.1f}" for v in values[:3]) + (" ..." if len(values)>3 else "")
+        label(426,321,f"Clear post faces W × D: {width_info['overallClearMm']:g} × {depth_info['overallClearMm']:g}",8)
+        label(426,331,f"Overall post centres: {width_info['centerSpanMm']:g} × {depth_info['centerSpanMm']:g}",8)
+        label(426,343,f"Post bays c/c W / D: {sizes(width_info['bayCentresMm'])} / {sizes(depth_info['bayCentresMm'])}",8)
+        label(426,355,f"Roof insets L/R/F/B: {inset['left']:g} / {inset['right']:g} / {inset['front']:g} / {inset['back']:g}",8)
+    primary_centres, cross_centres = p.get("rafterCentresMm", []), p.get("roofGridCentresMm", [])
+    for axis_label, centres, at in (("Main",primary_centres,369), ("Cross",cross_centres,381)):
+        if len(centres) > 1:
+            label(426,at,f"{axis_label} rafter centres: {len(centres)} rows @ {centres[1]-centres[0]:.1f} c/c",8)
+        elif centres:
+            label(426,at,f"{axis_label} rafter centre at {centres[0]:g}",8)
+    floor = p.get("floor")
+    if floor and floor.get("widthMm") and floor.get("depthMm"):
+        label(426,392,f"Floor ({floor['scope'].replace('_',' ')}): {floor['widthMm']:g} × {floor['depthMm']:g}",8)
+    for i, fixing in enumerate(p.get("fixings", [])):
+        if fixing.get("qty") is not None:
+            label(426,406+i*13,f"{fixing['name']}: {fixing['qty']} pc (all units)",8)
     for i, (role, profile) in enumerate(p["profiles"].items()):
         label(38,343+i*12,f"{role.replace('_', ' ').title()}: {profile['face']:g} × {profile['depth']:g} mm · {profile['name']}",9)
     for i, edge in enumerate(("front", "back", "left", "right")):
@@ -526,4 +652,79 @@ def drawing(p, *, allow_draft=True):
         dimension(ex, ground, ex+span*e, ground, span, f"{edge}-width", ground+10)
         dimension(ex, ey, ex, ground, h+bd, f"{edge}-overall-height", ex-12)
     label(38,918,"Takeoff drawing only. Confirm supports, connections and roof drainage before fabrication.")
+    if floor_draw:
+        fw, fd = floor["widthMm"], floor["depthMm"]
+        fs = min(270/fw, 118/fd)
+        fx, fy = 50, 963
+        label(fx,948,"Floor layout · area allowance")
+        label(375,974,"Scope: " + floor["scope"].replace("_"," "),10)
+        if floor.get("spec"):
+            label(375,990,floor["spec"][:40],9)
+        rect(fx,fy,fw*fs,fd*fs,"floor-outline",True)
+        dimension(fx,fy+fd*fs,fx+fw*fs,fy+fd*fs,fw,"floor-width",fy+fd*fs+10)
+        dimension(fx,fy,fx,fy+fd*fs,fd,"floor-projection",fx-12)
     return "".join(rows) + "</svg>"
+
+
+def draw_pdf(c, plan, x, y, box_w, box_h):
+    """Vector quote drawing fallback: the SVG geometry and dimension marks carry over."""
+    from xml.etree import ElementTree
+    svg = drawing(plan)
+    if not svg:
+        return False
+    root = ElementTree.fromstring(svg)
+    _, _, w, h = map(float, root.get("viewBox").split())
+    scale = min((box_w - 8) / w, (box_h - 8) / h)
+    if scale <= 0:
+        return False
+    ox = x + (box_w - w * scale)/2
+    oy = y + (box_h + h * scale)/2
+
+    def point(xm, ym):
+        return ox + float(xm)*scale, oy - float(ym)*scale
+
+    def colour(value, fallback):
+        raw = (value or "").removeprefix("#")
+        try:
+            return tuple(int(raw[i:i+2], 16)/255 for i in (0,2,4)) if len(raw) == 6 else fallback
+        except ValueError:
+            return fallback
+
+    def draw(node, ink):
+        kind = node.tag.rsplit("}", 1)[-1]
+        ink = colour(node.get("stroke"), ink)
+        c.setStrokeColorRGB(*ink)
+        c.setLineWidth(.45)
+        if kind == "g":
+            for child in node:
+                draw(child, ink)
+        elif kind == "rect" and node.get("data-role"):
+            xx, yy = point(node.get("x"), node.get("y"))
+            wc, hc = [float(node.get(k))*scale for k in ("width","height")]
+            c.setDash(2,1) if node.get("stroke-dasharray") else c.setDash()
+            c.rect(xx,yy-hc,wc,hc,fill=0)
+            c.setDash()
+        elif kind == "line":
+            c.line(*point(node.get("x1"),node.get("y1")), *point(node.get("x2"),node.get("y2")))
+        elif kind == "polyline":
+            coords = [point(*pair.split(",")) for pair in node.get("points","").split()]
+            for a,b in zip(coords,coords[1:]):
+                c.line(*a,*b)
+        elif kind == "text":
+            xx, yy = point(node.get("x"),node.get("y"))
+            c.saveState()
+            c.setFillColorRGB(*colour(node.get("fill"), ink))
+            c.translate(xx,yy)
+            if node.get("transform","").startswith("rotate(-90"):
+                c.rotate(90)
+            c.setFont("Helvetica", max(5.5, float(node.get("font-size",9))*scale))
+            (c.drawCentredString if node.get("text-anchor") == "middle" else c.drawString)(0,0,node.text or "")
+            c.restoreState()
+    c.saveState()
+    try:
+        c.setDash()
+        for node in root:
+            draw(node,(.15,.2,.27))
+    finally:
+        c.restoreState()
+    return True

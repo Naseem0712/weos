@@ -276,7 +276,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 _, _, svg_w, svg_h = map(float, root.get("viewBox").split())
                 # Keep the roof plan and all four side views legible; split at
                 # the gap between plan and elevations, not through a drawing.
-                panels = [(0, 460), (460, svg_h)] if svg_h >= 900 else [(0, svg_h)]
+                panels = ([(0, 460), (460, 930), (930, svg_h)] if svg_h > 940
+                          else [(0, 460), (460, svg_h)] if svg_h >= 900 else [(0, svg_h)])
                 for start, stop in panels:
                     scale = min((right - left) / svg_w, (height - 200) / (stop - start))
                     drawing_h = (stop - start) * scale
@@ -348,6 +349,31 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 join(desc(group["name"]), f"{group['barCount']} bars x {number(group['stockLengthMm'])} mm",
                      f"Offcut {number(group['offcutMm'])} mm", f"Kerf {number(group['kerfTotalMm'])} mm")
                 for group in rows(pg.get("stock"))
+            ])
+            frame = obj(pg.get("postFrame"))
+            if frame:
+                fw, fd = frame["width"], frame["depth"]
+                def dimensions(key):
+                    return f"{number(fw[key])} x {number(fd[key])} mm"
+                section("Roof and post dimensions", [
+                    f"Roof envelope: {number(pg['width'])} x {number(pg['depth'])} mm",
+                    f"Outside post frame: {dimensions('outsideMm')}",
+                    f"Post centre spans: {dimensions('centerSpanMm')}",
+                    f"Overall clear inside post faces: {dimensions('overallClearMm')}",
+                    "Post bays c/c (width): " + ", ".join(f"{number(v)} mm" for v in fw["bayCentresMm"]),
+                    "Post bays c/c (depth): " + ", ".join(f"{number(v)} mm" for v in fd["bayCentresMm"]),
+                    *[f"{name} centre offsets: " + ", ".join(f"{number(v)} mm" for v in pg.get(key, []))
+                      for name,key in (("Main rafter","rafterCentresMm"),("Cross rafter","roofGridCentresMm")) if pg.get(key)],
+                ])
+            floor = obj(pg.get("floor"))
+            if floor and floor.get("areaSqft") is not None:
+                section("Floor allowance (not a construction detail)", [
+                    join(desc(floor.get("spec")), f"{number(floor['widthMm'])} x {number(floor['depthMm'])} mm",
+                         f"{number(floor['areaSqft'])} sq ft total")
+                ])
+            section("Fixing allowances — confirm details", [
+                join(desc(f.get("name")), desc(f.get("spec")), f"{number(f['qty'])} pc")
+                for f in rows(pg.get("fixings")) if f.get("qty") is not None
             ])
             section("Before fabrication", [desc(note) for note in pg.get("warnings", [])])
             current = ""

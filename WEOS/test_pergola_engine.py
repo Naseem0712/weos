@@ -77,6 +77,8 @@ class PergolaTest(unittest.TestCase):
                       if g.get("data-role") == "dimension"}
         self.assertEqual({
             "plan-width": "3000", "plan-projection": "2400",
+            "post-frame-width": "3000", "post-frame-depth": "2400",
+            "post-centres-width": "2900", "post-centres-depth": "2300",
             "front-width": "3000", "back-width": "3000", "left-width": "2400", "right-width": "2400",
             **{f"{side}-overall-height": "2800" for side in ("left", "right", "front", "back")},
         }, {k: g.find("svg:text", ns).text for k, g in dimensions.items()})
@@ -188,6 +190,41 @@ class PergolaTest(unittest.TestCase):
         self.assertFalse(plan["errors"])
         self.assertIsNotNone(plan["total"])
         self.assertEqual([], plan["roofRafters"] + plan["roofCrossMembers"])
+
+    def test_reference_roof_envelope_six_post_centres_and_cost_allowances(self):
+        catalogue = {key: {**value, "stockLengthMm": max(value["stockLengthMm"], 7500)} for key,value in CAT.items()}
+        line = spec("open")
+        line.update(width=3962.4, height=7010.4, qty=2)
+        cfg = line["options"]["pergola"]
+        cfg.update(posts={"xCount": 2, "zCount": 3, "centerSpanWidthMm": 3048, "centerSpanDepthMm": 6096,
+                          "insetLeftMm": 1, "insetRightMm": 2},
+                   roofGrid={"crossEnabled":True,"crossSectionId":"AL40x80","crossGapMm":500})
+        baseline = calculate(line, catalogue.get)
+        cfg.update(floor={"enabled":True,"scope":"post_frame","spec":"Deck finish","ratePerSqft":32},
+                   fixings={"enabled":True,"baseSpec":"Base plate","basesPerPost":1,"baseRate":100,
+                            "anchorSpec":"Specified anchor","anchorsPerBase":4,"anchorRate":20})
+        plan = calculate(line, catalogue.get)
+        self.assertFalse(plan["errors"])
+        self.assertFalse(plan["missing"])
+        self.assertEqual(6, plan["postCount"])
+        self.assertEqual((3962.4,7010.4), (plan["width"],plan["depth"]))
+        frame = plan["postFrame"]
+        self.assertEqual((3048,6096), (frame["width"]["centerSpanMm"],frame["depth"]["centerSpanMm"]))
+        self.assertEqual((3148,6196), (frame["width"]["outsideMm"],frame["depth"]["outsideMm"]))
+        self.assertEqual((2948,5996), (frame["width"]["overallClearMm"],frame["depth"]["overallClearMm"]))
+        self.assertEqual([3048,3048], frame["depth"]["bayCentresMm"])
+        self.assertTrue(all(abs(x-407.2)<1e-6 for x in frame["insetsMm"].values()))
+        self.assertEqual([12,48], [row["qty"] for row in plan["fixings"]])
+        self.assertEqual(2160, sum(row["amount"] for row in plan["fixings"]))
+        self.assertAlmostEqual(round(3148*6196*2/304.8**2*32,2)+2160, plan["total"]-baseline["total"], places=2)
+        self.assertEqual(baseline["cuts"], plan["cuts"])
+        self.assertAlmostEqual(plan["rafterPitch"], plan["rafterCentresMm"][1]-plan["rafterCentresMm"][0], places=3)
+        self.assertIn("Overall post centres: 3048 × 6096", drawing(plan))
+        self.assertIn("Floor (post frame): 3148 × 6196", drawing(plan))
+        cfg["floor"]["ratePerSqft"] = None
+        self.assertIsNone(calculate(line,catalogue.get)["total"])
+        cfg["posts"]["centerSpanDepthMm"] = None
+        self.assertIn("Enter both overall post-centre spans", " ".join(calculate(line,catalogue.get)["errors"]))
 
     def test_real_api_quote_and_factory_pdf(self):
         from fastapi.testclient import TestClient
