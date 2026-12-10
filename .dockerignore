@@ -29,10 +29,4 @@ WEOS/projects/
 *.dxf
 analyze_out.txt
 dxf_analysis.json
-Two Track.dxf
 README.md
-ARCHITECTURE.md
-analyze_dxf.py
-verify_two_track.py
-generate.py
-run_factoryos.py

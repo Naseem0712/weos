@@ -10,7 +10,7 @@
    # → uvicorn WEOS.api.main:app --host 0.0.0.0 --port "$PORT"
    ```
    (`start.sh` expands `PORT` in a real shell — do not pass literal `$PORT` to uvicorn.)
-4. Open the public URL; check `/health` and `/api/version`.
+4. Open the public URL; check `/health` and `/api/version`. The app and WoodenMax API are served by the same process.
 
 No manual Nixpacks tweaks are required. The image installs Cairo system libs so `svglib` / `rlpycairo` can install cleanly.
 
@@ -25,7 +25,7 @@ No manual Nixpacks tweaks are required. The image installs Cairo system libs so 
 | `WEOS_PROJECTS_DIR` | `$WEOS_DATA_DIR/projects` | Project JSON store |
 | `WEOS_OUTPUT_DIR` | `$WEOS_DATA_DIR/output` | Calculate/export artifacts |
 | `WEOS_STOCK_DIR` | `WEOS/stock` | Stock inventory JSON |
-| `WEOS_KB_DIR` | `<repo>/knowledge_base` | Learning knowledge base |
+| `WEOS_KB_DIR` | `<repo>/knowledge_base` | Shared catalogue and approved formula data |
 
 For persistence across deploys, attach a Railway volume and set `WEOS_DATA_DIR` to the mount path (e.g. `/data`).
 

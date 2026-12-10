@@ -51,3 +51,8 @@ _diag.py
 _diag2.py
 _grid_smoke.py
 _int_smoke.py
+
+# Root-level scratch logs and temporary script output
+/_*.txt
+/_*.pdf
+/_*.bat

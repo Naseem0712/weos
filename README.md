@@ -1,31 +1,32 @@
-# Window CAD — Parametric Manufacturing Engine
+# WEOS / CutList V1
 
-Formula-driven aluminium window/door CAD. **Engineering rules live in profile JSON**
-(`profiles/29mm_sliding.json`). Python never stores catalogue dimensions.
+One application for designing, costing and quoting fabrication work. The web app
+and WoodenMax calculator API share the same WEOS backend and catalogues.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for module layout.
+## Run locally
 
-## Quick start
-
-```bash
-pip install -r requirements.txt
-
-# One opening → DXF + SVG + JSON (BOM, glass, quote, …)
-python -m app.cli --width 1440 --height 1800 --profile 29mm_sliding --outdir output --dump-bom
-
-# Change profile sizes without editing Python
-python -m app.cli --width 1440 --height 1800 --profile 29mm_sliding \
-  --set trackWidth=32 --set interlockWidth=26 --set frameWidth=75 \
-  --outdir output --dump-layout
-
-python -m app.gui
-python verify_two_track.py
+```sh
+python -m pip install -r requirements.txt
+python run_weos.py
 ```
 
-## Profile series
+Open <http://127.0.0.1:8000/>. Railway runs the same application
+(`WEOS.api.main:app`) via `start.sh`. See [DEPLOY.md](DEPLOY.md).
 
-| Id | File | Notes |
-|----|------|-------|
-| `29mm_sliding` | `profiles/29mm_sliding.json` | Two-track sliding (reference DXF rules) |
+## Repository layout
 
-Future: `50mm_casement`, `slim_sliding`, `french_door`, …
+- `WEOS/website/`: the V1 web interface.
+- `WEOS/api/`: the shared backend, including WoodenMax's existing
+  `/api/public/package-quote` preview, lookup and save routes.
+- `WEOS/factory/`, `WEOS/products/`, `WEOS/templates/`: engineering,
+  estimating, quoting, production exports and product definitions.
+- `knowledge_base/` and `data/materials/`: shared catalogue data and formula
+  references. These folders are not separate applications.
+- `WEOS/test_*` and `WEOS/_smoke_*`: regression checks, not application
+  entry points. Use isolated test data, never a live data volume.
+
+```sh
+python -m WEOS.test_deterministic_v1
+python -m unittest WEOS.test_pergola_engine WEOS.test_workshop_export
+node WEOS/test_refresh_catalogue.cjs
+```
