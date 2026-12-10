@@ -114,6 +114,7 @@ a{color:inherit}
 .machine-wheel.small{left:50px;top:15px;width:14px;height:14px;border-width:3px;animation-duration:.72s;animation-direction:reverse}
 .machine-beam{position:absolute;left:86px;right:12px;top:18px;height:6px;border-radius:999px;background:repeating-linear-gradient(90deg,#0a5a48 0 22px,#147a62 22px 44px);animation:belt .9s linear infinite}
 .machine-doc{position:absolute;left:104px;top:7px;width:26px;height:30px;border-radius:5px;background:#fff;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,.12);animation:docmove 2.4s ease-in-out infinite}
+.pdf-machine:not(.processing) .machine-scene *{animation-play-state:paused}
 .machine-doc:before,.machine-doc:after{content:"";position:absolute;left:6px;right:6px;height:2px;background:#94a3b8;border-radius:3px}
 .machine-doc:before{top:10px}.machine-doc:after{top:17px}
 .pdf-machine-status{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:6px}
@@ -3452,7 +3453,7 @@ function ensurePdfMachine() {
 }
 function showPdfMachine(title) {
   const box = ensurePdfMachine();
-  box.classList.add('active');
+  box.classList.add('active', 'processing');
   const titleEl = $('pdfMachineTitle');
   if (titleEl) titleEl.textContent = title || 'CutList Engine';
   const sub = $('pdfMachineSub');
@@ -3480,6 +3481,8 @@ function hidePdfMachine() {
   if (box) box.classList.remove('active');
 }
 function updatePdfMachineStep(step, note) {
+  const box = $('pdfMachine');
+  if (box) box.classList.toggle('processing', !!step && step !== 'ready');
   const steps = $('pdfMachineSteps');
   if (steps) {
     steps.querySelectorAll('[data-step]').forEach(el => {
@@ -10948,6 +10951,27 @@ function adoptSavedProject(doc) {
   return doc;
 }
 
+function quoteSavePayload() {
+  return {
+    name: projectNameForPayload(), customer: $('cartCustomer').value,
+    lines: serializeCartLines(state.lines),
+    packageQuotes: packageQuotesPayload(),
+    masterJobId: state.masterJobId || undefined,
+    quoteKind: 'package',
+    quoteDiscount: state.quoteDiscount || emptyQuoteDiscount(),
+    cartQuoteGroups: ensureCartQuoteGroups(),
+    activeQuoteGroup: state.activeQuoteGroup || 'Main',
+    ...projectBillTo()
+  };
+}
+
+function confirmedQuoteSaveForExport() {
+  const saved = state._confirmedQuoteSave;
+  if (!saved || state._saving || saved.projectId !== state.projectId ||
+      !saved.session || saved.session !== savedSessionToken()) return null;
+  return saved.payload === JSON.stringify(quoteSavePayload()) ? saved : null;
+}
+
 async function saveProject(silent, {timeoutMs} = {}) {
   if (state._saving) {
     state._saveAgain = true;
@@ -10959,20 +10983,12 @@ async function saveProject(silent, {timeoutMs} = {}) {
     try {
       do {
         state._saveAgain = false;
+        state._confirmedQuoteSave = null;
         (state.lines || []).forEach(ensureLineId);
         persistCartSession();
         if (!state.projectId) await ensureProject();
-        const body = {
-          name: projectNameForPayload(), customer: $('cartCustomer').value,
-          lines: serializeCartLines(state.lines),
-          packageQuotes: packageQuotesPayload(),
-          masterJobId: state.masterJobId || undefined,
-          quoteKind: 'package',
-          quoteDiscount: state.quoteDiscount || emptyQuoteDiscount(),
-          cartQuoteGroups: ensureCartQuoteGroups(),
-          activeQuoteGroup: state.activeQuoteGroup || 'Main',
-          ...projectBillTo()
-        };
+        const body = quoteSavePayload();
+        const session = savedSessionToken();
         try {
           doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs});
         } catch (e) {
@@ -10998,6 +11014,10 @@ async function saveProject(silent, {timeoutMs} = {}) {
         refreshSetupSummary();
         adoptPackageQuotes(doc);
         adoptQuoteDiscount(doc);
+        if (doc?.projectId && session === savedSessionToken()) {
+          // Compare to exactly what was acknowledged, not to UI changes made during the request.
+          state._confirmedQuoteSave = {projectId: doc.projectId, session, payload: JSON.stringify(body)};
+        }
         if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
         if (typeof refreshExportSetupSelect === 'function') refreshExportSetupSelect().catch(() => {});
       } while (state._saveAgain);
@@ -11017,6 +11037,7 @@ function scheduleSave() {
 }
 
 async function openProject(id) {
+  state._confirmedQuoteSave = null;
   const same = state.projectId && id && String(state.projectId) === String(id);
   const localLen = (state.lines || []).length;
   // Switching quotes: cancel pending save so products do not write into the wrong project.
@@ -16404,7 +16425,7 @@ async function openProjectPdf(kind, opts) {
     syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
   }
   const cacheKind = kind === 'factory' ? 'factory' : 'customer';
-  const cacheKey = _exportFingerprint(cacheKind);
+  const cacheKey = _exportFingerprint(cacheKind) + JSON.stringify(quoteSavePayload());
   let downloadName = cacheKind === 'factory' ? pdfDownloadFilename(cacheKind) : 'CutList-quotation.pdf';
   if (cacheKind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
     finishPdfMachine(state._custPdfCache.url, label, !!opts.print && !state._custPdfCache.warnings, state._custPdfCache.filename);
@@ -16416,12 +16437,17 @@ async function openProjectPdf(kind, opts) {
   updatePdfMachineStep('project', 'Checking project, customer and bill-to details...');
   // Save bill-to and commercial data once before the authenticated render.
   try {
-    const saved = await saveProject(true, {timeoutMs:60000});
+    const saved = confirmedQuoteSaveForExport() || await saveProject(true, {timeoutMs:60000});
     if (!saved?.projectId || saved.projectId !== state.projectId) {
       throw new Error('Open the saved quote again before exporting.');
     }
   } catch (e) {
-    throw new Error('Quote was not confirmed saved. PDF generation did not start. ' + (e.message || e));
+    const reason = String(e?.message || e);
+    const connectionLost = e?.name === 'RequestTimeout' || /failed to fetch|networkerror|load failed/i.test(reason);
+    const next = connectionLost
+      ? 'Your draft is still in this tab. Check Saved Projects before retrying Save Quote, then reopen the PDF.'
+      : reason;
+    throw new Error('Could not confirm the quote was saved. PDF generation did not start. ' + next);
   }
   updatePdfMachineStep('design', 'Collecting saved 2D designs and product drawings...');
   const liveSnap = captureBillToForm();
