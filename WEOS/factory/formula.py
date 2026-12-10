@@ -28,7 +28,7 @@ DEFAULT_QTY_FORMULA_BY_UNIT: dict[str, str] = {
     "SET": "1",
 }
 
-# Admin cheat-sheet (Materials editor + Formula Builder + Agent tip)
+# Admin cheat-sheet (Materials editor)
 FORMULA_VARIABLE_HELP: tuple[dict[str, str], ...] = (
     {"name": "LengthRft", "for": "RFT", "desc": "Railing / line run length in feet (from cart width; L/U = sum of spans)"},
     {"name": "LengthRm", "for": "RM", "desc": "Same run length in metres"},
@@ -49,57 +49,6 @@ FORMULA_VARIABLE_HELP: tuple[dict[str, str], ...] = (
     {"name": "glassAreaSqft", "for": "SQFT", "desc": "Glass area sq.ft"},
     {"name": "shutterCount", "for": "PC", "desc": "Number of glass shutters / leaves"},
     {"name": "trackCount", "for": "PC", "desc": "Number of tracks"},
-)
-
-# Variables available in Formula Builder previews / validation
-FORMULA_VARIABLES = (
-    "width",
-    "height",
-    "qty",
-    "W",
-    "H",
-    "Width",
-    "Height",
-    "Qty",
-    "LengthMm",
-    "LengthRft",
-    "LengthRm",
-    "WidthRft",
-    "WidthRm",
-    "ActualLengthMm",
-    "ActualLengthRft",
-    "ActualLengthRm",
-    "ActualLength",
-    "Length",
-    "RailingLength",
-    "RailingLengthRft",
-    "RailingLengthRm",
-    "commercialRailingLengthRFT",
-    "commercialRailingLengthRMT",
-    "AreaSqft",
-    "AreaSqm",
-    "trackWidth",
-    "frameWidth",
-    "interlockWidth",
-    "overlap",
-    "glassClip",
-    "trackCount",
-    "shutterCount",
-    "meetingGap",
-    "shutterInset",
-    "leftShutterWidth",
-    "rightShutterWidth",
-    "leftGlassWidth",
-    "rightGlassWidth",
-    "glassHeight",
-    "glassArea",
-    "glassAreaSqft",
-    "runningMeters",
-    "runningFeet",
-    "areaSqm",
-    "areaSqft",
-    "weightPerMeter",
-    "unitRate",
 )
 
 _BINOPS = {
@@ -154,35 +103,6 @@ def validate_formula(expr: str | int | float, *, variables: Mapping[str, float] 
         return {"ok": True, "value": round(value, 6), "expr": str(expr), "variablesUsed": _names_in_expr(expr)}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "expr": str(expr), "variablesUsed": _names_in_expr(expr)}
-
-
-def preview_formula(
-    expr: str | int | float,
-    *,
-    width: float = 1440,
-    height: float = 1800,
-    qty: float = 1,
-    extras: Mapping[str, float] | None = None,
-) -> dict[str, Any]:
-    """Evaluate a formula against a synthetic line context (Formula Builder preview)."""
-    geom = {
-        "trackWidth": 29,
-        "frameWidth": 35,
-        "interlockWidth": 28,
-        "overlap": 8,
-        "glassClip": 10,
-        "trackCount": 2,
-        "shutterCount": 2,
-        "meetingGap": 0,
-    }
-    ctx = build_context(width, height, geom, qty=qty, extras=extras)
-    result = validate_formula(expr, variables=ctx)
-    result["context"] = {
-        k: round(v, 4)
-        for k, v in sorted(ctx.items())
-        if k in FORMULA_VARIABLES or k in (extras or {})
-    }
-    return result
 
 
 def demo_context() -> dict[str, float]:

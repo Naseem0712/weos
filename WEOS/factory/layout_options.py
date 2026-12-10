@@ -66,16 +66,37 @@ def _panel_dict(raw: Any, *, index: int = 0) -> dict[str, Any]:
             w = float(w_raw) if w_raw is not None and str(w_raw).strip() != "" else None
         except (TypeError, ValueError):
             w = None
-        return {
+        panel = {
             "index": index,
             "role": role,
             "handleSide": side,
             "side": side,
             "widthMm": w if w and w > 0 else None,
         }
+        split = casement_panel_subdivision(raw)
+        if split:
+            panel["subdivision"] = split
+        return panel
     role = _casement_role(raw)
     side = _casement_side(None, role)
     return {"index": index, "role": role, "handleSide": side, "side": side, "widthMm": None}
+
+
+def casement_panel_subdivision(panel: Any) -> dict[str, Any] | None:
+    """One local split per bay. Children are priced as doors or fixed lights."""
+    split = panel.get("subdivision") if isinstance(panel, Mapping) else None
+    if not isinstance(split, Mapping) or split.get("axis") not in ("vertical", "horizontal"):
+        return None
+    children = split.get("children")
+    if not isinstance(children, (list, tuple)) or len(children) != 2:
+        return None
+    return {
+        "axis": split["axis"],
+        "children": [{
+            "role": "door" if isinstance(ch, Mapping) and _casement_role(ch.get("role")) == "door" else "fix",
+            "handleSide": "left" if isinstance(ch, Mapping) and ch.get("handleSide") == "left" else "right",
+        } for ch in children],
+    }
 
 
 def normalize_casement_bands(
@@ -194,17 +215,23 @@ def flatten_casement_panels(bands: Sequence[Mapping[str, Any]] | None) -> list[d
         if not isinstance(panels, (list, tuple)):
             continue
         for p in panels:
-            cell = _panel_dict(p, index=gi)
-            cell["bandIndex"] = bi
-            if h is not None:
-                cell["heightMm"] = h
-            out.append(cell)
-            gi += 1
+            parent = _panel_dict(p, index=gi)
+            split = casement_panel_subdivision(p)
+            for child in split["children"] if split else [p]:
+                cell = _panel_dict(child, index=gi)
+                cell["bandIndex"] = bi
+                if split and parent.get("widthMm"):
+                    cell["widthMm"] = parent["widthMm"] / (2 if split["axis"] == "vertical" else 1)
+                if h is not None:
+                    cell["heightMm"] = h / (2 if split and split["axis"] == "horizontal" else 1)
+                out.append(cell)
+                gi += 1
     return out
 
 
 def casement_cell_count(bands: Sequence[Mapping[str, Any]] | None) -> int:
-    return sum(len(b.get("panels") or []) for b in (bands or []) if isinstance(b, Mapping))
+    return sum(2 if casement_panel_subdivision(p) else 1
+               for b in (bands or []) if isinstance(b, Mapping) for p in (b.get("panels") or []))
 
 
 def parse_track_count(name: str | None) -> float | None:

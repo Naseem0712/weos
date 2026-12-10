@@ -40,8 +40,7 @@ _PRODUCT_BLURBS = {
 
 _SOURCE_RANK = {
     "generated": 0,
-    "observed": 0,
-    "learned": 1,
+    "imported": 1,
     "company": 2,
     "catalogue": 3,
     "standard": 4,
@@ -117,58 +116,6 @@ def _dedupe(rows: list[dict[str, str]], *, limit: int = 10) -> list[dict[str, st
     return out
 
 
-def _learned_terms() -> list[dict[str, str]]:
-    rows: list[dict[str, str]] = []
-    try:
-        from WEOS.learning.v2_store import list_library
-
-        for item in list_library("quotation_patterns"):
-            excerpt = str(item.get("termsExcerpt") or item.get("terms") or "").strip()
-            if excerpt:
-                rows.append({"source": "learned", "label": "From uploaded quote", "text": excerpt})
-            pay = str(item.get("paymentTerm") or "").strip()
-            if pay:
-                rows.append({"source": "learned", "label": "Payment term (past quotes)", "text": pay})
-            war = str(item.get("warranty") or "").strip()
-            if war:
-                rows.append({"source": "learned", "label": "Warranty (past quotes)", "text": war})
-        for item in list_library("templates"):
-            sug = str(item.get("suggestedTerms") or "").strip()
-            if sug:
-                rows.append({"source": "learned", "label": "From uploaded template", "text": sug})
-    except Exception:
-        pass
-    return rows
-
-
-def _learned_descriptions(product_id: str | None, product_type: str) -> list[dict[str, str]]:
-    rows: list[dict[str, str]] = []
-    needles = _needles(product_id, product_type)
-    try:
-        from WEOS.learning.v2_store import list_library
-
-        for item in list_library("quotation_patterns"):
-            src_name = str(item.get("fileName") or item.get("source") or "uploaded quote")[:40]
-            for ln in item.get("productDescriptions") or []:
-                text = str(ln or "").strip()
-                if not text:
-                    continue
-                hit = _blob_hit(text, needles)
-                if needles and not hit and len(rows) >= 4:
-                    continue
-                rows.append(
-                    {
-                        "source": "learned",
-                        "label": f"From uploaded quote · {src_name}" if src_name else "From uploaded quote",
-                        "text": text,
-                        "productMatch": hit,
-                    }
-                )
-    except Exception:
-        pass
-    return rows
-
-
 def _collect_bucket(
     buckets: dict[str, dict[str, Any]],
     text: str,
@@ -217,43 +164,6 @@ def _rows_from_buckets(buckets: Mapping[str, Mapping[str, Any]]) -> list[dict[st
             }
         )
     return rows
-
-
-def _from_observations(needles: list[str], skip_names: list[str]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    desc_b: dict[str, dict[str, Any]] = {}
-    terms_b: dict[str, dict[str, Any]] = {}
-    try:
-        from WEOS.learning.commercial_agent import _read_observations
-
-        for row in _read_observations(limit=2500):
-            prod = str(row.get("product") or row.get("productId") or "").strip()
-            disp = str(row.get("displayName") or "").strip()
-            desc = _useful_copy(str(row.get("description") or ""), skip_names=skip_names + [prod, disp])
-            terms = _useful_copy(str(row.get("terms") or ""), min_len=24)
-            blob = " ".join((prod, disp, desc)).lower()
-            hit = _blob_hit(blob, needles) if needles else True
-            pname = disp or prod
-            if desc:
-                _collect_bucket(
-                    desc_b,
-                    desc,
-                    product=pname,
-                    matched=hit,
-                    source="generated",
-                    prefix="From generated quotes",
-                )
-            if terms:
-                _collect_bucket(
-                    terms_b,
-                    terms,
-                    product=pname if hit else "",
-                    matched=hit,
-                    source="generated",
-                    prefix="Terms from generated quotes",
-                )
-    except Exception:
-        pass
-    return _rows_from_buckets(desc_b), _rows_from_buckets(terms_b)
 
 
 def _line_fields(ln: Mapping[str, Any]) -> tuple[str, str, str, str]:
@@ -347,7 +257,7 @@ def _from_saved_projects(
                     pterms,
                     product=str(pq.get("quotationId") or "uploaded"),
                     matched=True,
-                    source="learned",
+                    source="imported",
                     prefix="From uploaded quote",
                 )
             for pit in pq.get("items") or []:
@@ -362,7 +272,7 @@ def _from_saved_projects(
                     pdesc,
                     product=str(pit.get("name") or pit.get("product") or "uploaded"),
                     matched=hit or (not needles),
-                    source="learned",
+                    source="imported",
                     prefix="From uploaded quote",
                 )
     return _rows_from_buckets(desc_b), _rows_from_buckets(terms_b)
@@ -400,20 +310,22 @@ def quote_copy_suggestions(
     *,
     product_id: str | None = None,
     gst: str | None = None,
+    include_workspace: bool = True,
 ) -> dict[str, Any]:
     """Company / standard / generated / uploaded terms + product description chips."""
     company: dict[str, Any] = {}
-    try:
-        from WEOS.factory.company_store import load_company, load_company_by_gst, normalise_gstin
+    g = ""
+    if include_workspace:
+        try:
+            from WEOS.factory.company_store import load_company, load_company_by_gst, normalise_gstin
 
-        g = normalise_gstin(gst or "")
-        if g:
-            company = load_company_by_gst(g) or {}
-        if not company:
-            company = load_company() or {}
-    except Exception:
-        company = {}
-        g = gst or ""
+            g = normalise_gstin(gst or "")
+            if g:
+                company = load_company_by_gst(g) or {}
+            elif not gst:
+                company = load_company() or {}
+        except Exception:
+            company = {}
 
     prod = _product_meta(product_id)
     pt = str(prod.get("productType") or prod.get("category") or "").strip()
@@ -421,20 +333,16 @@ def quote_copy_suggestions(
     needles = _needles(product_id, pt, pname)
     skip_names = [n for n in (product_id, pname, pt) if n]
 
-    obs_desc, obs_terms = _from_observations(needles, skip_names)
-    saved_desc, saved_terms = _from_saved_projects(needles, skip_names, g or gst)
+    saved_desc, saved_terms = _from_saved_projects(needles, skip_names, g or gst) if include_workspace else ([], [])
 
     terms: list[dict[str, str]] = []
     co_terms = str(company.get("terms") or "").strip()
     if co_terms:
         terms.append({"source": "company", "label": "Company saved terms", "text": co_terms})
     terms.append({"source": "standard", "label": "Regular terms (always available)", "text": STANDARD_TERMS})
-    terms.extend(obs_terms)
     terms.extend(saved_terms)
-    terms.extend(_learned_terms())
 
     descriptions: list[dict[str, str]] = []
-    descriptions.extend(obs_desc)
     descriptions.extend(saved_desc)
     catalogue = str(prod.get("description") or "").strip()
     if catalogue:
@@ -444,7 +352,6 @@ def quote_copy_suggestions(
         descriptions.append({"source": "catalogue", "label": "Product tagline", "text": tag})
     blurb = _type_blurb(prod, product_id)
     descriptions.append({"source": "standard", "label": "Product-wise suggestion", "text": blurb})
-    descriptions.extend(_learned_descriptions(product_id, pt))
 
     quote_desc = ""
     name = pname

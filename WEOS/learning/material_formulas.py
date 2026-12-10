@@ -370,10 +370,10 @@ _FORMULA_ALIASES = {
 }
 
 
-def get_formula(material_or_key: str) -> dict[str, Any] | None:
+def get_formula(material_or_key: str, *, include_memory: bool = True) -> dict[str, Any] | None:
     key = (material_or_key or "").strip().lower().replace(" ", "_")
     key = _FORMULA_ALIASES.get(key, key)
-    recalled = list_baseline_formulas()
+    recalled = list_baseline_formulas(include_memory=include_memory)
     for f in recalled:
         ids = {
             str(f.get("key") or "").lower(),
@@ -438,9 +438,10 @@ def compute_weight(
     *,
     params: Mapping[str, Any] | None = None,
     formula_key: str | None = None,
+    include_memory: bool = True,
 ) -> dict[str, Any]:
     """Live weight compute for UI / admin assist."""
-    fx = get_formula(formula_key or material)
+    fx = get_formula(formula_key or material, include_memory=include_memory)
     if not fx:
         raise ValueError(f"Unknown material formula: {material}")
     merged: dict[str, float] = {}

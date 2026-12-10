@@ -59,6 +59,28 @@ vm.runInContext(html.slice(start,end),context);
   assert.equal(fields.pgRow_louver.hidden,false);
   assert.equal(context._previewGen,1);
   assert.equal(renders,1);
+  const field = (id, value='', digits=false) => fields[id] = {value,checked:false,
+    options:[{value:'AL'},{value:'MS'}],add(option){this.options.push(option);},
+    get valueAsNumber(){return digits && this.value !== '' ? Number(this.value) : NaN;}};
+  fields.pgPostFields = {}; fields.pgSidesFields = {}; fields.pgGridFields = {}; fields.pgCrossFields = {};
+  for (const k of ['xCount','zCount','insetLeftMm','insetRightMm','insetFrontMm','insetBackMm']) field('pgPost_'+k,'',true);
+  field('pgCrossEnabled'); field('pgCrossSection'); field('pgCrossGap','',true);
+  for (const edge of ['front','back','left','right']) {
+    for (const prefix of ['pgEdgeMode_','pgEdgeDirection_','pgEdgeSection_','pgEdgeFields_']) field(prefix+edge);
+    field('pgEdgeGap_'+edge,'',true);
+  }
+  const enhanced = {...old,posts:{xCount:3,zCount:2,insetLeftMm:150},
+    roofGrid:{crossEnabled:true,crossSectionId:'AL',crossGapMm:120},
+    sides:{front:{mode:'louvers',sectionId:'AL',direction:'vertical',gapMm:40},back:{mode:'wall'}}};
+  context.restorePergolaConfig(enhanced);
+  const next = context.pergolaConfig();
+  assert.equal(next.posts.xCount,3);
+  assert.equal(next.posts.insetLeftMm,150);
+  assert.equal(next.roofGrid.crossGapMm,120);
+  assert.equal(next.sides.front.sectionId,'AL');
+  assert.equal(next.sides.front.gapMm,40);
+  assert.equal(next.sides.back.mode,'wall');
+  assert.equal(fields.pgEdgeFields_back.hidden,true);
   assert.match(html, /options: ln\.system === 'pergola' \? ln\.options : null/);
   assert.match(html, /restorePergolaConfig\(ln\.options\?\.pergola\)/);
   console.log('Pergola catalogue, field restore, roof mode and live redraw wiring verified.');

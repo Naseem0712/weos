@@ -272,30 +272,41 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             pg = obj(line.get("pergola")) or calculate(line)
             svg = drawing(pg)
             if svg:
-                scale = (right - left) / 680
-                drawing_h = 445 * scale
-                room(drawing_h + 8)
                 root = ElementTree.fromstring(svg)
-                for shape in root:
-                    tag = shape.tag.rsplit("}", 1)[-1]
-                    if tag == "rect" and shape.get("data-role"):
-                        x, yy, ww, hh = (float(shape.get(k)) for k in ("x", "y", "width", "height"))
-                        c.setLineWidth(.55)
-                        c.setDash(2, 1) if shape.get("stroke-dasharray") else c.setDash()
-                        c.rect(left + x*scale, y - (yy+hh)*scale, ww*scale, hh*scale, fill=0)
-                    elif tag == "text":
-                        x, yy = float(shape.get("x")), float(shape.get("y"))
-                        c.setFont("Helvetica", float(shape.get("font-size"))*scale)
-                        c.drawString(left + x*scale, y - yy*scale, desc(shape.text)[:110])
-                c.setDash()
-                y -= drawing_h + 8
+                _, _, svg_w, svg_h = map(float, root.get("viewBox").split())
+                # Keep the roof plan and all four side views legible; split at
+                # the gap between plan and elevations, not through a drawing.
+                panels = [(0, 460), (460, svg_h)] if svg_h >= 900 else [(0, svg_h)]
+                for start, stop in panels:
+                    scale = min((right - left) / svg_w, (height - 200) / (stop - start))
+                    drawing_h = (stop - start) * scale
+                    room(drawing_h + 12)
+                    for shape in root:
+                        tag = shape.tag.rsplit("}", 1)[-1]
+                        if tag not in ("rect", "text") or shape.get("y") is None:
+                            continue
+                        yy = float(shape.get("y"))
+                        if not (start <= yy < stop):
+                            continue
+                        y_local = yy - start
+                        if tag == "rect" and shape.get("data-role"):
+                            x, ww, hh = (float(shape.get(k)) for k in ("x", "width", "height"))
+                            c.setLineWidth(.55)
+                            c.setDash(2, 1) if shape.get("stroke-dasharray") else c.setDash()
+                            c.rect(left + x*scale, y - (y_local+hh)*scale, ww*scale, hh*scale, fill=0)
+                        elif tag == "text":
+                            x = float(shape.get("x"))
+                            c.setFont("Helvetica", float(shape.get("font-size"))*scale)
+                            c.drawString(left + x*scale, y - y_local*scale, desc(shape.text)[:110])
+                    c.setDash()
+                    y -= drawing_h + 8
             else:
                 paragraph("Pergola drawing unavailable: " + "; ".join(pg.get("errors") or []))
             section("Metal cuts (all quantities on this line)", [
                 join(desc(cut["role"]), desc(cut["name"]), f"{cut['pcs']} pcs x {number(cut['lengthMm'])} mm", "90 deg")
                 for cut in rows(pg.get("cuts"))
             ])
-            section("Roof panel cuts (all quantities on this line)", [
+            section("Roof panel cuts — ESTIMATE ONLY / DO NOT CUT", [
                 join(desc(panel["name"]), desc(panel.get("spec")),
                      f"{panel['pcs']} pcs x {number(panel['widthMm'])} x {number(panel['heightMm'])} mm",
                      f"{number(panel['thicknessMm'])} mm thick")

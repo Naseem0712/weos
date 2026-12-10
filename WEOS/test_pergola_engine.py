@@ -78,6 +78,52 @@ class PergolaTest(unittest.TestCase):
         old = dict(spec(), options={})
         self.assertIsNone(drawing(calculate(old, CAT.get)))
 
+    def test_four_sides_grid_and_inset_takeoff(self):
+        line = spec("open")
+        line["qty"] = 2
+        cfg = line["options"]["pergola"]
+        cfg.update(rafterClearGapMm=760,
+                   posts=dict(xCount=3, zCount=2, insetLeftMm=50, insetRightMm=100,
+                              insetFrontMm=50, insetBackMm=50),
+                   roofGrid=dict(crossEnabled=True, crossSectionId="AL40x80", crossGapMm=460),
+                   sides={
+                       "front": dict(mode="louvers", direction="vertical", sectionId="AL60x25", gapMm=200),
+                       "back": dict(mode="wall"),
+                       "left": dict(mode="rafters", direction="horizontal", sectionId="AL40x80", gapMm=460),
+                       "right": dict(mode="open"),
+                   })
+        plan = calculate(line, CAT.get)
+        self.assertEqual([], plan["errors"])
+        self.assertEqual([], plan["missing"])
+        self.assertEqual(6, plan["postCount"])
+        self.assertEqual({"xMm": 50, "zMm": 50}, plan["postPositions"][0])
+        self.assertEqual(20, len(plan["roofCrossMembers"]))
+        self.assertEqual(10, len(plan["sideWork"]["front"]["members"]))
+        self.assertEqual(6, len(plan["sideWork"]["left"]["members"]))
+        self.assertEqual([], plan["sideWork"]["back"]["members"])
+        rows = {x["role"]: x for x in plan["cuts"]}
+        self.assertEqual((20, 2700, "front"), (rows["front_infill"]["pcs"], rows["front_infill"]["lengthMm"], rows["front_infill"]["side"]))
+        self.assertEqual((12, 2100), (rows["left_infill"]["pcs"], rows["left_infill"]["lengthMm"]))
+        self.assertEqual([(685,20),(705,20)], sorted((x["lengthMm"],x["pcs"]) for x in plan["cuts"] if x["role"] == "roof_cross"))
+        self.assertGreater(plan["total"], calculate(spec("open"), CAT.get)["total"] * 2)
+        for group in plan["stock"]:
+            self.assertIn("purchaseRate", group)
+            self.assertIn("purchaseRateUnit", group)
+        svg = drawing(plan)
+        self.assertEqual(20, svg.count('data-role="roof-cross"'))
+        self.assertEqual(16, svg.count('data-role="side-infill"'))
+        self.assertIn('data-role="wall"', svg)
+        self.assertIn("Right · open", svg)
+
+    def test_additions_reject_invalid_geometry(self):
+        line = spec("open")
+        cfg = line["options"]["pergola"]
+        cfg["posts"] = {"xCount": 5, "insetLeftMm": 2900}
+        self.assertIn("Post footprints overlap", calculate(line, CAT.get)["errors"][0])
+        cfg.pop("posts")
+        cfg["sides"] = {"right": {"mode": "louvers", "sectionId": "AL40x80", "gapMm": -1}}
+        self.assertIn("non-negative clear gap", calculate(line, CAT.get)["errors"][0])
+
     def test_real_api_quote_and_factory_pdf(self):
         from fastapi.testclient import TestClient
         from WEOS.api.server import app
@@ -87,11 +133,17 @@ class PergolaTest(unittest.TestCase):
         client = TestClient(app)
         line = spec("glass")
         line["qty"] = 2
+        line["options"]["pergola"].update(
+            sides={"back":{"mode":"wall"}, "left":{"mode":"louvers", "sectionId":"AL60x25", "gapMm":250}},
+            roofGrid={"crossEnabled":True, "crossSectionId":"AL40x80", "crossGapMm":400})
         with patch("WEOS.factory.pergola_engine.list_structural_sections", return_value=list(CAT.values())):
             preview = client.post("/api/preview", json=line)
             self.assertEqual(200, preview.status_code, preview.text[:200])
             plan = preview.json()["pergola"]
             self.assertEqual(8, plan["covers"][0]["pcs"])
+            self.assertEqual("wall", plan["sideWork"]["back"]["mode"])
+            self.assertTrue(plan["roofCrossMembers"])
+            self.assertIn("left_infill", {row["role"] for row in plan["cuts"]})
             price = client.post("/api/quote/live", json=line)
             self.assertEqual(200, price.status_code, price.text[:200])
             self.assertEqual(plan["total"], price.json()["cost"]["total"])

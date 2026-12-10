@@ -420,9 +420,7 @@ def _pergola_line_result(line: Mapping[str, Any], *, include_preview: bool = Tru
     result.update(
         pergola=plan, materials=plan["cuts"] + plan["covers"],
         cutList=plan["cuts"], bom=plan["cuts"] + plan["covers"],
-        weight={**plan["weights"], "totalKg": (
-            sum(plan["weights"].values()) if plan["weights"] and None not in plan["weights"].values() else None
-        )},
+        weight={**plan["weights"], "totalKg": plan["weights"].get("totalMetalKg")},
         incomplete=plan["errors"] + plan["missing"],
     )
     total = plan["total"]

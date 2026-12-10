@@ -1956,7 +1956,7 @@ def layout_summary_for_job(*, width: float, height: float, layout_meta: Mapping[
                     "id": pid, "role": role, "side": s.get("track") or s.get("pack") or hs or None,
                     "label": label,
                     "track": s.get("track"), "depth": s.get("depth"), "pack": s.get("pack"),
-                    "widthMm": mm_n(s.get("widthMm")), "heightMm": mm_n(shutter_h),
+                    "widthMm": mm_n(s.get("widthMm")), "heightMm": mm_n(s.get("heightMm") or shutter_h) if system == "casement" else mm_n(shutter_h),
                     "glassWidthMm": mm_n(s.get("glassWidthMm")),
                     "glassHeightMm": mm_n(s.get("glassHeightMm")),
                     "handle": bool(s.get("handle")),

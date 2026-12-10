@@ -172,7 +172,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
     }
 
 
-def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
+def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """One quote line → materials, hardware, glass with catalogue names."""
     from WEOS.factory.design_cost import compute_design_cost
     from WEOS.factory.quote_item_snapshot import product_id_of
@@ -228,7 +228,8 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
             "incomplete": pg["errors"] + pg["missing"], "nests": {},
         }
 
-    design = compute_design_cost(line, product=product)
+    if design is None:
+        design = compute_design_cost(line, product=product)
     materials: list[dict[str, Any]] = []
     hardware: list[dict[str, Any]] = []
 
@@ -288,6 +289,7 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
             "wastageM": None,
             "wastagePercent": waste_pct if waste_pct > 0 else None,
             "remarks": p.get("remarks") or p.get("use") or "",
+            "joint": p.get("ends") or p.get("joint"),
         })
     def _hw_display(h: Mapping[str, Any]) -> tuple[str, str]:
         try:
@@ -424,6 +426,7 @@ def materials_rows_for_line(line: Mapping[str, Any]) -> dict[str, Any]:
         "nestGroups": design.get("nestGroups") if isinstance(design.get("nestGroups"), list) else None,
         "costEngine": design.get("costEngine"),
         "costIssues": design.get("costIssues") or [],
+        "geometryVerified": design.get("geometryVerified") is True,
         "usedProfileKgPerWindow": design.get("usedProfileKgPerWindow"),
         "designCost": design.get("total") if design.get("ok") else None,
         "aluminiumCost": design.get("aluminiumCost"),
@@ -463,7 +466,20 @@ def build_quote_materials_list(
         quote_pack = {}
         cost_by_line = {}
 
-    rows = [materials_rows_for_line(ln) for ln in active]
+    rows = []
+    packed_lines = quote_pack.get("lines") or []
+    for i, ln in enumerate(active):
+        packed = packed_lines[i] if i < len(packed_lines) else {}
+        lid = _str(ln.get("lineId") or ln.get("id"))
+        cost = cost_by_line.get(lid) or packed.get("cost")
+        row = materials_rows_for_line(ln, design=cost if isinstance(cost, Mapping) else None)
+        from WEOS.factory.line_kind import is_gate_cart_line, is_pergola_cart_line
+        row["quantitiesAreLineTotals"] = is_pergola_cart_line(ln) or is_gate_cart_line(ln)
+        row["serial"] = ln.get("serial") or ln.get("serialLabel") or f"Item {i+1}"
+        row["location"] = _str(ln.get("locationName") or ln.get("positionName"))
+        row["width"] = ln.get("width")
+        row["height"] = ln.get("height")
+        rows.append(row)
     # Overlay quote-wide Al / balance / allocated wastage onto each printable row.
     for i, ln in enumerate(active):
         if i >= len(rows):
@@ -501,7 +517,7 @@ def build_quote_materials_list(
     hw_roll: dict[str, dict[str, Any]] = {}
     glass_roll: dict[str, dict[str, Any]] = {}
     for row in rows:
-        lq = _f(row.get("qty"), 1)
+        lq = 1 if row.get("quantitiesAreLineTotals") else _f(row.get("qty"), 1)
         for m in row.get("materials") or []:
             key = _str(m.get("name")).lower()
             if not key:
@@ -542,7 +558,8 @@ def build_quote_materials_list(
             key = _str(h.get("name")).lower()
             if not key:
                 continue
-            slot = hw_roll.setdefault(key, {"name": h["name"], "qty": 0.0, "unit": h.get("unit") or "PC"})
+            unit = h.get("unit") or "PC"
+            slot = hw_roll.setdefault((key, unit), {"name": h["name"], "qty": 0.0, "unit": unit})
             slot["qty"] = _f(slot["qty"]) + _f(h.get("qty")) * lq
         g = row.get("glass") or {}
         gname = _str(g.get("name"))

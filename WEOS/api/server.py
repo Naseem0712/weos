@@ -31,10 +31,7 @@ from WEOS.api.domain_access import BlockRailwayDomainsMiddleware
 from WEOS.factory.formula import (
     DEFAULT_QTY_FORMULA_BY_UNIT,
     FORMULA_VARIABLE_HELP,
-    FORMULA_VARIABLES,
     MATERIAL_UNITS,
-    preview_formula,
-    validate_formula,
 )
 from WEOS.factory.import_engine import import_bytes
 from WEOS.factory.pdf_engine import build_customer_pdf_bytes, build_factory_pdf_bytes
@@ -108,9 +105,7 @@ async def bind_workspace(request: Request, call_next):
     project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
     if project_id in {"import", "import-pack"}:
         project_id = None
-    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/agent")) or path in {
-        "/api/engineering/status", "/api/engineering/stream", "/api/engineering/insights",
-        "/api/commercial/intelligence", "/api/commercial/suggestions",
+    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/")) or path in {
         "/api/company/logo", "/api/company/stamp", "/api/company/signature",
     }
     shared_edit = write and path.startswith((
@@ -122,12 +117,10 @@ async def bind_workspace(request: Request, call_next):
             "/api/profiles/consolidate",
             "/api/glass/seed", "/api/glass/sync-products", "/api/hardware/seed",
             "/api/railing/materials/seed", "/api/commercial/defaults",
-            "/api/commercial/apply-glass-defaults", "/api/intelligence/defaults",
-            "/api/engineering/seed-formulas",
+            "/api/commercial/apply-glass-defaults",
         }
     )) or (
-        path.startswith(("/api/learning/", "/api/memory/", "/api/quotes", "/api/auth/login"))
-        or path in {"/api/memory-audit", "/api/weight/learn-candidate"}
+        path.startswith(("/api/quotes", "/api/auth/login"))
     )
     try:
         if unavailable_edit:
@@ -274,35 +267,10 @@ class CustomerRateBody(BaseModel):
     notes: str | None = None
 
 
-class AgentObserveBody(BaseModel):
-    customer: str | None = None
-    projectId: str | None = None
-    quotationId: str | None = None
-    terms: str | None = None
-    lines: list[dict[str, Any]] = Field(default_factory=list)
-    architect: str | None = None
-    dealer: str | None = None
-    vendor: str | None = None
-    discountPercent: float | None = None
-    paymentTerm: str | None = None
-
-
 class MaterialWeightBody(BaseModel):
     material: str = "aluminium_section"
     formulaKey: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
-
-
-class SuggestionApplyBody(BaseModel):
-    suggestionId: str
-    domain: str | None = None
-    suggestion: dict[str, Any] | None = None
-    appliedBy: str = "admin"
-
-
-class CustomerMemoryApplyBody(BaseModel):
-    customer: str
-    confirm: bool = True
 
 
 class ProjectCreate(BaseModel):
@@ -437,14 +405,6 @@ class PreviewRequest(BaseModel):
     sideSwingOpenHw: str | None = None
     topShape: str | None = None
     curveRiseMm: float | None = None
-
-
-class FormulaPreviewRequest(BaseModel):
-    expr: str
-    width: float = 1440
-    height: float = 1800
-    qty: float = 1
-    extras: dict[str, float] = Field(default_factory=dict)
 
 
 class ProductAdminBody(BaseModel):
@@ -602,134 +562,8 @@ class TemplatePreviewRequest(BaseModel):
     template: dict[str, Any] | None = None
 
 
-class LearningApproveBody(BaseModel):
-    approvedBy: str = "admin"
-    publishVersion: bool = True
-
-
-class LearningRejectBody(BaseModel):
-    reason: str = ""
-    rejectedBy: str = "admin"
-
-
-class LearningEditBody(BaseModel):
-    edits: dict[str, Any] = Field(default_factory=dict)
-    payload: dict[str, Any] | None = None
-
-
 class ProductBuilderPublishBody(BaseModel):
     overwrite: bool = False
-
-
-class MemorySaveBody(BaseModel):
-    item: dict[str, Any] = Field(default_factory=dict)
-    asApproved: bool = False
-    approvedBy: str = "admin"
-    publishToLibrary: bool = False
-
-
-class MemoryApproveBody(BaseModel):
-    approvedBy: str = "admin"
-    publishVersion: bool = True
-    publishToLibrary: bool = True
-    reason: str = ""
-
-
-class MemoryRejectBody(BaseModel):
-    rejectedBy: str = "admin"
-    reason: str = ""
-
-
-class MemoryMergeBody(BaseModel):
-    sourceId: str
-    targetId: str
-    mergedBy: str = "admin"
-
-
-class MemoryVersionBody(BaseModel):
-    reason: str = "Manual KB version publish"
-    approvedBy: str = "admin"
-
-
-class MemoryRollbackBody(BaseModel):
-    toVersion: int
-    rolledBackBy: str = "admin"
-    reason: str = ""
-
-
-class MemorySearchBody(BaseModel):
-    query: str = ""
-    memoryType: str | None = None
-    filters: dict[str, Any] = Field(default_factory=dict)
-    limit: int = 25
-
-
-class LearningObservationBody(BaseModel):
-    observationType: str = "generic"
-    summary: str
-    evidence: dict[str, Any] = Field(default_factory=dict)
-    suggestion: str = ""
-    targetMemoryType: str = ""
-    targetPayload: dict[str, Any] = Field(default_factory=dict)
-    domain: str = "engineering"
-
-
-class BrainLoadBody(BaseModel):
-    series: str
-    productType: str | None = None
-    customer: str | None = None
-    useCache: bool = True
-
-
-class BrainGenerateBody(BaseModel):
-    series: str
-    productType: str | None = None
-    customer: str | None = None
-    widthMm: float | None = 1200
-    heightMm: float | None = 1500
-    quantity: int = 1
-    outputs: list[str] | None = None
-    glassThicknessMm: float | None = None
-    shutterCount: int = 2
-    selections: list[dict[str, Any]] | None = None
-    skipValidation: bool = False
-
-
-class BrainExplainBody(BaseModel):
-    series: str
-    widthMm: float = 1200
-    heightMm: float = 1500
-    shutterCount: int = 2
-    productType: str | None = None
-
-
-class BrainCompatBody(BaseModel):
-    series: str
-    glassThicknessMm: float | None = None
-    selections: dict[str, Any] = Field(default_factory=dict)
-
-
-class BrainConflictBody(BaseModel):
-    series: str
-    selections: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class BrainRecommendBody(BaseModel):
-    series: str | None = None
-    productType: str | None = "Sliding"
-
-
-class MemoryVersionCompareBody(BaseModel):
-    fromVersion: int
-    toVersion: int
-    folder: str | None = None
-
-
-class MemoryGraphNeighborsBody(BaseModel):
-    memoryType: str
-    id: str
-    depth: int = 1
-    direction: str = "both"
 
 
 class SizeCompareBody(BaseModel):
@@ -854,11 +688,6 @@ class HardwareRulesApplyBody(BaseModel):
     rules: list[dict[str, Any]] = Field(default_factory=list)
     context: dict[str, Any] = Field(default_factory=dict)
     leafWeightsKg: list[float] = Field(default_factory=list)
-
-
-class DefaultsSuggestBody(BaseModel):
-    product: str | None = None
-    customer: str | None = None
 
 
 def _sanitize_filename_part(value: Any) -> str:
@@ -2118,53 +1947,7 @@ def api_calculate(body: CalculateRequest) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Part 5 fix: a normal single calculate now *creates memory* (observations +
-    # a Learning Memory record) so the Brain / insights have something to consume.
-    try:
-        _observe_calculation(response)
-    except Exception:
-        pass
     return response
-
-
-def _observe_calculation(response: dict[str, Any]) -> None:
-    """Turn a calculate response into engineering + learning-memory observations."""
-    from WEOS.learning.engineering_agent import observe_engineering
-    from WEOS.memory.store import write_observation_as_learning
-
-    product = (response.get("product") or {})
-    weight = response.get("weight") or {}
-    line = {
-        "product": product.get("id"),
-        "displayName": product.get("displayName"),
-        "width": response.get("width"),
-        "height": response.get("height"),
-        "qty": 1,
-        "options": response.get("options") or {},
-        "weight": weight,
-        "glass": response.get("glass") or [],
-        "hardware": response.get("hardware") or [],
-        "cutList": response.get("cutList") or [],
-        "bom": response.get("bom") or [],
-    }
-    observe_engineering(lines=[line], source="calculate_single")
-    opts = response.get("options") or {}
-    write_observation_as_learning(
-        observation_type="calculation",
-        summary=(
-            f"Calculated {product.get('id')} {response.get('width')}×{response.get('height')} "
-            f"glass={opts.get('glass')} colour={opts.get('colour')} → {weight.get('totalKg')} kg"
-        ),
-        evidence={
-            "product": product.get("id"),
-            "size": f"{response.get('width')}x{response.get('height')}",
-            "glass": opts.get("glass"),
-            "colour": opts.get("colour"),
-            "totalKg": weight.get("totalKg"),
-        },
-        suggestion="Observed calculation — feeds glass/colour default suggestions.",
-        domain="engineering",
-    )
 
 
 @app.get("/api/projects")
@@ -3128,39 +2911,13 @@ def api_project_calculate(project_id: str, body: ProjectCalculateOpts | None = N
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     # If quote-number versioning folded into another project, surface the live id.
     live_id = saved.get("projectId") or project_id
-    if persist:
+    if persist and doc.get("customer"):
         try:
-            from WEOS.learning.commercial_agent import observe_quote
-            from WEOS.learning.engineering_agent import observe_engineering
             from WEOS.factory.customer_rates import save_quote_line_rates
 
-            lines = result.get("lines") or []
-            observe_quote(
-                customer=doc.get("customer"),
-                project_id=live_id,
-                quotation_id=result.get("quotationId"),
-                lines=lines,
-                terms=doc.get("terms"),
-                source="calculate",
-                architect=doc.get("architect"),
-                dealer=doc.get("dealer"),
-                vendor=doc.get("vendor"),
-                discount_percent=doc.get("discountPercent"),
-                payment_term=doc.get("paymentTerm"),
-                meta=doc.get("commercialMeta") or {},
-            )
-            observe_engineering(
-                lines=lines,
-                project_id=live_id,
-                quotation_id=result.get("quotationId"),
-                customer=doc.get("customer"),
-                source="calculate",
-                optimization=result.get("optimization"),
-            )
-            if doc.get("customer"):
-                save_quote_line_rates(str(doc["customer"]), doc.get("lines") or [])
+            save_quote_line_rates(str(doc["customer"]), doc.get("lines") or [])
         except Exception:
-            pass
+            _log.exception("Failed to save explicit quote-line customer rates")
     result["project"] = {
         "projectId": saved.get("projectId"),
         "version": saved.get("version"),
@@ -3989,7 +3746,7 @@ async def api_projects_import_pack(
     return saved
 
 
-# ── Product Library admin + Formula Builder ──────────────────────────────────
+# ── Product Library admin ──────────────────────────────────
 
 @app.get("/api/admin/meta")
 def api_admin_meta() -> dict[str, Any]:
@@ -3997,7 +3754,6 @@ def api_admin_meta() -> dict[str, Any]:
 
     return {
         "materialUnits": list(MATERIAL_UNITS),
-        "formulaVariables": list(FORMULA_VARIABLES),
         "formulaVariableHelp": [dict(h) for h in FORMULA_VARIABLE_HELP],
         "defaultQtyFormulaByUnit": dict(DEFAULT_QTY_FORMULA_BY_UNIT),
         "productTypes": [{"id": k, "label": lab} for k, lab in PRODUCT_TYPE_CHOICES],
@@ -4056,16 +3812,6 @@ def api_admin_delete_product(product_id: str, hard: bool = Query(False)) -> dict
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/formulas/validate")
-def api_formula_validate(body: FormulaPreviewRequest) -> dict[str, Any]:
-    return validate_formula(body.expr, variables=body.extras or None)
-
-
-@app.post("/api/formulas/preview")
-def api_formula_preview(body: FormulaPreviewRequest) -> dict[str, Any]:
-    return preview_formula(body.expr, width=body.width, height=body.height, qty=body.qty, extras=body.extras)
-
-
 # ── PDF Template Designer ────────────────────────────────────────────────────
 
 @app.get("/api/templates")
@@ -4073,7 +3819,7 @@ def api_list_templates(brand: str | None = None, kind: str | None = None) -> dic
     return {"templates": list_templates(brand=brand, kind=kind), "brands": list(BRANDS)}
 
 
-# ── Live pricing + sections + learning agent ─────────────────────────────────
+# ── Live pricing + sections ─────────────────────────────────
 
 @app.get("/api/company/window-service-rates")
 def api_workspace_window_service_rates(request: Request) -> dict[str, Any]:
@@ -4128,7 +3874,9 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
     Scope is quote membership only — callers must pass cart lines that were
     added via Add to cart (never unsaved canvas / form draft).
     """
-    from WEOS.factory.materials_list import build_quote_materials_list, materials_list_html
+    from starlette.concurrency import run_in_threadpool
+    from WEOS.factory.materials_list import build_quote_materials_list
+    from WEOS.factory.workshop_export import render_workshop_export
 
     try:
         body = await request.json()
@@ -4143,14 +3891,14 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
     lines = [ln for ln in lines if isinstance(ln, dict) and not ln.get("cancelled")]
     if not lines:
         raise HTTPException(status_code=400, detail="Add products to the quote first (Add to cart)")
-    pack = build_quote_materials_list(
-        lines,
+    pack = await run_in_threadpool(
+        build_quote_materials_list, lines,
         customer=body.get("customer") or body.get("customerName"),
         quote_date=body.get("date") or body.get("quoteDate"),
         colour=body.get("colour") or body.get("color"),
         project_name=body.get("projectName") or body.get("project"),
     )
-    html = materials_list_html(pack)
+    html = await run_in_threadpool(render_workshop_export, pack)
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
 
 
@@ -5358,81 +5106,6 @@ async def api_put_section_series(series_id: str, request: Request) -> dict[str, 
     return {"ok": True, "series": updated, "persisted": True}
 
 
-@app.get("/api/agent")
-def api_agent_status() -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import agent_status
-
-    return agent_status()
-
-
-@app.get("/api/agent/insights")
-def api_agent_insights(customer: str | None = None, product: str | None = None) -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import agent_insights
-
-    return agent_insights(customer=customer, product=product)
-
-
-@app.post("/api/agent/observe")
-def api_agent_observe(body: AgentObserveBody) -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import observe_quote
-    from WEOS.learning.engineering_agent import observe_engineering
-
-    commercial = observe_quote(
-        customer=body.customer,
-        project_id=body.projectId,
-        quotation_id=body.quotationId,
-        lines=body.lines,
-        terms=body.terms,
-        source="manual",
-        architect=body.architect,
-        dealer=body.dealer,
-        vendor=body.vendor,
-        discount_percent=body.discountPercent,
-        payment_term=body.paymentTerm,
-    )
-    engineering = observe_engineering(
-        lines=body.lines,
-        project_id=body.projectId,
-        quotation_id=body.quotationId,
-        customer=body.customer,
-        source="manual",
-    )
-    return {"ok": True, "commercial": commercial, "engineering": engineering}
-
-
-# ── Customer Memory + Commercial Intelligence ────────────────────────────────
-
-@app.get("/api/customers/{customer}/memory")
-def api_customer_memory(customer: str) -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import get_customer_memory
-
-    return get_customer_memory(customer)
-
-
-@app.post("/api/customers/memory/apply")
-def api_customer_memory_apply(body: CustomerMemoryApplyBody) -> dict[str, Any]:
-    """One-click commercial prefs — requires confirm=true (explicit user accept)."""
-    from WEOS.learning.commercial_agent import apply_customer_memory_settings
-
-    if not body.confirm:
-        raise HTTPException(status_code=400, detail="confirm=true required — commercial settings are never silent-applied")
-    return apply_customer_memory_settings(body.customer)
-
-
-@app.get("/api/commercial/intelligence")
-def api_commercial_intelligence() -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import build_commercial_intelligence
-
-    return build_commercial_intelligence()
-
-
-@app.get("/api/commercial/recommendations")
-def api_commercial_recommendations(product: str | None = None) -> dict[str, Any]:
-    from WEOS.learning.commercial_agent import product_recommendations
-
-    return product_recommendations(product)
-
-
 @app.get("/api/quote/copy-suggestions")
 def api_quote_copy_suggestions(
     request: Request,
@@ -5442,49 +5115,20 @@ def api_quote_copy_suggestions(
     """Standard terms + product description chips. Suggestions only — never auto-applied."""
     from WEOS.factory.quote_copy import quote_copy_suggestions
 
-    g = gst
-    try:
-        from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.company_workspace import require_company_gst
 
+    try:
         g = require_company_gst(request, gst)
-    except Exception:
-        g = gst
+    except HTTPException:
+        return quote_copy_suggestions(product_id=product, include_workspace=False)
     return quote_copy_suggestions(product_id=product, gst=g)
 
 
-# ── Engineering Live Learning ────────────────────────────────────────────────
-
-@app.get("/api/engineering/status")
-def api_engineering_status() -> dict[str, Any]:
-    from WEOS.learning.engineering_agent import agent_status
-
-    return agent_status()
-
-
-@app.get("/api/engineering/stream")
-def api_engineering_stream(limit: int = 40) -> dict[str, Any]:
-    from WEOS.learning.engineering_agent import live_stream
-
-    return live_stream(limit=limit)
-
-
-@app.get("/api/engineering/insights")
-def api_engineering_insights() -> dict[str, Any]:
-    from WEOS.learning.engineering_agent import engineering_insights
-
-    return engineering_insights()
-
-
-@app.get("/api/engineering/formulas")
-def api_engineering_formulas() -> dict[str, Any]:
-    from WEOS.learning.material_formulas import list_baseline_formulas
-
-    return {"formulas": list_baseline_formulas(), "count": len(list_baseline_formulas())}
-
+# ── Material weight calculator ────────────────────────────────────────────────
 
 @app.post("/api/engineering/weight")
 def api_engineering_weight(body: MaterialWeightBody) -> dict[str, Any]:
-    """Live formula weight (learning UI) + Universal Weight Engine when params fit."""
+    """Compute formula weight with the Universal Weight Engine when params fit."""
     from WEOS.learning.material_formulas import compute_weight
 
     # Prefer universal engine when caller sends structured dims (weightSource required)
@@ -5543,7 +5187,7 @@ def api_engineering_weight(body: MaterialWeightBody) -> dict[str, Any]:
             pass
 
     try:
-        return compute_weight(body.material, params=body.params, formula_key=body.formulaKey)
+        return compute_weight(body.material, params=body.params, formula_key=body.formulaKey, include_memory=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -5592,614 +5236,6 @@ def api_weight_analyze(body: dict[str, Any]) -> dict[str, Any]:
         "missing": analyze_missing_weights(items),
         "product": sum_product_weights(items, critical_unknown_blocks_total=bool(body.get("blockOnCritical", True))),
     }
-
-
-@app.post("/api/weight/learn-candidate")
-def api_weight_learn_candidate(body: dict[str, Any]) -> dict[str, Any]:
-    from WEOS.factory.weight_engine import propose_learned_weight_candidate
-
-    return propose_learned_weight_candidate(
-        material=str(body.get("material") or "unknown"),
-        weight_kg=float(body.get("weightKg") or body.get("weight") or 0),
-        evidence=body.get("evidence") if isinstance(body.get("evidence"), dict) else {},
-        source_doc=body.get("sourceDoc"),
-        unit=str(body.get("unit") or "kg"),
-    )
-
-
-@app.get("/api/engineering/suggestions")
-def api_engineering_suggestions() -> dict[str, Any]:
-    from WEOS.learning.engineering_agent import build_engineering_suggestions
-
-    return build_engineering_suggestions()
-
-
-# ── Learning Engine V2 (Manufacturing Knowledge AI) ──────────────────────────
-
-@app.get("/api/learning/status")
-def api_learning_status() -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import pipeline_status
-
-    return pipeline_status()
-
-
-@app.post("/api/learning/upload")
-async def api_learning_upload(
-    file: UploadFile = File(...),
-    mode: str = Query("auto"),
-    seriesId: str | None = Query(None),
-) -> dict[str, Any]:
-    """Upload catalogue PDF / quote / image / JSON → pending review (never production)."""
-    from WEOS.learning.engine_v2 import ingest_upload_bytes
-
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Empty upload")
-    try:
-        return ingest_upload_bytes(
-            file.filename or "upload.bin",
-            raw,
-            mode=mode,
-            series_id_hint=seriesId,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/learning/pending")
-def api_learning_pending(kind: str | None = None) -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import list_proposals
-
-    items = list_proposals(kind=kind)
-    return {"pending": items, "count": len(items)}
-
-
-@app.get("/api/learning/pending/{proposal_id}")
-def api_learning_get_pending(proposal_id: str) -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import get_proposal
-
-    try:
-        return get_proposal(proposal_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.put("/api/learning/pending/{proposal_id}")
-def api_learning_edit_pending(proposal_id: str, body: LearningEditBody) -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import update_proposal_edits
-
-    edits = dict(body.edits or {})
-    if body.payload is not None:
-        edits["payload"] = body.payload
-    try:
-        return update_proposal_edits(proposal_id, edits)
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/learning/pending/{proposal_id}/approve")
-def api_learning_approve(proposal_id: str, body: LearningApproveBody | None = None) -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import approve_proposal
-
-    body = body or LearningApproveBody()
-    try:
-        return approve_proposal(
-            proposal_id,
-            approved_by=body.approvedBy,
-            publish_version=body.publishVersion,
-        )
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/learning/pending/{proposal_id}/reject")
-def api_learning_reject(proposal_id: str, body: LearningRejectBody | None = None) -> dict[str, Any]:
-    from WEOS.learning.engine_v2 import reject_proposal
-
-    body = body or LearningRejectBody()
-    try:
-        return reject_proposal(proposal_id, reason=body.reason, rejected_by=body.rejectedBy)
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/learning/libraries/{folder}")
-def api_learning_library(folder: str) -> dict[str, Any]:
-    from WEOS.learning.v2_store import list_library
-
-    allowed = {
-        "product_series", "profiles", "hardware", "glass",
-        "accessories", "packaging", "formulas", "templates", "quotation_patterns",
-    }
-    if folder not in allowed:
-        raise HTTPException(status_code=404, detail=f"Unknown library: {folder}")
-    items = list_library(folder)
-    return {"folder": folder, "items": items, "count": len(items)}
-
-
-@app.get("/api/learning/tree")
-def api_learning_tree(seriesId: str | None = None) -> dict[str, Any]:
-    from WEOS.learning.v2_store import build_series_tree
-
-    return {"tree": build_series_tree(seriesId)}
-
-
-@app.get("/api/learning/versions")
-def api_learning_versions() -> dict[str, Any]:
-    from WEOS.learning.v2_store import current_kb_version, list_kb_versions
-
-    return {"current": current_kb_version(), "versions": list_kb_versions()}
-
-
-@app.post("/api/learning/versions/rollback")
-def api_learning_versions_rollback(body: MemoryRollbackBody) -> dict[str, Any]:
-    """Admin rollback of Knowledge Base libraries (alias of /api/memory/versions/rollback)."""
-    from WEOS.memory.admin import rollback_kb
-
-    try:
-        return rollback_kb(body.toVersion, rolled_back_by=body.rolledBackBy, reason=body.reason)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.get("/api/learning/suggestions")
-def api_learning_suggestions(seriesId: str | None = None) -> dict[str, Any]:
-    from WEOS.learning.suggestions import build_suggestions
-
-    return build_suggestions(series_id=seriesId)
-
-
-@app.post("/api/learning/suggestions/apply")
-def api_learning_suggestions_apply(body: SuggestionApplyBody) -> dict[str, Any]:
-    """One-click gated apply: engineering → pending review; commercial → settings payload only."""
-    from WEOS.learning.suggestions import apply_suggestion
-
-    try:
-        return apply_suggestion(
-            suggestion_id=body.suggestionId,
-            domain=body.domain,
-            suggestion=body.suggestion,
-            applied_by=body.appliedBy,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/learning/builder/series")
-def api_builder_series_list() -> dict[str, Any]:
-    from WEOS.learning.product_builder import list_buildable_series
-
-    return {"series": list_buildable_series()}
-
-
-@app.get("/api/learning/builder/{series_id}")
-def api_builder_load(series_id: str) -> dict[str, Any]:
-    from WEOS.learning.product_builder import load_series_for_builder
-
-    try:
-        return load_series_for_builder(series_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.post("/api/learning/builder/{series_id}/publish")
-def api_builder_publish(series_id: str, body: ProductBuilderPublishBody | None = None) -> dict[str, Any]:
-    """Explicit admin publish of a draft product.json — never automatic."""
-    from WEOS.learning.product_builder import publish_product_draft
-
-    body = body or ProductBuilderPublishBody()
-    result = publish_product_draft(series_id, overwrite=body.overwrite)
-    if not result.get("ok"):
-        raise HTTPException(status_code=409, detail=result.get("error") or "Publish failed")
-    return result
-
-
-# ── Manufacturing Memory Architecture + Engineering Brain ───────────────────
-
-@app.get("/api/memory/status")
-def api_memory_status() -> dict[str, Any]:
-    from WEOS.memory.admin import list_types
-    from WEOS.memory.store import get_store
-
-    return {**get_store().summary(), "types": list_types()}
-
-
-@app.get("/api/memory/types")
-def api_memory_types() -> dict[str, Any]:
-    from WEOS.memory.admin import list_types
-
-    return {"types": list_types()}
-
-
-@app.get("/api/memory/meta/relationships")
-def api_memory_relationships() -> dict[str, Any]:
-    from WEOS.memory.store import get_store
-
-    return get_store().relationships()
-
-
-@app.post("/api/memory/observe")
-def api_memory_observe(body: LearningObservationBody) -> dict[str, Any]:
-    """Write a Learning Memory observation (suggestion only)."""
-    from WEOS.memory.store import write_observation_as_learning
-
-    item = write_observation_as_learning(
-        observation_type=body.observationType,
-        summary=body.summary,
-        evidence=body.evidence,
-        suggestion=body.suggestion,
-        target_memory_type=body.targetMemoryType,
-        target_payload=body.targetPayload,
-        domain=body.domain,
-    )
-    return {"ok": True, "item": item, "production_modified": False}
-
-
-@app.post("/api/memory/search")
-def api_memory_search_post(body: MemorySearchBody) -> dict[str, Any]:
-    from WEOS.memory.search import search
-
-    return search(body.query, memory_type=body.memoryType, filters=body.filters, limit=body.limit)
-
-
-@app.get("/api/memory/search")
-def api_memory_search_get(
-    q: str = "",
-    memoryType: str | None = None,
-    limit: int = 25,
-) -> dict[str, Any]:
-    from WEOS.memory.search import search
-
-    return search(q, memory_type=memoryType, filters={}, limit=limit)
-
-
-@app.post("/api/memory/search/rebuild")
-def api_memory_search_rebuild() -> dict[str, Any]:
-    from WEOS.memory.search import rebuild_index
-
-    return rebuild_index()
-
-
-@app.get("/api/memory/versions")
-def api_memory_versions() -> dict[str, Any]:
-    from WEOS.learning.v2_store import current_kb_version, list_kb_versions
-
-    return {"current": current_kb_version(), "versions": list_kb_versions()}
-
-
-@app.post("/api/memory/versions/publish")
-def api_memory_versions_publish(body: MemoryVersionBody | None = None) -> dict[str, Any]:
-    from WEOS.memory.admin import publish_version
-
-    body = body or MemoryVersionBody()
-    return publish_version(reason=body.reason, approved_by=body.approvedBy)
-
-
-@app.post("/api/memory/versions/rollback")
-def api_memory_versions_rollback(body: MemoryRollbackBody) -> dict[str, Any]:
-    """Admin-only: restore libraries from versions/vN, then snapshot as new version."""
-    from WEOS.memory.admin import rollback_kb
-
-    try:
-        return rollback_kb(body.toVersion, rolled_back_by=body.rolledBackBy, reason=body.reason)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.get("/api/memory/versions/compare")
-def api_memory_versions_compare_get(fromVersion: int, toVersion: int, folder: str | None = None) -> dict[str, Any]:
-    from WEOS.memory.version_diff import compare_versions
-
-    return compare_versions(fromVersion, toVersion, folder=folder)
-
-
-@app.post("/api/memory/versions/compare")
-def api_memory_versions_compare(body: MemoryVersionCompareBody) -> dict[str, Any]:
-    from WEOS.memory.version_diff import compare_versions
-
-    return compare_versions(body.fromVersion, body.toVersion, folder=body.folder)
-
-
-@app.get("/api/memory/graph")
-def api_memory_graph() -> dict[str, Any]:
-    from WEOS.memory.graph import graph_snapshot
-
-    return graph_snapshot()
-
-
-@app.get("/api/memory/graph/neighbors")
-def api_memory_graph_neighbors(
-    memoryType: str,
-    id: str,
-    depth: int = 1,
-    direction: str = "both",
-) -> dict[str, Any]:
-    from WEOS.memory.graph import neighbors
-
-    return neighbors(memoryType, id, depth=depth, direction=direction)
-
-
-@app.post("/api/memory/graph/neighbors")
-def api_memory_graph_neighbors_post(body: MemoryGraphNeighborsBody) -> dict[str, Any]:
-    from WEOS.memory.graph import neighbors
-
-    return neighbors(body.memoryType, body.id, depth=body.depth, direction=body.direction)
-
-
-@app.get("/api/memory/cache/status")
-def api_memory_cache_status() -> dict[str, Any]:
-    from WEOS.memory import cache
-
-    return cache.status()
-
-
-@app.post("/api/memory/cache/invalidate")
-def api_memory_cache_invalidate() -> dict[str, Any]:
-    from WEOS.memory import cache
-
-    n = cache.invalidate_kb()
-    return {"ok": True, "cleared": n}
-
-
-@app.get("/api/memory/conflicts")
-def api_memory_conflicts(status: str | None = "approved") -> dict[str, Any]:
-    from WEOS.memory.conflicts import list_conflicts
-
-    rules = list_conflicts(status=status)
-    return {"rules": rules, "count": len(rules)}
-
-
-@app.post("/api/memory/conflicts")
-def api_memory_conflicts_save(body: ConflictSaveBody) -> dict[str, Any]:
-    from WEOS.memory.conflicts import save_conflict, suggest_conflict
-
-    if body.asApproved:
-        rule = save_conflict(body.rule, as_approved=True, approved_by=body.approvedBy)
-        return {"ok": True, "rule": rule, "production_modified": False}
-    return suggest_conflict(body.rule)
-
-
-@app.get("/api/memory/compatibility")
-def api_memory_compatibility(status: str | None = "approved", seriesId: str | None = None) -> dict[str, Any]:
-    from WEOS.memory.compatibility import list_compatibility
-
-    rules = list_compatibility(status=status, series_id=seriesId)
-    return {"rules": rules, "count": len(rules)}
-
-
-@app.post("/api/memory/compatibility")
-def api_memory_compatibility_save(body: CompatibilitySaveBody) -> dict[str, Any]:
-    from WEOS.memory.compatibility import save_compatibility
-
-    rule = save_compatibility(body.rule, as_approved=body.asApproved, approved_by=body.approvedBy)
-    return {"ok": True, "rule": rule, "production_modified": False}
-
-
-@app.post("/api/memory/size-compare")
-def api_memory_size_compare(body: SizeCompareBody) -> dict[str, Any]:
-    from WEOS.memory.size_learn import compare_sizes
-
-    return compare_sizes(
-        small=body.small,
-        large=body.large,
-        series_id=body.seriesId,
-        product_type=body.productType,
-        profiles_used=body.profilesUsed,
-        joint_types=body.jointTypes,
-        design_why=body.designWhy,
-        save_observation=body.saveObservation,
-    )
-
-
-@app.post("/api/memory/teach-upload")
-def api_memory_teach_upload(body: TeachUploadBody) -> dict[str, Any]:
-    from WEOS.memory.size_learn import learn_from_upload
-
-    return learn_from_upload(
-        series_id=body.seriesId,
-        product_type=body.productType,
-        profiles_used=body.profilesUsed,
-        joint_types=body.jointTypes,
-        design_why=body.designWhy,
-        sizes=body.sizes,
-        source=body.source,
-    )
-
-
-@app.get("/api/memory/{memory_type}")
-def api_memory_list(memory_type: str, status: str | None = None, ranked: bool = True) -> dict[str, Any]:
-    from WEOS.memory.ranking import enrich_list, list_ranked
-    from WEOS.memory.schemas import MEMORY_TYPES
-    from WEOS.memory.store import get_store
-
-    if memory_type not in MEMORY_TYPES:
-        raise HTTPException(status_code=404, detail=f"Unknown memory type: {memory_type}")
-    if ranked:
-        items = list_ranked(memory_type, status=status)
-    else:
-        items = enrich_list(get_store().list(memory_type, status=status))
-    return {"memoryType": memory_type, "items": items, "count": len(items)}
-
-
-@app.get("/api/memory/{memory_type}/{item_id}")
-def api_memory_get(memory_type: str, item_id: str) -> dict[str, Any]:
-    from WEOS.memory.ranking import enrich_item
-    from WEOS.memory.schemas import MEMORY_TYPES
-    from WEOS.memory.store import get_store
-
-    if memory_type not in MEMORY_TYPES:
-        raise HTTPException(status_code=404, detail=f"Unknown memory type: {memory_type}")
-    try:
-        return enrich_item(get_store().get(memory_type, item_id))
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.post("/api/memory/{memory_type}")
-def api_memory_save(memory_type: str, body: MemorySaveBody) -> dict[str, Any]:
-    """Create/update a memory record. Default draft — production never touched."""
-    from WEOS.memory.schemas import MEMORY_TYPES
-    from WEOS.memory.store import get_store
-
-    if memory_type not in MEMORY_TYPES:
-        raise HTTPException(status_code=404, detail=f"Unknown memory type: {memory_type}")
-    item = dict(body.item or {})
-    item["memoryType"] = memory_type
-    saved = get_store().save(
-        memory_type,
-        item,
-        as_approved=body.asApproved,
-        approved_by=body.approvedBy,
-        publish_to_library=body.publishToLibrary and body.asApproved,
-    )
-    return {"ok": True, "item": saved, "production_modified": False}
-
-
-@app.post("/api/memory/{memory_type}/{item_id}/approve")
-def api_memory_approve(memory_type: str, item_id: str, body: MemoryApproveBody | None = None) -> dict[str, Any]:
-    from WEOS.memory.admin import approve_memory
-
-    body = body or MemoryApproveBody()
-    try:
-        return approve_memory(
-            memory_type,
-            item_id,
-            approved_by=body.approvedBy,
-            publish_version=body.publishVersion,
-            publish_to_library=body.publishToLibrary,
-            reason=body.reason,
-        )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.post("/api/memory/{memory_type}/{item_id}/reject")
-def api_memory_reject(memory_type: str, item_id: str, body: MemoryRejectBody | None = None) -> dict[str, Any]:
-    from WEOS.memory.admin import reject_memory
-
-    body = body or MemoryRejectBody()
-    try:
-        return reject_memory(memory_type, item_id, rejected_by=body.rejectedBy, reason=body.reason)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.post("/api/memory/{memory_type}/merge")
-def api_memory_merge(memory_type: str, body: MemoryMergeBody) -> dict[str, Any]:
-    from WEOS.memory.admin import merge_memory
-
-    try:
-        return merge_memory(
-            memory_type,
-            body.sourceId,
-            body.targetId,
-            merged_by=body.mergedBy,
-        )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.get("/api/brain/status")
-def api_brain_status() -> dict[str, Any]:
-    from WEOS.brain import brain_status
-
-    return brain_status()
-
-
-@app.post("/api/brain/load")
-def api_brain_load(body: BrainLoadBody) -> dict[str, Any]:
-    from WEOS.brain import load_context
-
-    return load_context(
-        series=body.series,
-        product_type=body.productType,
-        customer=body.customer,
-        use_cache=body.useCache,
-    )
-
-
-@app.get("/api/brain/load/{series_id}")
-def api_brain_load_get(series_id: str, productType: str | None = None, customer: str | None = None) -> dict[str, Any]:
-    from WEOS.brain import load_context
-
-    return load_context(series=series_id, product_type=productType, customer=customer)
-
-
-@app.post("/api/brain/reason")
-def api_brain_reason(body: BrainLoadBody) -> dict[str, Any]:
-    from WEOS.brain import reason
-
-    return reason(
-        series=body.series,
-        product_type=body.productType,
-        customer=body.customer,
-        use_cache=body.useCache,
-    )
-
-
-@app.post("/api/brain/generate")
-def api_brain_generate(body: BrainGenerateBody) -> dict[str, Any]:
-    from WEOS.brain import generate
-
-    return generate(
-        series=body.series,
-        product_type=body.productType,
-        customer=body.customer,
-        width_mm=body.widthMm,
-        height_mm=body.heightMm,
-        quantity=body.quantity,
-        outputs=body.outputs,
-        glass_thickness_mm=body.glassThicknessMm,
-        shutter_count=body.shutterCount,
-        selections=body.selections,
-        skip_validation=body.skipValidation,
-    )
-
-
-@app.post("/api/brain/validate")
-def api_brain_validate(body: BrainLoadBody) -> dict[str, Any]:
-    from WEOS.brain import validate_series
-
-    return validate_series(series=body.series, product_type=body.productType, customer=body.customer)
-
-
-@app.post("/api/brain/explain")
-def api_brain_explain(body: BrainExplainBody) -> dict[str, Any]:
-    from WEOS.brain import explain
-
-    return explain(
-        series=body.series,
-        width_mm=body.widthMm,
-        height_mm=body.heightMm,
-        shutter_count=body.shutterCount,
-        product_type=body.productType,
-    )
-
-
-@app.post("/api/brain/compatibility")
-def api_brain_compatibility(body: BrainCompatBody) -> dict[str, Any]:
-    from WEOS.brain import check_series_compatibility
-
-    return check_series_compatibility(
-        series=body.series,
-        glass_thickness_mm=body.glassThicknessMm,
-        selections=body.selections or None,
-    )
-
-
-@app.post("/api/brain/conflicts")
-def api_brain_conflicts(body: BrainConflictBody) -> dict[str, Any]:
-    from WEOS.brain import check_series_conflicts
-
-    return check_series_conflicts(series=body.series, selections=body.selections)
-
-
-@app.post("/api/brain/recommend")
-def api_brain_recommend(body: BrainRecommendBody | None = None) -> dict[str, Any]:
-    from WEOS.brain import recommend
-
-    body = body or BrainRecommendBody()
-    return recommend(series=body.series, product_type=body.productType)
 
 
 # ── PDF Template Designer (handlers) ─────────────────────────────────────────
@@ -6525,46 +5561,7 @@ def api_railing_materials_seed(force: bool = False) -> dict[str, Any]:
     return seed_default_materials(force=force)
 
 
-# ── Memory audit + Intelligence (Part 5) ─────────────────────────────────────
-
-@app.get("/api/memory-audit")
-def api_memory_audit() -> dict[str, Any]:
-    """Memory audit (renamed off /api/memory/* to avoid the dynamic
-    /api/memory/{memory_type} matcher capturing 'audit')."""
-    from WEOS.memory.audit import run_audit
-
-    return run_audit()
-
-
-@app.get("/api/intelligence")
-def api_intelligence() -> dict[str, Any]:
-    from WEOS.memory.intelligence import intelligence_report
-
-    return intelligence_report()
-
-
-@app.post("/api/intelligence/defaults")
-def api_intelligence_defaults(body: DefaultsSuggestBody) -> dict[str, Any]:
-    from WEOS.memory.intelligence import suggest_defaults
-
-    return suggest_defaults(product=body.product, customer=body.customer)
-
-
-@app.get("/api/intelligence/defaults")
-def api_intelligence_defaults_get(product: str | None = None, customer: str | None = None) -> dict[str, Any]:
-    from WEOS.memory.intelligence import suggest_defaults
-
-    return suggest_defaults(product=product, customer=customer)
-
-
-@app.post("/api/engineering/seed-formulas")
-def api_engineering_seed_formulas(force: bool = False) -> dict[str, Any]:
-    from WEOS.learning.material_formulas import seed_formula_memory
-
-    return seed_formula_memory(force=force)
-
-
-# ── Persistent Quotes (PostgreSQL) + Mobile Login + Live Agent (Parts 1-12) ──
+# ── Persistent Quotes (PostgreSQL) + Mobile Login ──
 
 
 class MobileLoginBody(BaseModel):
@@ -6605,21 +5602,6 @@ class QuoteBody(BaseModel):
     status: str | None = None
     calculation: dict[str, Any] | None = None
     createdBy: str | None = None
-
-
-class AgentAnalyzeBody(BaseModel):
-    model_config = {"extra": "allow"}
-
-    quoteId: str | None = None
-    trigger: str = "manual"
-    persist: bool = True
-    learn: bool = True
-    context: dict[str, Any] = Field(default_factory=dict)
-
-
-class SuggestionStatusBody(BaseModel):
-    status: str = "accepted"
-    appliedBy: str = "customer"
 
 
 def _db_error() -> HTTPException:
@@ -6673,13 +5655,6 @@ def api_create_quote(body: QuoteBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise _db_error() from exc
-    # Run the Agent on create so suggestions are ready immediately (Part 3 + 12).
-    try:
-        from WEOS.agent import analyze
-
-        quote["agent"] = analyze(_quote_to_context(quote), trigger="bom_calc", quote_id=quote["quoteId"])
-    except Exception:
-        _log.exception("agent analyze failed on quote create")
     return quote
 
 
@@ -6705,12 +5680,6 @@ def api_update_quote(quote_id: str, body: QuoteBody) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise _db_error() from exc
-    try:
-        from WEOS.agent import analyze
-
-        quote["agent"] = analyze(_quote_to_context(quote), trigger="price_calc", quote_id=quote_id)
-    except Exception:
-        _log.exception("agent analyze failed on quote update")
     return quote
 
 
@@ -6778,55 +5747,7 @@ def api_finalize_quote(quote_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise _db_error() from exc
-    try:
-        from WEOS.agent import analyze
-
-        analyze(_quote_to_context(quote), trigger="finalize", quote_id=quote_id)
-    except Exception:
-        _log.exception("agent analyze failed on finalize")
     return quote
-
-
-@app.post("/api/quotes/{quote_id}/suggestions/{suggestion_id}/status")
-def api_suggestion_status(quote_id: str, suggestion_id: int, body: SuggestionStatusBody) -> dict[str, Any]:
-    from WEOS.db.quote_store import set_suggestion_status
-
-    try:
-        return set_suggestion_status(quote_id, suggestion_id, body.status, created_by=body.appliedBy)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise _db_error() from exc
-
-
-def _quote_to_context(quote: dict[str, Any]) -> dict[str, Any]:
-    """Build the live Agent context from a stored quote dict."""
-    return {
-        "product": quote.get("product"),
-        "series": quote.get("series"),
-        "width": quote.get("width"),
-        "height": quote.get("height"),
-        "quantity": quote.get("quantity"),
-        "trackCount": quote.get("trackCount"),
-        "shutterCount": quote.get("shutterCount"),
-        "colour": quote.get("colour"),
-        "glass": quote.get("glass"),
-        "hardware": quote.get("hardware"),
-        "rates": quote.get("rates"),
-        "grandTotal": quote.get("grandTotal"),
-    }
-
-
-@app.post("/api/agent/analyze")
-def api_agent_analyze(body: AgentAnalyzeBody) -> dict[str, Any]:
-    """Live Agent Orchestrator — runs on any important quote change (Part 3/4)."""
-    from WEOS.agent import analyze
-
-    ctx = dict(body.context or {})
-    # Allow flat context keys too (extra="allow").
-    extra = body.model_dump(exclude={"quoteId", "trigger", "persist", "learn", "context"}, exclude_none=True)
-    ctx.update({k: v for k, v in extra.items() if k not in ctx})
-    return analyze(ctx, trigger=body.trigger, quote_id=body.quoteId, persist=body.persist, learn=body.learn)
 
 
 @app.get("/api/admin/health")
@@ -6848,31 +5769,6 @@ def api_admin_health() -> dict[str, Any]:
         checks["quoteStore"] = store_health()
     except Exception as exc:
         checks["quoteStore"] = {"status": "ERROR", "error": str(exc)}
-    # Memory Store
-    try:
-        from WEOS.memory.store import get_store
-
-        checks["memoryStore"] = {"status": "READY", **get_store().summary().get("counts", {})}
-    except Exception as exc:
-        checks["memoryStore"] = {"status": "ERROR", "error": str(exc)}
-    # Knowledge Base
-    try:
-        from WEOS.learning.v2_store import current_kb_version
-
-        checks["knowledgeBase"] = {"status": "READY", "kbVersion": current_kb_version()}
-    except Exception as exc:
-        checks["knowledgeBase"] = {"status": "ERROR", "error": str(exc)}
-    # Agent + Suggestion Engine
-    try:
-        from WEOS.agent import status as agent_status_fn
-
-        st = agent_status_fn()
-        checks["agent"] = {"status": st.get("agent", "ERROR")}
-        checks["suggestionEngine"] = {"status": st.get("suggestionEngine", "ERROR"), "triggers": st.get("triggers")}
-    except Exception as exc:
-        checks["agent"] = {"status": "ERROR", "error": str(exc)}
-        checks["suggestionEngine"] = {"status": "ERROR", "error": str(exc)}
-
     def _ok(node: Any) -> bool:
         return isinstance(node, dict) and node.get("status") in ("READY", "CONNECTED")
 
@@ -6918,13 +5814,7 @@ def _weos_init_database() -> None:
 
 @app.on_event("startup")
 def _weos_seed_defaults() -> None:
-    """Preload baseline formulas + starter glass/hardware libraries (idempotent)."""
-    try:
-        from WEOS.learning.material_formulas import seed_formula_memory
-
-        seed_formula_memory()
-    except Exception:
-        pass
+    """Preload starter glass and hardware catalogues (idempotent)."""
     try:
         from WEOS.factory.glass_catalogue import seed_default_glass
 

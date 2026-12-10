@@ -35,6 +35,7 @@ from WEOS.factory.geometry import (
 from WEOS.factory.layout_options import (
     casement_cell_count,
     normalize_casement_bands,
+    casement_panel_subdivision,
     normalize_partitions,
     partition_sizes,
 )
@@ -778,6 +779,10 @@ def _build_casement_banded(
     """
     fw = float(frame_width)
     band_list = [b for b in bands if isinstance(b, Mapping)][:4] or [{"panels": [{"role": "openable"}]}]
+    if any(casement_panel_subdivision(p) for b in band_list for p in (b.get("panels") or [])):
+        # The editor mirrors fixed leaf indexes in a legacy flat string.
+        # With local children, explicit nested roles are authoritative.
+        fixed_set = set()
     n_bands = len(band_list)
     mull_h = float(mullion_gap) if n_bands >= 2 else 0.0
     x0, y0, x1, y1 = inner.x0, inner.y0, inner.x1, inner.y1
@@ -838,11 +843,51 @@ def _build_casement_banded(
             band_index=bi,
             hinges_per_door=hinges_per_door,
         )
-        all_panels.extend(leaves)
-        all_handles.extend(handles)
-        all_hinges.extend(hinges)
+        if any(casement_panel_subdivision(p) for p in panels_in):
+            # Parent rectangles locate the split. Regenerate each child's own
+            # sash/hinge/handle inside its clear rectangle, without crossing
+            # neighbouring panels with a full-width transom.
+            for parent, raw in zip(leaves, panels_in):
+                parent_rect = Rect(parent.nom_x0, parent.nom_y0, parent.nom_x1, parent.nom_y1)
+                split = casement_panel_subdivision(raw)
+                cells = [parent_rect]
+                configs = [raw] if isinstance(raw, Mapping) else [{"role": raw}]
+                if split:
+                    configs = split["children"]
+                    gap = float(mullion_gap)
+                    if split["axis"] == "vertical":
+                        if parent_rect.width - gap < 4.4 * fw:
+                            raise ValueError("Selected casement panel is too narrow for a local vertical division.")
+                        middle = (parent_rect.x0 + parent_rect.x1) / 2
+                        divider = Rect(middle - gap / 2, by0, middle + gap / 2, by1)
+                        cells = [Rect(parent_rect.x0, by0, divider.x0, by1),
+                                 Rect(divider.x1, by0, parent_rect.x1, by1)]
+                    else:
+                        if parent_rect.height - gap < 4.4 * fw:
+                            raise ValueError("Selected casement panel is too short for a local horizontal division.")
+                        middle = (by0 + by1) / 2
+                        divider = Rect(parent_rect.x0, middle - gap / 2, parent_rect.x1, middle + gap / 2)
+                        cells = [Rect(parent_rect.x0, divider.y1, parent_rect.x1, by1),
+                                 Rect(parent_rect.x0, by0, parent_rect.x1, divider.y0)]
+                    all_mullions.append(divider)
+                for cell, cfg in zip(cells, configs):
+                    child, child_handles, child_hinges, _ = _build_casement_leaves(
+                        cell, frame_width=fw, outer_w=outer_w, outer_h=outer_h,
+                        glass_count=1, sash_overlap=sash_overlap, mullion_gap=mullion_gap,
+                        handle_overrides={0: {**cfg, "side": cfg.get("side") or cfg.get("handleSide")}},
+                        handle_level=handle_level, handle_length=handle_length,
+                        fixed_set=set(), index_offset=global_i, band_index=bi, hinges_per_door=hinges_per_door,
+                    )
+                    all_panels.extend(child)
+                    all_handles.extend(child_handles)
+                    all_hinges.extend(child_hinges)
+                    global_i += 1
+        else:
+            all_panels.extend(leaves)
+            all_handles.extend(handles)
+            all_hinges.extend(hinges)
+            global_i += G
         all_mullions.extend(vmulls)
-        global_i += G
         if bi < n_bands - 1:
             # Horizontal mullion / transom under this band (toward sill).
             all_mullions.append(Rect(x0, by0 - mull_h, x1, by0))

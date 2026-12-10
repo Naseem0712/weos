@@ -1010,6 +1010,8 @@ def _flatten_layout(
     width_mm: float,
     height_mm: float,
 ) -> list[dict[str, Any]]:
+    from WEOS.factory.layout_options import casement_panel_subdivision
+
     bands = (layout or {}).get("bands") if isinstance(layout, Mapping) else None
     out: list[dict[str, Any]] = []
     if isinstance(bands, (list, tuple)) and bands:
@@ -1040,7 +1042,7 @@ def _flatten_layout(
             for i, p in enumerate(panels):
                 if not isinstance(p, Mapping):
                     p = {"role": p}
-                out.append({
+                parent = {
                     "bandIndex": bi,
                     "index": i,
                     "role": _role(p.get("role")),
@@ -1049,7 +1051,15 @@ def _flatten_layout(
                     "profileSeries": _str(p.get("profileSeries") or p.get("fixedSeries") or ""),
                     "mullionSize": _str(p.get("mullionSize") or band.get("mullionSize") or ""),
                     "doorSize": _str(p.get("doorSize") or ""),
-                })
+                }
+                split = casement_panel_subdivision(p)
+                if not split:
+                    out.append(parent)
+                    continue
+                for child in split["children"]:
+                    cell = dict(parent, role=child["role"])
+                    cell["widthMm" if split["axis"] == "vertical" else "heightMm"] /= 2
+                    out.append(cell)
         return out
     # Legacy flat panels
     panels = (layout or {}).get("panels") if isinstance(layout, Mapping) else None
@@ -1085,6 +1095,7 @@ def derive_casement_profile_cuts(
     series_id: str | None = None,
     glass_kind: str | None = None,
     leaf_sizes: Sequence[Mapping[str, Any]] = (),
+    subdivision_mullions: Sequence[tuple[str, float]] | None = None,
 ) -> dict[str, Any]:
     """Cut list from what is on the canvas — only profiles actually used."""
     if not isinstance(setup, Mapping):
@@ -1227,29 +1238,34 @@ def derive_casement_profile_cuts(
 
     # Mullions only where divides exist (horizontal transoms + verticals per band)
     mull = secs["mullion"]
-    sorted_bi = sorted(bands.keys())
-    for i, bi in enumerate(sorted_bi[:-1]):
-        # Horizontal mullion / transom under band bi
-        add_profile(
-            f"Mullion · H ({secs['mullionSize']})",
-            W / 1000.0,
-            1,
-            mull,
-            use="mullion",
-            remarks=f"transom under row {bi + 1}",
-        )
-    for bi, plist in bands.items():
-        n = len(plist)
-        bh = band_heights.get(bi, H)
-        if n >= 2:
+    if subdivision_mullions is not None:
+        for axis, span in subdivision_mullions:
+            add_profile(f"Mullion · {axis} ({secs['mullionSize']})", span / 1000.0, 1, mull,
+                        use="mullion", remarks="subdivided casement estimate")
+    else:
+        sorted_bi = sorted(bands.keys())
+        for i, bi in enumerate(sorted_bi[:-1]):
+            # Horizontal mullion / transom under band bi
             add_profile(
-                f"Mullion · V ({secs['mullionSize']})",
-                bh / 1000.0,
-                float(n - 1),
+                f"Mullion · H ({secs['mullionSize']})",
+                W / 1000.0,
+                1,
                 mull,
                 use="mullion",
-                remarks=f"row {bi + 1} verticals ×{n - 1}",
+                remarks=f"transom under row {bi + 1}",
             )
+        for bi, plist in bands.items():
+            n = len(plist)
+            bh = band_heights.get(bi, H)
+            if n >= 2:
+                add_profile(
+                    f"Mullion · V ({secs['mullionSize']})",
+                    bh / 1000.0,
+                    float(n - 1),
+                    mull,
+                    use="mullion",
+                    remarks=f"row {bi + 1} verticals ×{n - 1}",
+                )
 
     # Door / openable / top_hung leaves — door sections only (never mullion)
     door = secs["door"]
@@ -1316,7 +1332,8 @@ def derive_casement_profile_cuts(
         )
 
     fixed_n = len(fixed_panels)
-    mullion_pcs = sum(max(len(plist) - 1, 0) for plist in bands.values()) + max(n_bands - 1, 0)
+    mullion_pcs = (len(subdivision_mullions) if subdivision_mullions is not None else
+                   sum(max(len(plist) - 1, 0) for plist in bands.values()) + max(n_bands - 1, 0))
     return {
         "lines": lines,
         "cutsM": cuts_m,
@@ -1361,6 +1378,11 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
     count = max(int(opts.get("glassCount") or line.get("glassShutters") or (1 if casement else 2)), 1)
     sizes = derive_section_sizes(setup)
     sizes.update(opts.get("sectionSizes") or {})
+    from WEOS.factory.layout_options import casement_panel_subdivision
+    local_division = any(casement_panel_subdivision(p)
+                         for band in (layout or {}).get("bands", ()) if isinstance(band, Mapping)
+                         for p in band.get("panels", ()))
+    subdivision_mullions = None
     panes = []
     leaf_sizes = []
     geometry = product.get("geometry")
@@ -1374,6 +1396,9 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
             sash_overlap_mm=opts.get("sashOverlapMm"),
             mullion_gap_mm=opts.get("mullionGapMm") or sizes.get("mullion"),
         )
+        if local_division:
+            subdivision_mullions = [("H", r.width) if r.width > r.height else ("V", r.height)
+                                    for r in drawing.mullions]
         shutters = [s for s in drawing.shutters if s.role == "glass"]
         leaf_sizes = [{"widthMm": s.outer.width, "heightMm": s.outer.height,
                        "glazingWidthMm": s.glass.width, "glazingHeightMm": s.glass.height}
@@ -1396,6 +1421,8 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
         panes = [(p["widthMm"], p["heightMm"]) for p in panels] or [(width_mm / count, height_mm)] * count
     return {
         "leafSizes": leaf_sizes,
+        "localDivision": local_division,
+        "subdivisionMullions": subdivision_mullions,
         "panes": [{"widthMm": w, "heightMm": h} for w, h in panes],
         "paneCount": len(panes), "paneWidthMm": panes[0][0], "paneHeightMm": panes[0][1],
         "areaSft": sum(w * h for w, h in panes) / 92903.04,
@@ -1586,6 +1613,7 @@ def compute_casement_design_cost(
         series_id=series_id or None,
         glass_kind=glass_kind or None,
         leaf_sizes=order["leafSizes"],
+        subdivision_mullions=order["subdivisionMullions"],
     )
     counts = cuts.get("counts") or {}
     cm = norm.get("casement") or {}
@@ -1701,6 +1729,8 @@ def compute_casement_design_cost(
     elif area_sft > 0:
         suggested_rate = round(unit_total / area_sft, 1)
 
+    if order["localDivision"]:
+        suggested_rate = None  # concept layout only, not a verified factory configuration
     engine = "live" if (profile_net > 0 or hw_amt > 0 or glass_amt > 0 or mesh_amt > 0 or labour_amt > 0 or install_amt > 0) else "stub"
     try:
         coat_mult = coating_multiplier_for_colour(colour)
@@ -1714,6 +1744,8 @@ def compute_casement_design_cost(
     return {
         "ok": True,
         "costEngine": engine,
+        **({"costComplete": False, "costIssues": ["Local casement subdivision is an estimate; verify profiles, clearances and hardware before making."],
+            "geometryVerified": False} if order["localDivision"] else {}),
         "missingClip": cuts["missingClip"],
         "missingMaterialRates": [p["name"] for p in case_profiles if not _f(p.get("aluminiumPerM"))],
         "system": "casement",

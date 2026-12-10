@@ -7,7 +7,7 @@ src=(Path(__file__).resolve().parent / 'website/index.html').read_text()
 def get(name):
     return re.search(r'^function '+name+r'\([\s\S]*?^}',src,re.M)[0]
 helpers=['casementPanelRole','casementHandleSide','casementBandWidthMm','casementBandHeightMm','equalCasementSizes','equalCasementWidths',
-'equalCasementHeights','defaultCasementPanel','flattenCasementLayout','ensureCasementLayoutSkeleton','applyCasementHeightSplit','applyCasementVerticalSplit',
+'equalCasementHeights','casementPanelSubdivision','setLocalCasementDivision','defaultCasementPanel','flattenCasementLayout','ensureCasementLayoutSkeleton','applyCasementHeightSplit','applyCasementVerticalSplit',
 'fillMissingSizes','ensureCasementPanels','keepCasementToolPosition','renderCasementBandList','renderCasementPanelList','drawingHandleStyle','syncHandleDrawingChoices','resetHandleDrawingForProduct']
 a=src.index('// Flexible window-config + Fold & Sliding controls');b=src.index('// Name inputs',a)
 script='\n'.join(map(get,helpers))+src[a:b]
@@ -60,6 +60,20 @@ def main():
                 assert page.locator('#casementPanelList [data-cp]').count()==int(value)
                 assert abs(count.bounding_box()['y']-start)<=1
                 assert page.evaluate('document.activeElement.id')=='lineGlassShutters'
+            page.select_option('#casementVSplit', '2')
+            page.locator('[data-cp-pick="1"]').click()
+            page.locator('[data-cp-division="1"]').select_option('horizontal')
+            assert page.locator('[data-cp-child]').count() == 2
+            assert page.locator('[data-cp-child="1:0"]').input_value() == 'fix'
+            assert page.locator('[data-cp-child="1:1"]').input_value() == 'door'
+            page.locator('[data-cp-child="1:0"]').select_option('door')
+            page.locator('[data-cp-division="1"]').select_option('vertical')
+            assert page.locator('[data-cp-child="1:0"]').input_value() == 'door'
+            assert page.evaluate('state.draftCasementPanels.length') == 3
+            assert page.evaluate('state.draftCasementPanels[1].widthMm') == 400
+            page.locator('[data-cp-division="1"]').select_option('')
+            assert page.locator('[data-cp-child]').count() == 0
+            assert page.evaluate('state.draftCasementPanels.length') == 2
             page.select_option('#casementHSplit','2')
             assert page.locator('#casementBandList [data-cb]').count()==2
             page.select_option('#casementVSplit','3')
