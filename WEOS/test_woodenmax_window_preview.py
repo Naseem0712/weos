@@ -1,4 +1,5 @@
 import unittest
+from WEOS.factory.design_cost import compute_design_cost
 from unittest.mock import patch
 
 from WEOS.factory.woodenmax_window_preview import customer_price, domal_preview, locked_window_preview
@@ -22,14 +23,39 @@ class WindowPreviewTests(unittest.TestCase):
             ("aluminium-sliding-window", "29mm_premium", 2),
             ("system-sliding-window-price", "35mm_gulf", 2),
         ):
-            with self.subTest(page=page):
-                r = locked_window_preview(page, 1828.8, 1524, "6mm_toughened", "white")
+            with self.subTest(page=page), patch(
+                "WEOS.factory.woodenmax_window_preview.compute_design_cost",
+                wraps=compute_design_cost,
+            ) as price_calc:
+                r = locked_window_preview(page, 1828.8, 1524, "6mm_toughened", "white", 2)
                 self.assertEqual((r["product"], r["trackCount"], r["glassShutters"], r["meshShutters"]),
                                  (series, tracks, 2, tracks - 2))
-                self.assertIsNone(r["priceBeforeGst"])
+                self.assertEqual(r["priceBasis"], "indicative")
                 self.assertIn("<svg", r["previewSvg"])
+                self.assertNotIn("perWindowCost", r)
+                args, kw = price_calc.call_args
+                expected_cost = compute_design_cost(*args, **kw)["perWindowCost"]
+                self.assertEqual(r["priceBeforeGst"], customer_price(expected_cost, 2))
+                if tracks == 3:
+                    self.assertTrue(any("Mesh is included" in s for s in r["priceNotes"]))
         with self.assertRaises(ValueError):
             locked_window_preview("4-track-sliding-window-price", 1800, 1200, "6mm_toughened", "black")
+
+    def test_glass_and_finish_reprice_one_configuration(self):
+        def case(g, f):
+            return locked_window_preview("system-sliding-window-price", 1524, 1219.2, g, f)["priceBeforeGst"]["unitPrice"]
+        self.assertGreater(case("8mm_toughened", "black"), case("6mm_toughened", "black"))
+        self.assertGreater(case("6mm_toughened", "oak"), case("6mm_toughened", "black"))
+        self.assertGreater(case("dgu_5_8_5", "black"), case("8mm_toughened", "black"))
+
+    def test_incomplete_required_costs_do_not_become_public_price(self):
+        mock = dict(ok=True, costEngine="live", perWindowCost=100, aluminiumCost=60,
+                    hardwareCost=20, glassCost=20, glass={"rateSource": "catalogue"},
+                    costIssues=["Missing hardware rate: Roller"])
+        with patch("WEOS.factory.woodenmax_window_preview.compute_design_cost", return_value=mock):
+            r = locked_window_preview("system-sliding-window-price", 1524, 1219.2, "6mm_toughened", "white")
+            self.assertIsNone(r["priceBeforeGst"])
+            self.assertEqual(r["priceBasis"], "unavailable")
 
     def test_dgu_not_implicitly_substituted(self):
         with self.assertRaises(ValueError):

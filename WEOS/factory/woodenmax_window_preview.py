@@ -14,8 +14,22 @@ WINDOW_PAGES = {
     "aluminium-sliding-window": ("29mm_premium", 2),
     "system-sliding-window-price": ("35mm_gulf", 2),
 }
-GLASS = {"5mm_clear_toughened": "5 mm clear toughened", "6mm_toughened": "6 mm clear toughened"}
-FINISH = {"black": "Matte black", "white": "White"}
+GLASS = {
+    "5mm_clear_toughened": "5 mm clear toughened",
+    "6mm_toughened": "6 mm clear toughened",
+    "8mm_toughened": "8 mm clear toughened",
+    "10mm_toughened": "10 mm clear toughened",
+    "lam_5_152_5": "Laminated 5 + 1.52 + 5 mm",
+    "dgu_5_8_5": "DGU 5 + 8 + 5 mm",
+}
+FINISH = {"black": "Matte black", "white": "Classic white", "oak": "Wood-grain oak"}
+_BASE_GLASS = {"5mm_clear_toughened", "6mm_toughened"}
+_ALLOWED_ESTIMATE_ISSUES = {
+    "Missing profile rate: Glass reducer",
+    "Missing profile weight: Glass reducer",
+    "Mesh fabric area estimated; confirm individual fabric cuts.",
+    "S35 cut geometry is not configured.",
+}
 
 
 def customer_price(cost_per_window, qty):
@@ -32,10 +46,14 @@ def locked_window_preview(page, width, height, glass, finish, qty=1):
     if page not in WINDOW_PAGES:
         raise ValueError("No verified preview for this page.")
     product, tracks = WINDOW_PAGES[page]
-    return _sliding_window_preview(product, width, height, tracks, glass, finish, qty)
+    if product == DOMAL and glass not in (_BASE_GLASS | {"8mm_toughened"}):
+        raise ValueError("This Domal glass configuration needs a separate quote.")
+    return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True)
 
 
-def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty):
+def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False):
+    if not show_estimate and (glass not in _BASE_GLASS or finish not in ("black", "white")):
+        raise ValueError("Choose a supported window configuration.")
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
         raise ValueError("Enter valid width and height in millimetres.")
     if tracks not in (2, 3) or glass not in GLASS or finish not in FINISH or not 1 <= qty <= 100:
@@ -45,7 +63,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
         "glassShutters": 2, "trackCount": tracks, "mesh": mesh,
         "meshShutters": int(mesh), "meshType": "standard" if mesh else None,
         "opening": "side", "openingExplicit": True, "system": "sliding",
-        "glass": glass, "colour": finish, "lockType": "single_point",
+        "glass": glass, "colour": "wood_oak" if finish == "oak" else finish, "lockType": "single_point",
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
     product = _apply_lock_override(load_product(product_id, strict=True), "single_point")
@@ -55,21 +73,52 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     drawing = _render_preview(line, product)
     if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, 2, int(mesh)):
         raise ValueError("Preview is unavailable for this size and layout.")
-    # A commercial SKU must be explicitly approved in the series catalogue
-    # after sash/glass and exact deductions are verified. Never return a partial
-    # quote from default rates/estimated glass or estimated mesh.
+    # The requested price is the engine's unmarked cost × 2. Do not turn
+    # indicative geometry into a fabrication release or a binding price.
     verified = product.get("woodenmaxVerifiedOptions") or []
     sku = f"{tracks}:{glass}:{finish}"
     price = None
-    if sku in verified:
+    basis = "unavailable"
+    notes = []
+    if show_estimate or sku in verified:
         design = compute_design_cost(line, product=product)
         raw_cost = design.get("perWindowCost")
-        if (design.get("costComplete") is True and design.get("geometryVerified") is True
-                and isinstance(raw_cost, (int, float)) and isfinite(raw_cost) and raw_cost > 0):
+        cost_valid = isinstance(raw_cost, (int, float)) and isfinite(raw_cost) and raw_cost > 0
+        if cost_valid and sku in verified and design.get("costComplete") is True and design.get("geometryVerified") is True:
             price = customer_price(raw_cost, qty)
+            basis = "verified"
+        elif show_estimate and cost_valid and design.get("ok") is True and design.get("costEngine") == "live":
+            issues = set(design.get("costIssues") or [])
+            glass_rate_source = (design.get("glass") or {}).get("rateSource")
+            parts_priced = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
+            if parts_priced and (not mesh or (design.get("meshCost") or 0) > 0) and issues <= _ALLOWED_ESTIMATE_ISSUES and glass_rate_source in {
+                "catalogue", "commercial_formula",
+            }:
+                price = customer_price(raw_cost, qty)
+                basis = "indicative"
+                if not design.get("geometryVerified") or glass not in _BASE_GLASS:
+                    notes.append("Final sizing and glass fit are subject to confirmation.")
+                if "Missing profile rate: Glass reducer" in issues:
+                    notes.append("Glass reducer, if required, is not included in this estimate.")
+                if mesh and "Mesh fabric area estimated; confirm individual fabric cuts." in issues:
+                    notes.append("Mesh is included using estimated fabric size.")
+                if glass_rate_source == "commercial_formula":
+                    notes.append("Glass upgrade uses an estimated catalogue formula.")
+    catalogue = product.get("catalogue") or {}
+    track = next((row for row in catalogue.get("tracks") or [] if row.get("count") == float(tracks)), {})
+    specs = product.get("specifications") or {}
+    frame = " × ".join(f"{track[k]:g}" for k in ("sectionDepthMm", "widthMm") if isinstance(track.get(k), (int, float)))
+    window_specs = []
+    if frame:
+        window_specs.append({"label": "Track section (depth × face)", "value": f"{frame} mm"})
+    for key, label in (("sash", "Glass sash profile"), ("interlock", "Interlock profile")):
+        if specs.get(key):
+            window_specs.append({"label": label, "value": str(specs[key])})
     return {
         "product": product_id, "widthMm": width, "heightMm": height, "trackCount": tracks,
         "glassShutters": 2, "meshShutters": int(mesh), "quantity": qty,
+        "glass": glass, "finish": finish,
         "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
+        "priceBasis": basis, "priceNotes": notes, "windowSpecs": window_specs,
         "previewSvg": drawing["svg"], "currency": "INR", "priceBeforeGst": price,
     }
