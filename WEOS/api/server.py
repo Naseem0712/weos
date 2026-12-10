@@ -3592,6 +3592,29 @@ def api_public_quote_slashed(ref: str) -> dict[str, Any]:
     return _public_quote_summary(rec)
 
 
+class WoodenMaxDomalPreviewBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    width: float
+    height: float
+    tracks: int
+    glass: str
+    finish: str
+    qty: int = 1
+
+
+@app.post("/api/public/woodenmax/domal-preview")
+def api_woodenmax_domal_preview(body: WoodenMaxDomalPreviewBody) -> Response:
+    """No customer input, persistence or legacy package SKU remapping."""
+    from WEOS.factory.woodenmax_window_preview import domal_preview
+
+    try:
+        data = domal_preview(**body.model_dump())
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Preview unavailable for this selection.") from exc
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
 class PublicPackageQuoteBody(BaseModel):
     """Customer calculator input — WoodenMax / public sites. No cost fields accepted back."""
 
