@@ -28,6 +28,8 @@ DEFAULT_CHOKHAT = "22×50 mm"
 DEFAULT_HANDLE = "D-type"
 DEFAULT_HINGE = "casement"
 DOOR_BOTTOM_CLEAR_MM = 20.0
+SLIDING_HEADER_TRACK_MM = 36.0
+SLIDING_HEADER_COVER_MM = 14.0
 
 
 def _f(value: Any, default: float = 0.0) -> float:
@@ -792,7 +794,7 @@ def _panel_frame(
         meet_flag = ' data-meeting-miter="1"' if meeting else ""
         parts.append(
             f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{xi:.1f}" y2="{yi:.1f}" '
-            f'stroke="{stroke}" stroke-width="{sw:.2f}" data-miter="1"{meet_flag}"/>'
+            f'stroke="{stroke}" stroke-width="{sw:.2f}" data-miter="1"{meet_flag}/>'
         )
 
 
@@ -833,32 +835,80 @@ def _u_chokhat(
     )
 
 
+def shower_pull_geometry(edge_x: float, center_y: float, height: float, inset_span: float, *, side: str) -> dict[str, Any]:
+    """Illustrative shower pull: two through-glass mounts and a projecting rounded grip.
+
+    All inputs and outputs use the caller's units; the geometry is symmetric in Y.
+    These drawing proportions are not hardware sizes or fabrication coordinates.
+    """
+    inward = -1.0 if side == "right" else 1.0
+    gap = min(height * 0.16, inset_span * 0.18)
+    grip = gap * 0.56
+    anchor_x = edge_x + inward * gap * 0.72
+    bar_x = anchor_x + inward * gap
+    stations = (center_y - height * 0.36, center_y + height * 0.36)
+    return {
+        "anchorX": anchor_x, "barX": bar_x, "stations": stations,
+        "grip": grip, "mountR": gap * 0.44,
+        "barY": center_y - height * 0.46, "barH": height * 0.92,
+    }
+
+
 def _d_handle_on_glass(
-    parts: list[str],
-    stile_inner_x: float,
-    y_mid: float,
-    h: float,
-    *,
-    side: str,
+    parts: list[str], stile_inner_x: float, y_mid: float, h: float, inset_span: float, *, side: str,
 ) -> None:
-    """Vertical cylindrical D-pull on the glass near the free edge (not a flat oval blob)."""
-    rod_w = max(min(h * 0.11, 6.0), 3.4)
-    rod_h = max(h, 24.0)
-    y0 = y_mid - rod_h / 2.0
-    if side == "right":
-        x0 = stile_inner_x - rod_w - 1.0
-    else:
-        x0 = stile_inner_x + 1.0
-    cx = x0 + rod_w / 2.0
+    g = shower_pull_geometry(stile_inner_x, y_mid, h, inset_span, side=side)
+    ax, bx, grip = g["anchorX"], g["barX"], g["grip"]
     parts.append(
-        f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{rod_w:.1f}" height="{rod_h:.1f}" '
-        f'rx="{rod_w / 2.0:.1f}" fill="#e8e8ea" stroke="#111" stroke-width="0.65" '
-        f'data-handle="1" data-handle-side="{side}" data-handle-kind="d-cylinder"/>'
+        f'<g data-handle="1" data-handle-side="{side}" data-handle-kind="d-cylinder" '
+        f'data-shower-pull="back-to-back" stroke="#111" stroke-width="0.75">'
     )
-    hx = cx - rod_w * 0.18
+    for cy in g["stations"]:
+        parts.append(f'<circle cx="{ax:.2f}" cy="{cy:.2f}" r="{g["mountR"]:.2f}" '
+                     f'fill="#f5f5f6" data-shower-handle-mount="1"/>')
+        parts.append(f'<rect x="{min(ax, bx):.2f}" y="{cy-grip*.30:.2f}" width="{abs(bx-ax):.2f}" '
+                     f'height="{grip*.60:.2f}" rx="{grip*.20:.2f}" fill="#d9d9dc" data-shower-handle-return="1"/>')
     parts.append(
-        f'<line x1="{hx:.1f}" y1="{y0 + 2.0:.1f}" x2="{hx:.1f}" y2="{y0 + rod_h - 2.0:.1f}" '
-        f'stroke="#111" stroke-width="0.55" opacity="0.55" data-handle="1"/>'
+        f'<rect x="{bx-grip/2:.2f}" y="{g["barY"]:.2f}" width="{grip:.2f}" height="{g["barH"]:.2f}" '
+        f'rx="{grip/2:.2f}" fill="#f2f2f3" data-shower-handle-grip="1"/></g>'
+    )
+
+
+def shower_dim_arrows(x0, y0, x1, y1, size):
+    """Two open CAD arrowheads, identical in SVG and print coordinate systems."""
+    axis = abs(x1-x0) + abs(y1-y0)
+    if axis <= 0:
+        return ()
+    ux, uy = (x1-x0)/axis, (y1-y0)/axis
+    head = min(size, axis*.23)
+    wing = head*.36
+    return tuple(((x+d*ux*head-uy*wing, y+d*uy*head+ux*wing), (x,y),
+                  (x+d*ux*head+uy*wing, y+d*uy*head-ux*wing))
+                 for x,y,d in ((x0,y0,1), (x1,y1,-1)))
+
+
+def _shower_dim_axis(parts, x0, y0, x1, y1):
+    parts.append(f'<g data-shower-dimension="1" fill="none" stroke="#8b1e1a" stroke-width="0.65" stroke-linejoin="round">'
+                 f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}"/>')
+    for arrow in shower_dim_arrows(x0,y0,x1,y1,5):
+        points = " ".join(f"{x:.1f},{y:.1f}" for x,y in arrow)
+        parts.append(f'<polyline points="{points}"/>')
+    parts.append('</g>')
+
+
+def _sliding_header_svg(parts: list[str], x: float, y: float, w: float, track_h: float,
+                        cover_h: float, stroke: str, sw: float) -> None:
+    """One crisp header outline with cover seam; names kept out of the narrow drawing band."""
+    parts.append(
+        f'<g data-shower-header="1"><title>Top sliding track and cover plate</title>'
+        f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{cover_h:.1f}" '
+        f'fill="#ececef" stroke="none" data-track="cover"/>'
+        f'<rect x="{x:.1f}" y="{y+cover_h:.1f}" width="{w:.1f}" height="{track_h:.1f}" '
+        f'fill="#d5d5da" stroke="none" data-track="top"/>'
+        f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{cover_h+track_h:.1f}" '
+        f'fill="none" stroke="{stroke}" stroke-width="{sw:.2f}"/>'
+        f'<path d="M{x:.1f},{y+cover_h:.1f}h{w:.1f}" fill="none" stroke="{stroke}" '
+        f'stroke-width="{sw*.57:.2f}"/></g>'
     )
 
 
@@ -1046,8 +1096,8 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
     open_fill = "rgba(210, 190, 140, 0.32)"
     wall_fill = "rgba(80, 80, 80, 0.08)"
     has_slide = any(str(p.get("role")) == "sliding" for p in panels) or track_span > 0
-    track_h = 22.0 * scale if has_slide else 0.0
-    cover_h = 10.0 * scale if has_slide else 0.0
+    track_h = max(SLIDING_HEADER_TRACK_MM * scale, 6.0) if has_slide else 0.0
+    cover_h = max(SLIDING_HEADER_COVER_MM * scale, 2.0) if has_slide else 0.0
     track_extra = track_h + cover_h
     draw_w = total_mm * scale + gap_px * max(len(legs), 0)
     svg_w = draw_w + margin * 2 + 24
@@ -1059,7 +1109,7 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
     hinge_count = min(max(_i(q.get("hingeCount") or q.get("hingesPerDoor"), 3), 2), 6)
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w:.1f}" height="{svg_h:.1f}" '
-        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="shower" data-layout="panels" '
+        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="shower" data-weos-dimension-style="cad-arrows-v1" data-layout="panels" '
         f'data-frame-kind="{escape(_s(q.get("frameKind"), "profile"))}">',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
         '<defs><marker id="shArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">'
@@ -1068,21 +1118,7 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
         f'Shower panels · {mm_n(q.get("areaSqft") or 0)} sft</text>',
     ]
     if has_slide:
-        tx = margin
-        tw = track_mm * scale
-        parts.append(
-            f'<rect x="{tx:.1f}" y="22" width="{tw:.1f}" height="{max(cover_h, 6):.1f}" '
-            f'fill="#dcdce0" stroke="{stroke}" stroke-width="{sw:.2f}" data-track="cover"/>'
-        )
-        parts.append(
-            f'<rect x="{tx:.1f}" y="{22 + max(cover_h, 6):.1f}" width="{tw:.1f}" height="{max(track_h, 8):.1f}" '
-            f'fill="#cfcfd4" stroke="{stroke}" stroke-width="{sw:.2f}" data-track="top"/>'
-        )
-        parts.append(
-            f'<text x="{tx + tw / 2:.1f}" y="{22 + max(cover_h, 6) + max(track_h, 8) * 0.75:.1f}" '
-            f'text-anchor="middle" font-size="9" font-family="sans-serif" fill="#444">'
-            f'TRACK {mm_n(track_mm)} mm</text>'
-        )
+        _sliding_header_svg(parts, margin, 28.0, track_mm * scale, track_h, cover_h, stroke, sw)
 
     def paint(panel: Mapping[str, Any], x: float, *, leg: bool) -> float:
         role = str(panel.get("role") or "fix")
@@ -1201,8 +1237,8 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
     frame_face_mm = 45.0
     chokhat_face_mm = 50.0
     chokhat_overlap_mm = 10.0
-    track_h_mm = 36.0
-    cover_h_mm = 14.0
+    track_h_mm = SLIDING_HEADER_TRACK_MM
+    cover_h_mm = SLIDING_HEADER_COVER_MM
     front_leaf = _front_role(cfg if isinstance(cfg, Mapping) else {})
 
     margin = 52.0
@@ -1240,7 +1276,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
 
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w:.1f}" height="{svg_h:.1f}" '
-        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="shower" '
+        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="shower" data-weos-dimension-style="cad-arrows-v1" '
         f'data-door-side="{door_side}" data-handle-side="{handle_side}" '
         f'data-hinge-side="{hinge_side or ""}" data-meeting-stiles="{meeting_stiles}" '
         f'data-arrow-dir="{arrow_dir}" data-front-role="{front_leaf}" '
@@ -1262,30 +1298,8 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
 
     x0 = margin
     y_frame0 = 26.0 + track_extra
-    # Top sliding track + cover plate — immediately above panel head rails
     if op == "sliding":
-        ty = 26.0
-        parts.append(
-            f'<rect x="{x0:.1f}" y="{ty:.1f}" width="{elev_w:.1f}" height="{cover_h:.1f}" '
-            f'fill="#dcdce0" stroke="{stroke}" stroke-width="{sw:.2f}" data-track="cover"/>'
-        )
-        parts.append(
-            f'<text x="{x0 + elev_w / 2:.1f}" y="{ty + cover_h * 0.78:.1f}" text-anchor="middle" '
-            f'font-size="8" font-family="sans-serif" fill="#555">COVER PLATE</text>'
-        )
-        parts.append(
-            f'<rect x="{x0:.1f}" y="{ty + cover_h:.1f}" width="{elev_w:.1f}" height="{track_h:.1f}" '
-            f'fill="#cfcfd4" stroke="{stroke}" stroke-width="{sw:.2f}" data-track="top"/>'
-        )
-        parts.append(
-            f'<line x1="{x0 + 4:.1f}" y1="{ty + cover_h + track_h * 0.45:.1f}" '
-            f'x2="{x0 + elev_w - 4:.1f}" y2="{ty + cover_h + track_h * 0.45:.1f}" '
-            f'stroke="#666" stroke-width="1.05" stroke-dasharray="none"/>'
-        )
-        parts.append(
-            f'<text x="{x0 + elev_w / 2:.1f}" y="{ty + cover_h + track_h * 0.82:.1f}" text-anchor="middle" '
-            f'font-size="8" font-family="sans-serif" fill="#555">TOP TRACK</text>'
-        )
+        _sliding_header_svg(parts, x0, 26.0, elev_w, track_h, cover_h, stroke, sw)
 
     y0 = y_frame0
     # Panel x ranges (px) + floor-plan mm ranges
@@ -1519,7 +1533,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
                 stile_inner = (dx + edge_in) if frameless else (dx + frame_t)
             hy = dy + dh * 0.48
             hh = max(dh * 0.16, 28.0)
-            _d_handle_on_glass(parts, stile_inner, hy, hh, side=handle_side)
+            _d_handle_on_glass(parts, stile_inner, hy, hh, dw, side=handle_side)
             if lock_on and not frameless:
                 lock_cy = hy + hh * 0.55 + max(dh * 0.04, 8.0)
                 _mortice_lock(
@@ -1552,9 +1566,12 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
                     scale=scale,
                 )
 
+    height_x = x0 + elev_w + 14
+    height_y = y_frame0 + elev_h / 2
+    _shower_dim_axis(parts, height_x, y_frame0, height_x, y_frame0 + elev_h)
     parts.append(
-        f'<text x="{x0 + elev_w + 8:.1f}" y="{y_frame0 + elev_h / 2:.1f}" font-size="10" '
-        f'font-family="sans-serif" fill="#8b1e1a">H {mm_n(height)}</text>'
+        f'<text x="{height_x+12:.1f}" y="{height_y:.1f}" text-anchor="middle" font-size="10" '
+        f'font-family="sans-serif" fill="#8b1e1a" transform="rotate(-90 {height_x+12:.1f} {height_y:.1f})">{mm_n(height)} mm</text>'
     )
 
     # Floor plan — all sides dimensioned; door / SLIDE + track marked
@@ -1568,7 +1585,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
     psw = 0.80
 
     def _dim_h(x1: float, x2: float, y: float, text: str) -> None:
-        parts.append(f'<line x1="{x1:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y:.1f}" stroke="#8b1e1a" stroke-width="0.6"/>')
+        _shower_dim_axis(parts, x1, y, x2, y)
         for xx in (x1, x2):
             parts.append(f'<line x1="{xx:.1f}" y1="{y - 3:.1f}" x2="{xx:.1f}" y2="{y + 3:.1f}" stroke="#8b1e1a" stroke-width="0.6"/>')
         parts.append(
@@ -1577,7 +1594,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         )
 
     def _dim_v(y1: float, y2: float, x: float, text: str, *, left: bool = True) -> None:
-        parts.append(f'<line x1="{x:.1f}" y1="{y1:.1f}" x2="{x:.1f}" y2="{y2:.1f}" stroke="#8b1e1a" stroke-width="0.6"/>')
+        _shower_dim_axis(parts, x, y1, x, y2)
         for yy in (y1, y2):
             parts.append(f'<line x1="{x - 3:.1f}" y1="{yy:.1f}" x2="{x + 3:.1f}" y2="{yy:.1f}" stroke="#8b1e1a" stroke-width="0.6"/>')
         tx = x - 6 if left else x + 6

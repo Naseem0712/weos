@@ -3116,17 +3116,18 @@ def _svg_staircase_single(q: Mapping[str, Any], g: Mapping[str, Any]) -> str:
 
 
 def _dim_h(p: list[str], x0: float, x1: float, y: float, text: str, dim: str, sw: float, fs: float) -> None:
-    p.append(f'<line x1="{x0:.1f}" y1="{y:.1f}" x2="{x1:.1f}" y2="{y:.1f}" stroke="{dim}" stroke-width="{sw*0.7:.2f}"/>')
-    for xx in (x0, x1):
-        p.append(f'<line x1="{xx:.1f}" y1="{y-fs*0.4:.1f}" x2="{xx:.1f}" y2="{y+fs*0.4:.1f}" stroke="{dim}" stroke-width="{sw*0.7:.2f}"/>')
+    from WEOS.factory.svg_export import _svg_cad_axis
+
+    _svg_cad_axis(p, x0=x0, y0=y, x1=x1, y1=y, font=fs, stroke=dim, extension=0)
     p.append(f'<text x="{(x0+x1)/2:.1f}" y="{y-fs*0.5:.1f}" text-anchor="middle" font-size="{fs:.1f}" fill="{dim}">{escape(text)}</text>')
 
 
 def _dim_v(p: list[str], y0: float, y1: float, x: float, text: str, dim: str, sw: float, fs: float) -> None:
+    from WEOS.factory.svg_export import _svg_cad_axis
+
     ylo, yhi = min(y0, y1), max(y0, y1)
-    p.append(f'<line x1="{x:.1f}" y1="{ylo:.1f}" x2="{x:.1f}" y2="{yhi:.1f}" stroke="{dim}" stroke-width="{sw*0.7:.2f}"/>')
-    for yy in (ylo, yhi):
-        p.append(f'<line x1="{x-fs*0.4:.1f}" y1="{yy:.1f}" x2="{x+fs*0.4:.1f}" y2="{yy:.1f}" stroke="{dim}" stroke-width="{sw*0.7:.2f}"/>')
+    _svg_cad_axis(p, x0=x, y0=ylo, x1=x, y1=yhi, font=fs, stroke=dim, extension=1)
     cy = (ylo + yhi) / 2
-    p.append(f'<text x="{x:.1f}" y="{cy:.1f}" text-anchor="middle" font-size="{fs:.1f}" fill="{dim}" '
-             f'transform="rotate(-90 {x:.1f} {cy:.1f})">{escape(text)}</text>')
+    tx = x - fs * .42
+    p.append(f'<text x="{tx:.1f}" y="{cy:.1f}" text-anchor="middle" font-size="{fs:.1f}" fill="{dim}" '
+             f'transform="rotate(-90 {tx:.1f} {cy:.1f})">{escape(text)}</text>')

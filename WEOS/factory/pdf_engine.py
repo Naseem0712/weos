@@ -270,7 +270,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             from xml.etree import ElementTree
 
             pg = obj(line.get("pergola")) or calculate(line)
-            svg = drawing(pg)
+            svg = drawing(pg, allow_draft=False)
             if svg:
                 root = ElementTree.fromstring(svg)
                 _, _, svg_w, svg_h = map(float, root.get("viewBox").split())
@@ -283,6 +283,38 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                     room(drawing_h + 12)
                     for shape in root:
                         tag = shape.tag.rsplit("}", 1)[-1]
+                        if tag == "g" and shape.get("data-role") == "dimension":
+                            marks = list(shape)
+                            text_mark = next((m for m in marks if m.tag.rsplit("}", 1)[-1] == "text"), None)
+                            if text_mark is None or not start <= float(text_mark.get("y")) < stop:
+                                continue
+                            c.saveState()
+                            c.setDash()
+                            c.setStrokeColorRGB(.55, .12, .10)
+                            c.setFillColorRGB(.55, .12, .10)
+                            c.setLineWidth(.55)
+                            def dp(mx, my):
+                                return left + float(mx) * scale, y - (float(my) - start) * scale
+
+                            for mark in marks:
+                                kind = mark.tag.rsplit("}", 1)[-1]
+                                if kind == "line":
+                                    c.line(*dp(mark.get("x1"), mark.get("y1")), *dp(mark.get("x2"), mark.get("y2")))
+                                elif kind == "polyline":
+                                    coords = [dp(*pair.split(",")) for pair in mark.get("points").split()]
+                                    for u, v in zip(coords, coords[1:]):
+                                        c.line(*u, *v)
+                                elif kind == "text":
+                                    xx, yy = dp(mark.get("x"), mark.get("y"))
+                                    c.saveState()
+                                    c.translate(xx, yy)
+                                    if mark.get("transform"):
+                                        c.rotate(90)
+                                    c.setFont("Helvetica", max(float(mark.get("font-size")) * scale, 5.5))
+                                    c.drawCentredString(0, 0, desc(mark.text))
+                                    c.restoreState()
+                            c.restoreState()
+                            continue
                         if tag not in ("rect", "text") or shape.get("y") is None:
                             continue
                         yy = float(shape.get("y"))

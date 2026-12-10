@@ -12,6 +12,10 @@ from WEOS.factory.geometry import (
 )
 from WEOS.factory.shower_engine import (
     DOOR_BOTTOM_CLEAR_MM,
+    SLIDING_HEADER_COVER_MM,
+    SLIDING_HEADER_TRACK_MM,
+    shower_pull_geometry,
+    shower_dim_arrows,
     compute_shower,
     ensure_shower_dims,
     _door_side,
@@ -58,6 +62,55 @@ def _cfg_and_quote(line: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, A
     return cfg, dict(q)
 
 
+def _draw_sliding_header(c, x, y, w, scale) -> None:
+    """No labels inside the slim header; one outline and a cover seam."""
+    cover = max(SLIDING_HEADER_COVER_MM * scale, 0.85)
+    track = max(SLIDING_HEADER_TRACK_MM * scale, 2.0)
+    c.setFillColorRGB(0.84, 0.84, 0.86)
+    c.rect(x, y, w, track, fill=1, stroke=0)
+    c.setFillColorRGB(0.92, 0.92, 0.94)
+    c.rect(x, y + track, w, cover, fill=1, stroke=0)
+    c.setStrokeColorRGB(0.07, 0.07, 0.08)
+    c.setLineWidth(0.52)
+    c.rect(x, y, w, track + cover, fill=0, stroke=1)
+    c.setLineWidth(0.30)
+    c.line(x, y + track, x + w, y + track)
+
+
+def _draw_shower_dim(c, x0, y0, x1, y1, label):
+    c.saveState()
+    try:
+        c.setStrokeColorRGB(0.54, 0.12, 0.10)
+        c.setFillColorRGB(0.54, 0.12, 0.10)
+        c.setLineWidth(0.38)
+        c.line(x0, y0, x1, y1)
+        for a,b,d in shower_dim_arrows(x0,y0,x1,y1,2.8):
+            c.lines([(*a,*b),(*b,*d)])
+        c.setFont("Helvetica", 6.0)
+        if y0 == y1:
+            c.drawCentredString((x0+x1)/2, y0+2.1, label)
+        else:
+            c.translate(x0-2.7, (y0+y1)/2)
+            c.rotate(90)
+            c.drawCentredString(0,0,label)
+    finally:
+        c.restoreState()
+
+
+def _draw_shower_pull(c, edge_x, center_y, height, leaf_w, *, side) -> None:
+    g = shower_pull_geometry(edge_x, center_y, height, leaf_w, side=side)
+    ax, bx, grip = g["anchorX"], g["barX"], g["grip"]
+    c.setStrokeColorRGB(0.07, 0.07, 0.08)
+    c.setLineWidth(0.40)
+    for cy in g["stations"]:
+        c.setFillColorRGB(0.96, 0.96, 0.97)
+        c.circle(ax, cy, g["mountR"], fill=1, stroke=1)
+        c.setFillColorRGB(0.84, 0.84, 0.86)
+        c.roundRect(min(ax, bx), cy-grip*.30, abs(bx-ax), grip*.60, grip*.20, fill=1, stroke=1)
+    c.setFillColorRGB(0.95, 0.95, 0.96)
+    c.roundRect(bx-grip/2, g["barY"], grip, g["barH"], grip/2, fill=1, stroke=1)
+
+
 def _draw_panel_quote(c, q: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float) -> bool:
     """Mixed-height panel run for the customer PDF. Sliding leaves have no hinges."""
     panels = [p for p in (q.get("panels") or []) if isinstance(p, Mapping)]
@@ -82,10 +135,7 @@ def _draw_panel_quote(c, q: Mapping[str, Any], x: float, y: float, box_w: float,
     c.rect(x, y, box_w, box_h, fill=1, stroke=0)
     has_slide = any(str(p.get("role")) == "sliding" for p in panels) or _f(q.get("trackSpanMm")) > 0
     if has_slide:
-        c.setFillColorRGB(0.82, 0.82, 0.85)
-        c.setStrokeColorRGB(0.1, 0.1, 0.1)
-        c.setLineWidth(0.4)
-        c.rect(ox, floor + max_h * scale, track_mm * scale, max(4.0, 8 * scale), fill=1, stroke=1)
+        _draw_sliding_header(c, ox, floor + max_h * scale, track_mm * scale, scale)
     cursor = ox + ((track_mm - front_mm) * scale if align_right else 0.0)
     hinge_n = min(max(_i(q.get("hingeCount") or 3), 2), 6)
     frameless = bool(q.get("frameless"))
@@ -190,7 +240,7 @@ def draw_shower_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w:
     want_plan = shape != "straight" and box_h > 78
     plan_h = 22.0 if want_plan else 0.0
     plan_gap = 6.0 if want_plan else 0.0
-    m_left, m_right, m_bottom, m_top = 16.0, 14.0, 18.0 + plan_h + plan_gap, 12.0
+    m_left, m_right, m_bottom, m_top = 16.0, 14.0, 18.0 + plan_h + plan_gap, 20.0 if op == "sliding" else 12.0
     draw_w = max(box_w - m_left - m_right, 16.0)
     draw_h = max(box_h - m_bottom - m_top, 16.0)
     scale = min(draw_w / max(front_w, 1.0), draw_h / max(height, 1.0))
@@ -279,19 +329,6 @@ def draw_shower_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w:
         # 45° miters at head/jamb
         c.line(px(x0), py(y0 + h), px(x0 + t), py(y0 + h - t))
         c.line(px(x0 + w), py(y0 + h), px(x0 + w - t), py(y0 + h - t))
-
-    def _d_handle(stile_inner_x: float, y_mid: float, h: float, side: str) -> None:
-        rod_w = max(min(h * 0.11, 18.0), 10.0)
-        rod_h = max(h, 80.0)
-        y0 = y_mid - rod_h / 2.0
-        if side == "right":
-            x0 = stile_inner_x - rod_w - 4.0
-        else:
-            x0 = stile_inner_x + 4.0
-        c.setStrokeColorRGB(*stroke)
-        c.setLineWidth(0.55)
-        c.setFillColorRGB(0.91, 0.91, 0.92)
-        c.roundRect(px(x0), py(y0), rod_w * scale, rod_h * scale, (rod_w / 2.0) * scale, fill=0, stroke=1)
 
     def _hinge_at(cx_mm: float, cy_mm: float, leaf_h_mm: float, stile_t_mm: float) -> None:
         ww, hh = hinge_capsule_size_mm(leaf_h_mm, stile_t_mm)
@@ -386,11 +423,6 @@ def draw_shower_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w:
             _frame_ring(0.0, clear, max(stile_x + frame_t, frame_t * 2), slide_h, frame_t)
             _frame_ring(stile_x, 0.0, max(front_w - stile_x, frame_t * 2), height, frame_t, omit_side="left")
             door_box = (0.0, clear, max(stile_x + frame_t, frame_t * 2), slide_h)
-        # Top track
-        c.setFillColorRGB(0.82, 0.82, 0.85)
-        c.setStrokeColorRGB(*stroke)
-        c.setLineWidth(lw)
-        c.rect(px(0), py(height), front_w * scale, max(14.0 * scale, 3.5), fill=1, stroke=1)
     else:
         _glass(0.0, 0.0, front_w, height, glass_fix)
         _frame_ring(0.0, 0.0, front_w, height, frame_t)
@@ -398,6 +430,23 @@ def draw_shower_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w:
             role = str(door_g[0].get("role") or "")
             dh = height - (clear if role in ("sliding", "openable") else 0.0)
             door_box = (door_g[1], clear if role in ("sliding", "openable") else 0.0, door_g[2], dh)
+
+    if op == "sliding":
+        top_y = py(height)
+        _draw_sliding_header(c, px(0), top_y, front_w * scale, scale)
+        if door_g:
+            leaf_x, leaf_w = door_g[1], door_g[2]
+            inset = leaf_w * 0.20
+            r = min(max(leaf_w * scale * 0.038, 1.4), 3.6, leaf_w * scale * 0.14)
+            c.setStrokeColorRGB(*stroke)
+            c.setLineWidth(0.45)
+            for mx in (leaf_x + inset, leaf_x + leaf_w - inset):
+                cx = px(mx)
+                c.setFillColorRGB(0.92, 0.92, 0.93)
+                c.rect(cx-r*.40, top_y-r*1.13, r*.80, r*1.13, fill=1, stroke=1)
+                c.setFillColorRGB(0.97, 0.97, 0.97)
+                c.circle(cx, top_y, r, fill=1, stroke=1)
+                c.circle(cx, top_y, r*.27, fill=0, stroke=1)
 
     if op == "hinged" and not frameless and door_box and hinge_side in ("left", "right"):
         dx, dy, dw, dh = door_box
@@ -419,7 +468,11 @@ def draw_shower_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w:
             stile_inner = dx + dw - (0.0 if frameless else frame_t)
         else:
             stile_inner = dx + (0.0 if frameless else frame_t)
-        _d_handle(stile_inner, dy + dh * 0.48, max(dh * 0.16, 90.0), handle_side)
+        _draw_shower_pull(c, px(stile_inner), py(dy + dh * 0.52),
+                          max(dh * .16 * scale, 9.0), dw * scale, side=handle_side)
+
+    _draw_shower_dim(c, px(0), oy-12, px(front_w), oy-12, f"{_i(front_w)} mm")
+    _draw_shower_dim(c, ox-6, py(0), ox-6, py(height), f"{_i(height)} mm")
 
     # Panel labels
     c.setFillColorRGB(0.04, 0.24, 0.48)

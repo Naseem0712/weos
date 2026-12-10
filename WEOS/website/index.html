@@ -1244,17 +1244,13 @@ textarea{max-width:100%}
             </div>
           </div>
           <section id="pergolaTools" hidden style="margin:.6rem 0">
-            <strong>Pergola geometry &amp; purchase estimate</strong>
-            <p class="muted">Rectangular layout. Choose the roof grid, perimeter posts, and each side independently. Wall is a drawing reference only.</p>
-            <div class="row" style="flex-wrap:wrap">
-              <label class="l">Post cut height (mm) <input type="number" data-pg="postHeightMm" min="1" step="any" style="width:8rem"></label>
-              <label class="l">Max rafter centres (mm) <input type="number" data-pg="rafterMaxPitchMm" min="1" step="any" style="width:8rem"></label>
-              <label class="l">Saw kerf per cut (mm) <input type="number" data-pg="kerfMm" min="0" step="any" style="width:7rem"></label>
-              <label class="l">Roof <select data-pg="roof"><option value="">Choose roof</option><option value="open">Open frame</option><option value="louvers">Fixed louvers</option><option value="glass">Glass panels</option><option value="polycarbonate">Polycarbonate sheets</option></select></label>
-            </div>
-            <div id="pergolaSections"></div>
-            <details id="pgPostFields">
-              <summary>Posts / pillars and edge insets</summary>
+            <strong>Pergola design</strong>
+            <p class="muted">Set width and projection above and pillar height here. The layout appears before you choose any sections.</p>
+            <label class="l">1 · Pillar height (mm) <input type="number" data-pg="postHeightMm" min="1" step="any" style="width:8rem"></label>
+            <p class="muted">Height is the pillar cut height. The drawing shows the overall height once beams are selected.</p>
+            <details id="pgPostFields" open>
+              <summary>2 · Pillars and beams</summary>
+              <div id="pergolaSections"></div>
               <div class="row" style="flex-wrap:wrap">
                 <label>Posts along width <input id="pgPost_xCount" type="number" min="2" max="20" value="2" style="width:5rem"></label>
                 <label>Posts along projection <input id="pgPost_zCount" type="number" min="2" max="20" value="2" style="width:5rem"></label>
@@ -1267,16 +1263,48 @@ textarea{max-width:100%}
                 <label>Back inset (mm) <input id="pgPost_insetBackMm" type="number" min="0" step="any" value="0" style="width:6rem"></label>
               </div>
             </details>
-            <details id="pgGridFields">
-              <summary>Roof rafter grid</summary>
-              <label>Main rafter clear gap (mm, optional) <input type="number" data-pg="rafterClearGapMm" min="0" step="any" style="width:7rem"></label>
-              <label><input type="checkbox" id="pgCrossEnabled"> Add cross rafters</label>
+            <details id="pgGridFields" open>
+              <summary>3 · Roof rafters in both directions</summary>
+              <div id="pgRafterSection"></div>
+              <label>Main rafter direction
+                <select data-pg="rafterDirection" id="pgMainDirection">
+                  <option value="depth">Front ↔ back (along projection)</option>
+                  <option value="width">Left ↔ right (along width)</option>
+                </select>
+              </label>
+              <div class="row" style="flex-wrap:wrap">
+                <label>Set main rafters by <select data-pg="rafterLayoutMode" id="pgMainMode"><option value="spacing">Spacing</option><option value="count">Number of rafters</option></select></label>
+                <label id="pgMainSpacingWrap">Max centre-to-centre spacing (mm) <input type="number" data-pg="rafterSpacingMm" min="1" step="any" style="width:7rem"></label>
+                <label id="pgMainCountWrap" hidden>Number of main rafters <input type="number" data-pg="rafterCount" min="0" max="199" step="1" style="width:7rem"></label>
+              </div>
+              <p class="muted">Counts exclude perimeter beams. Main and cross rafters have independent sections and spacing.</p>
+              <label id="pgLegacyMainGap" hidden>Saved clear gap (mm) <input type="number" data-pg="rafterClearGapMm" min="0" step="any" style="width:7rem"></label>
+              <label style="display:block"><input type="checkbox" id="pgCrossEnabled"> Add rafters in the second direction</label>
               <div id="pgCrossFields" hidden>
-                <label>Cross section <select id="pgCrossSection" style="max-width:100%"></select></label>
-                <label>Cross clear gap (mm) <input id="pgCrossGap" type="number" min="0" step="any" style="width:7rem"></label>
+                <p id="pgCrossDirection" class="muted"></p>
+                <label>Cross rafter section <select id="pgCrossSection" style="max-width:100%"></select></label>
+                <label><input type="checkbox" id="pgCrossRotate"> Swap face/depth</label>
+                <div class="row" style="flex-wrap:wrap">
+                  <label>Set cross rafters by <select data-pg="roofGridLayoutMode" id="pgCrossMode"><option value="spacing">Spacing</option><option value="count">Number of rafter rows</option></select></label>
+                  <label id="pgCrossSpacingWrap">Max centre-to-centre spacing (mm) <input type="number" data-pg="roofGridSpacingMm" min="1" step="any" style="width:7rem"></label>
+                  <label id="pgCrossCountWrap" hidden>Number of cross rafter rows <input type="number" data-pg="roofGridCount" min="0" max="199" step="1" style="width:7rem"></label>
+                  <label id="pgLegacyCrossGap" hidden>Saved cross clear gap (mm) <input id="pgCrossGap" type="number" min="0" step="any" style="width:7rem"></label>
+                </div>
               </div>
             </details>
-            <details id="pgSidesFields"><summary>Work on each side</summary>
+            <details id="pgRoofFields" open>
+              <summary>4 · Glass, polycarbonate, louvers or open roof</summary>
+              <label class="l">Roof <select data-pg="roof"><option value="">Choose roof</option><option value="open">Open frame</option><option value="glass">Glass panels</option><option value="polycarbonate">Polycarbonate sheets</option><option value="louvers">Fixed louvers</option></select></label>
+              <div id="pgLouverSection"></div>
+            <div id="pgLouverFields" hidden><label class="l">Clear louver gap (mm) <input type="number" data-pg="louverGapMm" min="0" step="any" style="width:7rem"></label></div>
+            <div id="pgSheetFields" hidden>
+              <label class="l">Glass / sheet spec <input data-pg="coverSpec" maxlength="80" placeholder="e.g. laminated or multiwall"></label>
+              <label class="l">Thickness (mm) <input type="number" data-pg="coverThicknessMm" min=".01" step="any" style="width:7rem"></label>
+              <label class="l">Panel setback from each bay edge (mm) <input type="number" data-pg="coverSetbackMm" min="0" step="any" style="width:7rem"></label>
+              <label class="l">Roof ₹/sq ft (cut area) <input type="number" data-pg="coverRate" min="0" step="any" style="width:7rem"></label>
+            </div>
+            </details>
+            <details id="pgSidesFields" open><summary>5 · Wall or infill on each side</summary>
               <fieldset style="margin:.35rem 0"><legend>Front</legend>
                 <label>Treatment <select id="pgEdgeMode_front"><option value="open">Open</option><option value="wall">Wall (drawing only)</option><option value="louvers">Louvers</option><option value="rafters">Rafters</option></select></label>
                 <div hidden id="pgEdgeFields_front">
@@ -1310,18 +1338,12 @@ textarea{max-width:100%}
                 </div>
               </fieldset>
             </details>
-            <div id="pgLouverFields" hidden><label class="l">Clear louver gap (mm) <input type="number" data-pg="louverGapMm" min="0" step="any" style="width:7rem"></label></div>
-            <div id="pgSheetFields" hidden>
-              <label class="l">Glass / sheet spec <input data-pg="coverSpec" maxlength="80" placeholder="e.g. laminated or multiwall"></label>
-              <label class="l">Thickness (mm) <input type="number" data-pg="coverThicknessMm" min=".01" step="any" style="width:7rem"></label>
-              <label class="l">Panel setback from each bay edge (mm) <input type="number" data-pg="coverSetbackMm" min="0" step="any" style="width:7rem"></label>
-              <label class="l">Roof ₹/sq ft (cut area) <input type="number" data-pg="coverRate" min="0" step="any" style="width:7rem"></label>
-            </div>
             <div class="row" style="flex-wrap:wrap">
               <label class="l">Labour ₹/sq ft <input type="number" data-pg="labourRate" min="0" step="any" style="width:7rem"></label>
               <label class="l">Installation ₹/sq ft <input type="number" data-pg="installRate" min="0" step="any" style="width:7rem"></label>
               <label class="l">Coating + fixings ₹/pergola <input type="number" data-pg="extrasPerUnit" min="0" step="any" style="width:7rem"></label>
             </div>
+            <label class="l">Saw kerf per cut (mm) <input type="number" data-pg="kerfMm" min="0" step="any" style="width:7rem"></label>
             <p class="muted">Set metal rates and stock lengths in the Structural catalogue. Enter 0 for costs excluded from this estimate. Confirm drainage, roof bearing, span and anchors separately.</p>
             <div id="pgStatus" class="muted" aria-live="polite"></div>
             <button class="btn ghost sm" type="button" id="pgReload">Reload catalogue</button>
@@ -7385,6 +7407,11 @@ function pergolaConfig() {
   pane.querySelectorAll('[data-pg]').forEach(el => {
     cfg[el.dataset.pg] = el.type === 'number' ? (el.value === '' ? null : el.valueAsNumber) : el.value;
   });
+  if (cfg.rafterLayoutMode !== 'count' && cfg.rafterSpacingMm == null && cfg.rafterClearGapMm == null && state.pergolaLegacyPitch != null) {
+    cfg.rafterMaxPitchMm = state.pergolaLegacyPitch;
+  }
+  if (cfg.rafterLayoutMode === 'count' || cfg.rafterSpacingMm == null) delete cfg.rafterSpacingMm;
+  if (cfg.roofGridLayoutMode === 'count' || cfg.roofGridSpacingMm == null) delete cfg.roofGridSpacingMm;
   for (const role of Object.keys(pergolaRoles)) {
     const el = $('pgSection_' + role);
     cfg.sections[role] = {id: el?.value || '', rotate: !!$('pgRotate_' + role)?.checked};
@@ -7392,7 +7419,7 @@ function pergolaConfig() {
   if ($('pgPostFields')) cfg.posts = Object.fromEntries(Object.keys(pergolaPostFields).map(k => [k,pergolaNumber('pgPost_'+k)]));
   if ($('pgGridFields')) cfg.roofGrid = {
     crossEnabled: !!$('pgCrossEnabled').checked, crossSectionId: $('pgCrossSection').value,
-    crossGapMm: pergolaNumber('pgCrossGap')
+    crossGapMm: pergolaNumber('pgCrossGap'), crossRotate: !!$('pgCrossRotate')?.checked
   };
   if ($('pgSidesFields')) cfg.sides = Object.fromEntries(pergolaEdges.map(edge => [edge,{
     mode: $('pgEdgeMode_'+edge).value, direction: $('pgEdgeDirection_'+edge).value,
@@ -7406,6 +7433,19 @@ function syncPergolaRoof() {
   $('pgSheetFields').hidden = !['glass','polycarbonate'].includes(roof);
   if ($('pgRow_louver')) $('pgRow_louver').hidden = roof !== 'louvers';
   if ($('pgCrossFields')) $('pgCrossFields').hidden = !$('pgCrossEnabled').checked;
+  for (const [mode, spacing, count, legacy, key] of [
+    ['pgMainMode','pgMainSpacingWrap','pgMainCountWrap','pgLegacyMainGap','rafterClearGapMm'],
+    ['pgCrossMode','pgCrossSpacingWrap','pgCrossCountWrap','pgLegacyCrossGap',null],
+  ]) {
+    if (!$(mode)) continue;
+    const counts = $(mode).value === 'count';
+    $(spacing).hidden = counts;
+    $(count).hidden = !counts;
+    const priorGap = key ? $('pergolaTools').querySelector('[data-pg="'+key+'"]') : $('pgCrossGap');
+    $(legacy).hidden = counts || !priorGap || priorGap.value === '';
+  }
+  if ($('pgCrossDirection')) $('pgCrossDirection').textContent = $('pgMainDirection').value === 'width'
+    ? 'Cross rafters: front ↔ back (along projection).' : 'Cross rafters: left ↔ right (along width).';
   for (const edge of pergolaEdges) if ($('pgEdgeFields_'+edge)) {
     $('pgEdgeFields_'+edge).hidden = !['louvers','rafters'].includes($('pgEdgeMode_'+edge).value);
   }
@@ -7418,10 +7458,17 @@ function renderPergolaSections(cfg) {
     catalogue.filter(x => x.materialFamily === family && x.shape !== 'sheet').map(x =>
       '<option value="' + esc(x.sectionId) + '">' + esc(x.pickerLabel || x.name) + '</option>').join('') +
     '</optgroup>').join('');
-  $('pergolaSections').innerHTML = rows.map(([key,label]) =>
+  const sectionRow = ([key,label]) =>
     '<div id="pgRow_' + key + '"><label class="l">' + esc(label) +
     ' <select id="pgSection_' + key + '" style="max-width:100%"><option value="">Select section</option>' + items +
-    '</select></label> <label><input type="checkbox" id="pgRotate_' + key + '"> Swap face/depth</label></div>').join('');
+    '</select></label> <label><input type="checkbox" id="pgRotate_' + key + '"> Swap face/depth</label></div>';
+  const rowsIn = (id, key) => {
+    if ($(id)) $(id).innerHTML = rows.filter(([k]) => k === key).map(sectionRow).join('');
+  };
+  $('pergolaSections').innerHTML = rows.filter(([k]) =>
+    (k !== 'rafter' || !$('pgRafterSection')) && (k !== 'louver' || !$('pgLouverSection'))).map(sectionRow).join('');
+  rowsIn('pgRafterSection','rafter');
+  rowsIn('pgLouverSection','louver');
   for (const [key] of rows) {
     const v = cfg?.sections?.[key];
     const select = $('pgSection_' + key);
@@ -7444,11 +7491,18 @@ function renderPergolaSections(cfg) {
 }
 function restorePergolaConfig(cfg) {
   cfg = cfg || {};
-  $('pergolaTools').querySelectorAll('[data-pg]').forEach(el => { el.value = cfg[el.dataset.pg] ?? ''; });
+  const defaults = {rafterDirection:'depth',rafterLayoutMode:'spacing',roofGridLayoutMode:'spacing'};
+  state.pergolaLegacyPitch = cfg.rafterMaxPitchMm ?? null;
+  $('pergolaTools').querySelectorAll('[data-pg]').forEach(el => {
+    const key = el.dataset.pg;
+    const legacy = key === 'rafterSpacingMm' && cfg.rafterClearGapMm == null ? cfg.rafterMaxPitchMm : null;
+    el.value = cfg[key] ?? legacy ?? defaults[key] ?? '';
+  });
   for (const [k,dflt] of Object.entries(pergolaPostFields)) if ($('pgPost_'+k)) {
     $('pgPost_'+k).value = cfg?.posts?.[k] ?? dflt;
   }
   if ($('pgCrossEnabled')) $('pgCrossEnabled').checked = cfg?.roofGrid?.crossEnabled === true;
+  if ($('pgCrossRotate')) $('pgCrossRotate').checked = cfg?.roofGrid?.crossRotate === true;
   if ($('pgCrossGap')) $('pgCrossGap').value = cfg?.roofGrid?.crossGapMm ?? '';
   for (const edge of pergolaEdges) if ($('pgEdgeMode_'+edge)) {
     const item = cfg?.sides?.[edge] || {};
@@ -7485,6 +7539,26 @@ if (pgPane) {
     pgTimer = setTimeout(() => { if (designerWorld() === 'pergola') refreshPreview(); }, 240);
   });
 }
+function showPergolaFootprintPreview(draft) {
+  const h = Number(draft.options?.pergola?.postHeightMm);
+  const w = Number(draft.width);
+  const d = Number(draft.height);
+  const host = $('livePreview');
+  const caps = [w,d,h].every(v => Number.isFinite(v) && v > 0 && v <= 100000);
+  if (!host || !caps) return;
+  const key = JSON.stringify([w,d,h]);
+  if (state.pergolaFootprintKey === key && host.querySelector('svg[data-model-system="pergola"]')) return;
+  state.pergolaFootprintKey = key;
+  const sc = Math.min(320/w, 130/d, 95/h);
+  const W = w*sc, D = d*sc, H = h*sc, x = 45, y = 42;
+  const dims = (ax,ay,bx,by,label,vertical=false) => {
+    const st = '#8b1e1a', ll = Math.abs(bx-ax)+Math.abs(by-ay);
+    const dx = (bx-ax)/ll, dy = (by-ay)/ll, t = Math.min(6,ll/4), k = t*.4;
+    const arrow = (xx,yy,sgn) => `<polyline points="${xx+sgn*dx*t-dy*k},${yy+sgn*dy*t+dx*k} ${xx},${yy} ${xx+sgn*dx*t+dy*k},${yy+sgn*dy*t-dx*k}"/>`;
+    return `<g stroke="${st}" stroke-width=".75" fill="none"><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"/>${arrow(ax,ay,1)}${arrow(bx,by,-1)}</g><text x="${(ax+bx)/2+(vertical?6:0)}" y="${(ay+by)/2+(vertical?3:12)}" text-anchor="${vertical?'start':'middle'}" fill="${st}" font-size="10">${label} mm</text>`;
+  };
+  host.innerHTML = `<svg viewBox="0 0 455 350" xmlns="http://www.w3.org/2000/svg" role="img" data-model-system="pergola" data-preview-only="1" aria-label="Pergola dimension sketch"><rect width="100%" height="100%" fill="#fff"/><g font-family="Arial,sans-serif"><text x="${x}" y="20" font-size="14">Pergola layout · choose sections next</text><text x="${x}" y="36" font-size="10">PLAN</text><rect x="${x}" y="${y}" width="${W}" height="${D}" fill="none" stroke="#263244"/>${dims(x,y+D+7,x+W,y+D+7,w)}${dims(x+W+9,y,x+W+9,y+D,d,true)}<text x="${x}" y="207" font-size="10">FRONT · pillar height</text><rect x="${x}" y="216" width="${W}" height="${H}" fill="none" stroke="#263244" stroke-dasharray="3 2"/>${dims(x+W+9,216,x+W+9,216+H,h,true)}</g></svg>`;
+}
 function displayPergolaPlan(plan, draft) {
   if (!plan) return;
   state.pergolaPreview = {key:lineIdentityKey(draft), plan};
@@ -7495,7 +7569,10 @@ function displayPergolaPlan(plan, draft) {
   const sell = draft.sellingRate != null ? lineLiveAmount(draft) : null;
   setSellDisplay(sell == null ? '₹ —' : money(sell));
   updateStickyProfit(plan.total ?? NaN, sell || 0, plan.total != null && sell != null);
+  const roofSummary = (count, pitch) => String(count) + ' interior' + (Number.isFinite(pitch) ? ' · ' + pitch.toFixed(1) + ' mm centres' : '');
   const rows = [
+    ...(Number.isFinite(plan.rafterCount) ? [['Main rafters', roofSummary(plan.rafterCount, plan.rafterPitch)]] : []),
+    ...(Number.isFinite(plan.roofGridCount) ? [['Cross rafter rows', roofSummary(plan.roofGridCount, plan.roofGridPitch)]] : []),
     ...(plan.cuts || []).map(c => [c.role.replaceAll('_',' '), c.pcs + ' × ' + c.lengthMm + ' mm · ' + c.name]),
     ...(plan.covers || []).map(c => [[c.name,c.spec].filter(Boolean).join(" · "), c.pcs + ' × ' + c.widthMm + ' × ' + c.heightMm + ' mm · t ' + c.thicknessMm + ' mm']),
     ...Object.entries(plan.weights || {}).map(([k,v]) => [({ironKg:'Iron / MS',aluminiumKg:'Aluminium',totalMetalKg:'Installed metal (cuts)',fullStockKg:'Metal stock to purchase'})[k] || k, v == null ? 'Weight missing' : v.toFixed(2) + ' kg']),
@@ -9409,6 +9486,7 @@ async function refreshPreview() {
     $('previewLabel').textContent = lbl;
     $('previewLabel').title = lbl;
   }
+  if (ln.system === 'pergola') showPergolaFootprintPreview(ln);
   try {
     const prev = await readCanvasEndpoint('/api/preview', {
       product: ln.product, width:+ln.width, height:+ln.height,
@@ -9467,9 +9545,14 @@ async function refreshPreview() {
     if (gen !== _previewGen) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
-      $('livePreview').innerHTML = prev.svg || '<span class="muted">Fill the required pergola dimensions and profiles to draw the plan.</span>';
+      if (prev.svg) $('livePreview').innerHTML = prev.svg;
+      else if (![ln.width, ln.height, ln.options?.pergola?.postHeightMm].every(v => Number(v) > 0)) {
+        $('livePreview').innerHTML = '<span class="muted">Enter width, projection and pillar height to draw the pergola.</span>';
+      } else {
+        showPergolaFootprintPreview(ln);
+      }
       const saved = state.lines.find(x => x && previewTargetId && (x.lineId === previewTargetId || x.id === previewTargetId));
-      if (prev.svg && saved && sameIdentity) stampLinePreviewSvg(saved, prev.svg);
+      if (prev.svg && saved && sameIdentity && !prev.pergola?.errors?.length && prev.pergola?.profiles) stampLinePreviewSvg(saved, prev.svg);
       markLivePreviewLine(prev.svg && sameIdentity ? saved : null, lineIdentityKey(ln));
       fitPreviewToStage({reset:true});
       return;
@@ -9596,7 +9679,7 @@ async function refreshPreview() {
     const msg = (e && e.message) || String(e);
     if (world === 'pergola') {
       state.pergolaPreview = null;
-      if ($('pgStatus')) $('pgStatus').textContent = 'Preview not updated: ' + msg;
+      if ($('pgStatus')) $('pgStatus').textContent = 'Drawing is a draft. Takeoff not updated: ' + msg;
       if ($('liveCost')) $('liveCost').textContent = '₹ —';
       return;
     }
@@ -11453,7 +11536,9 @@ function addDraftLineToCart(overrides, opts) {
       toast('Wait for the updated pergola takeoff, then add it.');
       return;
     }
-    if (computed.plan.errors.length) { toast(computed.plan.errors[0]); return; }
+    if (computed.plan.errors.length || computed.plan.draft) {
+      toast(computed.plan.errors[0] || 'Complete the required pergola options before adding.'); return;
+    }
     draft.panelFill = null;
     draft.features = null;
     draft.glass = null;

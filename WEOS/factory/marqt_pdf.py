@@ -278,17 +278,21 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     """Live canvas SVG: keep ``preview.svg`` or regenerate from the designer engine."""
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
+    from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live and "<svg" in live.lower() and not is_stale_default_handle_svg(line, live):
+
+    is_svg = bool(live and "<svg" in live.lower())
+    if is_svg and not is_stale_dimension_svg(live) and not is_stale_default_handle_svg(line, live):
         return live
     try:
-        from WEOS.factory.svg_export import elevation_svg_for_line
-
         svg = elevation_svg_for_line(line, style="preview") or ""
-        return str(svg) if svg and "<svg" in str(svg).lower() else ""
+        if svg and "<svg" in str(svg).lower():
+            return str(svg)
     except Exception:
         _log.debug("canvas svg rebuild skipped", exc_info=True)
-        return ""
+    # Old drawings that no longer rebuild still print their original geometry.
+    return live if is_svg else ""
+
 
 
 def _usable_png(png: bytes | None) -> bytes | None:
@@ -473,7 +477,11 @@ def draw_line_elevation(
         if svg:
             if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                 return True
-            _log.warning("canvas SVG present but PDF embed failed; not using schematic")
+            # These native renderers reconstruct the configured special item,
+            # not the generic window schematic. Keep the drawing if SVG embed fails.
+            if not is_gate_cart_line(line) and _draw_special_reportlab(c, line, x, y, box_w, box_h):
+                return True
+            _log.warning("canvas SVG present but PDF embed failed")
             return False
         if _draw_special_reportlab(c, line, x, y, box_w, box_h):
             return True

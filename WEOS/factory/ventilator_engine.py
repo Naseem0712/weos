@@ -603,6 +603,8 @@ def _glass_with_cutout(
 
 def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation SVG used by live canvas and customer PDF (identical)."""
+    from WEOS.factory.svg_export import CAD_DIMENSION_REVISION, _dim_line_h, _dim_line_v
+
     q = quote if isinstance(quote, Mapping) and quote else compute_ventilator(cfg)
     width = _f(q.get("widthMm"), 600)
     height = _f(q.get("heightMm"), 450)
@@ -652,7 +654,7 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
     mesh_cell = 7.0
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w:.1f}" height="{svg_h:.1f}" '
-        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="ventilator" '
+        f'viewBox="0 0 {svg_w:.1f} {svg_h:.1f}" data-model-system="ventilator" data-weos-dimension-style="{CAD_DIMENSION_REVISION}" '
         f'data-product-type="bathroom_ventilator" data-mode="{escape(mode)}" '
         f'data-corner-markers="0" data-outer-miter="45" data-mullion-joint="90" '
         f'data-fan-dia="{mm_n(fan_d_mm)}">',
@@ -808,18 +810,13 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
             f'font-size="11" font-family="sans-serif" font-weight="700" fill="#0b3d7a">'
             f'{escape(right_role.replace("_", " ").upper())}</text>'
         )
-        parts.append(
-            f'<text x="{lx + left_inner_w / 2:.1f}" y="{y0 + elev_h + 14:.1f}" text-anchor="middle" '
-            f'font-size="10" font-family="sans-serif" fill="#444">{mm_n(left_w_mm)} mm</text>'
-        )
-        parts.append(
-            f'<text x="{rx + right_inner_w / 2:.1f}" y="{y0 + elev_h + 14:.1f}" text-anchor="middle" '
-            f'font-size="10" font-family="sans-serif" fill="#444">{mm_n(width - left_w_mm)} mm</text>'
-        )
-
-    parts.append(
-        f'<text x="{x0 + elev_w / 2:.1f}" y="{y0 + elev_h + 28:.1f}" text-anchor="middle" '
-        f'font-size="10" font-family="sans-serif" fill="#333">{mm_n(width)} × {mm_n(height)} mm</text>'
-    )
+        # Draw from the actual clear edges; the mullion's width stays unmarked.
+        for left, span in ((lx, left_inner_w), (rx, right_inner_w)):
+            _dim_line_h(parts, tx=float, ty=float, x0=left, x1=left + span, y=y0 + elev_h + 9,
+                        text=str(mm_n(span * width / elev_w)), text_y=y0 + elev_h + 17, font=10)
+    _dim_line_h(parts, tx=float, ty=float, x0=x0, x1=x0 + elev_w, y=y0 + elev_h + 23,
+                text=f"{mm_n(width)} mm", text_y=y0 + elev_h + 31, font=10)
+    _dim_line_v(parts, tx=float, ty=float, y0=y0, y1=y0 + elev_h, x=x0 + elev_w + 15,
+                text=f"{mm_n(height)} mm", text_x=x0 + elev_w + 24, font=10)
     parts.append("</svg>")
     return "\n".join(parts)

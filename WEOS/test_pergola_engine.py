@@ -33,6 +33,16 @@ def spec(roof="louvers"):
 
 
 class PergolaTest(unittest.TestCase):
+    def test_late_glazing_error_keeps_preview_without_factory_release(self):
+        line = spec("glass")
+        line["options"]["pergola"]["coverThicknessMm"] = None
+        plan = calculate(line,CAT.get)
+        self.assertTrue(plan["errors"])
+        self.assertIsNone(plan["total"])
+        self.assertFalse(plan["cuts"])
+        self.assertIn("DRAFT", drawing(plan))
+        self.assertIsNone(drawing(plan, allow_draft=False))
+
     def test_louvers_and_stock(self):
         result = calculate(spec(), CAT.get)
         self.assertEqual([], result["errors"])
@@ -59,6 +69,21 @@ class PergolaTest(unittest.TestCase):
         self.assertEqual(3, svg.count('data-role="rafter"'))
         self.assertEqual(23, svg.count('data-role="louver"'))
 
+    def test_cad_dimensions_measure_real_edges_on_each_view(self):
+        from xml.etree import ElementTree
+        doc = ElementTree.fromstring(drawing(calculate(spec("open"), CAT.get)))
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        dimensions = {g.attrib["data-measure"]: g for g in doc.findall("svg:g", ns)
+                      if g.get("data-role") == "dimension"}
+        self.assertEqual({
+            "plan-width": "3000", "plan-projection": "2400",
+            "front-width": "3000", "back-width": "3000", "left-width": "2400", "right-width": "2400",
+            **{f"{side}-overall-height": "2800" for side in ("left", "right", "front", "back")},
+        }, {k: g.find("svg:text", ns).text for k, g in dimensions.items()})
+        for g in dimensions.values():
+            self.assertEqual(2, len(g.findall("svg:polyline", ns)))
+            self.assertEqual(3, len(g.findall("svg:line", ns)))
+
     def test_covered_qty_and_incomplete_inputs(self):
         for kind in ("glass", "polycarbonate"):
             line = spec(kind)
@@ -74,7 +99,7 @@ class PergolaTest(unittest.TestCase):
             cfg["coverRate"] = None
             self.assertIsNone(calculate(line, CAT.get)["total"])
             cfg["coverSetbackMm"] = 500
-            self.assertIsNone(drawing(calculate(line, CAT.get)))
+            self.assertIsNone(drawing(calculate(line, CAT.get), allow_draft=False))
         old = dict(spec(), options={})
         self.assertIsNone(drawing(calculate(old, CAT.get)))
 
@@ -124,6 +149,46 @@ class PergolaTest(unittest.TestCase):
         cfg["sides"] = {"right": {"mode": "louvers", "sectionId": "AL40x80", "gapMm": -1}}
         self.assertIn("non-negative clear gap", calculate(line, CAT.get)["errors"][0])
 
+    def test_size_only_draft_has_no_price_or_bill_of_materials(self):
+        line = dict(product="pergola_stub", width=3000, height=2400, options={"pergola":{"postHeightMm":2700}})
+        plan = calculate(line, CAT.get)
+        self.assertIsNone(plan["total"])
+        for key in ("cuts", "covers", "stock", "weights", "costs"):
+            self.assertFalse(plan[key], key)
+        svg = drawing(plan)
+        self.assertIn("DRAFT", svg)
+        self.assertIn('data-measure="front-post-height"', svg)
+        self.assertNotIn('data-role="post"', svg)
+        self.assertIsNone(drawing(plan, allow_draft=False))
+        line["options"]["pergola"].update(sections={"post":{"id":"MS100"}}, posts={"xCount":3})
+        self.assertIn("Selected perimeter posts: 6", drawing(calculate(line, CAT.get)))
+
+    def test_roof_count_spacing_and_perpendicular_rotation(self):
+        line = spec("open")
+        cfg = line["options"]["pergola"]
+        cfg.update(rafterDirection="width", rafterLayoutMode="count", rafterCount=2,
+                   roofGridLayoutMode="count", roofGridCount=3,
+                   roofGrid={"crossEnabled":True,"crossSectionId":"AL40x80"})
+        plan = calculate(line, CAT.get)
+        self.assertFalse(plan["errors"])
+        self.assertEqual((2,3), (plan["rafterCount"],plan["roofGridCount"]))
+        self.assertEqual((2900,40), (plan["roofRafters"][0]["widthMm"],plan["roofRafters"][0]["depthMm"]))
+        self.assertEqual(9, len(plan["roofCrossMembers"]))
+        self.assertEqual(40, plan["roofCrossMembers"][0]["widthMm"])
+        lengths = {c["role"]: c["lengthMm"] for c in plan["cuts"] if c["role"] == "rafter"}
+        self.assertEqual(2900, lengths["rafter"])
+        cfg.update(rafterLayoutMode="spacing", rafterSpacingMm=900, roofGridSpacingMm=750, roofGridLayoutMode="spacing")
+        plan = calculate(line, CAT.get)
+        self.assertEqual((2,3), (plan["rafterCount"],plan["roofGridCount"]))
+        self.assertLessEqual(plan["roofGridPitch"], 750)
+        cfg.update(rafterLayoutMode="count", rafterCount=0, roofGridLayoutMode="count", roofGridCount=0)
+        cfg["sections"].pop("rafter")
+        cfg["roofGrid"].pop("crossSectionId")
+        plan = calculate(line, CAT.get)
+        self.assertFalse(plan["errors"])
+        self.assertIsNotNone(plan["total"])
+        self.assertEqual([], plan["roofRafters"] + plan["roofCrossMembers"])
+
     def test_real_api_quote_and_factory_pdf(self):
         from fastapi.testclient import TestClient
         from WEOS.api.server import app
@@ -137,6 +202,15 @@ class PergolaTest(unittest.TestCase):
             sides={"back":{"mode":"wall"}, "left":{"mode":"louvers", "sectionId":"AL60x25", "gapMm":250}},
             roofGrid={"crossEnabled":True, "crossSectionId":"AL40x80", "crossGapMm":400})
         with patch("WEOS.factory.pergola_engine.list_structural_sections", return_value=list(CAT.values())):
+            draft_line = dict(line, options={"pergola":{"postHeightMm":2700}})
+            draft = client.post("/api/preview", json=draft_line)
+            self.assertEqual(200, draft.status_code)
+            self.assertIn("DRAFT", draft.json()["svg"])
+            self.assertIsNone(draft.json()["pergola"]["total"])
+            self.assertEqual([], draft.json()["pergola"]["cuts"])
+            draft_result = calculate_project({"lines":[draft_line]})
+            self.assertEqual([], draft_result["lines"][0]["cutList"])
+            self.assertIsNone(draft_result["lines"][0]["price"]["total"])
             preview = client.post("/api/preview", json=line)
             self.assertEqual(200, preview.status_code, preview.text[:200])
             plan = preview.json()["pergola"]

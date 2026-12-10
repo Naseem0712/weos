@@ -173,32 +173,39 @@ def _casement_band_groups(meta: Mapping[str, Any] | None) -> list[list[Mapping[s
     return out
 
 
+CAD_DIMENSION_REVISION = "cad-arrows-v1"
+
+
+def is_stale_dimension_svg(svg: str) -> bool:
+    return ((('data-model-minx="' in svg and 'data-model-system="' in svg)
+             or any(f'data-model-system="{system}"' in svg for system in ("shower", "pergola", "ventilator", "gate")))
+            and f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}"' not in svg)
+
+
+def _opening_span(row: Mapping[str, Any], axis: str, extent: float) -> tuple[float, float] | None:
+    """Opening edges before sash overlap: never use glass or cutting dimensions."""
+    try:
+        low, high = (float(row[f"nom{axis}{i}"]) for i in (0, 1))
+    except (TypeError, KeyError, ValueError):
+        return None
+    if 0 <= low < high <= extent and high - low > 0.5:
+        return low, high
+    return None
+
+
 def _panel_width_dim_spans(
     meta: Mapping[str, Any] | None,
     W: float,
 ) -> list[tuple[float, float]]:
-    """Per-panel width dim spans along the elevation bottom (outer bay shares).
-
-    Sliding / bifold: nominal shutter shares (already tile 0..W).
-    Casement / openable: bay chain for the band with the most vertical splits
-    (fallback: bottom band). Glass / daylight (sash-inner) widths are never returned.
-    """
+    """Casement clear bay widths; for sliding, retain nominal shutter shares."""
     system = str((meta or {}).get("system") or "sliding").lower()
     if system in ("casement", "openable", "opening"):
         bands = _casement_band_groups(meta)
         if not bands:
             return []
-        # Prefer the band with the most columns (width split); else bottom-most.
         row = max(bands, key=lambda r: (len(r), float(r[0].get("nomY0") or r[0].get("y0") or 0.0)))
-        if len(row) == 1:
-            return [(0.0, float(W))]
-        bounds: list[float] = [0.0]
-        for i in range(len(row) - 1):
-            a = float(row[i].get("x1") or row[i].get("nomX1") or 0.0)
-            b = float(row[i + 1].get("x0") or row[i + 1].get("nomX0") or 0.0)
-            bounds.append((a + b) / 2.0)
-        bounds.append(float(W))
-        return [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1) if bounds[i + 1] > bounds[i] + 0.5]
+        candidates = {_opening_span(panel, "X", W) for panel in row}
+        return sorted(span for span in candidates if span is not None)
     glass = [
         s
         for s in ((meta or {}).get("shutters") or [])
@@ -210,13 +217,17 @@ def _panel_width_dim_spans(
         glass,
         key=lambda s: float(s.get("nomX0") or s.get("x0") or 0.0),
     )
-    # Sliding / bifold — nominal equal-division shares
+    # Sliding / bifold — nominal equal-division shares (0 is a valid edge).
     spans: list[tuple[float, float]] = []
     for s in glass:
-        nx0 = float(s.get("nomX0") or s.get("x0") or 0.0)
-        nx1 = float(s.get("nomX1") or s.get("x1") or 0.0)
+        try:
+            nx0 = float(s.get("nomX0") if s.get("nomX0") is not None else s.get("x0") or 0)
+            nx1 = float(s.get("nomX1") if s.get("nomX1") is not None else s.get("x1") or 0)
+        except (TypeError, ValueError):
+            continue
         if nx1 > nx0 + 0.5:
             spans.append((nx0, nx1))
+    spans.sort()
     return spans
 
 
@@ -224,25 +235,56 @@ def _panel_height_dim_spans(
     meta: Mapping[str, Any] | None,
     H: float,
 ) -> list[tuple[float, float]]:
-    """Casement height-band dim spans (bottom→top) when 2+ horizontal bands exist."""
+    """Clear opening heights, with any horizontal transom excluded."""
     system = str((meta or {}).get("system") or "sliding").lower()
     if system not in ("casement", "openable", "opening"):
         return []
     bands = _casement_band_groups(meta)
-    if len(bands) < 2:
-        return []
-    # Build continuous chain across overall H using transom mid-points.
-    rows = sorted(
-        bands,
-        key=lambda r: float(r[0].get("nomY0") or r[0].get("y0") or 0.0),
+    candidates = {_opening_span(panel, "Y", H) for band in bands for panel in band}
+    spans = sorted(span for span in candidates if span is not None)
+    # Local subdivisions can overlap in height with the full-height opening
+    # beside them. Keep the main dimension lane legible; do not draw arrows
+    # through another opening's figures.
+    lane = []
+    for span in sorted(spans, key=lambda v: (-(v[1] - v[0]), v[0])):
+        if not any(span[0] < b - .5 and a < span[1] - .5 for a, b in lane):
+            lane.append(span)
+    return sorted(lane)
+
+
+def _cad_dimension_marks(x0, y0, x1, y1, size):
+    """Coordinates for two inward-facing open arrowheads on an axis."""
+    length = abs(x1 - x0) + abs(y1 - y0)
+    if length <= 0:
+        return ()
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    nx, ny = -uy, ux
+    head = min(size, length * .24)
+    wing = head * .36
+    return tuple(
+        ((x + dx * head + nx * wing, y + dy * head + ny * wing), (x, y),
+         (x + dx * head - nx * wing, y + dy * head - ny * wing))
+        for x, y, dx, dy in ((x0, y0, ux, uy), (x1, y1, -ux, -uy))
     )
-    bounds: list[float] = [0.0]
-    for i in range(len(rows) - 1):
-        a = float(rows[i][0].get("y1") or rows[i][0].get("nomY1") or 0.0)
-        b = float(rows[i + 1][0].get("y0") or rows[i + 1][0].get("nomY0") or 0.0)
-        bounds.append((a + b) / 2.0)
-    bounds.append(float(H))
-    return [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1) if bounds[i + 1] > bounds[i] + 0.5]
+
+
+def _svg_cad_axis(parts, *, x0, y0, x1, y1, font, stroke, extension):
+    sw = max(.7, font * .029)
+    parts.append(
+        f'<g data-dim="1" fill="none" stroke="{stroke}" stroke-width="{sw:.2f}" stroke-linejoin="round">'
+        f'<line x1="{x0:.2f}" y1="{y0:.2f}" x2="{x1:.2f}" y2="{y1:.2f}"/>'
+    )
+    for arrow in _cad_dimension_marks(x0, y0, x1, y1, font * .52):
+        points = " ".join(f"{x:.2f},{y:.2f}" for x, y in arrow)
+        parts.append(f'<polyline points="{points}"/>')
+    length = font * .36
+    if y0 == y1:
+        for x in (x0, x1):
+            parts.append(f'<line x1="{x:.2f}" y1="{y0 + length * .22:.2f}" x2="{x:.2f}" y2="{y0 - length:.2f}"/>')
+    elif extension:
+        for y in (y0, y1):
+            parts.append(f'<line x1="{x0 - extension * length * .22:.2f}" y1="{y:.2f}" x2="{x0 + extension * length:.2f}" y2="{y:.2f}"/>')
+    parts.append("</g>")
 
 
 def _dim_line_h(
@@ -259,18 +301,8 @@ def _dim_line_h(
     font: float = 36.0,
 ) -> None:
     ty_line = text_y if text_y is not None else y
-    parts.append(
-        f'<line x1="{tx(x0):.2f}" y1="{ty(y):.2f}" x2="{tx(x1):.2f}" y2="{ty(y):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
-    parts.append(
-        f'<line x1="{tx(x0):.2f}" y1="{ty(y) - 8:.2f}" x2="{tx(x0):.2f}" y2="{ty(y) + 8:.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
-    parts.append(
-        f'<line x1="{tx(x1):.2f}" y1="{ty(y) - 8:.2f}" x2="{tx(x1):.2f}" y2="{ty(y) + 8:.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
+    _svg_cad_axis(parts, x0=tx(x0), y0=ty(y), x1=tx(x1), y1=ty(y),
+                  font=font, stroke=stroke, extension=0)
     mid = (x0 + x1) / 2.0
     parts.append(
         f'<text x="{tx(mid):.2f}" y="{ty(ty_line) + font * 0.35:.2f}" text-anchor="middle" '
@@ -292,18 +324,9 @@ def _dim_line_v(
     stroke: str = "#8b1e1a",
     font: float = 36.0,
 ) -> None:
-    parts.append(
-        f'<line x1="{tx(x):.2f}" y1="{ty(y0):.2f}" x2="{tx(x):.2f}" y2="{ty(y1):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
-    parts.append(
-        f'<line x1="{tx(x) - 8:.2f}" y1="{ty(y0):.2f}" x2="{tx(x) + 8:.2f}" y2="{ty(y0):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
-    parts.append(
-        f'<line x1="{tx(x) - 8:.2f}" y1="{ty(y1):.2f}" x2="{tx(x) + 8:.2f}" y2="{ty(y1):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7"/>'
-    )
+    extension = -1 if text_x is not None and text_x > x else 1
+    _svg_cad_axis(parts, x0=tx(x), y0=ty(y0), x1=tx(x), y1=ty(y1),
+                  font=font, stroke=stroke, extension=extension)
     mid = (y0 + y1) / 2.0
     tx_text = text_x if text_x is not None else x
     parts.append(
@@ -1112,6 +1135,7 @@ def render_svg_string(
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" '
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
+        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" '
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
         f'data-visual-profile-mm="{escape(str((model.metadata or {}).get("visualProfileMm") or ""))}" '
         f'data-visual-series="{escape(str((model.metadata or {}).get("visualSeries") or ""))}" '
@@ -1530,14 +1554,14 @@ def render_svg_string(
             text_y=-122.0 * k, stroke=dim_stroke, font=dim_font,
         )
         # Per-panel / per-shutter divided widths along the bottom (whole mm).
-        # Sliding: nominal shutter shares. Casement: bay chain for FIX + openable.
-        # Glass / daylight (sash-inner) sizes stay omitted.
+        # Sliding: nominal shutter shares. Casement: separate clear openings.
+        # Glass and manufacturing cut sizes are not dimensioned here.
         for nx0, nx1 in _panel_width_dim_spans(meta, W):
             _dim_line_h(
                 parts, tx=tx, ty=ty, x0=nx0, x1=nx1, y=-42.0 * k,
                 text=str(mm_n(nx1 - nx0)), text_y=-64.0 * k, stroke=dim_stroke, font=dim_font * 0.82,
             )
-        # Casement height-split band dims (right) when 2+ horizontal bands exist.
+        # Clear casement opening heights on the right; overall height stays on the left.
         _h_spans = _panel_height_dim_spans(meta, H)
         if _h_spans:
             _xv_h = W + 48.0 * k
@@ -1623,7 +1647,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live_svg and "<svg" in live_svg.lower() and not is_stale_default_handle_svg(line, live_svg):
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

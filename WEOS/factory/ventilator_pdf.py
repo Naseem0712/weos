@@ -94,7 +94,7 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
     c.setLineWidth(0.40)
     c.rect(x, y, box_w, box_h, fill=1, stroke=1)
 
-    m_left, m_right, m_bottom, m_top = 14.0, 12.0, 20.0, 16.0
+    m_left, m_right, m_bottom, m_top = 14.0, 24.0, 27.0, 16.0
     draw_w = max(box_w - m_left - m_right, 16.0)
     draw_h = max(box_h - m_bottom - m_top, 16.0)
     scale = min(draw_w / max(width, 1.0), draw_h / max(height, 1.0))
@@ -265,7 +265,24 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
         c.drawCentredString(px(lx + left_inner / 2.0), py(height / 2.0), left_role.replace("_", " ").upper())
         c.drawCentredString(px(rx + right_inner / 2.0), py(height / 2.0), right_role.replace("_", " ").upper())
 
-    c.setFillColorRGB(0.20, 0.20, 0.22)
+    from WEOS.factory.elevation_pdf import _pdf_cad_axis
+
+    ink = (.55, .12, .10)
+    c.setFillColorRGB(*ink)
+    c.setStrokeColorRGB(*ink)
+    c.setLineWidth(.55)
     c.setFont("Helvetica", 6.0)
-    c.drawCentredString(px(width / 2.0), y + 5.0, f"{int(round(width))} × {int(round(height))} mm")
+    if mode != "full_cutout":
+        for low, high in ((lx, lx + left_inner), (rx, rx + right_inner)):
+            _pdf_cad_axis(c, px(low), oy - 5, px(high), oy - 5)
+            c.drawCentredString(px((low + high) / 2), oy - 11, f"{high - low:.0f}")
+    _pdf_cad_axis(c, px(0), oy - 16, px(width), oy - 16)
+    c.drawCentredString(px(width / 2), oy - 23, f"{width:.0f} mm")
+    side = px(width) + 7
+    _pdf_cad_axis(c, side, py(0), side, py(height), toward=-1)
+    c.saveState()
+    c.translate(side + 8, py(height / 2))
+    c.rotate(90)
+    c.drawCentredString(0, 0, f"{height:.0f} mm")
+    c.restoreState()
     return True

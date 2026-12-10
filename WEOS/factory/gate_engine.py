@@ -2331,17 +2331,12 @@ def _svg_handle_2d(
 
 
 def _svg_dim_h(parts: list[str], *, sx, sy, x0: float, x1: float, y: float, text: str, font: float = 11.0) -> None:
-    """Window-style horizontal dimension (maroon thin ticks)."""
+    """CAD-style dimension; arrow tips stay at the measured gate edges."""
+    from WEOS.factory.svg_export import _svg_cad_axis
+
     stroke = "#8b1e1a"
-    parts.append(
-        f'<line x1="{sx(x0):.2f}" y1="{sy(y):.2f}" x2="{sx(x1):.2f}" y2="{sy(y):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7" data-dim="1"/>'
-    )
-    for xx in (x0, x1):
-        parts.append(
-            f'<line x1="{sx(xx):.2f}" y1="{sy(y) - 3.5:.2f}" x2="{sx(xx):.2f}" y2="{sy(y) + 3.5:.2f}" '
-            f'stroke="{stroke}" stroke-width="0.7" data-dim="1"/>'
-        )
+    _svg_cad_axis(parts, x0=sx(x0), y0=sy(y), x1=sx(x1), y1=sy(y),
+                  font=font, stroke=stroke, extension=0)
     mid = (x0 + x1) / 2.0
     parts.append(
         f'<text x="{sx(mid):.2f}" y="{sy(y) - 6:.2f}" text-anchor="middle" '
@@ -2351,17 +2346,11 @@ def _svg_dim_h(parts: list[str], *, sx, sy, x0: float, x1: float, y: float, text
 
 
 def _svg_dim_v(parts: list[str], *, sx, sy, y0: float, y1: float, x: float, text: str, font: float = 11.0) -> None:
-    """Window-style vertical dimension."""
+    from WEOS.factory.svg_export import _svg_cad_axis
+
     stroke = "#8b1e1a"
-    parts.append(
-        f'<line x1="{sx(x):.2f}" y1="{sy(y0):.2f}" x2="{sx(x):.2f}" y2="{sy(y1):.2f}" '
-        f'stroke="{stroke}" stroke-width="0.7" data-dim="1"/>'
-    )
-    for yy in (y0, y1):
-        parts.append(
-            f'<line x1="{sx(x)-3.5:.2f}" y1="{sy(yy):.2f}" x2="{sx(x)+3.5:.2f}" y2="{sy(yy):.2f}" '
-            f'stroke="{stroke}" stroke-width="0.7" data-dim="1"/>'
-        )
+    _svg_cad_axis(parts, x0=sx(x), y0=sy(y0), x1=sx(x), y1=sy(y1),
+                  font=font, stroke=stroke, extension=1)
     mid = (y0 + y1) / 2.0
     parts.append(
         f'<text x="{sx(x)-8:.2f}" y="{sy(mid):.2f}" text-anchor="middle" '
@@ -2481,6 +2470,8 @@ def _mixed_gate_label(quote: Mapping[str, Any]) -> str:
 
 def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation SVG: masonry walls, mitred frames, hinges, handles, wheels, track."""
+    from WEOS.factory.svg_export import CAD_DIMENSION_REVISION
+
     q = quote or compute_gate(cfg)
     W = _f(q.get("widthMm") or cfg.get("widthMm"), 3962)
     H = _f(q.get("heightMm") or cfg.get("heightMm"), 2438)
@@ -2540,7 +2531,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     bay = _mixed_gate_label(q) if bay_type == "sliding_swing_gate" else bay_type.replace("_", " ").title()
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:g} {vb_h:g}" '
-        f'data-model-system="gate" data-bay-type="{escape(bay_type)}" '
+        f'data-model-system="gate" data-weos-dimension-style="{CAD_DIMENSION_REVISION}" data-bay-type="{escape(bay_type)}" '
         f'data-frame-face-mm="{face:g}" data-scale-mm-per-px="{1/scale if scale else 0:g}" '
         f'data-handle-side="{escape(_s(q.get("handleSide"), ""))}" role="img">',
         '<rect width="100%" height="100%" fill="#fff"/>',

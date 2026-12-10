@@ -15,6 +15,27 @@ def number(value, minimum=0, maximum=100000):
         return None
 
 
+def _perimeter_posts(cfg, w, d, pw, pd):
+    """Perimeter coordinates from outer edges to post outside faces."""
+    post_cfg = cfg.get("posts")
+    post_cfg = post_cfg if isinstance(post_cfg, Mapping) else {}
+    xc = number(post_cfg.get("xCount", 2), 2, 20)
+    zc = number(post_cfg.get("zCount", 2), 2, 20)
+    insets = [number(post_cfg.get(f"inset{edge}Mm", 0)) for edge in ("Left", "Right", "Front", "Back")]
+    if xc is None or zc is None or int(xc) != xc or int(zc) != zc or None in insets:
+        raise ValueError("Use whole perimeter post counts (2–20 along each axis) and non-negative edge insets.")
+    left, right, front, back = insets
+    pitch_x = (w - left - right - pw) / (xc - 1)
+    pitch_z = (d - front - back - pd) / (zc - 1)
+    if pitch_x < pw or pitch_z < pd:
+        raise ValueError("Post footprints overlap or exceed the footprint; reduce insets or post count.")
+    xs = [left + i * pitch_x for i in range(int(xc))]
+    zs = [front + i * pitch_z for i in range(int(zc))]
+    post_positions = [dict(xMm=round(x, 3), zMm=round(z, 3)) for i, x in enumerate(xs)
+                      for j, z in enumerate(zs) if i in (0, len(xs)-1) or j in (0, len(zs)-1)]
+    return xs, zs, post_positions, insets
+
+
 def calculate(line, lookup=None):
     options = line.get("options") or {}
     if not isinstance(options, Mapping):
@@ -38,15 +59,27 @@ def calculate(line, lookup=None):
         return out
     q = int(q)
     out["qty"] = q
+    out["draft"] = True
     if roof not in ("louvers", "glass", "polycarbonate", "open"):
         errors.append("Choose a roof covering.")
-        return out
-    pitch = number(cfg.get("rafterMaxPitchMm"), 1)
-    clear_pitch = number(cfg.get("rafterClearGapMm"), 0) if cfg.get("rafterClearGapMm") not in (None, "") else None
+    primary_mode = cfg.get("rafterLayoutMode", "spacing")
+    direction = cfg.get("rafterDirection", "depth")
+    secondary_mode = cfg.get("roofGridLayoutMode", "spacing")
+    if primary_mode not in ("spacing", "count") or secondary_mode not in ("spacing", "count"):
+        errors.append("Choose spacing or count for each roof direction.")
+    if direction not in ("depth", "width"):
+        errors.append("Choose width or depth as the primary rafter direction.")
+    count_primary = number(cfg.get("rafterCount"), 0, 199) if primary_mode == "count" else None
+    pitch = number(cfg.get("rafterSpacingMm", cfg.get("rafterMaxPitchMm")), 1)
+    clear_pitch = number(cfg.get("rafterClearGapMm"), 0) if "rafterSpacingMm" not in cfg and cfg.get("rafterClearGapMm") not in (None, "") else None
     kerf = number(cfg.get("kerfMm"), 0, 50)
-    if (pitch is None and clear_pitch is None) or kerf is None:
-        errors.append("Enter maximum rafter centre spacing and saw kerf.")
-        return out
+    if primary_mode == "count":
+        if count_primary is None or count_primary != int(count_primary):
+            errors.append("Enter a whole interior rafter count from 0 to 199.")
+    elif pitch is None and clear_pitch is None:
+        errors.append("Enter maximum rafter centre spacing.")
+    if kerf is None:
+        errors.append("Enter saw kerf before calculating the cut list.")
     if lookup is None:
         lookup = {row["sectionId"]: row for row in list_structural_sections()}.get
     selections = cfg.get("sections")
@@ -67,7 +100,10 @@ def calculate(line, lookup=None):
             errors.append(f"{name}: select open, wall, louvers or rafters.")
         if edge.get("mode") in ("louvers", "rafters"):
             raw_by_role[f"{name}_infill"] = {"id": edge.get("sectionId"), "rotate": edge.get("rotate")}
-    if grid.get("crossEnabled") is True:
+    if count_primary == 0:
+        raw_by_role.pop("rafter")
+    count_cross = number(cfg.get("roofGridCount"), 0, 199) if secondary_mode == "count" else None
+    if grid.get("crossEnabled") is True and count_cross != 0:
         raw_by_role["roof_cross"] = {"id": grid.get("crossSectionId"), "rotate": grid.get("crossRotate")}
     for role, raw in raw_by_role.items():
         sid = raw.get("id") if isinstance(raw, Mapping) else raw
@@ -85,54 +121,62 @@ def calculate(line, lookup=None):
             errors.append(f"{role}: catalogue section is missing width/depth.")
             continue
         cards[role] = (card, b, a) if rotate else (card, a, b)
+    def dimensions():
+        return {k: {"face": face, "depth": depth, "name": str(card.get("pickerLabel") or card["name"])}
+                for k, (card, face, depth) in cards.items()}
+
+    out["draftProfiles"] = dimensions()
+    out["draftSideModes"] = {edge: spec.get("mode", "open") for edge, spec in edge_cfg.items()}
+    if "post" in cards:
+        try:
+            xs, zs, post_positions, insets = _perimeter_posts(cfg, w, d, *cards["post"][1:])
+        except ValueError as exc:
+            errors.append(str(exc))
+        else:
+            out["postPositions"] = post_positions
+            out["postCount"] = len(post_positions)
     if errors:
         return out
+    out["draft"] = False
     _, pw, pd = cards["post"]
     _, ff, fh = cards["front"]
     _, sf, sh = cards["side"]
-    _, rf, rh = cards["rafter"]
+    _, rf, rh = cards.get("rafter", (None, 0, sh))
     iw, idp = w - 2 * sf, d - 2 * ff
     if min(iw, idp) <= 0 or w < 2 * pw or d < 2 * pd:
         errors.append("Selected profiles cannot fit within the entered footprint.")
         return out
-    if cfg.get("rafterClearGapMm") not in (None, "") and clear_pitch is None:
+    if primary_mode == "spacing" and "rafterSpacingMm" not in cfg and cfg.get("rafterClearGapMm") not in (None, "") and clear_pitch is None:
         errors.append("Enter a valid non-negative rafter clear gap.")
         return out
-    if clear_pitch is not None:
+    if primary_mode == "spacing" and clear_pitch is not None:
         pitch = clear_pitch + rf
         out["rafterRequestedClearGapMm"] = clear_pitch
         out["warnings"].append("Roof rafters are distributed evenly at or below the requested centre pitch. Clear openings at the side beams can differ from interior bays.")
-    intervals = ceil(iw / pitch)
+    primary_width = direction == "width"
+    u0, v0, across, along = (ff, sf, idp, iw) if primary_width else (sf, ff, iw, idp)
+    intervals = int(count_primary) + 1 if primary_mode == "count" else ceil(across / pitch)
     rafters = intervals - 1
-    step = iw / intervals
+    step = across / intervals
+    out["rafterDirection"] = direction
+    out["rafterCount"] = rafters
+    out["roofUStart"], out["roofVStart"] = u0, v0
+
+    def roof_rect(u, v, u_size, v_size):
+        return dict(xMm=round(v if primary_width else u, 3), zMm=round(u if primary_width else v, 3),
+                    widthMm=round(v_size if primary_width else u_size, 3),
+                    depthMm=round(u_size if primary_width else v_size, 3))
+
     if intervals > 200 or (rafters and step <= rf):
         errors.append("Rafter spacing is too tight for the profile, or exceeds 200 roof bays.")
         return out
     # Front/back beams run full width. Side beams and rafters butt between them.
-    post_cfg = cfg.get("posts")
-    post_cfg = post_cfg if isinstance(post_cfg, Mapping) else {}
-    xc = number(post_cfg.get("xCount", 2), 2, 20)
-    zc = number(post_cfg.get("zCount", 2), 2, 20)
-    insets = [number(post_cfg.get(f"inset{edge}Mm", 0)) for edge in ("Left", "Right", "Front", "Back")]
-    if xc is None or zc is None or int(xc) != xc or int(zc) != zc or None in insets:
-        errors.append("Use whole perimeter post counts (2–20 along each axis) and non-negative edge insets.")
-        return out
-    left, right, front, back = insets
-    pitch_x = (w - left - right - pw) / (xc - 1)
-    pitch_z = (d - front - back - pd) / (zc - 1)
-    if pitch_x < pw or pitch_z < pd:
-        errors.append("Post footprints overlap or exceed the footprint; reduce insets or post count.")
-        return out
-    xs = [left + i * pitch_x for i in range(int(xc))]
-    zs = [front + i * pitch_z for i in range(int(zc))]
-    post_positions = [dict(xMm=round(x, 3), zMm=round(z, 3)) for i, x in enumerate(xs)
-                      for j, z in enumerate(zs) if i in (0, len(xs)-1) or j in (0, len(zs)-1)]
-    out["postPositions"] = post_positions
-    out["postCount"] = len(post_positions)
     if any(insets):
         out["warnings"].append("Inset posts may not sit directly under perimeter beams. Verify the transfer detail, beam cantilever and support alignment.")
-    runs = [("post", h, len(post_positions)), ("front", w, 2), ("side", idp, 2), ("rafter", idp, rafters)]
+    runs = [("post", h, len(post_positions)), ("front", w, 2), ("side", idp, 2), ("rafter", along, rafters)]
     out["sideWork"], out["roofCrossMembers"] = {}, []
+    out["roofGridCount"] = 0
+    out["roofRafters"] = [roof_rect(u0 + i*step - rf/2, v0, rf, along) for i in range(1, intervals)]
     def fill_positions(span, face, gap):
         count = int((span + gap + 1e-8) // (face + gap))
         inset = (span - count * face - (count - 1) * gap) / 2
@@ -174,52 +218,68 @@ def calculate(line, lookup=None):
         if cards["roof_cross"][2] != rh or roof != "open":
             out["warnings"].append("Verify cross-member top-face alignment and clearance to the roof covering before fabrication.")
         gap = number(grid.get("crossGapMm"))
+        cross_pitch = number(cfg.get("roofGridSpacingMm"), 1)
         face = cards["roof_cross"][1]
-        if gap is None:
+        positions = None
+        if secondary_mode == "count" or "roofGridSpacingMm" in cfg:
+            n = count_cross if secondary_mode == "count" else (ceil(along / cross_pitch) - 1 if cross_pitch else None)
+            if n is None or int(n) != n:
+                errors.append("Enter a whole interior roof grid count (0–199) or valid maximum centre spacing.")
+            elif n > 199 or n * intervals > 1500 or (n and along / (n+1) <= face):
+                errors.append("Cross rafters do not fit at the requested count or spacing.")
+            else:
+                spacing = along / (n+1)
+                positions = [v0 + j*spacing - face/2 for j in range(1, int(n)+1)]
+                out["roofGridPitch"] = spacing
+        elif gap is None:
             errors.append("Enter a non-negative roof cross member clear gap.")
         else:
-            n, offset = fill_positions(idp, face, gap)
+            n, offset = fill_positions(along, face, gap)
             if not n or n * intervals > 1500:
                 errors.append("Cross profile cannot fit, or roof grid exceeds 1500 cuts.")
             else:
-                bays = [(sf + i*step + (rf/2 if i else 0),
-                         step - (rf/2 if i else 0) - (rf/2 if i < intervals-1 else 0)) for i in range(intervals)]
-                for x, length in bays:
-                    runs.append(("roof_cross", length, n))
-                    out["roofCrossMembers"].extend(dict(xMm=round(x, 3), zMm=round(ff + offset + j*(face+gap), 3),
-                        lengthMm=round(length, 3), faceMm=face) for j in range(n))
+                positions = [v0 + offset + j*(face+gap) for j in range(n)]
+                out["roofGridPitch"] = face + gap
+        if positions is not None:
+            out["roofGridCount"] = len(positions)
+            bays = [(u0 + i*step + (rf/2 if i else 0),
+                     step - (rf/2 if i else 0) - (rf/2 if i < intervals-1 else 0)) for i in range(intervals)]
+            for u, length in bays:
+                runs.append(("roof_cross", length, len(positions)))
+                out["roofCrossMembers"].extend(dict(roof_rect(u, v, length, face), lengthMm=round(length, 3),
+                                                    faceMm=face) for v in positions)
     if errors:
         return out
     if roof == "louvers":
         lf = cards["louver"][1]
         gap = number(cfg.get("louverGapMm"))
-        if gap is None or lf > idp:
+        if gap is None or lf > along:
             errors.append("Enter clear louver gap and select a blade that fits the roof.")
             return out
-        count = int((idp + gap) // (lf + gap))
+        count = int((along + gap) // (lf + gap))
         if count > 300:
             errors.append("Louver count exceeds 300.")
             return out
-        inset = (idp - count * lf - (count - 1) * gap) / 2
-        runs.append(("louver", iw, count))
-        out["louvers"] = [ff + inset + i * (lf + gap) for i in range(count)]
+        inset = (along - count * lf - (count - 1) * gap) / 2
+        runs.append(("louver", across, count))
+        out["louvers"] = [v0 + inset + i * (lf + gap) for i in range(count)]
+        out["roofLouvers"] = [roof_rect(u0, v, across, lf) for v in out["louvers"]]
     elif roof in ("glass", "polycarbonate"):
         # One surface-mounted panel per rafter bay, spaced by a user-specified
         # perimeter setback from each bay edge, not an assumed glazing bite.
         gap = number(cfg.get("coverSetbackMm"))
         thickness = number(cfg.get("coverThicknessMm"), .01)
-        if gap is None or thickness is None or min(step, idp) <= 2 * gap:
+        if gap is None or thickness is None or min(step, along) <= 2 * gap:
             errors.append("Enter roof thickness and a panel edge setback that leaves a positive panel size.")
             return out
-        area = (step - 2 * gap) * (idp - 2 * gap) / 304.8**2
+        area = (step - 2 * gap) * (along - 2 * gap) / 304.8**2
         spec = str(cfg.get("coverSpec") or "").strip()[:80]
-        out["covers"] = [dict(name=roof.title(), spec=spec, widthMm=round(step - 2 * gap, 3),
-                              heightMm=round(idp - 2 * gap, 3), thicknessMm=thickness,
+        out["covers"] = [dict(name=roof.title(), spec=spec, widthMm=round((along if primary_width else step) - 2 * gap, 3),
+                              heightMm=round((step if primary_width else along) - 2 * gap, 3), thicknessMm=thickness,
                               pcs=intervals*q, areaSqft=area*intervals*q)]
         out["coverSetback"] = gap
-    out.update(iw=iw, idp=idp, rafterPitch=step, intervals=intervals,
-               profiles={k: {"face": face, "depth": depth, "name": str(card.get("pickerLabel") or card["name"])}
-                         for k, (card, face, depth) in cards.items()})
+        out["roofPanels"] = [roof_rect(u0+i*step+gap, v0+gap, step-2*gap, along-2*gap) for i in range(intervals)]
+    out.update(iw=iw, idp=idp, rafterPitch=step, intervals=intervals, profiles=dimensions())
     groups = defaultdict(list)
     structure_ready = True
     grouped_runs = defaultdict(int)
@@ -312,13 +372,16 @@ def calculate(line, lookup=None):
     return out
 
 
-def drawing(p):
-    if p["errors"] or "profiles" not in p:
-        return None
+def drawing(p, *, allow_draft=True):
     w, d, h = p["width"], p["depth"], p["postHeight"]
+    draft = allow_draft and bool(w and d and h) and (p.get("draft") or bool(p["errors"]))
+    if not draft and (p["errors"] or "profiles" not in p):
+        return None
     s = min(350/w, 220/d)
     x, y = 38, 88
-    rows = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 940" role="img" data-model-system="pergola">',
+    from WEOS.factory.svg_export import CAD_DIMENSION_REVISION, _cad_dimension_marks
+
+    rows = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 940" role="img" data-model-system="pergola" data-weos-dimension-style="{CAD_DIMENSION_REVISION}">',
             '<rect width="100%" height="100%" fill="white"/>']
     def label(a,b,t,size=11):
         rows.append(f'<text x="{a:g}" y="{b:g}" font-family="Arial" font-size="{size}" fill="#17212f">{escape(str(t))}</text>')
@@ -326,36 +389,117 @@ def drawing(p):
         rows.append(f'<rect x="{a:.4f}" y="{b:.4f}" width="{c:.4f}" height="{e:.4f}" '
                     f'fill="none" stroke="#263244" stroke-width=".75" data-role="{role}"'
                     + (' stroke-dasharray="3 2"' if dash else '') + '/>')
+    def dimension(x0, y0, x1, y1, value, feature, axis):
+        """CAD span with open arrows and witness lines to the measured edges."""
+        dim_x, dim_y = (x0, axis) if y0 == y1 else (axis, y0)
+        horizontal = y0 == y1
+        end_x, end_y = (x1, axis) if horizontal else (axis, y1)
+        ink = "#8b1e1a"
+        rows.append(f'<g data-role="dimension" data-measure="{feature}" fill="none" stroke="{ink}" stroke-width=".65">')
+
+        def line(a, b, c, d):
+            rows.append(f'<line x1="{a:.2f}" y1="{b:.2f}" x2="{c:.2f}" y2="{d:.2f}"/>')
+
+        line(dim_x, dim_y, end_x, end_y)
+        for arrow in _cad_dimension_marks(dim_x, dim_y, end_x, end_y, 4.6):
+            pts = " ".join(f"{x:.2f},{y:.2f}" for x, y in arrow)
+            rows.append(f'<polyline points="{pts}"/>')
+        if horizontal:
+            direction = 1 if axis > y0 else -1
+            for x in (x0, x1):
+                line(x, y0 + 2 * direction, x, axis + 3 * direction)
+            tx, ty = (x0 + x1) / 2, axis + 10
+            rotate = ""
+        else:
+            direction = 1 if axis > x0 else -1
+            for y in (y0, y1):
+                line(x0 + 2 * direction, y, axis + 3 * direction, y)
+            tx, ty = axis - 4, (y0 + y1) / 2
+            rotate = f' transform="rotate(-90 {tx:.2f} {ty:.2f})"'
+        rows.append(f'<text x="{tx:.2f}" y="{ty:.2f}"{rotate} text-anchor="middle" '
+                    f'fill="{ink}" stroke="none" font-family="Arial" font-size="9">{value:g}</text></g>')
+
+    if draft:
+        label(24,24,"Pergola size preview",17)
+        label(24,44,"DRAFT - profiles or layout incomplete. Not for pricing, ordering or cutting.",11)
+        label(x,y-15,"Top plan - outer footprint")
+        rect(x,y,w*s,d*s,"draft-outline",True)
+        profile = p.get("draftProfiles", {})
+        front_face = profile.get("front", {}).get("face")
+        side_face = profile.get("side", {}).get("face")
+        if front_face and 2 * front_face < d:
+            for z in (0, d-front_face):
+                rect(x,y+z*s,w*s,front_face*s,"beam")
+        if front_face and side_face and 2*front_face < d and 2*side_face < w:
+            for xx in (0, w-side_face):
+                rect(x+xx*s,y+front_face*s,side_face*s,(d-2*front_face)*s,"beam")
+        for i, (role, card) in enumerate(profile.items()):
+            label(426,132+i*13,f"{role.replace('_', ' ').title()}: {card['face']:g} × {card['depth']:g} mm",9)
+        points = p.get("postPositions", [])
+        if points:
+            post = profile["post"]
+            for pt in points:
+                rect(x+pt["xMm"]*s,y+pt["zMm"]*s,post["face"]*s,post["depth"]*s,"post")
+            label(426,102,f"Selected perimeter posts: {len(points)}")
+        dimension(x, y+d*s, x+w*s, y+d*s, w, "plan-width", y+d*s+10)
+        dimension(x, y, x, y+d*s, d, "plan-projection", x-12)
+        for i, edge in enumerate(("front","back","left","right")):
+            span = w if i < 2 else d
+            ex, ey = (42 + (i%2)*330, 390 + (i//2)*211)
+            e = min(272/span, 150/h)
+            mode = p["draftSideModes"][edge]
+            mode = mode if mode in ("open", "wall", "louvers", "rafters") else "not selected"
+            label(ex,ey-13,f"{edge.title()} · {mode} · post height reference")
+            rect(ex,ey,span*e,h*e,"wall" if mode == "wall" else "draft-outline",True)
+            if points:
+                axis, other, face = ("xMm","zMm",post["face"]) if i < 2 else ("zMm","xMm",post["depth"])
+                plane = (min if edge in ("front","left") else max)(pt[other] for pt in points)
+                for pt in points:
+                    if pt[other] == plane:
+                        rect(ex+pt[axis]*e,ey,face*e,h*e,"post")
+            ground = ey+h*e
+            dimension(ex,ground,ex+span*e,ground,span,f"{edge}-width",ground+10)
+            dimension(ex,ey,ex,ground,h,f"{edge}-post-height",ex-12)
+        return "".join(rows) + "</svg>"
+
     label(24,24,"Pergola 2D plan & side elevation",17)
     label(24,44,f"{w:g} W × {d:g} projection × {h:g} post cut (mm) · {p['roof']}")
     label(x,y-15,f"Top plan · Rafter pitch {p['rafterPitch']:.1f} mm")
-    post, front, side, rafter = (p["profiles"][k] for k in ("post","front","side","rafter"))
-    ff, sf, rf = (m["face"] for m in (front,side,rafter))
+    post, front, side = (p["profiles"][k] for k in ("post","front","side"))
+    ff, sf = (m["face"] for m in (front,side))
     for yy in (0,d-ff):
         rect(x,y+yy*s,w*s,ff*s,"beam")
     for xx in (0,w-sf):
         rect(x+xx*s,y+ff*s,sf*s,p["idp"]*s,"beam")
-    for i in range(1,p["intervals"]):
-        xx = sf + i*p["rafterPitch"] - rf/2
-        rect(x+xx*s,y+ff*s,rf*s,p["idp"]*s,"rafter")
     for point in p["postPositions"]:
         rect(x+point["xMm"]*s,y+point["zMm"]*s,post["face"]*s,post["depth"]*s,"post",True)
-    for piece in p["roofCrossMembers"]:
-        rect(x+piece["xMm"]*s,y+piece["zMm"]*s,piece["lengthMm"]*s,piece["faceMm"]*s,"roof-cross")
-    if p["roof"] == "louvers":
-        for yy in p["louvers"]:
+    if "roofRafters" not in p:
+        # Older saved calculations recorded offsets, not explicit plan rectangles.
+        rf = p["profiles"]["rafter"]["face"]
+        for i in range(1,p["intervals"]):
+            xx = sf + i*p["rafterPitch"] - rf/2
+            rect(x+xx*s,y+ff*s,rf*s,p["idp"]*s,"rafter")
+        for piece in p.get("roofCrossMembers", []):
+            rect(x+piece["xMm"]*s,y+piece["zMm"]*s,piece["lengthMm"]*s,piece["faceMm"]*s,"roof-cross")
+        for yy in p.get("louvers", []):
             rect(x+sf*s,y+yy*s,p["iw"]*s,p["profiles"]["louver"]["face"]*s,"louver")
-    elif p["covers"]:
-        g = p["coverSetback"]
-        for i in range(p["intervals"]):
-            rect(x+(sf+i*p["rafterPitch"]+g)*s,y+(ff+g)*s,(p["rafterPitch"]-2*g)*s,
-                 (p["idp"]-2*g)*s,"roof-panel",True)
+        if p["covers"]:
+            g = p["coverSetback"]
+            for i in range(p["intervals"]):
+                rect(x+(sf+i*p["rafterPitch"]+g)*s,y+(ff+g)*s,(p["rafterPitch"]-2*g)*s,
+                     (p["idp"]-2*g)*s,"roof-panel",True)
+    for key, role in (("roofRafters", "rafter"), ("roofCrossMembers", "roof-cross"),
+                      ("roofLouvers", "louver"), ("roofPanels", "roof-panel")):
+        for piece in p.get(key, []) if "roofRafters" in p else ():
+            rect(x+piece["xMm"]*s,y+piece["zMm"]*s,piece["widthMm"]*s,piece["depthMm"]*s,role,role == "roof-panel")
+    dimension(x, y+d*s, x+w*s, y+d*s, w, "plan-width", y+d*s+10)
+    dimension(x, y, x, y+d*s, d, "plan-projection", x-12)
     counts = p.get("postCount", 0)
     label(426,102,f"Perimeter posts: {counts}")
     label(426,122,"All dimensions in mm",10)
     label(426,142,"Inset posts are dashed in plan",10)
     for i, (role, profile) in enumerate(p["profiles"].items()):
-        label(38,326+i*12,f"{role.replace('_', ' ').title()}: {profile['face']:g} × {profile['depth']:g} mm · {profile['name']}",9)
+        label(38,343+i*12,f"{role.replace('_', ' ').title()}: {profile['face']:g} × {profile['depth']:g} mm · {profile['name']}",9)
     for i, edge in enumerate(("front", "back", "left", "right")):
         info = p["sideWork"][edge]
         horizontal = edge in ("front", "back")
@@ -363,7 +507,7 @@ def drawing(p):
         bd = beam["depth"]
         e = min(272/span,160/(h+bd))
         ex, ey = (42 + (i%2)*330, 497 + (i//2)*211)
-        label(ex,ey-13,f"{edge.title()} · {info['mode']} · {span:g} W × {h:g} H")
+        label(ex,ey-13,f"{edge.title()} · {info['mode']}")
         rect(ex,ey,span*e,bd*e,"beam")
         pos_key, other_key = ("xMm","zMm") if horizontal else ("zMm","xMm")
         plane = (min if edge in ("front","left") else max)(pt[other_key] for pt in p["postPositions"])
@@ -378,5 +522,8 @@ def drawing(p):
             rect(ex+member["uMm"]*e,ey+(bd+member["vMm"])*e,
                  (member["faceMm"] if vertical else member["lengthMm"])*e,
                  (member["lengthMm"] if vertical else member["faceMm"])*e,"side-infill")
+        ground = ey + (h+bd)*e
+        dimension(ex, ground, ex+span*e, ground, span, f"{edge}-width", ground+10)
+        dimension(ex, ey, ex, ground, h+bd, f"{edge}-overall-height", ex-12)
     label(38,918,"Takeoff drawing only. Confirm supports, connections and roof drainage before fabrication.")
     return "".join(rows) + "</svg>"

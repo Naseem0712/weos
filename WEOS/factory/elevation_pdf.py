@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 from WEOS.factory.fmt import mm_n
 from WEOS.factory.geometry import HINGE_FILL_RGB, hinge_capsule_geom
-from WEOS.factory.svg_export import _parse_grid
+from WEOS.factory.svg_export import _cad_dimension_marks, _parse_grid
 from WEOS.factory.types import DrawingModel, Polyline
 
 
@@ -125,6 +125,19 @@ def _hollow_plan_band(c, x: float, y: float, w: float, h: float, *, lw: float = 
         c.rect(x + ix, y + iy, w - 2 * ix, h - 2 * iy, fill=0, stroke=1)
 
 
+def _pdf_cad_axis(c, x0, y0, x1, y1, *, toward=1):
+    c.line(x0, y0, x1, y1)
+    for a, tip, b in _cad_dimension_marks(x0, y0, x1, y1, 3.2):
+        c.line(*a, *tip)
+        c.line(*tip, *b)
+    if y0 == y1:
+        for x in (x0, x1):
+            c.line(x, y0 - .6, x, y0 + 2.7)
+    else:
+        for y in (y0, y1):
+            c.line(x0 - toward * .6, y, x0 + toward * 2.7, y)
+
+
 def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_stroke) -> None:
     """Clean 2D partition-grid in the PDF (frames, per-cell role + hardware, dims)."""
     grid = meta.get("grid") or {}
@@ -227,18 +240,14 @@ def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_s
     def dh(x0, x1, ymm, txt, fs=6.5):
         yy = py(ymm)
         c.setLineWidth(0.55)
-        c.line(px(x0), yy, px(x1), yy)
-        c.line(px(x0), yy - 2.2, px(x0), yy + 2.2)
-        c.line(px(x1), yy - 2.2, px(x1), yy + 2.2)
+        _pdf_cad_axis(c, px(x0), yy, px(x1), yy)
         c.setFont("Helvetica", fs)
         c.drawCentredString((px(x0) + px(x1)) / 2.0, yy - 8, txt)
 
     def dv(y0, y1, xmm, txt, fs=6.5):
         xx = px(xmm)
         c.setLineWidth(0.55)
-        c.line(xx, py(y0), xx, py(y1))
-        c.line(xx - 2.2, py(y0), xx + 2.2, py(y0))
-        c.line(xx - 2.2, py(y1), xx + 2.2, py(y1))
+        _pdf_cad_axis(c, xx, py(y0), xx, py(y1), toward=1 if xmm <= 0 else -1)
         c.setFont("Helvetica", fs)
         c.saveState()
         c.translate(xx - 8, (py(y0) + py(y1)) / 2.0)
@@ -676,9 +685,7 @@ def draw_model_elevation(
         c.setFillColorRGB(*dim)
         c.setLineWidth(0.55)
         yy = py(y_mm)
-        c.line(px(x0), yy, px(x1), yy)
-        c.line(px(x0), yy - 2.2, px(x0), yy + 2.2)
-        c.line(px(x1), yy - 2.2, px(x1), yy + 2.2)
+        _pdf_cad_axis(c, px(x0), yy, px(x1), yy)
         c.setFont("Helvetica", 6.5)
         c.drawCentredString((px(x0) + px(x1)) / 2.0, yy + text_dy, text)
 
@@ -687,9 +694,7 @@ def draw_model_elevation(
         c.setFillColorRGB(*dim)
         c.setLineWidth(0.55)
         xx = px(x_mm)
-        c.line(xx, py(y0), xx, py(y1))
-        c.line(xx - 2.2, py(y0), xx + 2.2, py(y0))
-        c.line(xx - 2.2, py(y1), xx + 2.2, py(y1))
+        _pdf_cad_axis(c, xx, py(y0), xx, py(y1), toward=1 if x_mm <= 0 else -1)
         c.setFont("Helvetica", 6.5)
         c.saveState()
         c.translate(xx + text_dx, (py(y0) + py(y1)) / 2.0)
@@ -707,8 +712,7 @@ def draw_model_elevation(
     # Overall H left, overall W bottom (whole mm labels only — geometry stays exact)
     dim_v(0.0, H, -18.0 / max(scale, 1e-6), str(mm_n(H)), text_dx=-9)
     dim_h(0.0, W, -28.0 / max(scale, 1e-6), str(mm_n(W)), text_dy=-9)
-    # Per-panel / per-shutter divided widths (sliding shares + casement FIX/openable
-    # bay chain). Glass / daylight sash-inner sizes stay omitted.
+    # Separate clear casement openings; retain nominal sliding shares.
     try:
         from WEOS.factory.svg_export import _panel_height_dim_spans, _panel_width_dim_spans
 
