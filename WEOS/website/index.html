@@ -861,7 +861,7 @@ textarea{max-width:100%}
 .top #wsPill{width:32px;height:32px;min-width:32px;padding:0!important;margin:0!important;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;font-size:16px!important;cursor:pointer}
 .top #wsPill[data-status="logged-in"]{background:#dcfce7;color:#166534}
 .top #wsPill[data-status="logged-out"]{background:#f3f4f6;color:#6b7280}
-#projPill[hidden]{display:none!important}
+#projPill[hidden],#workspaceStartupRetry[hidden]{display:none!important}
 @media(max-width:850px){#coLoginFold .co-login-layout{grid-template-columns:1fr}}
 @media(max-width:480px){
  #coLoginFold .co-login-primary{grid-template-columns:minmax(0,1fr) 75px}
@@ -5727,23 +5727,28 @@ async function loadProjectsMore(offset) {
 }
 
 let ongoingProductLoad;
-function loadProducts() {
+function loadProducts({drawingOnly = false} = {}) {
   const workspace = savedCompanyGst(), session = savedSessionToken();
   if (ongoingProductLoad?.workspace === workspace && ongoingProductLoad.session === session)
-    return ongoingProductLoad.promise;
+    return drawingOnly ? ongoingProductLoad.drawing : ongoingProductLoad.promise;
   const pending = {workspace, session};
   ongoingProductLoad = pending;
-  pending.promise = loadWorkspaceProducts(workspace, session).finally(() => {
+  pending.drawing = loadWorkspaceProducts(workspace, session);
+  pending.promise = pending.drawing.then(result => result?.auxiliary).finally(() => {
     if (ongoingProductLoad === pending) ongoingProductLoad = null;
   });
-  return pending.promise;
+  pending.promise.catch(() => {}); // Drawing-only callers handle the essential request separately.
+  return drawingOnly ? pending.drawing : pending.promise;
 }
 async function loadWorkspaceProducts(workspace, session) {
   const current = () => workspace === savedCompanyGst() && session === savedSessionToken();
   // These independent reads need one network round rather than three.
-  const sectionsPromise = api('/api/sections').catch(() => null);
-  const [data] = await Promise.all([api('/api/products'), loadWindowServiceRates(workspace)]);
+  const sectionsPromise = api('/api/sections', {timeoutMs:10000});
+  const productsPromise = api('/api/products', {timeoutMs:10000});
+  const ratesPromise = Promise.resolve(loadWindowServiceRates(workspace)).catch(() => {});
+  const [data, sec] = await Promise.all([productsPromise, sectionsPromise]);
   if (!current()) return;
+  state.series = sec?.series || [];
   if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
   state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
@@ -5764,13 +5769,9 @@ async function loadWorkspaceProducts(workspace, session) {
     }
     if (!current()) return;
   }
-  const optionLoads = sel ? Promise.allSettled([loadCartGlassOptions(), loadCartColourOptions()]) : Promise.resolve();
-  const sec = await sectionsPromise;
-  if (current()) {
-    state.series = sec?.series || [];
-    renderCartSeriesOptions(state.lines?.[state.selectedLine]?.sectionSeries);
-  }
-  await optionLoads;
+  renderCartSeriesOptions(state.lines?.[state.selectedLine]?.sectionSeries);
+  const options = sel ? [loadCartGlassOptions(), loadCartColourOptions()] : [];
+  return {auxiliary: Promise.allSettled([ratesPromise, ...options])};
 }
 
 /** Populate #lineGlass from product glassOptions, else shared cart catalogue (no 3-option cap). */
@@ -5848,7 +5849,9 @@ async function loadCartGlassOptions(preferId) {
   }
   const ln = state.lines[state.selectedLine];
   const snapG = ln && (ln.glass_snapshot || ln.glassSnapshot || (ln.itemSnapshot && ln.itemSnapshot.glass_snapshot));
-  const keepId = String(preferId || (ln && ln.glass) || (snapG && snapG.glass_id) || prev || '').trim();
+  if (pid !== ($('lineProduct')?.value || '')) return; // Ignore options computed for another product.
+  const userPick = sel.value !== prev ? sel.value : '';
+  const keepId = String(preferId || userPick || (ln && ln.glass) || (snapG && snapG.glass_id) || prev || '').trim();
   if (keepId && !seen.has(keepId)) {
     cleaned.unshift({
       id: keepId,
@@ -5915,7 +5918,7 @@ async function loadCartColourOptions(preferId) {
   }
   if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
   state._colourOptions = cleaned;
-  fillColourSelect(prev);
+  fillColourSelect(preferId || sel.value || prev);
 }
 function fillColourSelect(preferId) {
   const sel = $('lineColour');
@@ -8535,7 +8538,7 @@ function applyPanelFillToForm(pf) {
 }
 
 function scheduleLivePrice() {
-  if (state.bootstrappingCart) return;
+  if (state.bootstrappingCart || state.bootstrappingCartCost) return;
   state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
   clearTimeout(state.liveTimer);
   state.liveTimer = setTimeout(refreshLivePrice, 220);
@@ -13501,8 +13504,14 @@ async function restoreCartLineOntoCanvas(ln) {
   if ($('lineW') && ln.width != null) $('lineW').value = ln.width;
   if ($('lineH') && ln.height != null) $('lineH').value = ln.height;
   if ($('lineQty') && ln.qty != null) $('lineQty').value = ln.qty;
-  if (ln.glass && $('lineGlass')) $('lineGlass').value = ln.glass;
-  if (ln.colour && $('lineColour')) $('lineColour').value = ln.colour;
+  const restorePick = (id, value) => {
+    const select = $(id);
+    if (!select || !value) return;
+    if (![...select.options].some(o => o.value === value)) select.add(new Option(value, value));
+    select.value = value;
+  };
+  restorePick('lineGlass', ln.glass);
+  restorePick('lineColour', ln.colour);
   if (ln.handle && $('lineHandle')) $('lineHandle').value = ln.handle;
   if (ln.saleUnit && $('lineSaleUnit')) $('lineSaleUnit').value = ln.saleUnit;
   if ($('lineSellRate')) $('lineSellRate').value = ln.sellingRate != null ? ln.sellingRate : '';
@@ -13538,6 +13547,8 @@ async function restoreCartLineOntoCanvas(ln) {
     return;
   }
   applyProductWorld({ skipCalc: false });
+  restorePick('lineGlass', ln.glass);
+  restorePick('lineColour', ln.colour);
   if (ln.options && ln.options.railing) populateRailTools(ln.options.railing);
   else if (ln.options && ln.options.ventilator) populateVentTools(ln.options.ventilator);
   else if (String(ln.product || '').toLowerCase().includes('rail')) { state.railingMode = true; }
@@ -19777,8 +19788,20 @@ async function resumeWorkspaceAndCart(){
   else saveViewPosition();
   if (state.workspaceRestoreDeferred) return;
   const deferredPreview = state.bootstrappingCart;
-  try { await loadProducts(); } catch (e) { console.warn('Product catalog unavailable', e); }
-  finally { state.bootstrappingCart = false; }
+  let auxiliary;
+  state.bootstrappingCartCost = deferredPreview;
+  try {
+    const ready = await loadProducts({drawingOnly:true});
+    auxiliary = ready?.auxiliary;
+  } catch (e) {
+    state.bootstrappingCartCost = false;
+    if (deferredPreview) {
+      showWorkspaceStartup('Product or profile data did not arrive. Your draft is safe.', true);
+      if (!$('livePreview')?.querySelector('svg')) $('livePreview').textContent = 'Drawing paused. Retry connection above.';
+    }
+    console.warn('Product catalog unavailable', e);
+    return;
+  } finally { state.bootstrappingCart = false; }
   const hasSavedLines = Array.isArray(state.lines) && state.lines.some(ln => ln && typeof ln === 'object' && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
   // Never auto-seed starter/default windows on editor load or empty-list flicker.
   // Starter seed is gated behind explicit New Quote (allowStarterSeed) only.
@@ -19791,10 +19814,7 @@ async function resumeWorkspaceAndCart(){
         maybeSeedStarterWindow();
         renderCart();
         updatePdfLinks();
-        if (deferredPreview && state.view === 'cart') {
-          refreshPreview();
-          scheduleLivePrice();
-        }
+        if (deferredPreview && state.view === 'cart') refreshPreview();
       } finally {
         endQuoteHydrate();
       }
@@ -19804,6 +19824,8 @@ async function resumeWorkspaceAndCart(){
     if (deferredPreview && state.view === 'cart') refreshPreview();
   }
   persistCartSession();
+  await auxiliary; // Price waits for rates and options, but the first drawing does not.
+  state.bootstrappingCartCost = false;
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
   scheduleLivePrice();
 }

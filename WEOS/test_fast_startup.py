@@ -29,11 +29,13 @@ def main():
                     companyGst: "36ABCDE1234F1Z9", selectedLine: 0, lines: [{
                       lineId: "fixture", product: "29mm_sliding", width: 1500, height: 1200,
                       system: "sliding", trackCount: 2, glassShutters: 2, qty: 1,
+                      glass:"6mm_toughened",colour:"white",
                     }],
                   }));
                 """)
             counts = Counter()
             preview_order = []
+            held_options = []
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             payloads = {
@@ -49,9 +51,12 @@ def main():
                     return r.fulfill(status=200,content_type="text/html",body=HTML)
                 if path == SCRIPT_PATH:
                     return r.fulfill(status=200, content_type="application/javascript", body=SCRIPT)
+                if cart and path in ("/api/glass/cart-options", "/api/finishes", "/api/company/window-service-rates"):
+                    held_options.append((r, path))
+                    return
                 if path == "/api/preview":
                     preview_order.append((counts["/api/products"], r.request.post_data_json))
-                    return r.fulfill(status=200, json={"svg":"<svg></svg>"})
+                    return r.fulfill(status=200, json={"svg":"<svg data-test-drawing=\"rendered\"></svg>"})
                 if path == "/health":
                     assert "x-weos-session" not in r.request.headers
                 if path == "/api/company/workspace/open":
@@ -63,7 +68,15 @@ def main():
                 return r.fulfill(status=404,body="")
 
             page.route("**/*",route)
-            page.goto("http://127.0.0.1:8000/",wait_until="networkidle")
+            page.goto("http://127.0.0.1:8000/", wait_until="domcontentloaded" if cart else "networkidle")
+            if cart:
+                # Auxiliary requests stay blocked until the preview SVG is visibly mounted.
+                page.locator('#livePreview [data-test-drawing="rendered"]').wait_for(state="attached", timeout=6000)
+                assert len(held_options) == 3, [p for _, p in held_options]
+                assert counts["/api/quote/live"] == 0, counts
+                for held_route, held_path in held_options:
+                    held_route.fulfill(status=200, json={"options": [{"id":"6mm_toughened","label":"6 mm"}]})
+                page.wait_for_load_state("networkidle")
             assert counts["/api/company/workspace/open"] == 1, counts
             for irrelevant in ("/api/company/logo","/api/company/stamp","/api/company/signature",
                                "/api/railing/materials","/api/railing/materials/options","/api/admin/meta"):
@@ -86,6 +99,7 @@ def main():
                 before_preview, preview = preview_order[0]
                 assert before_preview == 1 and preview["product"] == "29mm_sliding", preview_order
                 assert (preview["width"], preview["height"]) == (1500, 1200), preview
+                assert preview["glass"] == "6mm_toughened" and preview["colour"] == "white", preview
             else:
                 assert counts["/api/products"] == 1 and counts["/api/sections"] == 1
                 page.evaluate("window.setView('company')")
