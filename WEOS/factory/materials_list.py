@@ -7,6 +7,8 @@ customer name, date, and colour. Suitable for printable HTML or PDF attach.
 from __future__ import annotations
 
 from datetime import date
+from math import isfinite
+import re
 from typing import Any, Mapping, Sequence
 
 
@@ -435,6 +437,43 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
     }
 
 
+def _selection_conflicts(line: Mapping[str, Any], row: Mapping[str, Any]) -> list[str]:
+    """Report clear disagreements; never guess the intended specification."""
+    opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
+    note = " ".join(_str(line.get(key)) for key in ("description", "note", "notes"))
+    issues = []
+    track_count = _f(line.get("trackCount") or opts.get("trackCount"))
+    for note_count in sorted({_f(x) for x in re.findall(r"\b(\d+(?:\.\d+)?)\s*[- ]?tracks?\b", note, re.I)}):
+        if track_count > 0 and note_count and abs(note_count - track_count) > 0.001:
+            issues.append(f"Line note says {note_count:g}-track; selected design is {track_count:g}-track.")
+    glass = row.get("glass") or {}
+    glass_mm = _f(glass.get("thicknessMm"))
+    glass_name = _str(glass.get("name"))
+    if not glass_mm:
+        label_size = re.search(r"^\s*(\d+(?:\.\d+)?)\s*mm\b", glass_name, re.I)
+        if label_size:
+            glass_mm = _f(label_size.group(1))
+    # Compare only unambiguous single-glass claims, not individual layers of a DGU/laminate.
+    if glass_mm and not re.search(r"\b(dgu|laminated|insulated|double)\b", glass_name, re.I):
+        for mm in sorted({_f(x) for x in re.findall(
+            r"\b(\d+(?:\.\d+)?)\s*mm\s+(?:(?:clear|toughened)\s+){0,2}(?:glass|toughened)\b", note, re.I
+        )}):
+            if abs(mm - glass_mm) > 0.01:
+                issues.append(f"Line note says {mm:g} mm glass; selected glass is {glass_mm:g} mm.")
+    hardware = row.get("hardware") or []
+    lock_names = " ".join(_str(h.get("name")) for h in hardware if "lock / handle" in _str(h.get("name")).lower())
+    specified = " ".join(_str(line.get(k) or opts.get(k)) for k in ("handleName", "locking", "lockType")) + " " + note
+    if re.search(r"\bmulti[ _-]*(?:point|poitn)\b", specified, re.I) and re.search(r"\bsingle[ _-]*point\b", lock_names, re.I):
+        issues.append("Specified lock is multipoint; parts list contains single-point lock. Confirm catalogue item.")
+    if _str(line.get("system") or opts.get("system")).lower() == "sliding" and lock_names:
+        from WEOS.factory.window_specs import sliding_fixed_indices
+
+        raw_count = _f(line.get("glassShutters") or opts.get("glassCount") or opts.get("glassShutters"))
+        if isfinite(raw_count) and raw_count > 0 and sliding_fixed_indices(line, int(raw_count)):
+            issues.append("Fixed and moving shutters share the hardware tally. Verify wheels and handles for moving shutters only.")
+    return issues
+
+
 def build_quote_materials_list(
     lines: Sequence[Mapping[str, Any]],
     *,
@@ -448,7 +487,10 @@ def build_quote_materials_list(
     Rulebook v2: quote-wide commercial nest + purchase list + allocated wastage
     are attached so the printable list matches quote costing (not isolated lines).
     """
-    active = [ln for ln in lines if isinstance(ln, Mapping) and not ln.get("cancelled")]
+    from WEOS.factory.line_addons import is_line_cancelled
+    from WEOS.factory.line_kind import design_serial_label
+
+    active = [ln for ln in lines if isinstance(ln, Mapping) and not is_line_cancelled(ln)]
     quote_pack: dict[str, Any] = {}
     cost_by_line: dict[str, Mapping[str, Any]] = {}
     try:
@@ -474,8 +516,10 @@ def build_quote_materials_list(
         cost = cost_by_line.get(lid) or packed.get("cost")
         row = materials_rows_for_line(ln, design=cost if isinstance(cost, Mapping) else None)
         from WEOS.factory.line_kind import is_gate_cart_line, is_pergola_cart_line
+        row["lineId"] = row.get("lineId") or lid or packed.get("lineId") or f"L{i+1}"
         row["quantitiesAreLineTotals"] = is_pergola_cart_line(ln) or is_gate_cart_line(ln)
-        row["serial"] = ln.get("serial") or ln.get("serialLabel") or f"Item {i+1}"
+        row["serial"] = design_serial_label(i, ln).split(" · ", 1)[0]
+        row["procurementIssues"] = _selection_conflicts(ln, row)
         row["location"] = _str(ln.get("locationName") or ln.get("positionName"))
         row["width"] = ln.get("width")
         row["height"] = ln.get("height")
@@ -512,10 +556,29 @@ def build_quote_materials_list(
         for k in ("usedCutCostPerWindow", "stockBasisCostPerWindow", "stockBalanceCost"):
             rows[i][k] = cost.get(k)
 
+    # Expose physical fit checks without altering the commercial costing basis.
+    purchase = [dict(item) for item in quote_pack.get("purchaseList") or []]
+    by_line = {_str(row.get("lineId")): row for row in rows if row.get("lineId")}
+    for item in purchase:
+        overlength = item.get("overlengthCuts") or []
+        if not overlength:
+            continue
+        item["buyBlocked"] = True
+        item["bars"] = None
+        item["purchaseKg"] = None
+        for cut in overlength:
+            target = by_line.get(_str(cut.get("lineId")))
+            if target is not None:
+                target["procurementIssues"].append(
+                    f"{item.get('sectionName')}: {cut['pieces']:g} × {cut['cutLengthMm']:g} mm "
+                    f"exceeds {float(item.get('stdLengthM') or 0) * 1000:g} mm stock."
+                )
+
     # Roll up by catalogue name
     mat_roll: dict[str, dict[str, Any]] = {}
     hw_roll: dict[str, dict[str, Any]] = {}
     glass_roll: dict[str, dict[str, Any]] = {}
+    pane_roll: dict[tuple, dict[str, Any]] = {}
     for row in rows:
         lq = 1 if row.get("quantitiesAreLineTotals") else _f(row.get("qty"), 1)
         for m in row.get("materials") or []:
@@ -566,6 +629,17 @@ def build_quote_materials_list(
         if gname and gname != "—":
             slot = glass_roll.setdefault(gname.lower(), {"name": gname, "areaSft": 0.0, "unit": "sft"})
             slot["areaSft"] = _f(slot["areaSft"]) + _f(g.get("areaSft")) * lq
+            for pane in g.get("panes") or []:
+                if not isinstance(pane, Mapping):
+                    continue
+                w, h = _f(pane.get("widthMm")), _f(pane.get("heightMm"))
+                if not w or not h:
+                    continue
+                size = (gname, w, h)
+                entry = pane_roll.setdefault(size, {"name": gname, "widthMm": w, "heightMm": h,
+                                                   "pieces": 0, "items": set()})
+                entry["pieces"] += lq * _f(pane.get("qty"), 1)
+                entry["items"].add(row["serial"])
 
     for slot in mat_roll.values():
         sides = slot.get("sides")
@@ -588,7 +662,8 @@ def build_quote_materials_list(
         "materialsSummary": sorted(mat_roll.values(), key=lambda x: str(x["name"]).lower()),
         "hardwareSummary": sorted(hw_roll.values(), key=lambda x: str(x["name"]).lower()),
         "glassSummary": sorted(glass_roll.values(), key=lambda x: str(x["name"]).lower()),
-        "purchaseList": quote_pack.get("purchaseList") or [],
+        "glassPanes": [dict(row, items=sorted(row["items"])) for _, row in sorted(pane_roll.items())],
+        "purchaseList": purchase,
         "purchaseSummary": quote_pack.get("purchaseSummary") if isinstance(quote_pack.get("purchaseSummary"), Mapping) else None,
         "familyWastage": quote_pack.get("familyWastage") if isinstance(quote_pack.get("familyWastage"), Mapping) else None,
         "wastageAllocation": quote_pack.get("wastageAllocation") if isinstance(quote_pack.get("wastageAllocation"), Mapping) else None,

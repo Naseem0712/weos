@@ -3491,31 +3491,27 @@ function updatePdfMachineStep(step, note) {
   }
   if (note && $('pdfMachineNote')) $('pdfMachineNote').textContent = note;
 }
-function safePdfFilePart(value) {
-  return String(value || '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^[-._]+|[-._]+$/g, '');
+function safeExportNamePart(value) {
+  return String(value || '').normalize('NFC')
+    .replace(/[<>:"/\|?*\x00-\x1f\x7f]+/g, '-').replace(/\s+/g, ' ').replace(/^[ .-]+|[ .-]+$/g, '');
 }
-function pdfDownloadFilename(kind) {
-  const customer = safePdfFilePart(
-    ($('cartCustomer') && $('cartCustomer').value)
-    || ($('projCustName') && $('projCustName').value)
-    || ($('projMobile') && $('projMobile').value)
-    || 'Customer'
-  );
-  const project = safePdfFilePart(
-    (typeof projectNameForPayload === 'function' && projectNameForPayload())
-    || ($('projName') && $('projName').value)
-    || state.projectId
-    || 'Project'
-  );
-  const parts = [customer, project].filter(Boolean);
-  let base = parts.length ? parts.join('_') : safePdfFilePart(state.projectId || 'CutList-quotation');
-  if (kind === 'factory') base += '_factory';
-  return base + '.pdf';
+function exportPartyName() {
+  return ($('projCustName')?.value || '').trim() || ($('cartCustomer')?.value || '').trim() ||
+    ($('projMobile')?.value || '').trim();
+}
+function pdfDownloadFilename(kind, extension = 'pdf') {
+  const customer = safeExportNamePart(exportPartyName()) ||
+    safeExportNamePart(typeof projectNameForPayload === 'function' ? projectNameForPayload() : '') || 'Customer';
+  const number = safeExportNamePart($('projQuoteNo')?.value) || safeExportNamePart(state.projectId) || 'Quote';
+  return customer + ' - ' + (kind === 'factory' ? 'Factory' : number) + '.' + extension;
+}
+function serverDownloadFilename(headers, fallback) {
+  const value = headers?.get('Content-Disposition') || '';
+  const encoded = value.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) {
+    try { return decodeURIComponent(encoded[1]); } catch (_) {}
+  }
+  return value.match(/filename="([^"]+)"/i)?.[1] || fallback;
 }
 function finishPdfMachine(url, label, printNow, filename) {
   const box = ensurePdfMachine();
@@ -15567,8 +15563,8 @@ if ($('btnMaterialsList')) {
     setButtonBusy(button, true, 'Preparing materials…');
     try {
       const body = {
-        customer: ($('cartCustomer') && $('cartCustomer').value) || ($('projCustName') && $('projCustName').value) || '',
-        projectName: ($('projName') && $('projName').value) || '',
+        customer: exportPartyName(),
+        projectName: projectNameForPayload(),
         lines,
       };
       const html = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});
@@ -16434,7 +16430,7 @@ async function openProjectPdf(kind, opts = {}) {
   // Otherwise print the current cart without creating a quote or a QR target.
   if (source?.projectId) body.sourceProjectId = source.projectId;
   const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
-  let downloadName = kind === 'factory' ? pdfDownloadFilename(kind) : 'CutList-quotation.pdf';
+  let downloadName = pdfDownloadFilename(kind);
   if (kind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
     finishPdfMachine(state._custPdfCache.url, label, !!opts.print && !state._custPdfCache.warnings, state._custPdfCache.filename);
     showQuoteProfileWarnings(state._custPdfCache.warnings);
@@ -16443,9 +16439,7 @@ async function openProjectPdf(kind, opts = {}) {
   showPdfMachine(label);
   updatePdfMachineStep('design', 'Generating from the current cart. No quote will be saved.');
   const {headers, blob} = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
-  const disposition = headers.get('Content-Disposition') || '';
-  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-  if (encoded) { try { downloadName = decodeURIComponent(encoded[1]); } catch (_) {} }
+  downloadName = serverDownloadFilename(headers, downloadName);
   const warnings = Number(headers.get('X-Quote-Profile-Warnings') || 0);
   if (kind === 'customer' && state._custPdfCache.url) {
     try { URL.revokeObjectURL(state._custPdfCache.url); } catch (_) {}
@@ -16506,13 +16500,13 @@ if ($('linkCustXlsx')) $('linkCustXlsx').addEventListener('click', async (e) => 
     const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
     const body = _liveExportBody(brand, { swapped });
     if (swapped && liveSnap) restoreBillToForm(liveSnap);
-    const {blob} = await fetchProjectExport(
+    const {headers, blob} = await fetchProjectExport(
       '/api/projects/' + encodeURIComponent(state.projectId) + '/customer.xlsx',
       body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = ((state.projectId || 'quote') + '.xlsx').replace(/[^\w.\-]+/g, '_');
+    a.download = serverDownloadFilename(headers, pdfDownloadFilename('customer', 'xlsx'));
     document.body.appendChild(a);
     a.click();
     a.remove();

@@ -21,7 +21,7 @@ vm.runInContext(slice('let engineHealthPending', '(async function init(){'),ctx)
  const project={projectId:null,lines:[{product:'29mm_sliding'}],_custPdfCache:{}};
  const exp=vm.createContext({
    $:()=>null,state:project,savedSessionToken:()=> 'fixture-session',isLineCancelled:ln=>!!ln.cancelled,
-   showPdfMachine(){},toast(){},updatePdfMachineStep(){},pdfDownloadFilename:()=> 'factory.pdf',
+   showPdfMachine(){},toast(){},updatePdfMachineStep(){},
    _liveExportBody:(brand,opts)=>({lines:project.lines,persist:opts.persist}),
    URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
    finishPdfMachine(){},showQuoteProfileWarnings(){},confirmedQuoteSaveForExport:()=>receipt,
@@ -33,6 +33,8 @@ vm.runInContext(slice('let engineHealthPending', '(async function init(){'),ctx)
      attemptedPdf++;return {headers:{get:()=>null},blob:{}};
    }
  });
+ vm.runInContext(slice('function safeExportNamePart(', 'function finishPdfMachine('),exp);
+ assert.equal(exp.serverDownloadFilename({get:()=>"attachment; filename*=UTF-8''Sameer%20Ji%20-%20AK-26-00042-A1.pdf"}, 'fallback'), 'Sameer Ji - AK-26-00042-A1.pdf');
  vm.runInContext(slice('async function openProjectPdf(', "['linkCust','linkCustPrint','linkFact']"),exp);
  assert.equal(await exp.openProjectPdf('customer'),'blob:test');
  assert.equal(attemptedPdf,1);

@@ -699,55 +699,20 @@ class HardwareRulesApplyBody(BaseModel):
     leafWeightsKg: list[float] = Field(default_factory=list)
 
 
-def _sanitize_filename_part(value: Any) -> str:
-    """ASCII-safe, filesystem-safe chunk for a Content-Disposition filename."""
-    import re
-    import unicodedata
-
-    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
-    text = re.sub(r"[^A-Za-z0-9._-]+", "-", text)
-    text = re.sub(r"-{2,}", "-", text).strip("-._")
-    return text
-
-
 def _pdf_filename(quote_no: Any, customer: Any, project_id: str, kind: str, project_name: Any = None) -> str:
-    """Use the saved customer and quote number for customer PDFs."""
-    if kind == "customer":
-        import re
-        import unicodedata
+    from WEOS.factory.export_names import export_stem
 
-        def clean(value: Any) -> str:
-            value = unicodedata.normalize("NFC", str(value or ""))
-            value = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', "-", value)
-            return re.sub(r"\s+", " ", value).strip(" .-")
-
-        def trim(value: str, limit: int) -> str:
-            return value.encode("utf-8")[:limit].decode("utf-8", "ignore").rstrip(" .-")
-
-        number = trim(clean(quote_no), 100)
-        name = trim(clean(customer), 237 - len(number.encode("utf-8")) if number else 240)
-        base = " - ".join(part for part in (name, number) if part)
-        return (base or trim(clean(project_id), 240) or "CutList-quotation") + ".pdf"
-
-    parts: list[str] = []
-    for raw in (customer, project_name):
-        part = _sanitize_filename_part(raw)
-        if part and part not in parts:
-            parts.append(part)
-    if not parts:
-        parts = [p for p in (_sanitize_filename_part(quote_no), _sanitize_filename_part(project_id)) if p]
-    base = "_".join(parts) or "CutList-quotation"
-    if kind == "factory":
-        base = f"{base}_factory"
-    return f"{base}.pdf"
+    party = str(customer or "").strip()
+    if party == "—":
+        party = ""
+    return export_stem(kind, customer=party, number=quote_no or project_id,
+                       fallback=project_name or project_id) + ".pdf"
 
 
 def _pdf_disposition(disposition: str, name: str) -> str:
-    from urllib.parse import quote
+    from WEOS.factory.export_names import export_disposition
 
-    fallback = _sanitize_filename_part(name.removesuffix(".pdf")) or "CutList-quotation"
-    encoded = quote(name, safe="")
-    return f"{disposition}; filename=\"{fallback}.pdf\"; filename*=UTF-8''{encoded}"
+    return export_disposition(disposition, name)
 
 
 def _public_base_url(request: Request | None) -> str:
@@ -1256,9 +1221,8 @@ def _render_project_pdf(
         except Exception:
             _log.exception("PDF export snapshot save failed for %s (%s)", project_id, kind)
     disposition = "inline" if inline else "attachment"
-    headers = {"Content-Disposition": f'{disposition}; filename="{name}"'}
+    headers = {"Content-Disposition": _pdf_disposition(disposition, name)}
     if kind == "customer":
-        headers["Content-Disposition"] = _pdf_disposition(disposition, name)
         headers["X-Quote-Profile-Warnings"] = str(payload.get("profileWarningCount") or 0)
     return Response(content=pdf, media_type="application/pdf", headers=headers)
 
@@ -4959,7 +4923,8 @@ def _customer_xlsx_response(
     overlay: dict[str, Any] | None = None,
     embed_drawings: str = "thumb",
 ) -> Response:
-    from WEOS.factory.export_xlsx import export_quote_xlsx, prepare_customer_export_payload, safe_xlsx_name
+    from WEOS.factory.export_xlsx import export_quote_xlsx, prepare_customer_export_payload
+    from WEOS.factory.export_names import export_disposition, export_stem
     from WEOS.factory.project_store import load_project
 
     try:
@@ -5016,11 +4981,12 @@ def _customer_xlsx_response(
         except Exception:
             ledger = None
     raw = export_quote_xlsx(payload, co, ledger=ledger, embed_drawings=embed_drawings)
-    fname = safe_xlsx_name(payload.get("quotationId") or project_id, doc.get("customer") or "quote")
+    fname = export_stem("customer", customer=cust if cust != "—" else None,
+                        number=payload.get("quotationId") or project_id, fallback=doc.get("name") or project_id) + ".xlsx"
     return Response(
         content=raw,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        headers={"Content-Disposition": export_disposition("attachment", fname)},
     )
 
 

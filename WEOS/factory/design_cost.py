@@ -659,9 +659,15 @@ def nest_cuts_by_section(
             al_m = sum(_f(s.get("aluminiumPerM")) * _f(s.get("lengthM")) for s in specs) / tw
             coat_m = sum(_f(s.get("coatingPerM")) * _f(s.get("lengthM")) for s in specs) / tw
         seed = list(pool.get(key) or []) if reuse else []
+        stock_m = max(float(std or default_std_m), 0.1)
+        overlength: dict[tuple[str, float], int] = {}
+        for spec, length in zip(specs, lengths):
+            if length > stock_m + 1e-9:
+                identity = (_str(spec.get("lineId")), round(length * 1000, 3))
+                overlength[identity] = overlength.get(identity, 0) + 1
         pack = pack_std_length_wastage(
             lengths,
-            std_m=std or default_std_m,
+            std_m=stock_m,
             reuse=reuse,
             charge_full_when_split=charge_full_when_split,
             remnants_in=seed,
@@ -727,6 +733,10 @@ def nest_cuts_by_section(
             "usedKg": round(net_m * kg_m, 3) if kg_m is not None else None,
             "purchaseKg": round(purch_m * kg_m, 3) if kg_m is not None else None,
             "pack": pack,
+            "overlengthCuts": [
+                {"lineId": line_id, "cutLengthMm": mm, "pieces": count}
+                for (line_id, mm), count in sorted(overlength.items())
+            ],
             "aluminiumCost": round(al_cost, 2),
             "coatingCost": round(coat_cost, 2),
             "aluminiumUsedCost": round(al_used, 2),
@@ -2741,7 +2751,8 @@ def _purchase_list_from_nest(nest: Mapping[str, Any]) -> list[dict[str, Any]]:
         rows.append({
             "key": _str(g.get("key")),
             "sectionName": _str(g.get("sectionName") or g.get("key")),
-            "bars": bars,
+            "bars": bars,  # Commercial estimate only when a group has overlength cuts.
+            "overlengthCuts": g.get("overlengthCuts") or [],
             "stdLengthM": round(std_m, 4),
             "stdLengthFt": round(std_m / 0.3048, 2) if std_m else None,
             "usedKg": g.get("usedKg"),

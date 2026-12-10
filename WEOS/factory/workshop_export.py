@@ -3,6 +3,8 @@ from html import escape
 from math import isfinite
 from typing import Mapping
 
+from WEOS.factory.export_names import export_stem
+
 
 def n(value):
     try:
@@ -26,18 +28,30 @@ def table(headers, rows, empty):
 
 
 def render_workshop_export(pack: Mapping) -> str:
+    title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
+    order_title = escape(export_stem("order", **title_args), quote=True)
+    cuts_title = escape(export_stem("cutlist", **title_args), quote=True)
     sides = {"track vertical":"Track jambs (left/right)", "track top":"Top track",
              "track bottom":"Bottom track", "shutter handle":"Handle stile",
              "shutter top":"Shutter top", "shutter bottom":"Shutter bottom"}
     lines = pack.get("lines") or []
     held = sum(row.get("geometryVerified") is not True or len(row.get("costIssues") or []) > 0
-               or bool(row.get("incomplete")) for row in lines)
+               or bool(row.get("incomplete")) or bool(row.get("procurementIssues")) for row in lines)
     bars = []
+    held_stock = []
+    serials = {str(row.get("lineId")): row.get("serial") for row in lines if row.get("lineId")}
     for m in pack.get("purchaseList") or []:
         key = str(m.get("key") or "").split("|")
         series = key[0] if len(key) == 3 else m.get("profileFamily")
         finish = key[-1] if len(key) == 3 else ""
-        bars.append([m.get("sectionName"), series, finish, n(m.get("stdLengthFt")), n(m.get("bars")), n(m.get("purchaseKg"))])
+        blocked = bool(m.get("buyBlocked") or m.get("overlengthCuts"))
+        bars.append([m.get("sectionName"), series, finish, n(m.get("stdLengthFt")),
+                     "HOLD — cut too long" if blocked else n(m.get("bars")),
+                     "—" if blocked else n(m.get("purchaseKg"))])
+        for cut in m.get("overlengthCuts") or []:
+            held_stock.append([serials.get(str(cut.get("lineId"))) or "See cutting list", m.get("sectionName"),
+                               n(cut.get("cutLengthMm")), n(cut.get("pieces")),
+                               n(float(m.get("stdLengthM") or 0) * 1000)])
     special_bars = []
     for item in lines:
         for m in item.get("materials") or []:
@@ -45,23 +59,35 @@ def render_workshop_export(pack: Mapping) -> str:
                 special_bars.append([item["serial"], m.get("name"), m["stock"], n(m["pcs"]), n(m.get("purchaseKg"))])
     hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
     glass = [[g.get("name"), n(g.get("areaSft"))] for g in pack.get("glassSummary") or []]
+    panes_for_order = [[g.get("name"), f"{n(g.get('widthMm'))} × {n(g.get('heightMm'))}",
+                        n(g.get("pieces")), ", ".join(g.get("items") or [])]
+                       for g in pack.get("glassPanes") or []]
+    conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
+                 if "stock." not in issue]
     order = (
         "<section id='order'><h1>1. Purchase estimate</h1>"
         "<p>Buy quantities are full new bars, not cut pieces. Existing offcuts and supplier pack sizes are not applied. Confirm the cutting inputs, stock and saw allowance before ordering.</p>"
-        + (f"<p class='hold'>{held} of {len(lines)} items have unverified geometry or missing data. Do not place a final order from this estimate.</p>" if held else "")
+        + (f"<p class='hold'>{held} of {len(lines)} items are on hold due to unverified geometry, missing data or a specification conflict. Do not place a final order from this estimate.</p>" if held else "")
+        + ("<h2>Stock length blocks</h2><p class='hold'>No purchase quantity is issued for affected profiles. Confirm longer supplier stock or an approved joint plan; no splice has been assumed.</p>"
+           + table(["Item", "Section", "Required cut (mm)", "Pieces", "Available stock (mm)"], held_stock, "") if held_stock else "")
+        + ("<h2>Specification conflicts</h2>" + table(["Item", "Needs confirmation"], conflicts, "") if conflicts else "")
         + "<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
         + "<h2>Hardware requirements</h2>"
         + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
         + "<h2>Glass area estimate</h2>"
         + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
+        + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"
+           + table(["Glass","Pane size (mm)","Pieces","Items"], panes_for_order,"") if panes_for_order else "")
+        + "<p>Check the installation order separately for site fixings, plugs, sealant and any other accessories required by the quote.</p>"
         + "</section>"
     )
     detail = []
     for row in lines:
         dims = f"{n(row.get('width'))} × {n(row.get('height'))} mm"
         title = " · ".join(str(x) for x in (row.get("serial"), row.get("location"), row.get("product"), dims) if x)
-        verified = row.get("geometryVerified") is True and not row.get("costIssues") and not row.get("incomplete")
+        verified = (row.get("geometryVerified") is True and not row.get("costIssues")
+                    and not row.get("incomplete") and not row.get("procurementIssues"))
         scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
         profiles = []
         for m in row.get("materials") or []:
@@ -77,7 +103,7 @@ def render_workshop_export(pack: Mapping) -> str:
             if m.get("kind") in ("roof_cover","mesh"):
                 panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty"))])
         hw = [[h.get("name"), n(float(h.get("qty") or 0) * scale), h.get("unit")] for h in row.get("hardware") or [] if h.get("qty")]
-        checks = row.get("costIssues") or row.get("incomplete") or []
+        checks = list(row.get("costIssues") or row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
         detail.append(
             "<article><h2>" + cell(title) + "</h2><p>Openings: " + cell(n(row.get("qty"))) + " · Finish: " + cell(row.get("colour")) + "</p>"
             + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Confirm catalogue deductions and hardware.</p>" if not verified
@@ -96,7 +122,8 @@ table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px so
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
 @media print{body{font-size:10pt;margin:0;padding:0}nav{display:none}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
-</style></head><body><header><strong>WEOS workshop materials</strong><p>"""
+</style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
+    html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)
     return (html + cell(pack.get("projectName") or pack.get("customer")) + " · " + cell(pack.get("date")) +
             """</p></header><nav><a href="#order">What to order</a><a href="#cuts">What to cut / for whom</a>
 <button type="button" onclick="printPart('order')">Print purchase estimate</button>
@@ -104,6 +131,16 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
             + order + "<section id='cuts'><h1>2. Window-wise cutting and hardware</h1>"
             + "<p>Quantities are for the displayed item. This is not a numbered bar-by-bar cut plan; verify bar stock and kerf.</p>"
             + "".join(detail) + """</section><script>
-function printPart(part){document.body.classList.add('print-'+part);window.print();}
-window.addEventListener('afterprint',()=>document.body.classList.remove('print-order','print-cuts'));
+const reportTitle = document.title;
+function printPart(part){
+  if (part !== 'order' && part !== 'cuts') return;
+  document.body.classList.remove('print-order','print-cuts');
+  document.body.classList.add('print-'+part);
+  document.title = part === 'order' ? document.body.dataset.orderTitle : document.body.dataset.cutlistTitle;
+  window.print();
+}
+window.addEventListener('afterprint',()=>{
+  document.body.classList.remove('print-order','print-cuts');
+  document.title = reportTitle;
+});
 </script></body></html>""")
