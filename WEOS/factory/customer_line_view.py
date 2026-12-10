@@ -8,6 +8,7 @@ amounts from width/height/qty/sellingRate when stored totals are missing/zero
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Any, Mapping
 
 from WEOS.factory.line_kind import (
@@ -233,7 +234,7 @@ def _line_selling_rate(line: Mapping[str, Any]) -> float | None:
     selling = line.get("selling") if isinstance(line.get("selling"), Mapping) else {}
     rate = line.get("sellingRate")
     if rate is None or str(rate).strip() == "":
-        rate = selling.get("sellingRate") or line.get("customerRate")
+        rate = selling.get("sellingRate") or line.get("pdfSellingRate") or line.get("customerRate")
     opts = _opts(line)
     rq = opts.get("railingQuote") if isinstance(opts.get("railingQuote"), Mapping) else {}
     if rate is None or str(rate).strip() == "":
@@ -295,6 +296,22 @@ def customer_line_product_amount(line: Mapping[str, Any] | None) -> float | None
     if not isinstance(line, Mapping):
         return None
     return _product_amount_raw(line)
+
+
+def unpriced_quote_lines(lines: Any) -> list[str]:
+    """Physical quote rows whose base product price never resolved."""
+    from WEOS.factory.line_addons import is_line_cancelled
+
+    missing = []
+    for i, line in enumerate(lines or []):
+        if not isinstance(line, Mapping) or is_line_cancelled(line):
+            continue
+        if not ((_money(line.get("width")) or 0) > 0 and (_money(line.get("height")) or 0) > 0):
+            continue
+        amount = customer_line_product_amount(line)
+        if amount is None or not isfinite(amount) or amount <= 0:
+            missing.append(design_serial_label(i, line).split(" · ", 1)[0])
+    return missing
 
 
 def customer_line_amount(

@@ -522,7 +522,23 @@ class OrderAdditionBody(BaseModel):
     note: str = ""
 
 
-class QuoteApproveBody(BaseModel):
+class QuoteDecisionTarget(BaseModel):
+    expectedCustomer: str | None = None
+    expectedQuoteId: str | None = None
+    expectedUpdatedAt: str | None = None
+
+
+def _check_quote_decision_target(doc: Mapping[str, Any], body: QuoteDecisionTarget) -> None:
+    if all(field is None for field in (body.expectedCustomer, body.expectedQuoteId, body.expectedUpdatedAt)):
+        return  # Existing explicitly addressed API integrations.
+    owner = str(doc.get("customer") or "").strip()
+    quote_id = str(doc.get("quotationId") or doc.get("quoteNumber") or doc.get("projectId") or "")
+    if (not owner or owner != body.expectedCustomer or quote_id != body.expectedQuoteId
+            or str(doc.get("updatedAt") or "") != body.expectedUpdatedAt):
+        raise HTTPException(409, detail="The saved quote changed. Close approval and reopen the intended quote.")
+
+
+class QuoteApproveBody(QuoteDecisionTarget):
     orderTerms: OrderTermsBody | None = None
     quoteVersion: int | None = None
     note: str | None = None
@@ -532,7 +548,7 @@ class ProjectStatusBody(BaseModel):
     status: str
 
 
-class QuoteRejectBody(BaseModel):
+class QuoteRejectBody(QuoteDecisionTarget):
     confirm: bool = False
     note: str | None = None
 
@@ -808,6 +824,16 @@ def _merge_calc_lines(doc_lines: list[Any], calc_lines: list[Any], *, customer_p
                     out[key] = src[key]
             if customer_pdf:
                 source_options = src.get("options") or {}
+                # The latest engine may leave a legacy line unpriced or strip
+                # the saved configuration. Retain user-entered quote inputs.
+                for key in ("sellingRate", "saleUnit", "system", "sectionSeries",
+                            "trackCount", "glassShutters", "casementLayout", "partitions", "opening"):
+                    value = src.get(key)
+                    if value not in (None, ""):
+                        out[key] = value
+                if isinstance(source_options, Mapping):
+                    calculated_options = out.get("options") if isinstance(out.get("options"), Mapping) else {}
+                    out["options"] = {**calculated_options, **source_options}
                 out["pdfHardwareSelections"] = {
                     key: src.get(key) or source_options.get(key)
                     for key in ("hardwareType", "handleName", "hardwareColour", "hardwareColor",
@@ -1171,6 +1197,17 @@ def _render_project_pdf(
             from WEOS.factory.customer_pdf_specs import count_profile_warnings
 
             payload["profileWarningCount"] = count_profile_warnings(payload.get("lines") or [])
+            from WEOS.factory.customer_line_view import unpriced_quote_lines
+
+            unpriced = unpriced_quote_lines(payload.get("lines"))
+            if unpriced:
+                from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+
+                already_approved = str(payload.get("status") or "").lower() in CONFIRMED_STATUSES
+                heading = ("**RE-EXPORT INCOMPLETE. Original approval unchanged.**" if already_approved
+                           else "**DRAFT - PRICING INCOMPLETE. Do not issue or approve.**")
+                payload["description"] = (heading + "\nUnpriced items: " + ", ".join(unpriced) + ".\n\n"
+                                          + str(payload.get("description") or ""))
             pdf = build_customer_pdf_bytes(payload)
     except Exception:
         # build_*_pdf_bytes already degrade internally; this is a final belt-and-
@@ -2604,8 +2641,18 @@ def api_project_approve(
 
     _, doc = _require_owned_project(project_id, request, gst)
     body = body or QuoteApproveBody()
+    _check_quote_decision_target(doc, body)
     note = (body.note or "").strip() or None
     ver = body.quoteVersion
+    if body.expectedQuoteId is not None:
+        from WEOS.factory.customer_line_view import unpriced_quote_lines
+
+        missing = unpriced_quote_lines(doc.get("lines"))
+        if missing:
+            raise HTTPException(409, detail="Pricing incomplete. Check " + ", ".join(missing) + " before approving.")
+        if body.orderTerms and not (body.orderTerms.approvedAmount and body.orderTerms.approvedAmount > 0):
+            raise HTTPException(409, detail="The agreed order amount must be greater than zero.")
+        ver = int(doc.get("version") or 1)
     if ver and not note:
         note = f"Approved version v{int(ver)}"
     try:
@@ -2664,7 +2711,19 @@ def _project_order_account(doc: Mapping[str, Any]) -> dict[str, Any]:
 @app.get("/api/projects/{project_id}/order-account")
 def api_order_account(project_id: str, request: Request, gst: str | None = None) -> dict[str, Any]:
     _, doc = _require_owned_project(project_id, request, gst)
-    return _project_order_account(doc)
+    account = _project_order_account(doc)
+    from WEOS.factory.order_account import quote_values
+    from WEOS.factory.customer_line_view import unpriced_quote_lines
+    account["quote"] = {
+        "projectId": project_id,
+        "customer": str(doc.get("customer") or "").strip(),
+        "quotationId": str(doc.get("quotationId") or doc.get("quoteNumber") or project_id),
+        "updatedAt": str(doc.get("updatedAt") or ""),
+        "version": doc.get("version"),
+        "unpricedItems": unpriced_quote_lines(doc.get("lines")),
+        **quote_values(doc),
+    }
+    return account
 
 
 @app.put("/api/projects/{project_id}/order-account")
@@ -2721,8 +2780,9 @@ def api_project_reject(
     gst: str | None = None,
 ) -> dict[str, Any]:
     """Un-approve: status=rejected, excluded from turnover; history + advances kept."""
-    _require_owned_project(project_id, request, gst)
+    _, current = _require_owned_project(project_id, request, gst)
     body = body or QuoteRejectBody()
+    _check_quote_decision_target(current, body)
     if not body.confirm:
         raise HTTPException(status_code=400, detail="Confirm reject to un-approve this quote.")
     from WEOS.factory.project_store import load_project, set_project_status
@@ -3936,6 +3996,8 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
         quote_date=body.get("date") or body.get("quoteDate"),
         colour=body.get("colour") or body.get("color"),
         project_name=body.get("projectName") or body.get("project"),
+        quote_id=body.get("quotationId"),
+        project_id=body.get("projectId"),
     )
     html = await run_in_threadpool(render_workshop_export, pack)
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8",

@@ -64,10 +64,14 @@ def render_workshop_export(pack: Mapping) -> str:
                        for g in pack.get("glassPanes") or []]
     conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
                  if "stock." not in issue]
+    job_blocked = not pack.get("customer") or pack["customer"] == "—"
+    if job_blocked:
+        conflicts.insert(0, ("Job", "No customer attached. Verify the customer before issuing this document."))
     order = (
         "<section id='order'><h1>1. Purchase estimate</h1>"
         "<p>Buy quantities are full new bars, not cut pieces. Existing offcuts and supplier pack sizes are not applied. Confirm the cutting inputs, stock and saw allowance before ordering.</p>"
         + (f"<p class='hold'>{held} of {len(lines)} items are on hold due to unverified geometry, missing data or a specification conflict. Do not place a final order from this estimate.</p>" if held else "")
+        + ("<p class='hold'>Customer not identified. Do not issue this job to purchase or factory.</p>" if job_blocked else "")
         + ("<h2>Stock length blocks</h2><p class='hold'>No purchase quantity is issued for affected profiles. Confirm longer supplier stock or an approved joint plan; no splice has been assumed.</p>"
            + table(["Item", "Section", "Required cut (mm)", "Pieces", "Available stock (mm)"], held_stock, "") if held_stock else "")
         + ("<h2>Specification conflicts</h2>" + table(["Item", "Needs confirmation"], conflicts, "") if conflicts else "")
@@ -103,10 +107,10 @@ def render_workshop_export(pack: Mapping) -> str:
             if m.get("kind") in ("roof_cover","mesh"):
                 panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty"))])
         hw = [[h.get("name"), n(float(h.get("qty") or 0) * scale), h.get("unit")] for h in row.get("hardware") or [] if h.get("qty")]
-        checks = list(row.get("costIssues") or row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
+        checks = list(row.get("costIssues") or []) + list(row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
         detail.append(
             "<article><h2>" + cell(title) + "</h2><p>Openings: " + cell(n(row.get("qty"))) + " · Finish: " + cell(row.get("colour")) + "</p>"
-            + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Confirm catalogue deductions and hardware.</p>" if not verified
+            + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Confirm catalogue deductions and hardware.</p>" if not verified or job_blocked
                else "<p>Confirm measurements, joint angles and hardware before cutting.</p>")
             + ("<p>" + cell(" · ".join(map(str, checks))) + "</p>" if checks else "")
             + table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed.")
@@ -124,7 +128,11 @@ article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
 </style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
     html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)
-    return (html + cell(pack.get("projectName") or pack.get("customer")) + " · " + cell(pack.get("date")) +
+    identity = " · ".join(label + ": " + cell(value) for label, value in (
+        ("Customer", pack.get("customer")), ("Project", pack.get("projectName")),
+        ("Quote", pack.get("quoteId") or "Unsaved / not supplied"),
+        ("Project ID", pack.get("projectId") or "Unsaved / not supplied"), ("Date", pack.get("date"))))
+    return (html + identity +
             """</p></header><nav><a href="#order">What to order</a><a href="#cuts">What to cut / for whom</a>
 <button type="button" onclick="printPart('order')">Print purchase estimate</button>
 <button type="button" onclick="printPart('cuts')">Print per-item cutting</button></nav>"""

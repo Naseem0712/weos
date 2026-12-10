@@ -296,21 +296,26 @@ def _project_versions(project_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def _matches_customer(row: Mapping[str, Any], target_slug: str, target_name: str) -> bool:
-    rc = str(row.get("customer") or "").strip()
-    if rc and _slug(rc) == target_slug:
-        return True
-    mob = str(row.get("customerMobile") or "").strip()
-    # When the account was opened by mobile-as-name, match that too.
-    if mob and (_slug(mob) == target_slug or mob == target_name):
-        return True
-    # Digit-only compare for phone search (name may be profile name, mobile on project).
-    digits = re.sub(r"\D", "", target_name or "")
-    if digits and len(digits) >= 7:
-        mob_digits = re.sub(r"\D", "", mob)
-        if digits in mob_digits or mob_digits.endswith(digits) or digits.endswith(mob_digits):
-            return True
-    return False
+def _account_phone(value: Any) -> str:
+    text = str(value or "").strip()
+    if not re.fullmatch(r"[+\d().\s-]+", text):
+        return ""
+    digits = re.sub(r"\D", "", text)
+    if (len(digits) == 12 and digits.startswith("91")) or (len(digits) == 11 and digits.startswith("0")):
+        digits = digits[-10:]
+    return digits if 10 <= len(digits) <= 15 else ""
+
+
+def project_matches_customer(row: Mapping[str, Any], customer: str, *, profile_phone: Any = None) -> bool:
+    """Do not merge two named customers merely because they share a phone."""
+    owner = str(row.get("customer") or "").strip()
+    name = str(customer or "").strip()
+    if not name:
+        return False
+    if owner and not _account_phone(owner):
+        return " ".join(owner.casefold().split()) == " ".join(name.casefold().split())
+    phone = _account_phone(name) or _account_phone(profile_phone)
+    return bool(phone and phone == (_account_phone(owner) or _account_phone(row.get("customerMobile"))))
 
 
 def find_customers(
@@ -376,10 +381,8 @@ def customer_quotes(customer: str, *, company_gst: str | None = None) -> dict[st
     from WEOS.factory.project_store import list_projects
 
     cust = (customer or "").strip()
-    target = _slug(cust)
     gst = _norm_company_gst(company_gst or vendor_gst.get())
-    profile = load_customer_profile(cust) if cust else _empty()
-    profile_phone = re.sub(r"\D", "", str((profile or {}).get("phone") or ""))
+    profile = load_customer_profile(cust, company_gst=gst) if cust else _empty()
     rows = list_projects(
         include_archived=True,
         company_gst=gst or None,
@@ -387,12 +390,7 @@ def customer_quotes(customer: str, *, company_gst: str | None = None) -> dict[st
     )
     quotes: list[dict[str, Any]] = []
     for row in rows:
-        matched = _matches_customer(row, target, cust)
-        if not matched and profile_phone and len(profile_phone) >= 7:
-            mob = re.sub(r"\D", "", str(row.get("customerMobile") or ""))
-            if mob and (profile_phone in mob or mob in profile_phone):
-                matched = True
-        if not matched:
+        if not project_matches_customer(row, cust, profile_phone=profile.get("phone")):
             continue
         pid = row.get("projectId")
         versions = _project_versions(str(pid))
@@ -418,48 +416,6 @@ def customer_quotes(customer: str, *, company_gst: str | None = None) -> dict[st
             }
         )
     quotes.sort(key=lambda q: str(q.get("updatedAt") or ""), reverse=True)
-    # Same mobile on another job (different name spelling) still belongs on this account.
-    if quotes:
-        mobiles = {
-            re.sub(r"\D", "", str(q.get("customerMobile") or ""))
-            for q in quotes
-        }
-        mobiles.discard("")
-        have = {str(q.get("projectId") or "") for q in quotes}
-        if any(len(m) >= 7 for m in mobiles):
-            for row in rows:
-                pid = str(row.get("projectId") or "")
-                if not pid or pid in have:
-                    continue
-                mob = re.sub(r"\D", "", str(row.get("customerMobile") or ""))
-                if not mob or len(mob) < 7:
-                    continue
-                if not any(m in mob or mob in m for m in mobiles if len(m) >= 7):
-                    continue
-                versions = _project_versions(pid)
-                quotes.append(
-                    {
-                        "projectId": pid,
-                        "name": row.get("name"),
-                        "customer": row.get("customer"),
-                        "customerMobile": row.get("customerMobile"),
-                        "status": row.get("status"),
-                        "version": row.get("version"),
-                        "createdAt": row.get("createdAt"),
-                        "updatedAt": row.get("updatedAt"),
-                        "lineCount": row.get("lineCount"),
-                        "quotationId": row.get("quotationId"),
-                        "grandTotal": row.get("grandTotal"),
-                        "totalTaxable": row.get("totalTaxable"),
-                        "totalGst": row.get("totalGst"),
-                        "totalGrand": row.get("totalGrand"),
-                        "companyGst": row.get("companyGst"),
-                        "versions": versions,
-                        "versionCount": len(versions) + 1,
-                    }
-                )
-                have.add(pid)
-            quotes.sort(key=lambda q: str(q.get("updatedAt") or ""), reverse=True)
     return {
         "customer": cust,
         "profile": profile,

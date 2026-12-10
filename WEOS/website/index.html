@@ -1132,6 +1132,7 @@ textarea{max-width:100%}
             <select id="cartVersionPick" title="Select a saved quote / project to load"></select>
             <button class="btn ghost sm" id="btnLoadQuote" type="button" title="Load the selected saved quote">Load</button>
             <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server">Save Quote</button>
+            <button class="btn ghost sm" id="btnOpenQuoteDecision" type="button">Quote approval</button>
             <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Open the no-price factory sheet without saving the cart">Factory PDF</button>
             <button class="btn ghost sm" id="btnAutosave" title="Save this cart as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnToggleInspector" type="button" title="Hide / show product inspector">Specs</button>
@@ -2490,6 +2491,23 @@ textarea{max-width:100%}
       </div>
     </section>
 
+    <dialog id="quoteDecision" style="max-width:calc(100% - 2rem);width:32rem;border:1px solid var(--line);border-radius:.7rem">
+      <h2>Open quote approval</h2>
+      <p id="quoteDecisionIdentity"></p>
+      <p id="quoteDecisionQuoted"></p>
+      <p id="quoteDecisionStatus" role="status"></p>
+      <div id="quoteDecisionFields" hidden>
+        <div class="row" style="gap:.6rem;flex-wrap:wrap">
+          <label>Agreed final amount, incl. GST ₹<input id="quoteDecisionTotal" type="number" min="0" step=".01"/></label>
+          <label>Included GST ₹<input id="quoteDecisionTax" type="number" min="0" step=".01"/></label>
+        </div>
+        <p class="muted">Changes apply to this order only. The original quote is kept.</p>
+        <button type="button" class="btn sm" id="quoteDecisionApprove">Approve</button>
+        <button type="button" class="btn ghost sm" id="quoteDecisionReject">Reject quote</button>
+      </div>
+      <button type="button" class="btn ghost sm" id="quoteDecisionClose">Close</button>
+    </dialog>
+
     <!-- LIBRARY + EDITOR (one product library) -->
     <section id="view-library" class="grid hidden">
       <div class="panel">
@@ -2750,13 +2768,9 @@ textarea{max-width:100%}
             <div class="ledger-field"><label class="l">Ref / note</label><input id="cpAdvRef" placeholder="cheque no / UTR / note"/></div>
             <div class="ledger-actions">
               <label class="muted" style="font-size:.78rem;display:flex;align-items:center;gap:.35rem;margin:0">
-                <input id="cpAdvApprove" type="checkbox" checked style="width:auto"/> Mark quote approved
-              </label>
-              <label class="muted" style="font-size:.78rem;display:flex;align-items:center;gap:.35rem;margin:0">
                 <input id="cpAdvSlipNow" type="checkbox" style="width:auto"/> Also generate slip
               </label>
               <button class="btn sm" id="btnCpAdvAdd" type="button">Add advance</button>
-              <button class="btn ghost sm" id="btnCpApproveQuote" type="button">Approve this version</button>
               <button class="btn ghost sm" id="btnCpRefund" type="button">Record refund</button>
             </div>
           </div>
@@ -2786,7 +2800,6 @@ textarea{max-width:100%}
                 <label>Installed <input id="cpInstalledAt" type="date"/></label>
               </div>
               <button class="btn sm" type="button" id="cpOrderSave">Save order terms</button>
-              <button class="btn sm sec" type="button" id="cpOrderApprove">Approve with these terms</button>
               <div id="cpOrderAdditions" hidden style="margin:.7rem 0">
                 <strong>Site addition</strong>
                 <form id="cpOrderAddForm" class="row" style="flex-wrap:wrap;gap:.5rem">
@@ -3718,10 +3731,6 @@ async function confirmPinDelete(projectId, label) {
   };
   if (gst) return api('/api/company/quotes/'+encodeURIComponent(projectId)+'/delete', {method:'POST', body});
   return api('/api/projects/'+encodeURIComponent(projectId)+'/delete', {method:'POST', body});
-}
-async function confirmRejectQuote(projectId) {
-  if (!confirm('Reject / un-approve this quote?\n\nIt will drop out of year turnover. History and advances stay listed (marked rejected). Record a refund if the advance was returned.')) return null;
-  return api('/api/projects/'+encodeURIComponent(projectId)+'/reject', {method:'POST', body:{ confirm: true }});
 }
 async function recordQuoteRefund(projectId, customer, quoteId, version) {
   const raw = prompt('Refund / reversal amount (advance returned). This posts a negative advance so balance and turnover stay correct.');
@@ -11057,7 +11066,102 @@ function scheduleSave() {
   if (state._saveTimer) { clearTimeout(state._saveTimer); state._saveTimer = null; }
 }
 
+let decisionRound = 0;
+let openQuoteRound = 0;
+function quoteDecisionWorkspace() {
+  return state.companyGst || savedCompanyGst() || '';
+}
+async function openListedQuoteDecision(pid, allowed = () => true, expectedCustomer = '') {
+  try {
+    const doc = await openProject(pid);
+    if (!doc || !allowed()) return;
+    if (expectedCustomer && doc.customer !== expectedCustomer) { toast('This quote no longer belongs to the account shown. Reload the customer.'); return; }
+    setView('cart');
+    await openQuoteDecision(pid);
+  } catch (e) { toast(e.message); }
+}
+async function openQuoteDecision(pid) {
+  if (!pid || state.quoteHydrating || state.loadedQuoteVersion !== 'current' || state.projectId !== pid) {
+    toast('Load the current saved quote first. Save any changes before opening approval.');
+    return;
+  }
+  const round = ++decisionRound;
+  const gst = quoteDecisionWorkspace();
+  const dialog = $('quoteDecision');
+  const active = () => round === decisionRound && dialog.open && state.projectId === pid
+    && state.loadedQuoteVersion === 'current' && gst === quoteDecisionWorkspace();
+  const status = $('quoteDecisionStatus');
+  const fields = $('quoteDecisionFields');
+  const approve = $('quoteDecisionApprove');
+  const reject = $('quoteDecisionReject');
+  fields.hidden = true;
+  $('quoteDecisionIdentity').textContent = '';
+  $('quoteDecisionQuoted').textContent = '';
+  status.textContent = 'Loading the open saved quote…';
+  approve.onclick = reject.onclick = null;
+  if (!dialog.open) dialog.showModal();
+  const path = '/api/projects/' + encodeURIComponent(pid) + '/';
+  try {
+    const account = await api(path + 'order-account');
+    if (!active()) return;
+    const q = account.quote;
+    if (!q || q.projectId !== pid || !q.customer || !q.quotationId || !Number.isFinite(q.totalGrand)) {
+      throw new Error('This saved quote needs a customer and a valid amount before approval.');
+    }
+    $('quoteDecisionIdentity').textContent = q.customer + ' · ' + q.quotationId + ' · ' + pid + (q.version ? ' · v' + q.version : '');
+    $('quoteDecisionQuoted').textContent = 'Saved quote total ' + money(q.totalGrand) + ' · included GST ' + money(q.totalGst);
+    const total = $('quoteDecisionTotal');
+    const tax = $('quoteDecisionTax');
+    total.value = account.terms.approvedAmount ?? q.totalGrand;
+    tax.value = account.terms.includedGst ?? q.totalGst;
+    total.readOnly = tax.readOnly = account.approved;
+    approve.hidden = account.approved;
+    const missing = Array.isArray(q.unpricedItems) ? q.unpricedItems : [];
+    approve.disabled = !!missing.length;
+    reject.disabled = false;
+    fields.hidden = false;
+    status.textContent = account.approved ? 'Already approved.' : missing.length
+      ? 'Pricing incomplete for ' + missing.join(', ') + '. Fix these items in the quote first.'
+      : 'Review this saved quote and its final amount.';
+    let submitting = false;
+    async function submit(action) {
+      if (!active() || submitting || (action === 'approve' && missing.length)) return;
+      const body = {expectedCustomer:q.customer, expectedQuoteId:q.quotationId, expectedUpdatedAt:q.updatedAt};
+      if (action === 'reject') {
+        if (!confirm('Reject ' + q.quotationId + ' for ' + q.customer + '? History and advances are kept.')) return;
+        body.confirm = true;
+      } else {
+        if (!total.value || !tax.value || !total.validity.valid || !tax.validity.valid || +tax.value > +total.value) {
+          status.textContent = 'Enter a valid total and an included GST amount no larger than the total.';
+          return;
+        }
+        body.orderTerms = {approvedAmount:+total.value, includedGst:+tax.value};
+      }
+      submitting = approve.disabled = reject.disabled = true;
+      try {
+        await api(path + action, {method:'POST', body});
+        if (!active()) return;
+        dialog.close();
+        toast(q.quotationId + (action === 'approve' ? ' approved' : ' rejected'));
+      } catch(e) {
+        if (active()) status.textContent = e.message;
+      } finally {
+        if (active()) { submitting = reject.disabled = false; approve.disabled = !!missing.length; }
+      }
+    }
+    approve.onclick = () => submit('approve');
+    reject.onclick = () => submit('reject');
+  } catch(e) { if (active()) status.textContent = e.message; }
+}
+$('btnOpenQuoteDecision').onclick = () => openQuoteDecision(state.projectId);
+$('quoteDecisionClose').onclick = () => $('quoteDecision').close();
+
 async function openProject(id) {
+  const round = ++openQuoteRound;
+  ++decisionRound;
+  ++_previewGen;
+  if ($('quoteDecision').open) $('quoteDecision').close();
+  const gst = quoteDecisionWorkspace();
   state._confirmedQuoteSave = null;
   const same = state.projectId && id && String(state.projectId) === String(id);
   const localLen = (state.lines || []).length;
@@ -11066,6 +11170,7 @@ async function openProject(id) {
   beginQuoteHydrate();
   try {
     const doc = await api('/api/projects/'+id);
+    if (round !== openQuoteRound || gst !== quoteDecisionWorkspace()) return;
     state.projectId = doc.projectId;
     state.quoteSaveTarget = null;
     state.lastResult = null;
@@ -11075,6 +11180,13 @@ async function openProject(id) {
     // that appeared while lines were briefly empty during the fetch.
     if (same) adoptServerLines(doc.lines || [], { allowShrink: true });
     else state.lines = hydrateCartLines(doc.lines || []);
+    const previousLine = same ? state.selectedLine : null;
+    state.selectedLine = previousLine != null && state.lines[previousLine] ? previousLine
+      : state.lines.findIndex(ln => !isLineCancelled(ln));
+    if (state.selectedLine < 0) state.selectedLine = null;
+    state._previewLineId = null;
+    state._previewKey = null;
+    if ($('livePreview')) $('livePreview').textContent = '';
     maybeSeedStarterWindow();
     persistCartSession();
     if ($('cartName')) $('cartName').value = isPlaceholderProjectName(doc.name) ? '' : (doc.name || '');
@@ -11104,7 +11216,15 @@ async function openProject(id) {
     state.editingLineId = null;
     invalidatePdfCache();
     renderVersionPickers();
-    renderCart(); refreshPreview(); updatePdfLinks();
+    renderCart(); updatePdfLinks();
+    if (state.selectedLine != null) {
+      const currentLine = state.lines[state.selectedLine];
+      restoreCartLineOntoCanvas(currentLine).catch(e => {
+        if (round === openQuoteRound) console.warn('Saved line preview could not be restored:', e);
+      });
+    } else if ($('livePreview')) {
+      $('livePreview').textContent = 'No saved line selected.';
+    }
     syncProjectHeader();
     refreshDesignPhotoUi();
     syncAddButton();
@@ -11112,8 +11232,9 @@ async function openProject(id) {
     const nLines = (state.lines || []).length;
     const nExcel = importedCartRows().length;
     toast('Loaded ' + id + (nLines ? (' · ' + nLines + ' line(s)') : (nExcel ? (' · ' + nExcel + ' Excel line(s)') : ' · empty quote')));
+    return doc;
   } finally {
-    endQuoteHydrate();
+    if (round === openQuoteRound) endQuoteHydrate();
   }
 }
 
@@ -15565,6 +15686,8 @@ if ($('btnMaterialsList')) {
       const body = {
         customer: exportPartyName(),
         projectName: projectNameForPayload(),
+        projectId: state.projectId || '',
+        quotationId: $('projQuoteNo')?.value.trim() || '',
         lines,
       };
       const html = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});
@@ -18714,23 +18837,9 @@ function renderHubQuotes(data) {
       if (state.companyGst) refreshCompanyHub(state.companyGst);
     } catch(e) { toast(e.message); }
   });
-  $('hubQuoteBody').querySelectorAll('[data-hq-appr]').forEach(b => b.onclick = async () => {
-    try {
-      await api('/api/projects/'+b.dataset.hqAppr+'/approve', {method:'POST'});
-      toast('Quote approved — counts toward year turnover');
-      await loadHubQuotes();
-      if (state.companyGst) refreshCompanyHub(state.companyGst);
-    } catch(e) { toast(e.message); }
-  });
-  $('hubQuoteBody').querySelectorAll('[data-hq-rej]').forEach(b => b.onclick = async () => {
-    try {
-      const res = await confirmRejectQuote(b.dataset.hqRej);
-      if (!res) return;
-      toast('Quote rejected — excluded from turnover');
-      await loadHubQuotes();
-      if (state.companyGst) refreshCompanyHub(state.companyGst);
-    } catch(e) { toast(e.message); }
-  });
+  $('hubQuoteBody').querySelectorAll('[data-hq-appr],[data-hq-rej]').forEach(b => b.onclick = () =>
+    openListedQuoteDecision(b.dataset.hqAppr || b.dataset.hqRej));
+
 }
 if ($('hubQuoteFilter')) $('hubQuoteFilter').onchange = () => loadHubQuotes();
 if ($('btnHubQuotesRefresh')) $('btnHubQuotesRefresh').onclick = () => loadHubQuotes();
@@ -18902,12 +19011,31 @@ function renderCustomerList() {
     </div>`).join('') || '<p class="muted">No customers yet</p>';
   $('custList').querySelectorAll('[data-cust]').forEach(el => el.onclick = () => openCustomer(el.dataset.cust));
 }
+function customerViewCurrent(scope) {
+  return !!scope && scope === state.customerView && scope.name === state.selectedCustomer
+    && scope.gst === (state.companyGst || savedCompanyGst() || '');
+}
 async function openCustomer(name) {
+  const scope = {name, gst: state.companyGst || savedCompanyGst() || ''};
+  state.customerView = scope;
   state.selectedCustomer = name;
+  state._custLedger = null;
+  state._custQuotesFallback = [];
+  ++orderAccountLoad;
+  $('cpOrderFields').hidden = true;
+  $('cpOrderStatus').textContent = '';
+  for (const id of ['cpQuotes','cpQuoteCount','cpAdvances','cpErr','cpLedgerScopeNote','cpOrderRows']) $(id).textContent = '';
+  for (const id of ['cpName','cpGst','cpAddress','cpContact','cpPhone','cpEmail','cpSite','cpStateCode','cpAdvProject','cpAdvQuote','cpAdvAmt','cpAdvRef','cpAdvPurpose']) $(id).value = '';
+  for (const id of ['cpTotTaxable','cpTotBilled','cpTotGrand','cpTotAdv','cpTotBal']) $(id).textContent = '₹ —';
+  for (const id of ['btnCpLedgerHtml','btnCpLedgerPdf','btnCpLedgerPrint','btnCpLedgerXlsx','cpStampImg','cpSignImg']) {
+    const el = $(id);
+    if (el) { el.style.display = 'none'; el.removeAttribute(el.tagName === 'IMG' ? 'src' : 'href'); }
+  }
   $('custAccTitle').textContent = 'Account · ' + name;
   renderCustomerList();
   try {
     const acc = await api('/api/customers/'+encodeURIComponent(name)+'/quotes');
+    if (!customerViewCurrent(scope)) return;
     const p = acc.profile || {};
     $('cpName').value = p.name || name;
     $('cpGst').value = p.gstNo || '';
@@ -18917,12 +19045,16 @@ async function openCustomer(name) {
     $('cpEmail').value = p.email || '';
     $('cpSite').value = p.site || '';
     $('cpStateCode').value = p.stateCode || '';
-    await renderCustomerQuotes(acc.quotes || []);
+    await renderCustomerQuotes(acc.quotes || [], scope);
+    if (!customerViewCurrent(scope)) return;
     $('cpQuoteCount').textContent = `(${acc.quoteCount||0})`;
-    await loadCustomerLedger(name, acc.quotes || []);
-  } catch(e) { $('cpErr').textContent = e.message; }
+    await loadCustomerLedger(name, acc.quotes || [], scope);
+  } catch(e) { if (customerViewCurrent(scope)) $('cpErr').textContent = e.message; }
 }
-async function loadCustomerLedger(name, quotesFallback) {
+async function loadCustomerLedger(name, quotesFallback, scope = state.customerView) {
+  if (!customerViewCurrent(scope) || scope.name !== name) return;
+  const round = scope.ledgerRound = (scope.ledgerRound || 0) + 1;
+  const current = () => customerViewCurrent(scope) && scope.ledgerRound === round;
   const base = API_BASE + '/api/customers/' + encodeURIComponent(name);
   const gst = state.companyGst || savedCompanyGst() || '';
   const gstQ = gst ? ('?gst='+encodeURIComponent(gst)) : '';
@@ -18951,8 +19083,8 @@ async function loadCustomerLedger(name, quotesFallback) {
     const img = $(id); if (!img) return;
     const kind = id === 'cpStampImg' ? 'stamp' : 'signature';
     img.src = base + '/' + kind + '?t=' + Date.now();
-    img.onload = () => img.style.display = '';
-    img.onerror = () => img.style.display = 'none';
+    img.onload = () => { if (current()) img.style.display = ''; };
+    img.onerror = () => { if (current()) img.style.display = 'none'; };
   });
   if ($('cpAdvDate') && !$('cpAdvDate').value) {
     try { $('cpAdvDate').value = new Date().toISOString().slice(0,10); } catch(_){}
@@ -18961,6 +19093,7 @@ async function loadCustomerLedger(name, quotesFallback) {
   const keepQid = ($('cpAdvQuote') && $('cpAdvQuote').value) || '';
   try {
     const led = await api('/api/customers/'+encodeURIComponent(name)+'/ledger'+gstQ);
+    if (!current()) return;
     state._custLedger = led;
     state._custQuotesFallback = quotesFallback || state._custQuotesFallback || [];
     fillCustomerLedgerSelectors(led, state._custQuotesFallback);
@@ -18973,6 +19106,7 @@ async function loadCustomerLedger(name, quotesFallback) {
     }
     paintCustomerLedgerScope();
   } catch(e) {
+    if (!current()) return;
     state._custLedger = null;
     if ($('cpTotTaxable')) $('cpTotTaxable').textContent = '₹ —';
     if ($('cpTotBilled')) $('cpTotBilled').textContent = '₹ —';
@@ -19007,7 +19141,7 @@ function fillCustomerLedgerSelectors(led, quotesFallback) {
   if (selP) {
     const keep = selP.value;
     selP.innerHTML = '<option value="">— All projects (this customer) —</option>' + grouped.map((g) =>
-      `<option value="${esc(g.projectId)}">${esc(g.name)} · ${esc(g.projectId)}</option>`
+      `<option value="${esc(g.projectId)}">Project: ${esc(g.name)} · ${esc(g.projectId)}</option>`
     ).join('');
     if (keep && grouped.some((g) => g.projectId === keep)) selP.value = keep;
   }
@@ -19037,7 +19171,7 @@ function fillCustomerQuoteSelector() {
     const qid = q.quotationId || q.projectId || '';
     const curVer = q.version || 1;
     const moneyBit = (q.totalGrand != null) ? (' · ' + money(q.totalGrand)) : ((q.grandTotal != null) ? (' · ' + money(q.grandTotal)) : '');
-    opts.push(`<option value="${esc(qid)}" data-pid="${esc(q.projectId||pid)}" data-ver="1" data-qid="${esc(qid)}">${esc(qid)}${moneyBit}</option>`);
+    opts.push(`<option value="${esc(qid)}" data-pid="${esc(q.projectId||pid)}" data-ver="${esc(curVer)}" data-qid="${esc(qid)}">${esc(qid)}${moneyBit}</option>`);
   });
   selQ.innerHTML = opts.join('');
   if (keep && Array.from(selQ.options).some((o) => o.value === keep)) selQ.value = keep;
@@ -19111,12 +19245,12 @@ function fillOrderAccount(account) {
   for (const [id, value] of Object.entries(values)) $(id).value = value ?? '';
   $('cpOrderFields').hidden = false;
   $('cpOrderAdditions').hidden = !account.approved;
-  $('cpOrderApprove').hidden = account.approved;
   $('cpOrderTotal').readOnly = account.approved;
   $('cpOrderTax').readOnly = account.approved;
   $('cpOrderStatus').textContent = account.approved
     ? `Total payable ${money(account.total)} · Received ${money(account.paid)} · ${account.balance < 0 ? 'Credit' : 'Balance'} ${money(Math.abs(account.balance))}`
-    : 'Set the final total and payment schedule before approval.';
+    : 'Manage payment terms after approving the saved quote from its own screen.';
+  $('cpOrderFields').hidden = !account.approved;
   $('cpOrderRows').innerHTML = [
     account.nextPayment && `<p><strong>Next payment:</strong> ${esc(account.nextPayment.title)} · ${esc(money(account.nextPayment.due))} · ${esc(account.nextPayment.status)}</p>`,
     account.delivery.length && `<p>Expected delivery ${esc(account.delivery.join(' to '))} · Installation ${esc(account.installation.join(' to '))}</p>`,
@@ -19153,18 +19287,11 @@ function orderTermsFromForm() {
 }
 $('cpOrderAccount').addEventListener('toggle', refreshOrderAccount);
 $('cpOrderSave').onclick = async () => {
-  const pid = orderProject();
+  const round = orderAccountLoad;
   try {
     const account = await api(orderAccountPath(), {method:'PUT', body:orderTermsFromForm()});
-    if (pid === orderProject()) fillOrderAccount(account);
-  } catch (e) { $('cpOrderStatus').textContent = e.message; }
-};
-$('cpOrderApprove').onclick = async () => {
-  try {
-    await api(orderAccountPath('approve'), {method:'POST', body:{orderTerms:orderTermsFromForm()}});
-    await openCustomer(state.selectedCustomer);
-    toast('Order approved with agreed terms');
-  } catch (e) { $('cpOrderStatus').textContent = e.message; }
+    if (round === orderAccountLoad) fillOrderAccount(account);
+  } catch (e) { if (round === orderAccountLoad) $('cpOrderStatus').textContent = e.message; }
 };
 $('cpOrderAddForm').onsubmit = async event => {
   event.preventDefault();
@@ -19268,7 +19395,6 @@ if ($('btnCpAdvAdd')) $('btnCpAdvAdd').onclick = async () => {
   const projectId = (selP && selP.value) || (opt && opt.dataset && opt.dataset.pid) || '';
   const quoteId = (opt && opt.dataset && opt.dataset.qid) || (selQ && selQ.value) || '';
   const quoteVersion = (opt && opt.dataset && opt.dataset.ver) ? +opt.dataset.ver : null;
-  const approveQuote = !!($('cpAdvApprove') && $('cpAdvApprove').checked);
   if (!projectId || !quoteId) {
     toast('Select project, then quote, then add the advance');
     $('cpErr').textContent = 'Customer → project → quote required before advance';
@@ -19286,7 +19412,7 @@ if ($('btnCpAdvAdd')) $('btnCpAdvAdd').onclick = async () => {
         projectId,
         quoteId,
         quoteVersion,
-        approveQuote,
+        approveQuote: false,
         customerName: name,
       },
     });
@@ -19300,30 +19426,11 @@ if ($('btnCpAdvAdd')) $('btnCpAdvAdd').onclick = async () => {
       toast('Advance saved — slip opened. You can generate it again from the table anytime.');
       try { window.open(slip, '_blank'); } catch(_) {}
     } else {
-      toast(approveQuote ? 'Advance saved and quote marked approved' : 'Advance saved — generate Slip PDF / Print / Excel from the table anytime');
+      toast('Advance saved — Slip PDF / Print / Excel is available in the table.');
     }
     await loadCustomerLedger(name);
     if (state.companyGst) refreshCompanyHub(state.companyGst);
   } catch(e) { $('cpErr').textContent = e.message; toast(e.message); }
-};
-if ($('btnCpApproveQuote')) $('btnCpApproveQuote').onclick = async () => {
-  const selP = $('cpAdvProject');
-  const selQ = $('cpAdvQuote');
-  const opt = selQ && selQ.selectedOptions && selQ.selectedOptions[0];
-  const projectId = (selP && selP.value) || (opt && opt.dataset && opt.dataset.pid) || '';
-  const ver = (opt && opt.dataset && opt.dataset.ver) ? +opt.dataset.ver : null;
-  const qid = (opt && opt.dataset && opt.dataset.qid) || '';
-  if (!projectId || !qid) { toast('Select project, then the quote version to approve'); return; }
-  try {
-    await api('/api/projects/'+encodeURIComponent(projectId)+'/approve', {
-      method:'POST',
-      body: { quoteVersion: ver, note: qid ? ('Approved '+qid+(ver?(' v'+ver):'')) : undefined },
-    });
-    toast('Quote approved' + (ver ? (' · v'+ver) : '') + (qid ? (' · '+qid) : ''));
-    const name = state.selectedCustomer || ($('cpName') && $('cpName').value.trim()) || '';
-    if (name) await openCustomer(name);
-    if (state.companyGst) refreshCompanyHub(state.companyGst);
-  } catch(e) { if ($('cpErr')) $('cpErr').textContent = e.message; toast(e.message); }
 };
 if ($('btnCpRefund')) $('btnCpRefund').onclick = async () => {
   const name = state.selectedCustomer || ($('cpName') && $('cpName').value.trim()) || '';
@@ -19379,7 +19486,8 @@ function renderQuotePackBlock(q, pack) {
     </div>
   </div>`;
 }
-async function renderCustomerQuotes(quotes) {
+async function renderCustomerQuotes(quotes, scope) {
+  if (!customerViewCurrent(scope)) return;
   if (!quotes.length) { $('cpQuotes').innerHTML = '<p class="muted">No quotes yet for this customer</p>'; return; }
     const billed = quotes.reduce((s,q) => {
       const g = (q.totalGrand != null && q.totalGrand !== '') ? +q.totalGrand
@@ -19393,23 +19501,22 @@ async function renderCustomerQuotes(quotes) {
       packs[q.projectId] = await api('/api/projects/'+q.projectId+'/pack'+(gst?('?gst='+encodeURIComponent(gst)):''));
     } catch(_) { packs[q.projectId] = {updates:[], documents:[], photos:[]}; }
   }));
+  if (!customerViewCurrent(scope)) return;
   $('cpQuotes').innerHTML = `<p class="muted" style="font-size:.78rem;margin:0 0 .5rem">All quotes listed. Grand total of these quotes: <strong>${money(billed)}</strong> — dashboard year turnover uses <strong>Approved</strong> projects only.</p>` + quotes.map(q => {
     const versions = (q.versions||[]).map(v =>
       `<button type="button" class="chip" data-pick-ver="${esc(q.projectId)}" data-pick-qid="${esc(q.quotationId||q.projectId||'')}" data-pick-v="${v.version}">v${v.version} ${v.grandTotal!=null?money(v.grandTotal):''}</button>`
     ).join(' ');
     const st = (q.status||'').toLowerCase();
-    const confLabel = isQuoteApprovedStatus(st) ? 'Approved' : 'Approve';
     return `<div class="card" style="padding:.65rem .8rem;margin-bottom:.55rem">
       <div class="row" style="justify-content:space-between;align-items:center">
         <div>
-          <strong>${esc(q.name||q.projectId)}</strong>
+          <strong>Project: ${esc(q.name||q.projectId)}</strong>
+          <div class="muted">Customer: ${esc(q.customer||scope.name)}</div>
           <div class="muted" style="font-size:.74rem">${q.projectId} · ${esc(q.quotationId||'—')} · v${q.version||1} · ${(q.status||'')} · ${money(q.totalGrand != null ? q.totalGrand : q.grandTotal)}</div>
           <div class="muted" style="font-size:.72rem">Created ${fmtDate(q.createdAt)}${q.updatedAt&&q.updatedAt!==q.createdAt?(' · Updated '+fmtDate(q.updatedAt)):''}</div>
         </div>
         <div class="actions-inline">
-          ${isQuoteApprovedStatus(st)
-            ? `<button class="btn ghost sm" data-reject-q="${q.projectId}" type="button">Reject / Un-approve</button>`
-            : `<button class="btn ghost sm" data-confirm-q="${q.projectId}" type="button">${confLabel}</button>`}
+          <button class="btn ghost sm" data-decision-q="${esc(q.projectId)}" type="button">Open quote approval</button>
           <button class="btn ghost sm" data-refund-q="${q.projectId}" data-refund-cust="${esc(state.selectedCustomer||'')}" data-refund-qid="${esc(q.quotationId||'')}" data-refund-ver="${q.version||1}" type="button">Record refund</button>
           <a class="btn ghost sm" href="${API_BASE}/api/projects/${q.projectId}/customer-pdf" target="_blank">Print</a>
           <button class="btn ghost sm" data-scan-q="${q.projectId}" type="button">Scan link</button>
@@ -19441,29 +19548,16 @@ async function renderCustomerQuotes(quotes) {
     paintCustomerLedgerScope();
     const box = $('cpLedgerEntry');
     if (box && box.scrollIntoView) box.scrollIntoView({behavior:'smooth', block:'center'});
-    toast('Version v' + (b.dataset.pickV || '') + ' selected for approve / advance');
   });
   $('cpQuotes').querySelectorAll('[data-reuse-q]').forEach(b => b.onclick = async () => {
     const d = await api('/api/projects/'+b.dataset.reuseQ+'/duplicate', {method:'POST'});
     toast('Reused → '+d.projectId);
     await openProject(d.projectId); setView('cart');
   });
-  $('cpQuotes').querySelectorAll('[data-confirm-q]').forEach(b => b.onclick = async () => {
-    try {
-      await api('/api/projects/'+b.dataset.confirmQ+'/approve', {method:'POST'});
-      toast('Quote approved — counts toward year turnover');
-      if (state.selectedCustomer) await openCustomer(state.selectedCustomer);
-      if (state.companyGst) refreshCompanyHub(state.companyGst);
-    } catch(e) { toast(e.message); }
-  });
-  $('cpQuotes').querySelectorAll('[data-reject-q]').forEach(b => b.onclick = async () => {
-    try {
-      const res = await confirmRejectQuote(b.dataset.rejectQ);
-      if (!res) return;
-      toast('Quote rejected — excluded from turnover');
-      if (state.selectedCustomer) await openCustomer(state.selectedCustomer);
-      if (state.companyGst) refreshCompanyHub(state.companyGst);
-    } catch(e) { toast(e.message); }
+  $('cpQuotes').querySelectorAll('[data-decision-q]').forEach(b => b.onclick = async () => {
+    if (!customerViewCurrent(scope)) return;
+    const quote = quotes.find(q => q.projectId === b.dataset.decisionQ);
+    if (quote) await openListedQuoteDecision(quote.projectId, () => customerViewCurrent(scope), quote.customer);
   });
   $('cpQuotes').querySelectorAll('[data-refund-q]').forEach(b => b.onclick = async () => {
     try {

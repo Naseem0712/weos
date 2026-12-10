@@ -2054,12 +2054,16 @@ def compute_sliding_design_cost(
         or ""
     )
     track_c = line.get("trackCount") if line.get("trackCount") is not None else opts.get("trackCount")
-    # Ensure cart track is applied even if resolve skipped with_active_track
-    if track_c is not None:
-        try:
-            norm = with_active_track(norm, track_count=track_c)
-        except Exception:
-            pass
+    # Commercial previews can still use the drawing when the exact BOM is
+    # unavailable, but never issue cuts/stock from a nearest track.
+    from WEOS.factory.product_setup import select_track_option
+    option = select_track_option(norm, track_count=track_c)
+    wanted = _f(track_c)
+    fitted = _f((option or {}).get("trackCount") or (option or {}).get("id"))
+    if wanted > 0 and (not option or not option.get("defined") or fitted != wanted):
+        return {"ok": False, "costEngine": "stub", "reason": "track_catalogue_mismatch", "total": 0.0,
+                "costIssues": [f"No defined {wanted:g}-track section in the selected series; do not substitute a {fitted:g}-track BOM."
+                               if fitted else f"No defined {wanted:g}-track section in the selected series."]}
     verified_cuts = None
     geometry_warning = ""
     series_id = _str(product.get("id") or line.get("product"))
