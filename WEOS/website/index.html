@@ -4060,7 +4060,7 @@ function setView(v) {
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
   if (v==='library') initAdmin();
-  if (v==='cart') { renderCart(); refreshPreview(); refreshSetupSummary(); refreshExportSetupSelect(); refreshCartProjectPick(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
+  if (v==='cart') { renderCart(); if (state.bootstrappingCart) paintRestoredCartPreview(); refreshPreview(); refreshSetupSummary(); refreshExportSetupSelect(); refreshCartProjectPick(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers();
   if (v==='company' && !state.workspaceRestoreDeferred) initCompany();
@@ -8613,7 +8613,7 @@ async function refreshLivePrice() {
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
     const body = { ...draft, customer: $('cartCustomer').value || null, lookupSavedRate: true };
-    const live = await api('/api/quote/live', { method:'POST', body });
+    const live = await readCanvasEndpoint('/api/quote/live', body);
     // A scheduled newer edit invalidates older requests. Comparing complete drafts
     // here was unsafe: UI normalization/auto wheel selection can change derived fields.
     if (requestId !== (state.livePriceRequestId || 0)) return;
@@ -9284,6 +9284,25 @@ function renderRailingLineSpecs(q, cfg) {
   ).join('');
 }
 
+// Join identical in-flight calculations in the same signed-in session. A new
+// workspace or changed dimensions always starts its own request; no rate cache.
+const pendingCanvasReads = new Map();
+function readCanvasEndpoint(path, body) {
+  const key = JSON.stringify([savedCompanyGst(), savedSessionToken(), path, body]);
+  if (pendingCanvasReads.has(key)) return pendingCanvasReads.get(key);
+  const task = api(path, {method:'POST', body}).finally(() => pendingCanvasReads.delete(key));
+  pendingCanvasReads.set(key, task);
+  return task;
+}
+
+function paintRestoredCartPreview() {
+  const line = state.lines?.[state.selectedLine];
+  const preview = $('livePreview');
+  if (!preview || !line?.preview?.key || !linePreviewIsValid(line)) return;
+  preview.innerHTML = line.preview.svg;
+  markLivePreviewLine(line, line.preview.key);
+}
+
 let _previewGen = 0;
 let _specialPreviewAt = 0;
 function markSpecialPreview() {
@@ -9299,6 +9318,9 @@ function specialPreviewFresh() {
 async function refreshPreview() {
   if (state.bootstrappingCart) return;
   const gen = ++_previewGen;
+  // One canvas calculation for a burst of changes from the same UI action.
+  await new Promise(resolve => setTimeout(resolve, 100));
+  if (gen !== _previewGen || state.bootstrappingCart) return;
   const world = designerWorld();
   syncPreviewRoomy(world);
   if (world === 'ventilator') {
@@ -9380,7 +9402,7 @@ async function refreshPreview() {
     $('previewLabel').title = lbl;
   }
   try {
-    const prev = await api('/api/preview', {method:'POST', body:{
+    const prev = await readCanvasEndpoint('/api/preview', {
       product: ln.product, width:+ln.width, height:+ln.height,
       options: ln.system === 'pergola' ? ln.options : null,
       colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
@@ -9433,7 +9455,7 @@ async function refreshPreview() {
       ventilator: null,
       topShape: ln.topShape || 'flat',
       curveRiseMm: ln.curveRiseMm != null ? ln.curveRiseMm : null,
-    }});
+    });
     if (gen !== _previewGen) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
