@@ -16,5 +16,5 @@ ctx.toggleSideNav();assert.equal(els.side.classList.contains('open'),true);asser
 ctx.closeSideNav();assert.equal(els.side.classList.contains('open'),false);assert.equal(els.side.inert,true);
 assert.ok(source('setView').includes('closeSideNav()'));
 assert.ok(html.includes("!side.contains(ev.target)"));
-assert.ok(html.includes("setView(resumeView ? resumeView.view"));
+assert.ok(html.includes("const bootView = resumeView ? resumeView.view") && html.includes("setView(bootView)"));
 console.log('PASS: page/scroll persistence, auth/company isolation, invalid storage, menu open/close, navigation close');

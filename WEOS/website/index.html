@@ -8532,6 +8532,7 @@ function applyPanelFillToForm(pf) {
 }
 
 function scheduleLivePrice() {
+  if (state.bootstrappingCart) return;
   state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
   clearTimeout(state.liveTimer);
   state.liveTimer = setTimeout(refreshLivePrice, 220);
@@ -9293,6 +9294,7 @@ function specialPreviewFresh() {
 }
 
 async function refreshPreview() {
+  if (state.bootstrappingCart) return;
   const gen = ++_previewGen;
   const world = designerWorld();
   syncPreviewRoomy(world);
@@ -9723,12 +9725,26 @@ function renderVersionPickers() {
   sel.innerHTML = choices.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
   if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
 }
+let recentQuotePickList;
+function loadRecentQuotePickList() {
+  const workspace = savedCompanyGst(), session = savedSessionToken();
+  if (recentQuotePickList && recentQuotePickList.workspace === workspace && recentQuotePickList.session === session)
+    return recentQuotePickList.promise;
+  const pending = {workspace, session};
+  recentQuotePickList = pending;
+  pending.promise = api('/api/projects?' + withGstQuery({ sort: 'updatedAt', order: 'desc' }).toString())
+    .finally(() => { if (recentQuotePickList === pending) recentQuotePickList = null; });
+  return pending.promise;
+}
+
 async function refreshCartProjectPick() {
   const sel = $('cartVersionPick');
   if (!sel) return;
   const prev = sel.value;
   try {
-    const data = await api('/api/projects?' + withGstQuery({ sort: 'updatedAt', order: 'desc' }).toString());
+    const workspace = savedCompanyGst(), session = savedSessionToken();
+    const data = await loadRecentQuotePickList();
+    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
     const projects = data.projects || [];
     if (!projects.length) {
       sel.innerHTML = '<option value="">No saved quotes yet — click Save Quote</option>';
@@ -9832,7 +9848,9 @@ function applyLoadedQuoteChoice(choiceId) {
 async function loadSetupList(){
   const body = $('setupListBody'); if (!body) return;
   try {
-    const data = await api('/api/projects?'+withGstQuery({sort:'updatedAt', order:'desc'}).toString());
+    const workspace = savedCompanyGst(), session = savedSessionToken();
+    const data = await loadRecentQuotePickList();
+    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
     body.innerHTML = (data.projects||[]).map(p => `
       <tr>
         <td>${p.projectId}</td><td>${p.name||''}</td><td>${p.customer||''}</td>
@@ -9854,7 +9872,9 @@ async function refreshExportSetupSelect(){
   const sel = $('exportSetupSelect'); if (!sel) return;
   const prev = sel.value;
   try {
-    const data = await api('/api/projects?'+withGstQuery({sort:'updatedAt', order:'desc'}).toString());
+    const workspace = savedCompanyGst(), session = savedSessionToken();
+    const data = await loadRecentQuotePickList();
+    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
     const projects = data.projects || [];
     if (!projects.length) {
       sel.innerHTML = '<option value="">No saved setups</option>';
@@ -19777,12 +19797,16 @@ async function resumeWorkspaceAndCart(){
   updatePdfLinks();
   updateWorkspacePill();
   const resumeView = readViewPosition();
-  setView(resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company'));
+  const bootView = resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company');
+  state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
+  setView(bootView);
   viewPersistenceReady = true;
   if (resumeView) restoreViewScroll(resumeView);
   else saveViewPosition();
   if (state.workspaceRestoreDeferred) return;
+  const deferredPreview = state.bootstrappingCart;
   try { await loadProducts(); } catch (e) { console.warn('Product catalog unavailable', e); }
+  finally { state.bootstrappingCart = false; }
   const hasSavedLines = Array.isArray(state.lines) && state.lines.some(ln => ln && typeof ln === 'object' && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
   // Never auto-seed starter/default windows on editor load or empty-list flicker.
   // Starter seed is gated behind explicit New Quote (allowStarterSeed) only.
@@ -19795,12 +19819,17 @@ async function resumeWorkspaceAndCart(){
         maybeSeedStarterWindow();
         renderCart();
         updatePdfLinks();
+        if (deferredPreview && state.view === 'cart') {
+          refreshPreview();
+          scheduleLivePrice();
+        }
       } finally {
         endQuoteHydrate();
       }
     }).catch(() => { endQuoteHydrate(); });
   } else {
     maybeSeedStarterWindow();
+    if (deferredPreview && state.view === 'cart') refreshPreview();
   }
   persistCartSession();
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});

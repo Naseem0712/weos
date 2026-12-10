@@ -15,14 +15,25 @@ SCRIPT_PATH = f"/weos-app/{REVISION}.js"
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("WEOS_TEST_CHROMIUM"), args=["--no-sandbox"])
-        for offline in (False, True):
+        for offline, cart in ((False, False), (True, False), (False, True)):
             page = browser.new_page()
             page.add_init_script("""
               sessionStorage.setItem('weos.activeCompanyGst','36ABCDE1234F1Z9');
               sessionStorage.setItem('weos.workspaceSession','synthetic-refresh');
               sessionStorage.setItem('weos.cart.v1','{"marker":"draft-must-survive"}');
             """)
+            if cart:
+                page.add_init_script("""
+                  sessionStorage.setItem('weos.view.v1', '{"companyGst":"36ABCDE1234F1Z9","view":"cart"}');
+                  sessionStorage.setItem('weos.cart.v1', JSON.stringify({
+                    companyGst: "36ABCDE1234F1Z9", selectedLine: 0, lines: [{
+                      lineId: "fixture", product: "29mm_sliding", width: 1500, height: 1200,
+                      system: "sliding", trackCount: 2, glassShutters: 2, qty: 1,
+                    }],
+                  }));
+                """)
             counts = Counter()
+            preview_order = []
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             payloads = {
@@ -38,6 +49,9 @@ def main():
                     return r.fulfill(status=200,content_type="text/html",body=HTML)
                 if path == SCRIPT_PATH:
                     return r.fulfill(status=200, content_type="application/javascript", body=SCRIPT)
+                if path == "/api/preview":
+                    preview_order.append((counts["/api/products"], r.request.post_data_json))
+                    return r.fulfill(status=200, json={"svg":"<svg></svg>"})
                 if path == "/health":
                     assert "x-weos-session" not in r.request.headers
                 if path == "/api/company/workspace/open":
@@ -66,6 +80,12 @@ def main():
                 assert counts["/api/company/workspace/open"] == 2, counts
                 assert counts["/api/products"] == 1, counts
                 assert not page.locator("#workspaceStartupNotice").is_visible()
+            elif cart:
+                assert counts["/api/projects"] == 1, counts
+                assert counts["/api/preview"] == 1, counts
+                before_preview, preview = preview_order[0]
+                assert before_preview == 1 and preview["product"] == "29mm_sliding", preview_order
+                assert (preview["width"], preview["height"]) == (1500, 1200), preview
             else:
                 assert counts["/api/products"] == 1 and counts["/api/sections"] == 1
                 page.evaluate("window.setView('company')")
