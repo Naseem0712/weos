@@ -277,6 +277,12 @@ def _build_products_catalog() -> list[dict[str, Any]]:
                     for o in track_options
                     if o.get("id") is not None
                 ]
+            glass_options = (p.get("glass") or {}).get("options") or []
+            if pid == "minimul":
+                from WEOS.factory.glass_catalogue import list_glass
+                from WEOS.factory.minimul import _valid_glass
+                glass_options = [{**g, "label": g.get("display_label") or g.get("name") or g["id"]}
+                                 for g in list_glass() if _valid_glass(g, cat)]
             items.append(
                 {
                     "id": pid,
@@ -292,7 +298,7 @@ def _build_products_catalog() -> list[dict[str, Any]]:
                     "colours": pricing.get("colours") or [],
                     "handles": pricing.get("handles") or [],
                     "hardwareOptions": pricing.get("hardwareOptions") or [],
-                    "glassOptions": (p.get("glass") or {}).get("options") or [],
+                    "glassOptions": glass_options,
                     "defaults": pricing.get("defaultOptions") or {},
                     "catalogue": cat,
                     "sectionSeries": p.get("sectionSeries"),

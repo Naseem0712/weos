@@ -2649,6 +2649,14 @@ def compute_design_cost(
             product = load_product(product_id_of(line), strict=False)
         except Exception:
             product = {}
+    opts = line.get("options") or {}
+    if "minimul" in {product.get("id"), line.get("product"), line.get("productId"),
+                     line.get("sectionSeries"), opts.get("sectionSeries")}:
+        from WEOS.factory.minimul import compute_minimul_cost
+        from WEOS.factory.product_loader import load_product
+
+        series = product if product.get("id") == "minimul" else load_product("minimul")
+        return compute_minimul_cost(line, series)
     # Prefer Excel series product when cart product is an engine + sectionSeries
     payload = dict(line) if isinstance(line, Mapping) else {}
     series_id = _str(

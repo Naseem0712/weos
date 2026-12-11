@@ -337,9 +337,12 @@ def generate_job(
         parameters=params,
         style=style,
         interlock_cards=interlock_cards,
+        square_joinery=str(product.get("id") or section_series) == "minimul" or section_series == "minimul",
     )
     # Stash mesh/track resolution on drawing metadata for PDF/preview consumers
     meta = dict(drawing.metadata or {})
+    if product.get("id") == "minimul":
+        meta["schematicOnly"] = True
     meta["mesh"] = (bool(mesh_res.get("mesh")) or shutter_cfg["meshCount"] > 0) and not is_bifold
     meta["track_count"] = float(mesh_res["trackCount"])
     meta["mesh_track"] = mesh_res
@@ -387,7 +390,7 @@ def generate_job(
     }
     ctx = build_context(width, height, geom, extras=extras_ctx)
 
-    glass_items = compute_glass(layout, glass_rules, ctx)
+    glass_items = [] if product.get("id") == "minimul" else compute_glass(layout, glass_rules, ctx)
     hardware = compute_hardware(product.get("hardware") or [], ctx)
     if layout.system in ("casement", "openable", "opening"):
         # Casement rule: a FIXED lite carries no hardware at all (no handle, hinge,
@@ -429,6 +432,8 @@ def generate_job(
         from WEOS.factory.product_setup import apply_setup_bom
 
         setup_blob = product.get("setup") if isinstance(product.get("setup"), Mapping) else None
+        if product.get("id") == "minimul":
+            setup_blob = None  # the dedicated engineering cost owns MINIMUL, not generic allowances
         glass_kg_total = sum(float(g.weight_kg or 0) * float(g.quantity or 1) for g in glass_items)
         # Count side-swing vs top-hung from layout packs (casement hardware stays).
         side_swing_n = 0.0

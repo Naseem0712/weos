@@ -1676,9 +1676,11 @@ def _calculate_line_raw(line: Mapping[str, Any], *, include_preview: bool = True
             isinstance(design, dict)
             and design.get("ok")
             and design.get("costEngine") == "live"
-            and float(design.get("total") or 0) > 0
+            and (float(design.get("total") or 0) > 0 or design.get("blockedFinalCost"))
         ):
             result_base["designCost"] = design
+            if design.get("blockedFinalCost"):
+                result_base["status"] = "cost_pending"
             price = dict(result_base.get("price") or {})
             design_total = float(design.get("total") or 0)
             # Always prefer live design_cost over stub/old quotation totals
@@ -1699,6 +1701,8 @@ def _calculate_line_raw(line: Mapping[str, Any], *, include_preview: bool = True
             result_base["costBreakdown"] = design.get("breakdown")
     except Exception:
         pass
+    if (result_base.get("designCost") or {}).get("blockedFinalCost"):
+        return result_base
     return apply_selling_to_line_result(result_base, line)
 
 

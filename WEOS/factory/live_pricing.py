@@ -306,7 +306,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             isinstance(design_cost, Mapping)
             and design_cost.get("ok")
             and design_cost.get("costEngine") == "live"
-            and float(design_cost.get("total") or 0) > 0
+            and (float(design_cost.get("total") or 0) > 0 or design_cost.get("blockedFinalCost"))
         ):
             design_cost = None
     except Exception:
@@ -347,7 +347,8 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             selling_rate = design_cost["suggestedSellRate"]
             if design_cost.get("saleUnit"):
                 sale_unit = str(design_cost["saleUnit"])
-    has_sell = selling_rate is not None and str(selling_rate).strip() != ""
+    has_sell = (selling_rate is not None and str(selling_rate).strip() != ""
+                and not (design_cost or {}).get("blockedFinalCost"))
     sell = None
     if special and isinstance(calc.get("selling"), Mapping) and (calc.get("selling") or {}).get("sellingAmount"):
         sell = dict(calc["selling"])

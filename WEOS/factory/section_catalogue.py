@@ -1085,7 +1085,12 @@ def load_catalogue() -> dict[str, Any]:
         except FileNotFoundError:
             pass
     doc = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {"source": None}
-    rows = merge("sections", doc.get("series") or [])
+    base = list(doc.get("series") or [])
+    # Factory-defined series remain available when an Excel import rebuilds the index.
+    seed = PACKAGE_ROOT / "products" / "sections" / "minimul.json"
+    if seed.is_file() and not any(row.get("id") == "minimul" for row in base):
+        base.append(json.loads(seed.read_text(encoding="utf-8")))
+    rows = merge("sections", base)
     return {**doc, "series": rows, "seriesCount": len(rows),
             "sectionCount": sum(len(row.get("sections") or []) for row in rows)}
 

@@ -1782,6 +1782,7 @@ def build_drawing(
     parameters: dict[str, float],
     style: DimStyleParams,
     interlock_cards: Mapping[str, Any] | None = None,
+    square_joinery: bool = False,
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
     L = layout
@@ -1797,7 +1798,7 @@ def build_drawing(
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
         model.add_polyline(rect_polyline(Rect(0.0, 0.0, L.W, L.H), closed=True, layer="PROFILES", name="outer_frame"))
         return model
-    _build_profiles(model, L, interlock_cards=interlock_cards)
+    _build_profiles(model, L, interlock_cards=interlock_cards, square_joinery=square_joinery)
     _build_dimensions(model, L, style)
     return model
 
@@ -1942,7 +1943,7 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
 
 
 def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
-                    interlock_cards: Mapping[str, Any] | None = None) -> None:
+                    interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False) -> None:
     if L.system in ("casement", "openable", "opening"):
         _build_casement_profiles(model, L)
         return
@@ -1956,13 +1957,19 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
     for i, m in enumerate(L.mullions):
         model.add_polyline(rect_polyline(m, closed=True, layer="PROFILES", name=f"mullion_{i+1}"))
 
-    model.extend_segments(frame_miter_segments(outer, L.track, layer="PROFILES", name_prefix="track_miter"))
+    if square_joinery:
+        for x in (L.track.x0, L.track.x1):
+            for edge, inner in ((outer.y0, L.track.y0), (outer.y1, L.track.y1)):
+                model.add_segment(vertical_segment(x, min(edge, inner), max(edge, inner),
+                                                   layer="PROFILES", name="track_square_joint"))
+    else:
+        model.extend_segments(frame_miter_segments(outer, L.track, layer="PROFILES", name_prefix="track_miter"))
 
     glass_panels = [sp for sp in L.shutters if sp.role == "glass"]
     if L.system == "bifold" and glass_panels:
         _build_bifold_profiles(model, L, glass_panels)
     elif glass_panels:
-        _build_shutter_profiles(model, L, glass_panels, interlock_cards=interlock_cards)
+        _build_shutter_profiles(model, L, glass_panels, interlock_cards=interlock_cards, square_joinery=square_joinery)
     else:  # pragma: no cover — legacy fallback
         model.add_polyline(rect_polyline(L.left_shutter, closed=True, layer="PROFILES", name="left_shutter_outer"))
         model.add_polyline(rect_polyline(L.right_shutter, closed=True, layer="PROFILES", name="right_shutter_outer"))
@@ -2014,7 +2021,7 @@ def _emit_mesh_sashes(model: DrawingModel, L: SlidingLayout) -> None:
 
 
 def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels: list[ShutterPanel], *,
-                            interlock_cards: Mapping[str, Any] | None = None) -> None:
+                            interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False) -> None:
     """Emit sash frames, glass lites, meeting interlocks and handles for N shutters.
 
     Back-track sashes are drawn first so front-track sashes lap over them at the
@@ -2146,12 +2153,20 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             model.add_segment(Segment(Point(o.x1, o.y1), Point(x_left, o.y1), layer="PROFILES", name=f"{oname}_top"))
         else:
             model.add_polyline(rect_polyline(o, closed=True, layer="PROFILES", name=oname))
+        def slim_inner(side: str, hidden: bool, outer_x: float, inner_x: float) -> float:
+            detail = kinds.get((id(sp), side))
+            if not detail or detail[0] != "slim" or hidden:
+                return inner_x
+            inset = min(detail[1] or abs(inner_x - outer_x), abs(inner_x - outer_x))
+            return outer_x + inset if side == "left" else outer_x - inset
+
+        # Move the *drawn* glazing edge onto the slim stile's inner edge.
+        # Drawing a second stub back to the generic sash width made the rail
+        # overshoot the stile. The cut/glass size still comes from the layout.
+        g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
+                 slim_inner("right", hide_r, o.x1, g.x1), g.y1)
         glass_name = f"fix_shutter_{sp.index}_glass" if fixed else f"shutter_{sp.index}_glass"
         model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=glass_name))
-        # Corner miters: outer corners always. Meeting-stile corners only on the
-        # FRONT (overlapping) sash — the visible interlock stile that the user sees.
-        # BACK sash meeting corners stay square so we don't get double-line / cap stubs.
-        # Corners covered by a mesh sash are skipped (mesh draws the clean 45°).
         miters = (
             ("bl", Point(o.x0, o.y0), Point(g.x0, g.y0), left_m, hide_l),
             ("br", Point(o.x1, o.y0), Point(g.x1, g.y0), right_m, hide_r),
@@ -2168,18 +2183,9 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 continue
             side = "left" if tag in ("bl", "tl") else "right"
             detail = kinds.get((id(sp), side)) if is_meeting else None
-            if detail and detail[0] == "slim":
-                direction = 1 if side == "left" else -1
-                face = min(detail[1] or abs(p1.x - p0.x), abs(p1.x - p0.x))
-                if face > 0:
-                    edge = p0.x + direction * face
-                    model.add_segment(Segment(p0, Point(edge, p0.y), layer="PROFILES",
-                                              name=f"{prefix}_{sp.index}_slim_seam_{tag}"))
-                    model.add_segment(vertical_segment(edge, min(p0.y, p1.y), max(p0.y, p1.y),
-                                                      layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
-                    if abs(edge - p1.x) > 0.1:
-                        model.add_segment(Segment(Point(edge, p1.y), p1, layer="PROFILES",
-                                                  name=f"{prefix}_{sp.index}_slim_rail_{tag}"))
+            if (detail and detail[0] == "slim") or square_joinery:
+                model.add_segment(vertical_segment(p1.x, min(p0.y, p1.y), max(p0.y, p1.y),
+                                                  layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
                 continue
             model.add_segment(Segment(p0, p1, layer="PROFILES", name=f"{prefix}_{sp.index}_miter_{tag}"))
 

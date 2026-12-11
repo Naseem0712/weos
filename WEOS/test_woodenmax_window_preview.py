@@ -178,7 +178,7 @@ class WoodenMaxWindowCatalogueTests(unittest.TestCase):
         from WEOS.factory.section_catalogue import list_series
 
         series = woodenmax_window_options(FINDER_PAGE)["series"]
-        self.assertEqual({r["id"] for r in series}, {r["id"] for r in list_series()})
+        self.assertEqual({r["id"] for r in series}, {r["id"] for r in list_series()} - {"minimul"})
         self.assertEqual({r["family"] for r in series}, {"sliding", "casement"})
         page = "3-track-sliding-window"
         options = woodenmax_window_options(page)["series"]

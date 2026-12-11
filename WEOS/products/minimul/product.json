@@ -1,0 +1,185 @@
+{
+  "id": "minimul",
+  "displayName": "MINIMUL",
+  "productType": "sliding",
+  "category": "Windows",
+  "units": "mm",
+  "version": 1,
+  "status": "active",
+  "description": "QUSO 14 mm slim interlock. 2-track, 2 or 4 glass shutters. 90° male–female joinery. No DGU or in-track mesh; separate rolling mesh optional.",
+  "tagline": "14 mm slim interlock · 2-track luxury sliding",
+  "sectionSeries": "minimul",
+  "ratesEditable": true,
+  "catalogue": {
+    "sectionSeries": "minimul",
+    "trackCount": 2,
+    "trackOptions": [
+      2
+    ],
+    "glassCounts": [
+      2,
+      4
+    ],
+    "maxHeightMm": 3657.6,
+    "glassThicknessMinMm": 5,
+    "glassThicknessMaxMm": 13.5,
+    "rollingMeshOnly": true
+  },
+  "specifications": {
+    "profileSeries": "MINIMUL",
+    "track": "2 track · 76 × 42.86 mm · wall 1.5 mm",
+    "interlock": "14 mm",
+    "joinery": "90° male–female"
+  },
+  "geometry": {
+    "trackWidth": 42.86,
+    "frameWidth": 39,
+    "interlockWidth": 14,
+    "overlap": 0,
+    "glassClip": 0,
+    "trackCount": 2,
+    "shutterCount": 2
+  },
+  "glass": {
+    "thicknessMm": 5,
+    "densityKgPerM3": 2500,
+    "handleSideOverlap": 0,
+    "interlockSideOverlap": 0,
+    "topOverlap": 0,
+    "bottomOverlap": 0
+  },
+  "dimensioning": {},
+  "weight": {
+    "aluminiumDensityKgPerM3": 2700
+  },
+  "hardware": [],
+  "brush": {},
+  "trackRail": {},
+  "cutList": [],
+  "bomExtras": [],
+  "quotation": {
+    "rates": {}
+  },
+  "setup": {
+    "type": "sliding",
+    "members": [],
+    "hardwareWeightRules": [],
+    "sliding": {
+      "trackMode": "verticals_same_h_diff",
+      "bomPattern": "v2_t1_b1",
+      "activeTrackOption": "2",
+      "trackOptions": [
+        {
+          "id": "2",
+          "label": "2 track",
+          "trackCount": 2,
+          "railCount": 2,
+          "defined": true,
+          "meshCapable": false,
+          "sides": {
+            "vertical": {
+              "sectionId": "minimul__p05",
+              "seriesId": "minimul",
+              "name": "Jamb track",
+              "wMm": 42.86,
+              "hMm": 76,
+              "wallMm": 1.5,
+              "weightKgPerM": 1.13271,
+              "rate": 0,
+              "rateUnit": "kg"
+            },
+            "top": {
+              "sectionId": "minimul__p06",
+              "seriesId": "minimul",
+              "name": "Head and sill track",
+              "wMm": 42.86,
+              "hMm": 76,
+              "wallMm": 1.5,
+              "weightKgPerM": 1.597222,
+              "rate": 0,
+              "rateUnit": "kg"
+            },
+            "bottom": {
+              "sectionId": "minimul__p06",
+              "seriesId": "minimul",
+              "name": "Head and sill track",
+              "wMm": 42.86,
+              "hMm": 76,
+              "wallMm": 1.5,
+              "weightKgPerM": 1.597222,
+              "rate": 0,
+              "rateUnit": "kg"
+            }
+          }
+        }
+      ],
+      "shutters": {
+        "mode": "split",
+        "handleSide": {
+          "sectionId": "minimul__p01",
+          "seriesId": "minimul",
+          "name": "Handle-side stile",
+          "wMm": 39,
+          "hMm": 59.18,
+          "wallMm": 1.8,
+          "weightKgPerM": 0.807087,
+          "rate": 0,
+          "rateUnit": "kg"
+        },
+        "interlockSlim": {
+          "sectionId": "minimul__p10",
+          "seriesId": "minimul",
+          "name": "Slim interlock",
+          "wMm": 14,
+          "hMm": 39.3,
+          "wallMm": 1.5,
+          "weightKgPerM": 0.432524,
+          "rate": 0,
+          "rateUnit": "kg"
+        },
+        "interlockRenf": {
+          "sectionId": "minimul__p04",
+          "seriesId": "minimul",
+          "name": "Reinforced interlock",
+          "wMm": 14,
+          "hMm": 99,
+          "wallMm": 1.5,
+          "weightKgPerM": 0.98972,
+          "rate": 0,
+          "rateUnit": "kg"
+        }
+      },
+      "costing": {}
+    }
+  },
+  "minimulRules": {
+    "rates": {
+      "wheelPerPc": 750,
+      "handlePerPc": 1150,
+      "adapterPerRft": 120,
+      "railPerRft": 220,
+      "epdmPerM": 12,
+      "brushPerM": 4,
+      "aluminiumPerKg": null,
+      "coatingPerRft": null
+    },
+    "cutInputs": {
+      "topShutterSection": null,
+      "bottomShutterSection": null,
+      "meetingSection": null,
+      "installGapWidthMm": null,
+      "installGapHeightMm": null,
+      "trackHorizontalDeductionMm": null,
+      "shutterHeightDeductionMm": null,
+      "closingGapMm": null,
+      "interlockOverlapMm": null,
+      "sashHorizontalDeductionMm": null,
+      "glassWidthDeductionMm": null,
+      "glassHeightDeductionMm": null,
+      "capDeductionMm": null,
+      "railDeductionMm": null,
+      "adapterDeductionMm": null,
+      "stockLengthMm": null
+    }
+  }
+}

@@ -1622,7 +1622,7 @@ textarea{max-width:100%}
                 <option value="ventilator">Bathroom ventilator</option>
               </select>
             </div>
-            <div id="wrapGlassShutters"><label class="l" id="glassCountLbl">Glass shutters</label><input id="lineGlassShutters" type="number" min="1" value="2" style="width:90px"/></div>
+            <div id="wrapGlassShutters"><label class="l" id="glassCountLbl">Glass shutters</label><input id="lineGlassShutters" type="number" min="1" value="2" style="width:90px"/><select id="lineMinimulShutters" hidden><option value="2">2</option><option value="4">4</option></select></div>
             <div id="wrapOpening"><label class="l">Opening</label>
               <select id="lineOpening" style="width:140px">
                 <option value="auto" selected>Auto</option>
@@ -5968,6 +5968,12 @@ async function loadCartGlassOptions(preferId) {
     });
   }
   if (!opts.length) return; // keep static HTML fallback
+  const minimul = p?.id === 'minimul';
+  if (minimul) opts = opts.filter(o => {
+    const mm = Number(o?.overallMm ?? o?.thicknessMm);
+    return mm >= 5 && mm <= 13.5 && !Number(o?.airGapMm) &&
+      !['dgu','igu','double','triple'].includes(String(o?.makeup || '').toLowerCase());
+  });
   const seen = new Set();
   const cleaned = [];
   for (const o of opts) {
@@ -6000,7 +6006,7 @@ async function loadCartGlassOptions(preferId) {
   if (pid !== ($('lineProduct')?.value || '')) return; // Ignore options computed for another product.
   const userPick = sel.value !== prev ? sel.value : '';
   const keepId = String(preferId || userPick || (ln && ln.glass) || (snapG && snapG.glass_id) || prev || '').trim();
-  if (keepId && !seen.has(keepId)) {
+  if (keepId && !seen.has(keepId) && !minimul) {
     cleaned.unshift({
       id: keepId,
       label: (snapG && snapG.display_label) || keepId,
@@ -6323,6 +6329,11 @@ function applyCasementVerticalSplit(count, { keepRoles = true } = {}) {
 // 2 / 3 shutter sliders always carry handles on the OUTER stiles — no choice.
 // From 4 shutters the user picks, per shutter, left stile / right stile / none.
 const SLIDING_HANDLE_CHOICE_MIN = 4;
+$('lineMinimulShutters')?.addEventListener('change', e => {
+  const target = $('lineGlassShutters');
+  target.value = e.target.value;
+  target.dispatchEvent(new Event('change', {bubbles:true}));
+});
 function slidingShutterCount() {
   return Math.max(parseInt(($('lineGlassShutters') && $('lineGlassShutters').value) || '2', 10) || 2, 1);
 }
@@ -6942,6 +6953,21 @@ function currentGridSpec() {
 function applySystemUiRules(opts) {
   opts = opts || {};
   const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
+  const minimul = selectedProductMeta()?.id === 'minimul' || $('lineSeries')?.value === 'minimul';
+  const shutterInput = $('lineGlassShutters'), shutterPick = $('lineMinimulShutters');
+  if (shutterInput && shutterPick) {
+    shutterInput.hidden = minimul;
+    shutterPick.hidden = !minimul;
+    if (minimul) {
+      shutterInput.value = shutterInput.value === '4' ? '4' : '2';
+      shutterPick.value = shutterInput.value;
+      if ($('lineOpening')) $('lineOpening').value = shutterPick.value === '4' ? 'center' : 'side';
+    }
+  }
+  if ($('lineMeshType')) {
+    for (const o of $('lineMeshType').options) if (o.value) o.disabled = minimul && o.value !== 'rolling';
+    if (minimul && $('lineMeshType').value !== 'rolling') $('lineMeshType').value = 'rolling';
+  }
   const bifold = sys === 'bifold';
   const casement = sys === 'casement';
   const grid = sys === 'grid';
@@ -6955,9 +6981,9 @@ function applySystemUiRules(opts) {
   show('bifoldRow', bifold);
   show('gridRow', grid);
   show('wrapGlassShutters', !bifold && !grid && !shower && !ventilator && !surface);
-  show('wrapOpening', !bifold && !grid && !shower && !ventilator && !casement && !surface);
+  show('wrapOpening', !minimul && !bifold && !grid && !shower && !ventilator && !casement && !surface);
   show('wrapMeshShutters', hasTracks && !bifold && !casement && !grid && !shower && !ventilator && !surface);
-  show('wrapFixShutters', !bifold && !grid && !casement && !shower && !ventilator && !surface);
+  show('wrapFixShutters', !minimul && !bifold && !grid && !casement && !shower && !ventilator && !surface);
   show('wrapTrack', hasTracks && !casement && !shower && !ventilator && !surface);
   // Mesh: sliding keeps the wire-mesh sash; casement can still carry a
   // pleated / rolling mesh add-on (priced separately), so keep the checkbox.
@@ -6974,7 +7000,7 @@ function applySystemUiRules(opts) {
   renderSlidingHandleList();
   const showHwClarity = (sys === 'sliding' || casement) && !bifold && !grid && !shower && !ventilator && !surface;
   show('hardwareClarityBox', showHwClarity);
-  show('wrapSlidingWheels', showHwClarity && sys === 'sliding');
+  show('wrapSlidingWheels', !minimul && showHwClarity && sys === 'sliding');
   show('wrapCasementHw', showHwClarity && casement);
   if (typeof applyHardwareClarityUi === 'function') applyHardwareClarityUi();
   const gl = $('glassCountLbl'); if (gl) gl.textContent = casement ? 'Panels in selected row' : 'Glass shutters';
@@ -9205,7 +9231,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
-    $('liveCost').textContent = costN > 0 ? money(costN) : '₹ —';
+    $('liveCost').textContent = design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —');
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
       const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
@@ -11952,6 +11978,12 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  if ((draft.product === 'minimul' || draft.sectionSeries === 'minimul') &&
+      (!state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft) ||
+       state.livePrice?.designCost?.costComplete !== true)) {
+    toast('MINIMUL: complete the series inputs before adding a priced quote item.');
+    return;
+  }
   const automatic = $('lineProfitPct').value !== '';
   const serviceEdited = state.quoteServiceFieldsEdited && state.quoteServiceInputContext === quoteRateContext();
   if (windowServiceRateSystem(draft.system) && !overrides && !opts.forceNew && (automatic || serviceEdited || draft.supplyOnly)) {
