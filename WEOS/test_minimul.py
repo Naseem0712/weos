@@ -30,8 +30,18 @@ class MinimulTest(TestCase):
         self.assertFalse(d["geometryVerified"])
         self.assertEqual(d["cutSpecs"],[])
         self.assertEqual(d["interlocks"]["renf"],0)
-        self.assertEqual(d["materialsSubtotalKnown"],5300)
-        self.assertEqual([p["pcs"] for p in d["profiles"] if p["use"] in ("track_adapter","track_cap")],[2,2])
+        self.assertEqual(d["materialsSubtotalKnown"],6000)
+        self.assertEqual([(p["sectionId"],p["pcs"],p["sides"]) for p in d["profiles"] if p["use"]=="track"],
+                         [("minimul__p06",2,"vertical"),("minimul__p05",1,"top"),("minimul__p06",1,"bottom")])
+        counts = {p["use"]: (p["sectionId"],p["pcs"]) for p in d["profiles"]}
+        self.assertEqual(counts["track_centre_cap"], ("minimul__p02",1))
+        self.assertEqual(counts["track_corner_patti"], ("minimul__p09",1))
+        self.assertEqual(counts["shutter_bottom"], ("minimul__p07",2))
+        self.assertEqual(sum(h["amount"] for h in d["hardware"]),6000)
+        self.assertEqual(d["labourPerSft"],120)
+        d4 = live_price({**LINE,"glassShutters":4})["designCost"]
+        self.assertTrue(d4["blockedFinalCost"])
+        self.assertTrue(any("hardware pack" in x for x in d4["costIssues"]))
 
     def test_config_guard_and_design_joint(self):
         for overrides in (dict(trackCount=3),dict(glassShutters=3),dict(height=3658),
@@ -58,13 +68,43 @@ class MinimulTest(TestCase):
         prod = deepcopy(load_product("minimul"))
         c = prod["minimulRules"]["cutInputs"]
         c.update({k: 5 for k in c if k.endswith("Mm")})
-        c.update(topShutterSection=2,bottomShutterSection=2,meetingSection=9,stockLengthMm=4000)
-        prod["minimulRules"]["rates"].update(aluminiumPerKg=400,coatingPerRft=15)
+        c.update(topShutterSection=8,meetingSection=8)
+        prod["minimulRules"]["rates"].update(aluminiumPerKg=400,coatingPerRft=15,hardwarePack4=11000)
         for g in (2,4):
             d = compute_design_cost({**LINE,"glassShutters":g},product=prod)
             self.assertTrue(d["costComplete"],d["costIssues"])
-            self.assertEqual(d["hardware"][2]["pieces"],2)
-            self.assertEqual(d["hardware"][2]["unitRate"],220)
+            rail = next(h for h in d["hardware"] if h["name"].startswith("SS304"))
+            self.assertEqual(rail["pieces"],2)
+            self.assertEqual(rail["unitRate"],220)
+            self.assertTrue(all(p["stdM"]==3.6576 for p in d["cutSpecs"]))
+            if g == 2:
+                long = compute_design_cost({**LINE,"width":4000},product=prod)
+                self.assertTrue(long["costComplete"])
+                self.assertIn(4.8768,{p["stdM"] for p in long["cutSpecs"]})
             self.assertEqual(sum(p["pcs"] for p in d["profiles"] if p["use"]=="meeting"),int(g==4))
             self.assertEqual(len(d["glass"]["panes"]),g)
             self.assertGreater(d["perWindowCost"],d["hardwareCost"])
+
+    def test_user_editable_inputs_and_workspace_isolation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import shutil
+        from WEOS.factory.product_admin import _update_product_files
+        from WEOS.factory.product_loader import product_dir
+        prod = load_product("minimul")
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)/"product"
+            shutil.copytree(product_dir("minimul"), folder)
+            _update_product_files("minimul",folder,{"fabricationInputs":{"rates":{
+                "aluminiumPerKg":475,"labourPerSft":145,"hardwarePack2":6200},"cutInputs":{"topShutterSection":8}},
+                "syncHardware":False})
+            import json
+            edited = json.loads((folder/"product.json").read_text())
+            d = compute_design_cost(LINE,product=edited)
+            self.assertEqual(d["materialsSubtotalKnown"],6200)
+            self.assertEqual(d["labourPerSft"],145)
+            self.assertEqual(edited["minimulRules"]["rates"]["aluminiumPerKg"],475)
+            self.assertTrue(d["blockedFinalCost"])
+            with self.assertRaises(ValueError):
+                _update_product_files("minimul",folder,{"fabricationInputs":{"cutInputs":{"topShutterSection":99}}})
+        self.assertEqual(load_product("minimul")["minimulRules"],prod["minimulRules"])

@@ -445,6 +445,7 @@ class ProductAdminBody(BaseModel):
     sectionSeries: str | None = None
     linkedProductId: str | None = None
     setup: dict[str, Any] | None = None
+    fabricationInputs: dict[str, Any] | None = None
     syncHardware: bool = True
     bumpVersion: bool = True
     manualRatePerOpening: float | None = None

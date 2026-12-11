@@ -18,6 +18,55 @@ def _num(v):
         return None
 
 
+def checked_fabrication_inputs(current, patch, sections):
+    """Workspace editor may update only fields defined by this product's recipe."""
+    result = {
+        **current,
+        **{group: dict(current.get(group) or {}) for group in ("rates", "cutInputs", "partSections")},
+    }
+    known = {row["sectionNo"] for row in sections}
+    for group, values in patch.items():
+        if group not in ("rates", "cutInputs", "partSections") or not isinstance(values, Mapping):
+            raise ValueError(f"Unknown fabrication settings group: {group}")
+        for key, value in values.items():
+            if key not in result[group]:
+                raise ValueError(f"Unknown fabrication setting: {key}")
+            n = _num(value)
+            optional_blank = value is None or value == ""
+            if (not optional_blank and (isinstance(value, bool) or n is None or n < 0)
+                or (key.endswith("Section") and not optional_blank and n not in known)
+                or (key.endswith("Ft") and not optional_blank and n <= 0)
+                or (group == "partSections" and optional_blank)):
+                raise ValueError(f"Invalid fabrication setting: {key}")
+            result[group][key] = None if optional_blank else n
+    return result
+
+
+def fabrication_inputs(product, sections):
+    recipe = product.get("minimulRules")
+    if not isinstance(recipe, Mapping):
+        return None
+    return {
+        "values": {key: recipe.get(key) or {} for key in ("rates", "cutInputs", "partSections")},
+        "sections": [{"number": row["sectionNo"], "die": row.get("dieNo"), "label": row["name"]} for row in sections],
+    }
+
+
+def drawing_interlock_cards(product, *, height, glass_count, track_count, opening):
+    recipe = product["minimulRules"]["partSections"]
+    sections = {p["sectionNo"]: p for p in get_series(product["sectionSeries"])["sections"]}
+    assignment = assign_sliding_interlocks(glass_count=glass_count, track_count=track_count,
+                                           opening=opening, opening_height_mm=height)
+    cards = {}
+    for kind, key in (("slim", "slimInterlockSection"), ("renf", "reinforcedInterlockSection")):
+        section = sections.get(recipe[key])
+        if section and assignment[kind]:
+            cards[kind] = {"qty": assignment[kind], "section": {
+                "wMm": section.get("widthMm"), "hMm": section.get("sectionDepthMm"),
+            }}
+    return cards
+
+
 def _valid_glass(glass, options):
     return (str(glass.get("makeup") or "single").lower() not in ("dgu", "igu", "double", "triple")
             and not (_num(glass.get("airGapMm")) or 0)
@@ -37,6 +86,7 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     limits = product["catalogue"]
     rates = rules["rates"]
     cuts = rules["cutInputs"]
+    section_map = rules["partSections"]
     w, h = _num(pick("width")), _num(pick("height"))
     g = _num(pick("glassShutters", "glassCount", default=2))
     q = max(_num(pick("qty", "quantity")) or 1, 1)
@@ -74,17 +124,20 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     g = int(g)
     interlocks = assign_sliding_interlocks(glass_count=g, opening=opening, track_count=track, opening_height_mm=h)
     meeting = sliding_meeting_required(g, track, opening)
-    sections = {p["sectionNo"]: p for p in get_series("minimul")["sections"]}
+    series_id = product["sectionSeries"]
+    sections = {p["sectionNo"]: p for p in get_series(series_id)["sections"]}
     roles = [("shutter_top", "topShutterSection"), ("shutter_bottom", "bottomShutterSection")]
+    if any(_num(n) not in sections for n in section_map.values()):
+        issues.append("A required frame or sash profile is not assigned.")
     if meeting:
         roles.append(("meeting", "meetingSection"))
     ded_keys = ("installGapWidthMm", "installGapHeightMm", "trackHorizontalDeductionMm",
                 "shutterHeightDeductionMm", "closingGapMm", "interlockOverlapMm",
                 "sashHorizontalDeductionMm", "glassWidthDeductionMm", "glassHeightDeductionMm",
-                "capDeductionMm", "railDeductionMm", "adapterDeductionMm")
+                "topTrackDeductionMm", "topCapDeductionMm", "topCornerDeductionMm", "railDeductionMm", "adapterDeductionMm")
     val = {k: _num(cuts.get(k)) for k in ded_keys}
     length_ok = all(v is not None and v >= 0 for v in val.values())
-    frame_w = frame_h = runner_w = sash_w = sash_h = rail_w = adapter_w = cap_h = pane_w = pane_h = rail_member_w = None
+    frame_w = frame_h = runner_w = sash_w = sash_h = rail_w = adapter_w = cap_h = pane_w = pane_h = rail_member_w = top_w = corner_w = None
     if length_ok:
         frame_w, frame_h = w-val["installGapWidthMm"], h-val["installGapHeightMm"]
         runner_w = frame_w-val["trackHorizontalDeductionMm"]
@@ -92,18 +145,21 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
         sash_w = (runner_w-val["closingGapMm"] + (g//2)*val["interlockOverlapMm"])/g
         rail_member_w = sash_w-val["sashHorizontalDeductionMm"]
         pane_w, pane_h = sash_w-val["glassWidthDeductionMm"], sash_h-val["glassHeightDeductionMm"]
-        cap_h, rail_w = frame_h-val["capDeductionMm"], runner_w-val["railDeductionMm"]
+        top_w = frame_w-val["topTrackDeductionMm"]
+        cap_h, rail_w = frame_w-val["topCapDeductionMm"], runner_w-val["railDeductionMm"]
+        corner_w = frame_w-val["topCornerDeductionMm"]
         adapter_w = runner_w-val["adapterDeductionMm"]
-        length_ok = min(frame_w, frame_h, runner_w, sash_h, rail_member_w, pane_w, pane_h, cap_h, rail_w, adapter_w) > 0
+        length_ok = min(frame_w, frame_h, runner_w, sash_h, rail_member_w, pane_w, pane_h, cap_h, rail_w, adapter_w, top_w, corner_w) > 0
     if not length_ok:
         issues.append("MINIMUL: enter verified opening, shutter, glass, cap and rail deductions before cutting.")
-        frame_w = frame_h = runner_w = sash_w = sash_h = rail_w = adapter_w = cap_h = pane_w = pane_h = rail_member_w = None
+        frame_w = frame_h = runner_w = sash_w = sash_h = rail_w = adapter_w = cap_h = pane_w = pane_h = rail_member_w = top_w = corner_w = None
     for _, k in roles:
         if _num(cuts.get(k)) not in sections:
             issues.append(f"MINIMUL: confirm { {'topShutterSection':'top shutter section', 'bottomShutterSection':'bottom shutter section', 'meetingSection':'centre meeting section'}[k] }.")
-    stock = _num(cuts.get("stockLengthMm"))
-    if not stock or stock <= 0:
-        issues.append("MINIMUL: confirm supplier stock length; 12 ft on the drawing is the weight reference.")
+    stock_options = sorted({round(n*304.8, 3) for key in ("stockShortFt", "stockLongFt")
+                            if (n := _num(cuts.get(key))) is not None and n > 0})
+    if not stock_options:
+        issues.append("MINIMUL: enter supplier stock lengths.")
     al_rate, coat_rate = (_num(rates.get(k)) for k in ("aluminiumPerKg", "coatingPerRft"))
     if not al_rate or al_rate <= 0:
         issues.append("MINIMUL: enter aluminium ₹/kg.")
@@ -112,39 +168,43 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     profiles, cut_specs, hardware = [], [], []
     al = coating = adapters = 0.0
 
-    def part(sec_no, use, pcs, mm):
+    def part(sec_no, use, pcs, mm, *, side=None, linear=False):
         nonlocal al, coating, adapters
         if not pcs or sec_no not in sections:
             return
         card = sections[sec_no]
         kg_m = _num(card.get("weightKgPerM")) or 0
+        stock = next((n for n in stock_options if mm and n >= mm - .001), None)
+        stock_label = " / ".join(f"{n/304.8:g} ft" for n in stock_options)
         metres = mm*pcs/1000 if mm else None
         used_kg = kg_m*metres if metres else None
-        amount = (_num(rates.get("adapterPerRft")) or 0)*(metres or 0)/.3048 if sec_no == 3 else (al_rate or 0)*(used_kg or 0)
-        coated = (coat_rate or 0)*(metres or 0)/.3048 if sec_no != 3 else 0
-        if sec_no == 3: adapters += amount
+        amount = (_num(rates.get("adapterPerRft")) or 0)*(metres or 0)/.3048 if linear else (al_rate or 0)*(used_kg or 0)
+        coated = (coat_rate or 0)*(metres or 0)/.3048 if not linear else 0
+        if linear: adapters += amount
         else: al += amount
         coating += coated
-        profiles.append(dict(name=card["name"], catalogueName=card["name"], seriesId="minimul", sectionId=card["id"],
-            use=use, role=card["role"], wMm=card["widthMm"], hMm=card["sectionDepthMm"], wallMm=card["wallThicknessMm"],
+        profiles.append(dict(name=card["name"], catalogueName=card["name"], seriesId=series_id, sectionId=card["id"],
+            use=use, sides=side, role=card["role"], wMm=card["widthMm"], hMm=card["sectionDepthMm"], wallMm=card["wallThicknessMm"],
             ends="90° / 90°", pcs=pcs, qty=pcs, lengthM=mm/1000 if mm else None, metres=metres,
             weightKgPerM=kg_m, weightKg=used_kg, amount=round(amount+coated,2), aluminiumAmount=round(amount,2),
             coatingAmount=round(coated,2), aluminiumPerM=amount/metres if metres else None, colour=pick("colour", default="white"),
-            stock=f"{stock:g} mm stock" if stock else "", stdLengthM=stock/1000 if stock else None))
+            stock=stock_label, stdLengthM=stock/1000 if stock else None))
         if mm:
-            if stock and mm > stock:
+            if stock_options and not stock:
                 issues.append(f"MINIMUL: {card['name']} cut exceeds stock length.")
             cut_specs.extend(dict(lengthM=mm/1000, stdM=stock/1000 if stock else None, weightKgPerM=kg_m,
-                key=card["id"], sectionName=card["name"], sectionId=card["id"], seriesId="minimul",
+                key=card["id"], sectionName=card["name"], sectionId=card["id"], seriesId=series_id,
                 use=use, startAngle=90, endAngle=90) for _ in range(pcs))
 
-    part(5,"track",2,frame_h)
-    part(6,"track",2,runner_w)
-    part(1,"shutter_handle",g,sash_h)
-    part(10,"interlock_slim",interlocks["slim"],sash_h)
-    part(4,"interlock_renf",interlocks["renf"],sash_h)
-    part(7,"track_cap",2,cap_h)
-    part(3,"track_adapter",2,adapter_w)
+    part(section_map["jambTrackSection"], "track", 2, frame_h, side="vertical")
+    part(section_map["topTrackSection"], "track", 1, top_w, side="top")
+    part(section_map["bottomTrackSection"], "track", 1, runner_w, side="bottom")
+    part(section_map["handleSection"], "shutter_handle", g, sash_h, side="vertical")
+    part(section_map["slimInterlockSection"], "interlock_slim", interlocks["slim"], sash_h)
+    part(section_map["reinforcedInterlockSection"], "interlock_renf", interlocks["renf"], sash_h)
+    part(section_map["topCapSection"], "track_centre_cap", 1, cap_h, side="horizontal")
+    part(section_map["topCornerSection"], "track_corner_patti", 1, corner_w, side="horizontal")
+    part(section_map["railAdapterSection"], "track_adapter", 2, adapter_w, side="horizontal", linear=True)
     for role, key in roles:
         part(_num(cuts.get(key)),role,1 if role=="meeting" else g,sash_h if role=="meeting" else rail_member_w)
 
@@ -153,8 +213,13 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
         if rate is None:
             issues.append(f"MINIMUL: confirm {name} rate.")
         hardware.append(dict(name=name, qty=qty, unit=unit, unitRate=rate, amount=round((qty or 0)*(rate or 0),2), **details))
-    hw("MINIMUL bottom wheel",g*2,"PC","wheelPerPc")
-    hw("MINIMUL shutter handle",g,"PC","handlePerPc")
+    # List the parts for purchasing but charge the agreed package only once.
+    for name, qty, key in (("MINIMUL bottom wheel", g*2, "wheelPerPc"),
+                           ("MINIMUL shutter handle", g, "handlePerPc")):
+        hardware.append(dict(name=name, qty=qty, unit="PC", unitRate=0, amount=0,
+                             includedInHardwarePack=True, referenceUnitRate=_num(rates.get(key)),
+                             remarks="Included in hardware pack"))
+    hw(f"MINIMUL hardware pack · {g} glass shutters", 1, "SET", f"hardwarePack{g}")
     hw("SS304 bottom track rail",2*rail_w/304.8 if rail_w else None,"RFT","railPerRft",pieces=2,cutLengthMm=rail_w)
     hw("Track EPDM",2*(frame_w+frame_h)/1000 if frame_w else None,"RM","epdmPerM")
     hw("Shutter brush · one run all around",g*2*(sash_w+sash_h)/1000 if sash_w else None,"RM","brushPerM")
@@ -166,21 +231,25 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
         issues.append("MINIMUL: glass rate is not set.")
     if gl_unit not in ("sqft","sft","ft2","sqm","m2"):
         issues.append("MINIMUL: unsupported glass rate unit.")
-    labour_rate, install_rate = window_service_rates_for_cost(line,(product["setup"]["sliding"].get("costing") or {}))
+    service = dict(product["setup"]["sliding"].get("costing") or {})
+    if _num(rates.get("labourPerSft")) is not None:
+        service["labourPerSft"] = rates["labourPerSft"]
+    labour_rate, install_rate = window_service_rates_for_cost(line,service)
     if pick("supplyOnly"):
         install_rate = 0
     area = w*h/92903.04
     labour, install = labour_rate*area, install_rate*area
     hw_amount = sum(r["amount"] for r in hardware)
-    known = al + coating + adapters + hw_amount + gamount + (labour + install if length_ok else 0)
+    known = al + coating + adapters + hw_amount + gamount  # known material subtotal excludes labour and installation
     complete = not issues
+    total = known + labour + install
     # Amounts already known remain visible but are never promoted to an automatic price.
     interlocks = {**interlocks, "glassReducerPcs": 0, "notes": "No unspecified glass reducer included."}
     base.update(dict(costIssues=list(dict.fromkeys(issues)), issueType="setup" if issues else None,
         costComplete=complete, blockedFinalCost=not complete, geometryVerified=complete, profiles=profiles, hardware=hardware,
         cutSpecs=cut_specs if complete else [], interlocks=interlocks,
-        total=round(known*q,2) if complete else 0, unitTotal=round(known,2) if complete else 0,
-        perWindowCost=round(known,2) if complete else None, materialsSubtotalKnown=round(known*q,2),
+        total=round(total*q,2) if complete else 0, unitTotal=round(total,2) if complete else 0,
+        perWindowCost=round(total,2) if complete else None, materialsSubtotalKnown=round(known*q,2),
         areaSft=round(area,3), aluminiumCost=round((al+adapters)*q,2), coatingCost=round(coating*q,2),
         hardwareCost=round(hw_amount*q,2), glassCost=round(gamount*q,2), labourPerSft=labour_rate, installationPerSft=install_rate,
         labourAmount=round(labour*q,2) if length_ok else 0, installationAmount=round(install*q,2) if length_ok else 0))

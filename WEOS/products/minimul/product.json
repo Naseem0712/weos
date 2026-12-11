@@ -78,36 +78,36 @@
           "meshCapable": false,
           "sides": {
             "vertical": {
-              "sectionId": "minimul__p05",
-              "seriesId": "minimul",
-              "name": "Jamb track",
-              "wMm": 42.86,
-              "hMm": 76,
-              "wallMm": 1.5,
-              "weightKgPerM": 1.13271,
-              "rate": 0,
-              "rateUnit": "kg"
-            },
-            "top": {
               "sectionId": "minimul__p06",
               "seriesId": "minimul",
-              "name": "Head and sill track",
+              "name": "Jamb and bottom track",
               "wMm": 42.86,
               "hMm": 76,
               "wallMm": 1.5,
               "weightKgPerM": 1.597222,
-              "rate": 0,
+              "rate": 450,
+              "rateUnit": "kg"
+            },
+            "top": {
+              "sectionId": "minimul__p05",
+              "seriesId": "minimul",
+              "name": "Top track",
+              "wMm": 42.86,
+              "hMm": 76,
+              "wallMm": 1.5,
+              "weightKgPerM": 1.13271,
+              "rate": 450,
               "rateUnit": "kg"
             },
             "bottom": {
               "sectionId": "minimul__p06",
               "seriesId": "minimul",
-              "name": "Head and sill track",
+              "name": "Jamb and bottom track",
               "wMm": 42.86,
               "hMm": 76,
               "wallMm": 1.5,
               "weightKgPerM": 1.597222,
-              "rate": 0,
+              "rate": 450,
               "rateUnit": "kg"
             }
           }
@@ -147,10 +147,27 @@
           "weightKgPerM": 0.98972,
           "rate": 0,
           "rateUnit": "kg"
+        },
+        "bottom": {
+          "sectionId": "minimul__p07",
+          "seriesId": "minimul",
+          "name": "Bottom shutter rail",
+          "wMm": 19.3,
+          "hMm": 28,
+          "wallMm": 1.7,
+          "weightKgPerM": 0.452483,
+          "rate": 450,
+          "rateUnit": "kg"
         }
       },
-      "costing": {}
-    }
+      "costing": {
+        "labourPerSft": 120
+      }
+    },
+    "standardLengths": [
+      12,
+      16
+    ]
   },
   "minimulRules": {
     "rates": {
@@ -160,12 +177,15 @@
       "railPerRft": 220,
       "epdmPerM": 12,
       "brushPerM": 4,
-      "aluminiumPerKg": null,
-      "coatingPerRft": null
+      "aluminiumPerKg": 450,
+      "coatingPerRft": null,
+      "labourPerSft": 120,
+      "hardwarePack2": 6000,
+      "hardwarePack4": null
     },
     "cutInputs": {
       "topShutterSection": null,
-      "bottomShutterSection": null,
+      "bottomShutterSection": 7,
       "meetingSection": null,
       "installGapWidthMm": null,
       "installGapHeightMm": null,
@@ -176,10 +196,24 @@
       "sashHorizontalDeductionMm": null,
       "glassWidthDeductionMm": null,
       "glassHeightDeductionMm": null,
-      "capDeductionMm": null,
       "railDeductionMm": null,
       "adapterDeductionMm": null,
-      "stockLengthMm": null
+      "topTrackDeductionMm": null,
+      "topCapDeductionMm": null,
+      "topCornerDeductionMm": null,
+      "stockShortFt": 12,
+      "stockLongFt": 16
+    },
+    "partSections": {
+      "jambTrackSection": 6,
+      "topTrackSection": 5,
+      "bottomTrackSection": 6,
+      "topCapSection": 2,
+      "topCornerSection": 9,
+      "handleSection": 1,
+      "slimInterlockSection": 10,
+      "reinforcedInterlockSection": 4,
+      "railAdapterSection": 3
     }
   }
 }

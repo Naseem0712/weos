@@ -316,7 +316,13 @@ def generate_job(
         visual_layout = layout
         visual_mm = float(geom.get("trackWidth") or geom.get("frameWidth") or visual_mm)
     interlock_cards = None
-    if not public_quote and layout.system in ("sliding", "telescopic", "synchron"):
+    if product.get("minimulRules") and layout.system == "sliding":
+        from WEOS.factory.minimul import drawing_interlock_cards
+        interlock_cards = drawing_interlock_cards(
+            product, height=height, glass_count=layout.glass_count,
+            track_count=mesh_res["trackCount"], opening=layout.opening,
+        )
+    elif not public_quote and layout.system in ("sliding", "telescopic", "synchron"):
         from WEOS.factory.design_cost import resolve_costing_setup
         from WEOS.factory.product_setup import derive_sliding_interlock_cuts
 

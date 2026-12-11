@@ -9092,7 +9092,7 @@ function renderQuoteCostNotes(live, design) {
   }
   for (const [name, fields] of byProfile) issues.add(name + ': missing ' + [...fields].join(' and ') + '.');
   for (const item of design.hardware || []) {
-    if (item.qty > 0 && !(item.unitRate > 0) && ![...issues].some(x=>x.endsWith(': '+item.name))) {
+    if (!item.includedInHardwarePack && item.qty > 0 && !(item.unitRate > 0) && ![...issues].some(x=>x.endsWith(': '+item.name))) {
       issues.add(item.name + ': missing rate.');
     }
   }
@@ -17880,10 +17880,63 @@ function setupPhase2Cards(type){
     <p class="muted" style="font-size:.72rem;margin:0 0 .3rem">Sliding wheels ≠ casement hinges ≠ style floor spring. Prefer capacity ≥ required kg; else heaviest listed. Costs land on the quote hardware lines (set selling rate in cart).</p>
     ${listCard('min/max kg → name · SKU · rate (system '+sys+')', state.setup.hardwareWeightRules, 'hardwareWeightRules', 'Add weight rule')}`;
 }
+function renderFabricationInputs(box, config){
+  const labels = {
+    aluminiumPerKg:'Aluminium (₹/kg)', coatingPerRft:'Coating (₹/rft)', labourPerSft:'Labour (₹/sq ft)',
+    hardwarePack2:'2-shutter hardware pack (₹/window)', hardwarePack4:'4-shutter hardware pack (₹/window)',
+    wheelPerPc:'Wheel reference (₹/pc)', handlePerPc:'Handle reference (₹/pc)',
+    adapterPerRft:'Rail adapter (₹/rft)', railPerRft:'SS304 rail (₹/rft)', epdmPerM:'Track EPDM (₹/m)',
+    brushPerM:'Shutter brush (₹/m)', stockShortFt:'Short stock (ft)', stockLongFt:'Long stock (ft)',
+    installGapWidthMm:'Opening width margin (mm)', installGapHeightMm:'Opening height margin (mm)',
+    trackHorizontalDeductionMm:'Bottom track deduction (mm)', topTrackDeductionMm:'Top track deduction (mm)',
+    shutterHeightDeductionMm:'Shutter height deduction (mm)', closingGapMm:'Overall closing gap (mm)',
+    interlockOverlapMm:'Add per interlock overlap (mm)', sashHorizontalDeductionMm:'Shutter rail deduction (mm)',
+    glassWidthDeductionMm:'Glass width deduction from shutter (mm)', glassHeightDeductionMm:'Glass height deduction from shutter (mm)',
+    topCapDeductionMm:'Top centre cap deduction (mm)', topCornerDeductionMm:'Top corner patti deduction (mm)',
+    railDeductionMm:'SS304 rail deduction (mm)', adapterDeductionMm:'Rail adapter deduction (mm)',
+  };
+  const label = key => labels[key] || key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+  const titles = {rates:'Rates',partSections:'Frame and sash sections',cutInputs:'Cut lengths and stock'};
+  const card = (group, values) => `<h4>${titles[group]}</h4><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.65rem">
+    ${Object.entries(values||{}).map(([key,v]) => {
+      const args = `data-fab-group="${esc(group)}" data-fab-key="${esc(key)}" style="width:100%"`;
+      const field = key.endsWith('Section')
+        ? `<select ${args}><option value="">Not confirmed</option>${config.sections.map(o =>
+            `<option value="${esc(o.number)}" ${String(o.number)===String(v)?'selected':''}>${esc(o.die || o.number)} · ${esc(o.label)}</option>`
+          ).join('')}</select>`
+        : `<input type="number" min="0" step="any" value="${esc(v??'')}" ${args}>`;
+      return `<label><span class="l">${esc(label(key))}</span>${field}</label>`;
+    }).join('')}</div>`;
+  box.innerHTML = `<h3 style="margin:.4rem 0">Fabrication inputs</h3>
+    <p class="muted">Rates and section assignments are editable for this workspace. Wheels and handles are listed in the hardware pack, not charged twice. Leave unconfirmed values blank.</p>
+    ${['rates','partSections','cutInputs'].map(group=>card(group,config.values[group])).join('')}
+    <p><button class="btn sm" type="button" id="saveFabInputs">Save fabrication inputs</button> <span class="muted" id="saveFabStatus"></span></p>`;
+  $('saveFabInputs').onclick = async () => {
+    const selected = state.selectedProduct;
+    const edits = {};
+    box.querySelectorAll('[data-fab-key]').forEach(el => {
+      const group = el.dataset.fabGroup;
+      (edits[group] ||= {})[el.dataset.fabKey] = el.value === '' ? null : Number(el.value);
+    });
+    const button = $('saveFabInputs'), status = $('saveFabStatus');
+    button.disabled = true;
+    try {
+      const saved = await api('/api/admin/products/'+encodeURIComponent(selected),{
+        method:'PUT',body:{fabricationInputs:edits, syncHardware:false}
+      });
+      if (state.selectedProduct === selected) {
+        state.adminProduct = saved;
+        status.textContent = 'Saved for your workspace.';
+      }
+    } catch(err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+  };
+}
 function renderSetup(){
   const type = ($('setupType')&&$('setupType').value) || 'sliding';
   state.setup = ensureSetupShape(state.setup||{}, type);
   const box = $('setupBody'); if (!box) return;
+  if (state.adminProduct?.fabricationInputs) { renderFabricationInputs(box, state.adminProduct.fabricationInputs); return; }
   let html = '';
   if (type==='sliding'){
     const sl = state.setup.sliding, sh = sl.shutters, mesh = sl.mesh, hp = sl.hardwarePack, cost = sl.costing;
@@ -18501,6 +18554,7 @@ $('btnAdminSave').onclick = async () => {
     try { profiles = JSON.parse($('adCatProfiles').value || '[]'); } catch(e) { throw new Error('Profiles JSON invalid: '+e.message); }
     const num = (id) => { const v = $(id).value; return v==='' ? null : +v; };
     const catalogue = {
+      ...(state.adminProduct?.fabricationInputs ? state.adminProduct.catalogue : {}),
       sizeMm: num('adCatSize'),
       weightKgPerMtr: num('adCatWeight'),
       ratePerUnit: num('adCatRate'),

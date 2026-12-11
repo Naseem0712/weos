@@ -21,13 +21,17 @@
       "weightKgPer12Ft": 2.952,
       "weightKgPerMtr": 0.807087,
       "weightKgPerM": 0.807087,
-      "stockLengthVerified": false,
+      "stockLengthVerified": true,
       "designNote": "90° square joint",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p02",
@@ -35,23 +39,27 @@
       "seriesId": "minimul",
       "sectionNo": 2,
       "dieNo": "9702",
-      "name": "Profile 02 (application not confirmed)",
+      "name": "Top frame centre cap",
       "usage": "other",
       "role": "other",
-      "roleLabel": "Profile 02 (application not confirmed)",
+      "roleLabel": "Top frame centre cap",
       "widthMm": 24.85,
       "sectionDepthMm": 41.5,
       "wallThicknessMm": 1.5,
       "weightKgPer12Ft": 1.865,
       "weightKgPerMtr": 0.509897,
       "weightKgPerM": 0.509897,
-      "stockLengthVerified": false,
-      "designNote": "",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p03",
@@ -59,23 +67,27 @@
       "seriesId": "minimul",
       "sectionNo": 3,
       "dieNo": "9703",
-      "name": "Track rail adapter",
+      "name": "Bottom track rail adapter",
       "usage": "other",
       "role": "other",
-      "roleLabel": "Track rail adapter",
+      "roleLabel": "Bottom track rail adapter",
       "widthMm": 5.7,
       "sectionDepthMm": 20,
       "wallThicknessMm": null,
       "weightKgPer12Ft": 0.701,
       "weightKgPerMtr": 0.191656,
       "weightKgPerM": 0.191656,
-      "stockLengthVerified": false,
-      "designNote": "",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 120,
       "rateUnit": "rft",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p04",
@@ -93,13 +105,17 @@
       "weightKgPer12Ft": 3.62,
       "weightKgPerMtr": 0.98972,
       "weightKgPerM": 0.98972,
-      "stockLengthVerified": false,
+      "stockLengthVerified": true,
       "designNote": "90° square joint",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p05",
@@ -107,23 +123,27 @@
       "seriesId": "minimul",
       "sectionNo": 5,
       "dieNo": "9705",
-      "name": "Jamb track",
-      "usage": "track_vertical",
+      "name": "Top track",
+      "usage": "track_horizontal",
       "role": "outer_track",
-      "roleLabel": "Jamb track",
+      "roleLabel": "Top track",
       "widthMm": 42.86,
       "sectionDepthMm": 76,
       "wallThicknessMm": 1.5,
       "weightKgPer12Ft": 4.143,
       "weightKgPerMtr": 1.13271,
       "weightKgPerM": 1.13271,
-      "stockLengthVerified": false,
-      "designNote": "90° square joint",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": 2,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p06",
@@ -131,23 +151,27 @@
       "seriesId": "minimul",
       "sectionNo": 6,
       "dieNo": "9706",
-      "name": "Head and sill track",
-      "usage": "track_horizontal",
+      "name": "Jamb and bottom track",
+      "usage": "track",
       "role": "outer_track",
-      "roleLabel": "Head and sill track",
+      "roleLabel": "Jamb and bottom track",
       "widthMm": 42.86,
       "sectionDepthMm": 76,
       "wallThicknessMm": 1.5,
       "weightKgPer12Ft": 5.842,
       "weightKgPerMtr": 1.597222,
       "weightKgPerM": 1.597222,
-      "stockLengthVerified": false,
-      "designNote": "90° square joint",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": 2,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p07",
@@ -155,23 +179,27 @@
       "seriesId": "minimul",
       "sectionNo": 7,
       "dieNo": "9707",
-      "name": "Vertical shutter track cap",
-      "usage": "other",
-      "role": "other",
-      "roleLabel": "Vertical shutter track cap",
+      "name": "Bottom shutter rail",
+      "usage": "sash",
+      "role": "glass_shutter",
+      "roleLabel": "Bottom shutter rail",
       "widthMm": 19.3,
       "sectionDepthMm": 28,
       "wallThicknessMm": 1.7,
       "weightKgPer12Ft": 1.655,
       "weightKgPerMtr": 0.452483,
       "weightKgPerM": 0.452483,
-      "stockLengthVerified": false,
-      "designNote": "90° square joint",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p08",
@@ -189,13 +217,17 @@
       "weightKgPer12Ft": 0.681,
       "weightKgPerMtr": 0.186188,
       "weightKgPerM": 0.186188,
-      "stockLengthVerified": false,
+      "stockLengthVerified": true,
       "designNote": "",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p09",
@@ -203,30 +235,34 @@
       "seriesId": "minimul",
       "sectionNo": 9,
       "dieNo": "9709",
-      "name": "Profile 09 (application not confirmed)",
+      "name": "Top corner patti",
       "usage": "other",
       "role": "other",
-      "roleLabel": "Profile 09 (application not confirmed)",
+      "roleLabel": "Top corner patti",
       "widthMm": 16.6,
       "sectionDepthMm": 24.8,
       "wallThicknessMm": 1.5,
       "weightKgPer12Ft": 0.799,
       "weightKgPerMtr": 0.218449,
       "weightKgPerM": 0.218449,
-      "stockLengthVerified": false,
-      "designNote": "",
+      "stockLengthVerified": true,
+      "designNote": "90° male–female joinery",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ]
     },
     {
       "id": "minimul__p10",
       "sectionId": "minimul__p10",
       "seriesId": "minimul",
       "sectionNo": 10,
-      "dieNo": "9708",
+      "dieNo": "9710",
       "name": "Slim interlock",
       "usage": "interlock",
       "role": "interlock",
@@ -237,14 +273,19 @@
       "weightKgPer12Ft": 1.582,
       "weightKgPerMtr": 0.432524,
       "weightKgPerM": 0.432524,
-      "stockLengthVerified": false,
+      "stockLengthVerified": true,
       "designNote": "90° square joint",
       "trackCount": null,
       "heightLimitMm": 3657.6,
       "rate": 0,
       "rateUnit": "kg",
-      "coatingCost": null
+      "coatingCost": null,
+      "stockLengthsFt": [
+        12,
+        16
+      ],
+      "legacyDrawingDieNo": "9708"
     }
   ],
-  "provenance": "QUSO / Rolex Aluindia 14 mm Minimal Super Sliding technical profiles (drawing sheet 14). The sheet repeats die 9708 at sections 8 and 10; the keyed section numbers distinguish them. 12 ft is the weight reference, not a confirmed purchasable stock length."
+  "provenance": "QUSO 14 mm technical profile drawing (dimensions and kg per 12 ft); Rolex Aluindia Estimate 5-376 and workshop corrections confirm part use and 9710 slim interlock die. 12 ft and 16 ft stock confirmed by workshop."
 }

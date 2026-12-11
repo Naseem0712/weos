@@ -89,7 +89,13 @@ def get_admin_product(product_id: str) -> dict[str, Any]:
             for i, h in enumerate(doc.get("hardware") or [])
         ]
 
+    fabrication = None
+    if meta.get("minimulRules"):
+        from WEOS.factory.minimul import fabrication_inputs
+        from WEOS.factory.section_catalogue import get_series
+        fabrication = fabrication_inputs(meta, get_series(meta["sectionSeries"])["sections"])
     return {
+        "fabricationInputs": fabrication,
         "id": meta.get("id", product_id),
         "displayName": meta.get("displayName", product_id),
         "productType": meta.get("productType"),
@@ -243,6 +249,15 @@ def _update_product_files(product_id: str, pdir: Path, payload: Mapping[str, Any
     ):
         if key in payload:
             meta[key] = copy.deepcopy(payload[key])
+
+    if "fabricationInputs" in payload:
+        from WEOS.factory.minimul import checked_fabrication_inputs
+        from WEOS.factory.section_catalogue import get_series
+        if not meta.get("minimulRules") or not meta.get("sectionSeries"):
+            raise ValueError("This product does not define editable fabrication inputs.")
+        meta["minimulRules"] = checked_fabrication_inputs(
+            meta["minimulRules"], payload["fabricationInputs"], get_series(meta["sectionSeries"])["sections"]
+        )
 
     # Require a canonical product type on save (Product Library lock).
     ptype = normalize_product_type(payload.get("productType") or meta.get("productType"))
