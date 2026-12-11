@@ -1,9 +1,13 @@
 """MINIMUL uses its own section numbers and never falls back to another series' BOM."""
 from __future__ import annotations
 
+import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from collections.abc import Mapping
 
+from WEOS.factory.commercial_defaults import finish_family_for_colour
 from WEOS.factory.glass_catalogue import get_glass, glass_weight
 from WEOS.factory.product_setup import assign_sliding_interlocks, sliding_meeting_required
 from WEOS.factory.section_catalogue import get_series
@@ -18,12 +22,31 @@ def _num(v):
         return None
 
 
+@lru_cache(maxsize=1)
+def _current_rate_defaults():
+    source = Path(__file__).resolve().parents[1] / "products" / "minimul" / "product.json"
+    return json.loads(source.read_text(encoding="utf-8"))["minimulRules"]["rates"]
+
+
+def _effective_rates(recipe):
+    """Add the new schedule to pre-existing workspace copies; retain saved edits."""
+    defaults = _current_rate_defaults()
+    stored = recipe.get("rates") or {}
+    out = {key: stored[key] if key in stored else value for key, value in defaults.items()}
+    # Prior versions deliberately left the 4-leaf pack blank. Use the newly
+    # confirmed per-window default, unless a different pack was saved.
+    if out.get("hardwarePack4") is None:
+        out["hardwarePack4"] = defaults.get("hardwarePack4")
+    return out
+
+
 def checked_fabrication_inputs(current, patch, sections):
     """Workspace editor may update only fields defined by this product's recipe."""
     result = {
         **current,
         **{group: dict(current.get(group) or {}) for group in ("rates", "cutInputs", "partSections")},
     }
+    result["rates"] = _effective_rates(current)
     known = {row["sectionNo"] for row in sections}
     for group, values in patch.items():
         if group not in ("rates", "cutInputs", "partSections") or not isinstance(values, Mapping):
@@ -47,7 +70,8 @@ def fabrication_inputs(product, sections):
     if not isinstance(recipe, Mapping):
         return None
     return {
-        "values": {key: recipe.get(key) or {} for key in ("rates", "cutInputs", "partSections")},
+        "values": {"rates": _effective_rates(recipe), "cutInputs": recipe.get("cutInputs") or {},
+                   "partSections": recipe.get("partSections") or {}},
         "sections": [{"number": row["sectionNo"], "die": row.get("dieNo"), "label": row["name"]} for row in sections],
     }
 
@@ -84,7 +108,7 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
 
     rules = product["minimulRules"]
     limits = product["catalogue"]
-    rates = rules["rates"]
+    rates = _effective_rates(rules)
     cuts = rules["cutInputs"]
     section_map = rules["partSections"]
     w, h = _num(pick("width")), _num(pick("height"))
@@ -160,16 +184,48 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
                             if (n := _num(cuts.get(key))) is not None and n > 0})
     if not stock_options:
         issues.append("MINIMUL: enter supplier stock lengths.")
-    al_rate, coat_rate = (_num(rates.get(k)) for k in ("aluminiumPerKg", "coatingPerRft"))
+    al_rate = _num(rates.get("aluminiumPerKg"))
     if not al_rate or al_rate <= 0:
         issues.append("MINIMUL: enter aluminium ₹/kg.")
-    if coat_rate is None or coat_rate < 0:
-        issues.append("MINIMUL: enter coating ₹/rft (0 if not charged).")
+    finish = finish_family_for_colour(pick("finishFamily", "colour", "finish", default="white"))
+    coat_finish = "Texture" if finish == "texture" else "Plain"
+    wood_factor = 1 + (_num(rates.get("woodUpliftPct")) or 0)/100 if finish == "wooden" else 1
+    if finish == "wooden" and _num(rates.get("woodUpliftPct")) is None:
+        issues.append("MINIMUL: enter the wooden coating uplift.")
+
+    def coat_group(section_no, use):
+        if use == "track":
+            return "frame"
+        if use == "interlock_renf":
+            return "reinforced"
+        if use in ("track_centre_cap", "track_corner_patti"):
+            return "trim"
+        if use in ("shutter_handle", "shutter_bottom", "interlock_slim"):
+            return "sash"
+        if use in ("shutter_top", "meeting"):
+            if section_no in (section_map["handleSection"], section_map["slimInterlockSection"],
+                              _num(cuts.get("bottomShutterSection"))):
+                return "sash"
+            if section_no == section_map["reinforcedInterlockSection"]:
+                return "reinforced"
+            return "topShutter" if use == "shutter_top" else "meeting"
+        return None
+
+    def approx_length(use, side):
+        """Opening-based allowances are used only for an internal budget."""
+        if use == "track":
+            return h if side == "vertical" else w
+        if use.startswith("interlock") or use in ("shutter_handle", "meeting"):
+            return h
+        if use in ("shutter_top", "shutter_bottom"):
+            return w/g
+        return w
+
     profiles, cut_specs, hardware = [], [], []
-    al = coating = adapters = 0.0
+    al = coating = adapters = exact_materials = 0.0
 
     def part(sec_no, use, pcs, mm, *, side=None, linear=False):
-        nonlocal al, coating, adapters
+        nonlocal al, coating, adapters, exact_materials
         if not pcs or sec_no not in sections:
             return
         card = sections[sec_no]
@@ -177,17 +233,33 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
         stock = next((n for n in stock_options if mm and n >= mm - .001), None)
         stock_label = " / ".join(f"{n/304.8:g} ft" for n in stock_options)
         metres = mm*pcs/1000 if mm else None
+        budget_metres = metres if metres is not None else approx_length(use, side)*pcs/1000
         used_kg = kg_m*metres if metres else None
-        amount = (_num(rates.get("adapterPerRft")) or 0)*(metres or 0)/.3048 if linear else (al_rate or 0)*(used_kg or 0)
-        coated = (coat_rate or 0)*(metres or 0)/.3048 if not linear else 0
-        if linear: adapters += amount
-        else: al += amount
+        if not kg_m:
+            issues.append(f"MINIMUL: missing weight for {card['name']}.")
+        adapter_rate = _num(rates.get("adapterPerRft"))
+        if linear and adapter_rate is None:
+            issues.append("MINIMUL: enter the rail adapter rate.")
+        amount = (adapter_rate or 0)*budget_metres/.3048 if linear else (al_rate or 0)*kg_m*budget_metres
+        group = None if linear else coat_group(sec_no, use)
+        coat_rate = _num(rates.get(f"{group}{coat_finish}PerRft")) if group else 0
+        if coat_rate is None:
+            issues.append(f"MINIMUL: enter the coating rate for {card['name']}.")
+        effective_coat = (coat_rate or 0)*wood_factor
+        coated = effective_coat*budget_metres/.3048
+        if linear:
+            adapters += amount
+        else:
+            al += amount
+        if metres is not None:
+            exact_materials += amount + coated
         coating += coated
         profiles.append(dict(name=card["name"], catalogueName=card["name"], seriesId=series_id, sectionId=card["id"],
             use=use, sides=side, role=card["role"], wMm=card["widthMm"], hMm=card["sectionDepthMm"], wallMm=card["wallThicknessMm"],
             ends="90° / 90°", pcs=pcs, qty=pcs, lengthM=mm/1000 if mm else None, metres=metres,
             weightKgPerM=kg_m, weightKg=used_kg, amount=round(amount+coated,2), aluminiumAmount=round(amount,2),
-            coatingAmount=round(coated,2), aluminiumPerM=amount/metres if metres else None, colour=pick("colour", default="white"),
+            coatingRatePerRft=round(effective_coat, 4), coatingPerM=round(effective_coat/.3048,4), budgetMetres=budget_metres if metres is None else None,
+            coatingAmount=round(coated,2), aluminiumPerM=amount/budget_metres if budget_metres else None, colour=pick("colour", default="white"),
             stock=stock_label, stdLengthM=stock/1000 if stock else None))
         if mm:
             if stock_options and not stock:
@@ -208,11 +280,13 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     for role, key in roles:
         part(_num(cuts.get(key)),role,1 if role=="meeting" else g,sash_h if role=="meeting" else rail_member_w)
 
-    def hw(name, qty, unit, rate_key, **details):
+    def hw(name, qty, unit, rate_key, *, budget_qty=None, **details):
         rate = _num(rates.get(rate_key))
         if rate is None:
             issues.append(f"MINIMUL: confirm {name} rate.")
-        hardware.append(dict(name=name, qty=qty, unit=unit, unitRate=rate, amount=round((qty or 0)*(rate or 0),2), **details))
+        bill_qty = qty if qty is not None else (budget_qty or 0)
+        hardware.append(dict(name=name, qty=qty, budgetQty=budget_qty if qty is None else None,
+                             unit=unit, unitRate=rate, amount=round(bill_qty*(rate or 0),2), **details))
     # List the parts for purchasing but charge the agreed package only once.
     for name, qty, key in (("MINIMUL bottom wheel", g*2, "wheelPerPc"),
                            ("MINIMUL shutter handle", g, "handlePerPc")):
@@ -220,16 +294,17 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
                              includedInHardwarePack=True, referenceUnitRate=_num(rates.get(key)),
                              remarks="Included in hardware pack"))
     hw(f"MINIMUL hardware pack · {g} glass shutters", 1, "SET", f"hardwarePack{g}")
-    hw("SS304 bottom track rail",2*rail_w/304.8 if rail_w else None,"RFT","railPerRft",pieces=2,cutLengthMm=rail_w)
-    hw("Track EPDM",2*(frame_w+frame_h)/1000 if frame_w else None,"RM","epdmPerM")
-    hw("Shutter brush · one run all around",g*2*(sash_w+sash_h)/1000 if sash_w else None,"RM","brushPerM")
-    gl_area = pane_w*pane_h*g/92903.04 if pane_w else 0
+    hw("SS304 bottom track rail",2*rail_w/304.8 if rail_w else None,"RFT","railPerRft",budget_qty=2*w/304.8,pieces=2,cutLengthMm=rail_w)
+    hw("Track EPDM",2*(frame_w+frame_h)/1000 if frame_w else None,"RM","epdmPerM",budget_qty=2*(w+h)/1000)
+    hw("Shutter brush · one run all around",g*2*(sash_w+sash_h)/1000 if sash_w else None,"RM","brushPerM",budget_qty=2*(g*h+w)/1000)
+    gl_area = pane_w*pane_h*g/92903.04 if pane_w else w*h/92903.04
     gl_rate = _num(glass.get("rate")) or 0
     gl_unit = str(glass.get("rateUnit") or "sqft").lower()
     gamount = gl_rate * gl_area * (.09290304 if gl_unit in ("sqm", "m2") else 1)
     if not gl_rate:
         issues.append("MINIMUL: glass rate is not set.")
     if gl_unit not in ("sqft","sft","ft2","sqm","m2"):
+        gamount = 0.0
         issues.append("MINIMUL: unsupported glass rate unit.")
     service = dict(product["setup"]["sliding"].get("costing") or {})
     if _num(rates.get("labourPerSft")) is not None:
@@ -240,9 +315,12 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     area = w*h/92903.04
     labour, install = labour_rate*area, install_rate*area
     hw_amount = sum(r["amount"] for r in hardware)
-    known = al + coating + adapters + hw_amount + gamount  # known material subtotal excludes labour and installation
+    material_total = al + coating + adapters + hw_amount + gamount
+    known = exact_materials + sum(r["amount"] for r in hardware if r["qty"] is not None)
+    if pane_w is not None:
+        known += gamount
     complete = not issues
-    total = known + labour + install
+    total = material_total + labour + install
     # Amounts already known remain visible but are never promoted to an automatic price.
     interlocks = {**interlocks, "glassReducerPcs": 0, "notes": "No unspecified glass reducer included."}
     base.update(dict(costIssues=list(dict.fromkeys(issues)), issueType="setup" if issues else None,
@@ -250,9 +328,15 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
         cutSpecs=cut_specs if complete else [], interlocks=interlocks,
         total=round(total*q,2) if complete else 0, unitTotal=round(total,2) if complete else 0,
         perWindowCost=round(total,2) if complete else None, materialsSubtotalKnown=round(known*q,2),
+        budgetEstimateTotal=None if complete else round(total*q,2),
+        budgetEstimatePerWindow=None if complete else round(total,2),
+        budgetBasis=None if complete else ("Uses opening allowances where cut sizes are pending. "
+                                           "Unconfirmed sections/rates and optional add-ons are excluded. "
+                                           "Not for quote or cutting."),
+        coatingFinishFamily=finish,
         areaSft=round(area,3), aluminiumCost=round((al+adapters)*q,2), coatingCost=round(coating*q,2),
         hardwareCost=round(hw_amount*q,2), glassCost=round(gamount*q,2), labourPerSft=labour_rate, installationPerSft=install_rate,
-        labourAmount=round(labour*q,2) if length_ok else 0, installationAmount=round(install*q,2) if length_ok else 0))
+        labourAmount=round(labour*q,2), installationAmount=round(install*q,2)))
     epdm,brush=hardware[-2]["amount"],hardware[-1]["amount"]
     base.update(epdmCost=round(epdm*q,2),brushCost=round(brush*q,2),
                 breakdown=dict(aluminium=round(al+adapters,2),coating=round(coating,2),

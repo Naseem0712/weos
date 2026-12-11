@@ -9100,8 +9100,9 @@ function renderQuoteCostNotes(live, design) {
   if (design.glass?.areaBasis === 'linked profile geometry') issues.add('Glass dimensions use linked series geometry.');
   const w = live.cost?.wastage || design.wastage;
   if (w?.wastageMetres > 0 && w.wastagePercent != null) issues.add('Stock waste: ' + w.wastagePercent + '%.');
+  if (design.budgetBasis) issues.add(design.budgetBasis);
   if (design.costComplete === false) {
-    $('liveCost').textContent = $('liveCost').textContent + ' est.';
+    if (!design.blockedFinalCost) $('liveCost').textContent = $('liveCost').textContent + ' est.';
     if (!issues.size) issues.add('Some costing inputs are unverified.');
   }
   if (!target) return;
@@ -9155,6 +9156,7 @@ function renderQuoteExpenseRows(live, design, qty) {
     return tr;
   }));
   table.hidden = !rows.length;
+  table.style.display = rows.length ? '' : 'none';
 }
 async function refreshLivePrice({pricingOnly = false} = {}) {
   if (!$('liveCost')) return;
@@ -9231,7 +9233,9 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
-    $('liveCost').textContent = design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —');
+    const budget = design.blockedFinalCost ? (Number(design.budgetEstimateTotal) || 0) : 0;
+    $('liveCost').textContent = budget > 0 ? money(budget)+' · budget' :
+      (design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —'));
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
       const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
@@ -9288,15 +9292,17 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       }
     }
     } catch (error) { console.warn('Could not update hardware controls', error); }
-    const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
+    const explicitRate = !design.blockedFinalCost && draft.sellingRate != null && Number(draft.sellingRate) >= 0
       && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
     const profitAmt = explicitRate ? sellN - costN : 0;
     updateStickyProfit(costN,sellN,explicitRate);
     if ($('liveCostBreak')) {
-      const showBreak = costN > 0 || perWin > 0 || profitAmt > 0;
+      const showBreak = !!design.blockedFinalCost || budget > 0 || costN > 0 || perWin > 0 || profitAmt > 0;
       $('liveCostBreak').style.display = showBreak ? '' : 'none';
-      if ($('livePerWin')) $('livePerWin').textContent = perWin > 0 ? money(perWin) : money(costN / Math.max(draft.qty || 1, 1));
+      if ($('livePerWin')) $('livePerWin').textContent = budget > 0
+        ? money(design.budgetEstimatePerWindow || budget/Math.max(draft.qty || 1, 1))+' · budget'
+        : (design.blockedFinalCost ? '₹ —' : (perWin > 0 ? money(perWin) : money(costN / Math.max(draft.qty || 1, 1))));
       if ($('liveProfitAmt')) $('liveProfitAmt').textContent = explicitRate ? money(profitAmt) : '₹ —';
       if ($('liveProfitRow')) $('liveProfitRow').hidden = !explicitRate;
       renderQuoteCostNotes(live, design);
@@ -9314,6 +9320,8 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     updateLiveCartTotal();
     if (explicitRate && sellN > 0) {
       $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
+    } else if (design.blockedFinalCost) {
+      $('liveMargin').textContent = 'Complete the missing series inputs before pricing a customer quote.';
     } else if (!explicitRate) {
       $('liveMargin').textContent = 'Enter selling rate (or profit %) to lock price — cost shown above';
     } else {
@@ -17882,7 +17890,14 @@ function setupPhase2Cards(type){
 }
 function renderFabricationInputs(box, config){
   const labels = {
-    aluminiumPerKg:'Aluminium (₹/kg)', coatingPerRft:'Coating (₹/rft)', labourPerSft:'Labour (₹/sq ft)',
+    aluminiumPerKg:'Aluminium (₹/kg)', labourPerSft:'Labour (₹/sq ft)',
+    framePlainPerRft:'Tracks · plain coating (₹/rft)', frameTexturePerRft:'Tracks · texture coating (₹/rft)',
+    sashPlainPerRft:'Sash + slim interlock · plain (₹/rft)', sashTexturePerRft:'Sash + slim interlock · texture (₹/rft)',
+    reinforcedPlainPerRft:'Reinforced interlock · plain (₹/rft)', reinforcedTexturePerRft:'Reinforced interlock · texture (₹/rft)',
+    trimPlainPerRft:'Top patti + top cap · plain (₹/rft)', trimTexturePerRft:'Top patti + top cap · texture (₹/rft)',
+    woodUpliftPct:'Wood grain surcharge over plain (%)',
+    topShutterPlainPerRft:'Distinct top shutter · plain (₹/rft)', topShutterTexturePerRft:'Distinct top shutter · texture (₹/rft)',
+    meetingPlainPerRft:'Distinct meeting profile · plain (₹/rft)', meetingTexturePerRft:'Distinct meeting profile · texture (₹/rft)',
     hardwarePack2:'2-shutter hardware pack (₹/window)', hardwarePack4:'4-shutter hardware pack (₹/window)',
     wheelPerPc:'Wheel reference (₹/pc)', handlePerPc:'Handle reference (₹/pc)',
     adapterPerRft:'Rail adapter (₹/rft)', railPerRft:'SS304 rail (₹/rft)', epdmPerM:'Track EPDM (₹/m)',

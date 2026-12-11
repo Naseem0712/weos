@@ -37,11 +37,15 @@ class MinimulTest(TestCase):
         self.assertEqual(counts["track_centre_cap"], ("minimul__p02",1))
         self.assertEqual(counts["track_corner_patti"], ("minimul__p09",1))
         self.assertEqual(counts["shutter_bottom"], ("minimul__p07",2))
-        self.assertEqual(sum(h["amount"] for h in d["hardware"]),6000)
+        self.assertEqual(sum(h["amount"] for h in d["hardware"] if h["unit"] in ("PC","SET")),6000)
+        self.assertEqual(d["total"],0)
+        self.assertGreater(d["budgetEstimateTotal"],6000)
+        self.assertTrue(all(not p.get("lengthM") for p in d["profiles"]))
         self.assertEqual(d["labourPerSft"],120)
         d4 = live_price({**LINE,"glassShutters":4})["designCost"]
         self.assertTrue(d4["blockedFinalCost"])
-        self.assertTrue(any("hardware pack" in x for x in d4["costIssues"]))
+        self.assertEqual(sum(h["amount"] for h in d4["hardware"] if h["unit"] in ("PC","SET")),6000)
+        self.assertTrue(any("meeting section" in x for x in d4["costIssues"]))
 
     def test_config_guard_and_design_joint(self):
         for overrides in (dict(trackCount=3),dict(glassShutters=3),dict(height=3658),
@@ -69,7 +73,7 @@ class MinimulTest(TestCase):
         c = prod["minimulRules"]["cutInputs"]
         c.update({k: 5 for k in c if k.endswith("Mm")})
         c.update(topShutterSection=8,meetingSection=8)
-        prod["minimulRules"]["rates"].update(aluminiumPerKg=400,coatingPerRft=15,hardwarePack4=11000)
+        prod["minimulRules"]["rates"].update(aluminiumPerKg=400,topShutterPlainPerRft=15,meetingPlainPerRft=15,hardwarePack4=11000)
         for g in (2,4):
             d = compute_design_cost({**LINE,"glassShutters":g},product=prod)
             self.assertTrue(d["costComplete"],d["costIssues"])
@@ -84,6 +88,7 @@ class MinimulTest(TestCase):
             self.assertEqual(sum(p["pcs"] for p in d["profiles"] if p["use"]=="meeting"),int(g==4))
             self.assertEqual(len(d["glass"]["panes"]),g)
             self.assertGreater(d["perWindowCost"],d["hardwareCost"])
+            self.assertIsNone(d["budgetEstimateTotal"])
 
     def test_user_editable_inputs_and_workspace_isolation(self):
         from pathlib import Path
@@ -108,3 +113,30 @@ class MinimulTest(TestCase):
             with self.assertRaises(ValueError):
                 _update_product_files("minimul",folder,{"fabricationInputs":{"cutInputs":{"topShutterSection":99}}})
         self.assertEqual(load_product("minimul")["minimulRules"],prod["minimulRules"])
+
+    def test_coating_by_profile_plain_texture_and_wood(self):
+        height = 1600  # Reinforcement participates when the opening reaches the series threshold.
+        base = {**LINE,"height":height,"supplyOnly":True}
+        expectations = {
+            "white":(25,12,20,10), "black_texture":(30,15,25,12), "wood_oak":(30,14.4,24,12),
+        }
+        sampled = []
+        for colour, prices in expectations.items():
+            data = live_price({**base,"colour":colour,"qty":2})
+            d=data["designCost"]
+            rows = {p["use"]:p for p in d["profiles"]}
+            for role, price in zip(("track","shutter_handle","interlock_renf","track_centre_cap"), prices):
+                self.assertEqual(rows[role]["coatingRatePerRft"],price)
+            self.assertEqual(rows["shutter_bottom"]["coatingRatePerRft"],prices[1])
+            self.assertEqual(rows["interlock_slim"]["coatingRatePerRft"],prices[1])
+            self.assertEqual(rows["track_corner_patti"]["coatingRatePerRft"],prices[3])
+            self.assertEqual(rows["track_adapter"]["coatingRatePerRft"],0)
+            self.assertEqual(d["installationAmount"],0)
+            self.assertEqual(data["cost"]["total"],0)
+            self.assertIsNone(data["selling"])
+            self.assertAlmostEqual(d["budgetEstimateTotal"],2*d["budgetEstimatePerWindow"],delta=.011)
+            self.assertAlmostEqual(d["coatingCost"],2*sum(p["coatingRatePerRft"]*p["budgetMetres"]/.3048
+                                                         for p in d["profiles"]),places=2)
+            sampled.append(d["budgetEstimateTotal"])
+        self.assertGreater(sampled[1],sampled[0])
+        self.assertGreater(sampled[2],sampled[0])
