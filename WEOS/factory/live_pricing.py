@@ -299,6 +299,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
     # supply a size-blind aluminium total that fights the canvas.
     design_cost: dict[str, Any] | None = None
     unit_weight = None
+    rejected_layout = None
     try:
         from WEOS.factory.design_cost import compute_design_cost
 
@@ -306,6 +307,8 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         design_cost = compute_design_cost(payload, product=product)
         if isinstance(design_cost, Mapping):
             unit_weight = design_cost.get("windowUnitWeight")
+            if design_cost.get("reason") == "track_catalogue_mismatch":
+                rejected_layout = [str(issue) for issue in design_cost.get("costIssues") or []]
         if not (
             isinstance(design_cost, Mapping)
             and design_cost.get("ok")
@@ -321,7 +324,10 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
     if not unit_weight and is_weight_window(payload, product):
         unit_weight = fallback_unit_weight(payload, calc, product_id)
 
-    if design_cost is not None:
+    if rejected_layout is not None:
+        # Never re-enable an explicitly rejected track through a legacy fallback.
+        cost_total = cost_unit = 0.0
+    elif design_cost is not None:
         unit_before_profit = design_cost.get("perWindowCost")
         if unit_before_profit is None:
             cost_total = float(design_cost["total"])
@@ -357,7 +363,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             if design_cost.get("saleUnit"):
                 sale_unit = str(design_cost["saleUnit"])
     has_sell = (selling_rate is not None and str(selling_rate).strip() != ""
-                and not (design_cost or {}).get("blockedFinalCost"))
+                and rejected_layout is None and not (design_cost or {}).get("blockedFinalCost"))
     sell = None
     if special and isinstance(calc.get("selling"), Mapping) and (calc.get("selling") or {}).get("sellingAmount"):
         sell = dict(calc["selling"])
@@ -403,6 +409,9 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         "total": round(cost_total, 2),
         "status": calc.get("status"),
     }
+    if rejected_layout is not None:
+        cost_block.update(costComplete=False, blockedFinalCost=True, issueType="configuration",
+                          reason="track_catalogue_mismatch", costIssues=rejected_layout)
     if design_cost and design_cost.get("ok"):
         cost_block.update({
             "costEngine": design_cost.get("costEngine"),

@@ -9003,6 +9003,24 @@ function setAutoPriceStatus(message = '', retry = false) {
   if (node) { node.hidden = !message; node.textContent = message; }
   if (btn) btn.hidden = !retry;
 }
+function blockedWindowPriceStatus(design, budget) {
+  const details = Array.isArray(design.costIssues) ? design.costIssues : [];
+  if (design.issueType === 'configuration') {
+    return details.find(s => typeof s === 'string' && s.trim()) ||
+      'Change the window configuration to calculate the selling rate.';
+  }
+  const missing = details.filter(s => typeof s === 'string' && /confirm .*section/i.test(s));
+  const steps = missing.length ? missing.map(s => s.replace(/^MINIMUL:\s*/i, '').replace(/\.$/, '')).join('; ') : '';
+  if (design.issueType === 'setup') {
+    const subject = details.some(s => String(s).startsWith('MINIMUL:')) ? 'MINIMUL: ' : '';
+    const delta = details.some(s => /verified .*deductions/i.test(String(s))) ? 'enter verified cuts/deductions' : '';
+    const actions = [steps, delta].filter(Boolean).join('; ');
+    return subject + (actions ? 'in Series Setup, ' + actions + '.' : 'complete the missing inputs in Series Setup.') +
+      (budget > 0 ? ' Budget below is for planning only.' : '');
+  }
+  return budget > 0 ? 'Internal budget only. Complete Series Setup before quoting.' :
+    'No price for this configuration. Review the selected series and its costing setup.';
+}
 $('quoteAutoPriceRetry')?.addEventListener('click',()=>{
   if (state.bootstrappingCart || state.bootstrappingCartCost) {
     setAutoPriceStatus('Still loading your product rates. Try again once the workspace is ready.', true);
@@ -9241,6 +9259,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
   }
   if (!draft.product || !draft.width || !draft.height) {
     if (!pricingOnly) renderWindowUnitWeight(null);
+    if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
     if ($('lineProfitPct')?.value) setAutoPriceStatus('Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
@@ -9277,12 +9296,12 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
     const budget = design.blockedFinalCost ? (Number(design.budgetEstimateTotal) || 0) : 0;
-    $('liveCost').textContent = budget > 0 ? money(budget)+' · budget' :
+    $('liveCost').textContent = budget > 0 ? money(budget)+' · internal budget' :
       (design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —'));
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
       const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
-      const unitCost = billable1 > 0 ? costN / billable1 : 0;
+      const unitCost = !design.blockedFinalCost && billable1 > 0 ? costN / billable1 : 0;
       state._lastUnitCost = unitCost > 0 ? unitCost : null;
       if ($('lineCostRate')) {
         $('lineCostRate').textContent = state._lastUnitCost != null
@@ -9298,7 +9317,11 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
         } else {
           $('lineSellRate').value = '';
           draft.sellingRate = null;
-          setAutoPriceStatus('Selling rate pending: no valid design cost for this configuration.', true);
+          setAutoPriceStatus(design.blockedFinalCost
+            ? blockedWindowPriceStatus(design, budget)
+            : (Number($('lineProfitPct').value) < 0
+                ? 'Enter a profit percentage of 0 or more.'
+                : 'No usable cost returned. Check the selected series and its costing setup.'), !design.blockedFinalCost);
         }
       } else if ($('lineSellRate') && $('lineSellRate').value !== '' && document.activeElement !== $('lineSellRate')) {
         const rounded = roundRate1($('lineSellRate').value);
@@ -9335,6 +9358,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       }
     }
     } catch (error) { console.warn('Could not update hardware controls', error); }
+    if (design.blockedFinalCost && !markup) setAutoPriceStatus(blockedWindowPriceStatus(design, budget));
     const explicitRate = !design.blockedFinalCost && draft.sellingRate != null && Number(draft.sellingRate) >= 0
       && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
@@ -9364,7 +9388,9 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     if (explicitRate && sellN > 0) {
       $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
     } else if (design.blockedFinalCost) {
-      $('liveMargin').textContent = 'Complete the missing series inputs before pricing a customer quote.';
+      $('liveMargin').textContent = budget > 0
+        ? 'This internal budget is not a customer selling rate or a cutting list.'
+        : 'No selling rate or customer price has been generated.';
     } else if (!explicitRate) {
       $('liveMargin').textContent = 'Enter selling rate (or profit %) to lock price — cost shown above';
     } else {
