@@ -17,19 +17,11 @@ class BalancedSlidingLapTest(TestCase):
                 self.assertEqual(left["glassWidthMm"], right["glassWidthMm"])
                 self.assertGreater(left["x1"], right["x0"])
                 self.assertNotEqual(left["depth"], right["depth"])
-                self.assertTrue(any(s.name == "sliding_rear_lap" for s in model.segments))
-                lap = model.metadata["balancedSlidingLap"]
-                front = next(s for s in model.segments if s.name == "sliding_front_lap")
-                self.assertAlmostEqual(front.start.x, lap["frontEdge"])
-                self.assertLess(front.end.y-front.start.y, left["y1"]-left["y0"])
-                # No extra vertical line on the head/sill at the drawn leading
-                # edge (the two red marks in the supplied screenshot).
-                self.assertEqual([s for s in model.segments
-                                  if abs(s.start.x-lap["frontEdge"]) < .01
-                                  and abs(s.end.x-lap["frontEdge"]) < .01],[front])
-                self.assertFalse(any(p.name == f'shutter_{lap["frontIndex"]}_outer' for p in model.polylines))
+                self.assertFalse(any(s.name in ("sliding_rear_lap","sliding_front_lap") for s in model.segments))
+                self.assertFalse(any(p.name == f'shutter_{model.metadata["balancedSlidingLap"]["frontIndex"]}_outer'
+                                     for p in model.polylines))
                 svg = render_svg_string(model, annotations=True, include_plan=True)
-                self.assertIn('data-weos-hidden-lap="true"', svg)
+                self.assertNotIn('data-weos-hidden-lap="true"', svg)
                 ElementTree.fromstring(svg)
 
     def test_drawing_only_does_not_touch_engineering_placement_or_public_quote(self):

@@ -2206,7 +2206,7 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 model.add_segment(Segment(Point(jamb, y), Point(edge, y),
                                           layer="PROFILES", name=f"{oname}_{label}"))
             model.add_segment(vertical_segment(jamb, o.y0, o.y1, layer="PROFILES", name=f"{oname}_jamb"))
-            model.add_segment(vertical_segment(edge, g.y0, g.y1, layer="PROFILES", name="sliding_front_lap"))
+            # No separate stroke over the interlock; the visible edge is the front sash stile.
         elif hide_l and hide_r:
             model.add_segment(Segment(Point(x_left, o.y1), Point(x_right, o.y1), layer="PROFILES", name=f"{oname}_top"))
             model.add_segment(Segment(Point(x_left, o.y0), Point(x_right, o.y0), layer="PROFILES", name=f"{oname}_bot"))
@@ -2234,9 +2234,6 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         if not pair:
             g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
                      slim_inner("right", hide_r, o.x1, g.x1), g.y1)
-        if front_pair:
-            x = pair["rearEdge"]
-            model.add_segment(vertical_segment(x, g.y0, g.y1, layer="PROFILES", name="sliding_rear_lap"))
 
         glass_name = f"fix_shutter_{sp.index}_glass" if fixed else f"shutter_{sp.index}_glass"
         model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=glass_name))

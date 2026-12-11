@@ -100,6 +100,7 @@ async def bind_workspace(request: Request, call_next):
         "/api/public/woodenmax/domal-preview",
         "/api/public/woodenmax/window-options",
         "/api/public/woodenmax/window-preview",
+        "/api/public/woodenmax/minimul-preview",
     }
     scope = vendor_gst.set(None if public_window_path else gst)
     request_scope = http_request.set(True)
@@ -3659,6 +3660,28 @@ def api_woodenmax_locked_window_preview(body: WoodenMaxLockedWindowPreviewBody) 
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail="Preview unavailable for this selection.") from exc
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+class WoodenMaxMinimulPreviewBody(BaseModel):
+    width: float
+    height: float
+    qty: int = 1
+    glass: str = "10mm_toughened"
+    colour: str = "black"
+    glassShutters: int = 2
+    rollingMesh: bool = False
+    market: str = "IN"
+
+
+@app.post("/api/public/woodenmax/minimul-preview")
+def api_woodenmax_minimul_preview(body: WoodenMaxMinimulPreviewBody) -> Response:
+    from WEOS.factory.woodenmax_minimul import minimul_public_preview
+
+    try:
+        data = minimul_public_preview(**body.model_dump())
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Preview unavailable for this MINIMUL configuration.") from exc
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 class PublicPackageQuoteBody(BaseModel):

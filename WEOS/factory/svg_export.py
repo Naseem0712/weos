@@ -514,7 +514,7 @@ def _draw_lever_handle(
 
 
 def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size):
-    from WEOS.factory.window_handle_symbol import DEFAULT_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
+    from WEOS.factory.window_handle_symbol import DEFAULT_HANDLE_REVISION, TOUCH_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
 
     x0, y0, x1, y1 = rect
     cx, cy = tx((x0 + x1) / 2.0), ty((y0 + y1) / 2.0)
@@ -525,6 +525,7 @@ def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index
     revision = f' data-handle-revision="{DEFAULT_HANDLE_REVISION}"' if symbol == "casement-lever" else ""
     keyhole = '<circle cx="0" cy="25" r="2.6" fill="none"/>' if symbol == "mortice" else ""
     if symbol == "touch":
+        revision = f' data-handle-revision="{TOUCH_HANDLE_REVISION}"'
         ix, iy, iw, ih, ir = TOUCH_POCKET
         insert = f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="{ir}" fill="none"/>'
     else:
@@ -1277,15 +1278,6 @@ def render_svg_string(
         lname = (seg.name or "").lower()
         if lname.startswith("mesh_"):
             continue  # mesh miters redrawn on top of the hatch
-        if lname == "sliding_rear_lap":
-            dash = 3.3 * k
-            parts.append(
-                f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
-                f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
-                f'stroke="#546373" stroke-dasharray="{dash:.2f} {dash:.2f}" '
-                f'stroke-width="{sw_seg * .7:.2f}" stroke-linecap="butt" data-weos-hidden-lap="true"/>'
-            )
-            continue
         is_il = "interlock" in lname or "meeting" in lname
         stroke = "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
@@ -1393,7 +1385,7 @@ def render_svg_string(
             parts.append(
                 f'<rect x="{tx(ax0):.2f}" y="{ty(ay1):.2f}" width="{tx(ax1) - tx(ax0):.2f}" height="{ty(ay0) - ty(ay1):.2f}" '
                 f'fill="url(#meshPleat)" stroke="#2b2b2b" stroke-dasharray="{6 * k:.1f} {4 * k:.1f}" '
-                f'{_solid_sw(max(0.9, sw_inner * 0.6))} data-mesh="{escape(str(_addon.get("type") or "addon"))}" '
+                f'stroke-width="{max(0.9, sw_inner * 0.6):.2f}" stroke-linecap="square" data-mesh="{escape(str(_addon.get("type") or "addon"))}" '
                 f'data-mesh-inside="1" data-mesh-side="{escape(str(_rr.get("side") or ""))}"/>'
             )
             try:

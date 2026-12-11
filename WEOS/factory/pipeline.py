@@ -286,6 +286,11 @@ def generate_job(
     params["shutter_count"] = float(layout.glass_count)
     style = dim_style_from_profile(product.get("dimensioning") or {})
     visual_geom, visual_mm = _visual_geom(geom, sys_kind, width, height)
+    if product.get("minimulRules"):
+        # Keep the documented slim sightlines; the generic large-window visual
+        # scaling otherwise makes this series look like a heavy sash.
+        visual_geom = dict(geom)
+        visual_mm = float(geom.get("trackWidth") or visual_mm)
     try:
         visual_layout = compute_two_track_layout(
             width,
