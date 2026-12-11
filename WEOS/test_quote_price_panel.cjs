@@ -17,6 +17,8 @@ const script = [
     const roundRate1=n=>Math.round(n*10)/10;
     const formatRateInput=String;
     const isRailingMode=()=>false,isShowerMode=()=>false,isVentMode=()=>false;
+    const applyHardwareClarityUi=()=>{throw Error('fixture: stale hardware DOM')};
+    let responseFails=false;
     const lineBillableQty=draft=>draft.saleUnit==='opening'?draft.qty:20*draft.qty;
     const lineLiveAmount=draft=>lineBillableQty(draft)*draft.sellingRate;
     const updateLiveCartTotal=()=>{};
@@ -24,20 +26,23 @@ const script = [
       system:'sliding',saleUnit:$('lineSaleUnit').value||'sqft',sellingRate:Number($('lineSellRate').value),
       windowServiceRates: quoteDraftWindowServiceRates('sliding','window',false)});
     async function readCanvasEndpoint(path,body){
+      if(responseFails) throw Error('fixture offline');
       const {labourPerSft,installationPerSft}=body.windowServiceRates||{labourPerSft:80,installationPerSft:30};
       return {cost:{total:10000+(labourPerSft+installationPerSft)*40},designCost:{
         labourPerSft,installationPerSft,labourAmount:labourPerSft*40,installationAmount:installationPerSft*40,
         // Backend suggested selling rate is already marked up. It must never be used as base cost.
-        suggestedSellRate:999,windowUnitWeight:{totalKg:22.35,aluminiumKg:1.6,glassKg:18.75,hardwareKg:2}
+        suggestedSellRate:999,wheelOptions:[{id:'test'}],windowUnitWeight:{totalKg:22.35,aluminiumKg:1.6,glassKg:18.75,hardwareKg:2}
       }};
     }`,
   section('function setSellDisplay(', '/** Company / project currency'),
   section('function applyProfitPercentToSellRate(', 'function isRailCartLine('),
   section('function windowServiceRateSystem(', 'function drawingHandleStyle('),
-  section('function scheduleLivePrice(', 'function renderLibrary('),
+  section('function setAutoPriceStatus(', 'function renderLibrary('),
   `async function run(){
     $('lineProfitPct').value='50';
+    document.activeElement=$('lineSellRate');
     await refreshLivePrice();
+    document.activeElement=null;
     const initial=$('stickySell').textContent;
     const initialRate=$('lineSellRate').value;
     $('quoteLabourRate').value='100';
@@ -58,8 +63,10 @@ const script = [
     $('lineProfitPct').value=''; $('lineSellRate').value='350';
     $('quoteLabourRate').value='120'; $('quoteLabourRate').input();clearTimeout(state.liveTimer);
     await refreshLivePrice();
-    return {initial,initialRate,updated,updatedRate,supply,restored,manual:$('stickySell').textContent,
-      weight:$('windowUnitWeight').textContent};
+    const manual=$('stickySell').textContent, weight=$('windowUnitWeight').textContent;
+    $('lineProfitPct').value='50'; responseFails=true; await refreshLivePrice();
+    const retry=$('quoteAutoPriceRetry').hidden === false && $('lineSellRate').value === '';
+    return {initial,initialRate,updated,updatedRate,supply,restored,retry,manual, weight};
   }`
 ].join('\n');
 vm.runInContext(script,scope);
@@ -74,6 +81,7 @@ vm.runInContext('run()',scope).then(r=>{
   assert.match(r.supply.parts,/Install 0.00 @ 0.00/);
   assert.equal(r.restored,r.updated);
   assert.equal(r.manual,'14000.00');
+  assert.equal(r.retry,true);
   assert.match(r.weight,/22.35 kg.*Hardware allowance 2.00 kg/);
   console.log('WEOS panel: live cost, markup, one rate edit, supply-only, manual sale rate and unit weight OK');
 }).catch(e=>{console.error(e);process.exitCode=1;});

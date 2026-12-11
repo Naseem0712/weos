@@ -313,6 +313,8 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .window-unit-weight{text-align:center;font-size:.78rem;padding:.25rem .45rem}
 #livePriceBox summary{font-size:.78rem;font-weight:650;cursor:pointer}
 #view-cart .cart-inspector .inspector-sticky.rates-pinned{max-height:76vh;overflow:auto}
+.quote-supply-toggle{display:flex;align-items:center;gap:.4rem;margin:.35rem 0;font-size:.76rem}.quote-supply-toggle input{width:auto!important;margin:0}
+#quoteAutoPriceStatus{display:block;font-size:.7rem;margin:.15rem 0 .25rem}
 .quote-window-service{border-top:1px dashed var(--line);margin-top:.35rem}
 #applyWindowServiceRates{margin-top:.35rem}
 #quoteWindowServiceStatus{display:block;font-size:.68rem;margin-top:.2rem}
@@ -1211,12 +1213,14 @@ textarea{max-width:100%}
               <div class="quote-rate-field"><label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· manual</span></label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
                 </div>
                   <div class="quote-rate-grid"><div><label class="l" for="lineProfitPct">Profit % on cost</label><input id="lineProfitPct" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Manual selling rate" title="Set a markup to automatically adjust selling rate when costs change"></div></div>
+                  <small class="muted" id="quoteAutoPriceStatus" role="status" hidden></small>
+                  <button class="btn ghost sm" id="quoteAutoPriceRetry" type="button" hidden>Recalculate rate</button>
                 <div id="quoteWindowServiceFields" class="quote-window-service" hidden>
                   <div class="quote-rate-grid">
                     <div><label class="l" for="quoteLabourRate">Labour ₹/sq ft</label><input type="number" id="quoteLabourRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
                     <div><label class="l" for="quoteInstallRate">Install ₹/sq ft</label><input type="number" id="quoteInstallRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
                   </div>
-                  <label style="display:block;font-size:.76rem;margin:.35rem 0"><input id="quoteSupplyOnly" type="checkbox"> Supply only (no installation)</label>
+                  <label class="quote-supply-toggle"><input id="quoteSupplyOnly" type="checkbox"> Supply only (no installation)</label>
                   <button class="btn ghost sm" type="button" id="applyWindowServiceRates">Apply &amp; remember rates</button>
                   <small id="quoteWindowServiceStatus" class="muted" role="status">Rates update this draft live. Apply &amp; remember keeps them for future windows.</small>
                 </div>
@@ -5027,17 +5031,10 @@ function applyProfitPercentToSellRate(opts) {
   if (pctRaw === '' || pctRaw == null) return null;
   const pct = Number(pctRaw);
   if (!Number.isFinite(pct) || pct < 0) return null;
-  let unitCost = Number(o.unitCost != null ? o.unitCost : state._lastUnitCost);
-  if (!(unitCost > 0)) return null;
+  const unitCost = Number(o.unitCost != null ? o.unitCost : state._lastUnitCost);
+  if (!(unitCost > 0) || !Number.isFinite(unitCost)) return null;
   const computed = roundRate1(unitCost * (1 + pct / 100));
   rateEl.value = formatRateInput(computed);
-  if (state.draft) state.draft.sellingRate = computed;
-  if (typeof currentLineDraft === 'function') {
-    try {
-      const d = currentLineDraft();
-      if (d) d.sellingRate = computed;
-    } catch (_) {}
-  }
   return computed;
 }
 function isRailCartLine(ln) {
@@ -8907,7 +8904,42 @@ function applyPanelFillToForm(pf) {
   syncFillFeatureUi();
 }
 
+function setAutoPriceStatus(message = '', retry = false) {
+  const node = $('quoteAutoPriceStatus'), btn = $('quoteAutoPriceRetry');
+  if (node) { node.hidden = !message; node.textContent = message; }
+  if (btn) btn.hidden = !retry;
+}
+$('quoteAutoPriceRetry')?.addEventListener('click',()=>{
+  if (state.bootstrappingCart || state.bootstrappingCartCost) {
+    setAutoPriceStatus('Still loading your product rates. Try again once the workspace is ready.', true);
+    return;
+  }
+  scheduleLivePrice();
+});
+function costingDraftKey(draft) {
+  const priceInputs = {...draft};
+  delete priceInputs.sellingRate;
+  return JSON.stringify(priceInputs);
+}
+function updateMarkupFromCurrentCost() {
+  const pct = $('lineProfitPct');
+  if (!pct || pct.value === '') { setAutoPriceStatus(); return; }
+  setAutoPriceStatus('Calculating selling rate…');
+  try {
+    const draft = currentLineDraft();
+    if (state.livePriceResolved == null || state.livePriceResolved !== (state.livePriceRequestId || 0) ||
+        !state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft)) return;
+    const computed = applyProfitPercentToSellRate({unitCost:state._lastUnitCost});
+    if (computed == null) return;
+    const sell = lineLiveAmount({...state.lines[state.selectedLine], ...draft, sellingRate:computed});
+    setSellDisplay(money(sell));
+    updateStickyProfit(state._lastUnitCost * lineBillableQty(draft), sell, true);
+    setAutoPriceStatus();
+  } catch (_) { /* The authoritative price request below can retry. */ }
+}
 function scheduleLivePrice() {
+  if ($('lineProfitPct')?.value) setAutoPriceStatus('Calculating selling rate…');
+  else setAutoPriceStatus();
   if (state.bootstrappingCart || state.bootstrappingCartCost) return;
   state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
   clearTimeout(state.liveTimer);
@@ -8982,8 +9014,14 @@ async function refreshLivePrice() {
     }
     return;
   }
-  const draft = currentLineDraft();
+  let draft;
+  try { draft = currentLineDraft(); }
+  catch (_) {
+    if ($('lineProfitPct')?.value) setAutoPriceStatus('Cost unavailable. Check the window configuration, then recalculate.', true);
+    return;
+  }
   if (!draft.product || !draft.width || !draft.height) {
+    if ($('lineProfitPct')?.value) setAutoPriceStatus('Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
     if ($('liveCostParts')) $('liveCostParts').style.display = 'none';
@@ -9021,6 +9059,39 @@ async function refreshLivePrice() {
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
+    $('liveCost').textContent = costN > 0 ? money(costN) : '₹ —';
+    // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
+    try {
+      const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
+      const unitCost = billable1 > 0 ? costN / billable1 : 0;
+      state._lastUnitCost = unitCost > 0 ? unitCost : null;
+      if ($('lineCostRate')) {
+        $('lineCostRate').textContent = state._lastUnitCost != null
+          ? (rateMoney(state._lastUnitCost) + ' / ' + String(draft.saleUnit || design.saleUnit || 'sqft'))
+          : '₹ —';
+      }
+      // When profit % is set, keep selling rate = cost × (1 + pct/100).
+      if ($('lineProfitPct') && $('lineProfitPct').value !== '') {
+        const computed = applyProfitPercentToSellRate({ unitCost: state._lastUnitCost });
+        if (computed != null) {
+          draft.sellingRate = computed;
+          setAutoPriceStatus();
+        } else {
+          $('lineSellRate').value = '';
+          draft.sellingRate = null;
+          setAutoPriceStatus('Selling rate pending: no valid design cost for this configuration.', true);
+        }
+      } else if ($('lineSellRate') && $('lineSellRate').value !== '' && document.activeElement !== $('lineSellRate')) {
+        const rounded = roundRate1($('lineSellRate').value);
+        if (rounded != null && String($('lineSellRate').value) !== formatRateInput(rounded)) {
+          $('lineSellRate').value = formatRateInput(rounded);
+        }
+      }
+    } catch (_) {
+      if ($('lineCostRate')) $('lineCostRate').textContent = '₹ —';
+    }
+    // Hardware controls must never block a price that the server already returned.
+    try {
     if (design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
       state._lastHwClarity = {
         shutterGlassWeightKg: design.shutterGlassWeightKg,
@@ -9044,30 +9115,7 @@ async function refreshLivePrice() {
         fillWheelSelect($('lineMeshWheel'), state._meshWheelOptions, design.selectedMeshWheel.id);
       }
     }
-    $('liveCost').textContent = costN > 0 ? money(costN) : '₹ —';
-    // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
-    try {
-      const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
-      const unitCost = billable1 > 0 ? costN / billable1 : 0;
-      state._lastUnitCost = unitCost > 0 ? unitCost : null;
-      if ($('lineCostRate')) {
-        $('lineCostRate').textContent = state._lastUnitCost != null
-          ? (rateMoney(state._lastUnitCost) + ' / ' + String(draft.saleUnit || design.saleUnit || 'sqft'))
-          : '₹ —';
-      }
-      // When profit % is set, keep selling rate = cost × (1 + pct/100).
-      if ($('lineProfitPct') && $('lineProfitPct').value !== '' && document.activeElement !== $('lineSellRate')) {
-        const computed = applyProfitPercentToSellRate({ unitCost: state._lastUnitCost });
-        if (computed != null) draft.sellingRate = computed;
-      } else if ($('lineSellRate') && $('lineSellRate').value !== '' && document.activeElement !== $('lineSellRate')) {
-        const rounded = roundRate1($('lineSellRate').value);
-        if (rounded != null && String($('lineSellRate').value) !== formatRateInput(rounded)) {
-          $('lineSellRate').value = formatRateInput(rounded);
-        }
-      }
-    } catch (_) {
-      if ($('lineCostRate')) $('lineCostRate').textContent = '₹ —';
-    }
+    } catch (error) { console.warn('Could not update hardware controls', error); }
     const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
       && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
@@ -9165,6 +9213,10 @@ async function refreshLivePrice() {
     if (requestId !== (state.livePriceRequestId || 0)) return;
     state.livePriceResolved = null;
     state._lastUnitCost = null;
+    if ($('lineProfitPct').value !== '') {
+      $('lineSellRate').value = '';
+      setAutoPriceStatus('Could not calculate the selling rate. Retry after checking the connection.', true);
+    }
     $('lineCostRate').textContent = '₹ —';
     $('liveMeta').textContent = 'Cost calculation unavailable: ' + (e && e.message ? e.message : 'retry');
     $('liveCost').textContent = '₹ —';
@@ -15848,6 +15900,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       return;
     }
     if (id === 'lineProfitPct') {
+      updateMarkupFromCurrentCost();
       scheduleLivePrice();
       return;
     }
