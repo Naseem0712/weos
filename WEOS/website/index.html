@@ -306,19 +306,42 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #view-cart .cart-inspector .inspector-sticky .insp-sticky-loc{min-width:0}
 #view-cart .cart-inspector .inspector-sticky.rates-unpinned{position:static;top:auto;z-index:auto}
 #view-cart .cart-inspector .inspector-sticky.rates-pinned{position:sticky;top:0;z-index:6}
-.quote-location-toolbar{display:flex;gap:.3rem;align-items:center;flex-wrap:wrap}
-.quote-location-toolbar strong{flex:1;font-size:.78rem}
-.quote-rate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-top:.35rem}
-.quote-rate-grid input,.quote-rate-grid select{width:100%;min-width:0}
+.quote-location-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 4rem 4rem;gap:.35rem;align-items:center}
+.quote-location-toolbar strong{font-size:.86rem;line-height:1.2}
+.quote-rate-grid,.quote-service-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem .5rem;margin-top:.38rem;align-items:end}
+.quote-rate-field{min-width:0}
+#inspectorStickyBar .l{font-size:.66rem;line-height:1.15;letter-spacing:.02em;margin:0 0 .2rem}
+#inspectorStickyBar input:not([type="checkbox"]),#inspectorStickyBar select,#inspectorStickyBar .btn{min-height:36px;box-sizing:border-box;font-size:.79rem;padding:.35rem .5rem}
+.quote-rate-grid input,.quote-rate-grid select,.quote-rate-grid .btn,.quote-service-actions .btn{width:100%;min-width:0}
+#inspectorStickyBar .btn{display:inline-flex;justify-content:center;align-items:center;text-align:center;white-space:normal;line-height:1.15}
+#inspectorStickyBar [hidden]{display:none!important}
+#inspectorStickyBar #lineRateMode{font-size:.62rem;letter-spacing:0;text-transform:none;white-space:nowrap}
 .window-unit-weight{text-align:center;font-size:.78rem;padding:.25rem .45rem}
-#livePriceBox summary{font-size:.78rem;font-weight:650;cursor:pointer}
 #view-cart .cart-inspector .inspector-sticky.rates-pinned{max-height:76vh;overflow:auto}
-.quote-supply-toggle{display:flex;align-items:center;gap:.4rem;margin:.35rem 0;font-size:.76rem}.quote-supply-toggle input{width:auto!important;margin:0}
-#quoteAutoPriceStatus{display:block;font-size:.7rem;margin:.15rem 0 .25rem}
-.quote-window-service{border-top:1px dashed var(--line);margin-top:.35rem}
-#applyWindowServiceRates{margin-top:.35rem}
-#quoteWindowServiceStatus{display:block;font-size:.68rem;margin-top:.2rem}
-#quoteLocationFields[hidden],#quoteWindowServiceFields[hidden]{display:none!important}
+.quote-supply-toggle{display:flex;align-items:center;gap:.4rem;min-height:36px;font-size:.76rem}
+.quote-supply-toggle input{width:auto!important;margin:0;flex:none}
+#quoteAutoPriceStatus,#quoteWindowServiceStatus{display:block;font-size:.69rem;line-height:1.32;margin-top:.27rem}
+.quote-window-service{border-top:1px solid var(--line);margin-top:.4rem;padding-top:.06rem}
+#view-cart .cart-inspector #livePriceBox{background:#fffaf2;margin-top:.45rem;padding:.44rem .5rem}
+#livePriceBox summary{display:flex;align-items:center;justify-content:space-between;gap:.35rem;list-style:none;font-size:.78rem;font-weight:650;cursor:pointer;min-height:28px}
+#livePriceBox summary::-webkit-details-marker{display:none}
+#livePriceBox summary span::before{content:"›";display:inline-block;margin-right:.28rem}
+#livePriceBox[open] summary span::before{transform:rotate(90deg)}
+#livePriceBox summary strong{font-size:.88rem;font-variant-numeric:tabular-nums;text-align:right}
+#liveMeta{font-size:.7rem;margin:.25rem 0}
+.quote-cost-kpis{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;margin:.25rem 0 .38rem}
+.quote-cost-kpis>div{background:#fff;border:1px solid var(--line);border-radius:6px;padding:.29rem .4rem;min-width:0}
+.quote-cost-kpis dt{font-size:.67rem}
+.quote-cost-kpis dd{margin:.05rem 0 0;font-weight:650;font-size:.78rem;font-variant-numeric:tabular-nums}
+.quote-expenses-table{width:100%;border-collapse:collapse;font-size:.74rem;background:#fff;margin:0}
+.quote-expenses-table :is(th,td){padding:.29rem .32rem;border-bottom:1px solid var(--line);text-align:left;line-height:1.25}
+.quote-expenses-table thead th{background:#f4efe6}
+.quote-expenses-table tbody th{font-weight:500}
+.quote-expenses-table :is(td,th):last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.quote-expenses-table small{display:block;color:#655b50;font-size:.65rem;line-height:1.15}
+.quote-cost-notes{margin:.35rem 0 .12rem;padding-left:1.1rem;font-size:.69rem;line-height:1.31}
+.quote-cost-notes li+li{margin-top:.16rem}
+.quote-cost-profit{display:flex;justify-content:space-between;gap:.25rem;margin-top:.3rem;font-size:.73rem}
 #view-cart .cart-inspector .inspector-sticky .insp-sticky-loc input{width:100%}
 #view-cart .cart-inspector .insp-sticky-act{
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .45rem;align-items:center
@@ -330,7 +353,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
 #view-cart .cart-inspector .insp-sticky-act #btnAddLine{
-  justify-self:stretch;min-width:7.5rem;padding:.42rem .7rem;font-size:.78rem;text-align:center
+  justify-self:stretch;min-width:6.75rem;text-align:center
 }
 #view-cart .cart-inspector .insp-sticky-act #btnAddAsNew{grid-column:1 / -1;width:100%;justify-content:center}
 #view-cart .cart-inspector .insp-fields{display:flex;flex-direction:column;gap:.5rem}
@@ -1197,54 +1220,65 @@ textarea{max-width:100%}
                 <button class="btn ghost sm" id="toggleQuoteRatePanel" type="button" aria-expanded="true" aria-controls="quoteLocationFields">Hide</button>
               </div>
               <div id="quoteLocationFields">
-              <div class="insp-sticky-loc">
-                <label class="l" for="lineLocation">Location / Position</label>
-                <input id="lineLocation" placeholder="e.g. Master Bedroom, Kitchen" style="width:100%" title="Optional. Prints with serial on quote PDF, e.g. W8 · Master Bedroom"/>
-              </div>
-                <div class="quote-rate-grid">
-              <div class="quote-rate-field"><label class="l" for="lineSaleUnit">Sale unit</label>
-                <select id="lineSaleUnit">
-                  <option value="sqft">Per Sq.Ft.</option>
-                  <option value="sqm">Per Sq.M.</option>
-                  <option value="opening">Per Opening</option>
-                  <option value="rft">Per Running Ft</option>
-                </select>
-              </div>
-              <div class="quote-rate-field"><label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· manual</span></label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
+                <div class="insp-sticky-loc">
+                  <label class="l" for="lineLocation">Location / position</label>
+                  <input id="lineLocation" placeholder="e.g. Master bedroom" title="Optional. Prints with the item number on the quote."/>
                 </div>
-                  <div class="quote-rate-grid"><div><label class="l" for="lineProfitPct">Profit % on cost</label><input id="lineProfitPct" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Manual selling rate" title="Set a markup to automatically adjust selling rate when costs change"></div></div>
-                  <small class="muted" id="quoteAutoPriceStatus" role="status" hidden></small>
-                  <button class="btn ghost sm" id="quoteAutoPriceRetry" type="button" hidden>Recalculate rate</button>
+                <div class="quote-rate-grid">
+                  <div class="quote-rate-field">
+                    <label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· not set</span></label>
+                    <input id="lineSellRate" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Enter rate"/>
+                  </div>
+                  <div class="quote-rate-field">
+                    <label class="l" for="lineProfitPct">Profit % on cost</label>
+                    <input id="lineProfitPct" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Enter %"/>
+                  </div>
+                  <div class="quote-rate-field">
+                    <label class="l" for="lineSaleUnit">Sale unit</label>
+                    <select id="lineSaleUnit">
+                      <option value="sqft">Per Sq.Ft.</option>
+                      <option value="sqm">Per Sq.M.</option>
+                      <option value="opening">Per Opening</option>
+                      <option value="rft">Per Running Ft</option>
+                    </select>
+                  </div>
+                  <div class="quote-rate-field">
+                    <span class="l">Customer rate</span>
+                    <button class="btn ghost sm" id="btnSaveRate" type="button">Save for customer</button>
+                  </div>
+                </div>
+                <small class="muted" id="quoteAutoPriceStatus" role="status" hidden></small>
+                <button class="btn ghost sm" id="quoteAutoPriceRetry" type="button" hidden>Recalculate rate</button>
                 <div id="quoteWindowServiceFields" class="quote-window-service" hidden>
                   <div class="quote-rate-grid">
-                    <div><label class="l" for="quoteLabourRate">Labour ₹/sq ft</label><input type="number" id="quoteLabourRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
-                    <div><label class="l" for="quoteInstallRate">Install ₹/sq ft</label><input type="number" id="quoteInstallRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
+                    <div class="quote-rate-field"><label class="l" for="quoteLabourRate">Labour ₹/sq ft</label><input type="number" id="quoteLabourRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
+                    <div class="quote-rate-field"><label class="l" for="quoteInstallRate">Install ₹/sq ft</label><input type="number" id="quoteInstallRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
                   </div>
-                  <label class="quote-supply-toggle"><input id="quoteSupplyOnly" type="checkbox"> Supply only (no installation)</label>
-                  <button class="btn ghost sm" type="button" id="applyWindowServiceRates">Apply &amp; remember rates</button>
-                  <small id="quoteWindowServiceStatus" class="muted" role="status">Rates update this draft live. Apply &amp; remember keeps them for future windows.</small>
+                  <div class="quote-service-actions">
+                    <label class="quote-supply-toggle" for="quoteSupplyOnly"><input id="quoteSupplyOnly" type="checkbox"> Supply only</label>
+                    <button class="btn ghost sm" type="button" id="applyWindowServiceRates">Remember rates</button>
+                  </div>
+                  <small id="quoteWindowServiceStatus" class="muted" role="status">Edits apply to this item. Remember rates makes them the default.</small>
                 </div>
-                <details class="livebox" id="livePriceBox" open>
-                  <summary>Cost &amp; expenses</summary>
-            <div class="muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.06em">Total design cost</div>
-            <div class="big" id="liveCost">₹ —</div>
-            <div class="muted" id="liveMeta">Pick product + size — cost follows canvas profiles</div>
-            <div class="row" id="liveCostBreak" style="display:none;gap:.6rem;flex-wrap:wrap;margin:.35rem 0 .15rem;font-size:.78rem">
-              <span>Per window <strong id="livePerWin">₹ —</strong></span>
-              <span>Profit <strong id="liveProfitAmt">₹ —</strong></span>
-              <span class="muted" id="liveWasteHint"></span>
-            </div>
-            <div class="row muted" id="liveCostParts" style="display:none;gap:.45rem;flex-wrap:wrap;margin:0 0 .2rem;font-size:.72rem"></div>
-            <div class="row2">
-              <div class="kpi grow"><label class="l">Actual cost / unit</label><div class="big" style="font-size:1rem" id="lineCostRate">₹ —</div></div>
-
-              <div class="kpi" style="grid-column:1 / -1"><label class="l">Sell amount</label><div class="big" style="font-size:1.1rem" id="liveSell">₹ —</div></div>
-            </div>
-            <div class="live-actions">
-              <div class="muted" id="liveMargin"></div>
-              <button class="btn ghost sm" id="btnSaveRate" type="button">Save rate for customer</button>
-            </div>
-          </details>
+                <details class="livebox" id="livePriceBox">
+                  <summary><span>Cost &amp; expenses</span><strong id="liveCost">₹ —</strong></summary>
+                  <div class="muted" id="liveMeta">Select a product and enter its dimensions.</div>
+                  <dl class="quote-cost-kpis">
+                    <div><dt>Cost per unit</dt><dd id="lineCostRate">₹ —</dd></div>
+                    <div><dt>Cost per window</dt><dd id="livePerWin">₹ —</dd></div>
+                  </dl>
+                  <div id="liveCostBreak" style="display:none">
+                    <div id="liveCostParts" hidden>
+                      <table class="quote-expenses-table" aria-label="Cost breakdown for all units on this item">
+                        <thead><tr><th scope="col">Expense</th><th scope="col">Amount</th></tr></thead>
+                        <tbody id="liveCostRows"></tbody>
+                      </table>
+                    </div>
+                    <ul id="liveWasteHint" class="quote-cost-notes muted" hidden></ul>
+                    <div class="quote-cost-profit" id="liveProfitRow" hidden><span>Profit</span><strong id="liveProfitAmt">₹ —</strong></div>
+                  </div>
+                  <div class="muted" id="liveMargin" hidden></div>
+                </details>
               </div>
               <div class="insp-sticky-act">
                 <div class="insp-sticky-sell">
@@ -8509,7 +8543,7 @@ for (const id of ['quoteLabourRate','quoteInstallRate']) $(id)?.addEventListener
   state.quoteServiceInputContext = quoteRateContext();
   const base = windowRateBase() || (state.quoteServiceEffectiveContext === quoteRateContext() ? state.quoteServiceEffective : null);
   $('quoteWindowServiceStatus').textContent = enteredWindowServiceRates(base)
-    ? 'Applied to this draft. Apply & remember saves defaults.'
+    ? 'Applied here. Remember rates saves defaults.'
     : 'Enter valid rates, or wait for the series defaults. Use 0 if not charged.';
   scheduleLivePrice({pricingOnly:true});
 });
@@ -8946,6 +8980,7 @@ function clearSellReadout() {
   if ($('lineRateMode')) $('lineRateMode').textContent = '· not set';
   setSellDisplay(currencyPrefix() + ' —');
   if ($('liveProfitAmt')) $('liveProfitAmt').textContent = '₹ —';
+  if ($('liveProfitRow')) $('liveProfitRow').hidden = true;
   if ($('liveMargin')) $('liveMargin').textContent = '';
   updateStickyProfit(state._lastUnitCost || 0, 0, false);
 }
@@ -9014,6 +9049,87 @@ function renderWindowUnitWeight(weight) {
   if (node.textContent !== label) node.textContent = label;
   if (node.hidden) node.hidden = false;
 }
+function renderQuoteCostNotes(live, design) {
+  const target = $('liveWasteHint');
+  const issues = new Set((design.costIssues || []).filter(x => typeof x === 'string' && x.trim()));
+  const byProfile = new Map();
+  for (const note of [...issues]) {
+    const match = /^Missing profile (rate|weight): (.+)$/.exec(note);
+    if (!match) continue;
+    if (!byProfile.has(match[2])) byProfile.set(match[2],new Set());
+    byProfile.get(match[2]).add(match[1]);
+    issues.delete(note);
+  }
+  for (const name of design.missingMaterialRates || []) {
+    if (!byProfile.has(name)) byProfile.set(name,new Set());
+    byProfile.get(name).add('rate');
+  }
+  for (const [name, fields] of byProfile) issues.add(name + ': missing ' + [...fields].join(' and ') + '.');
+  for (const item of design.hardware || []) {
+    if (item.qty > 0 && !(item.unitRate > 0) && ![...issues].some(x=>x.endsWith(': '+item.name))) {
+      issues.add(item.name + ': missing rate.');
+    }
+  }
+  if (design.missingClip) issues.add('Select the matching SG/DG clip in Series Setup.');
+  if (design.glass?.areaBasis === 'linked profile geometry') issues.add('Glass dimensions use linked series geometry.');
+  const w = live.cost?.wastage || design.wastage;
+  if (w?.wastageMetres > 0 && w.wastagePercent != null) issues.add('Stock waste: ' + w.wastagePercent + '%.');
+  if (design.costComplete === false) {
+    $('liveCost').textContent = $('liveCost').textContent + ' est.';
+    if (!issues.size) issues.add('Some costing inputs are unverified.');
+  }
+  if (!target) return;
+  target.replaceChildren(...[...issues].map(note=>{
+    const li = document.createElement('li');
+    li.textContent = note;
+    return li;
+  }));
+  target.hidden = !issues.size;
+}
+function renderQuoteExpenseRows(live, design, qty) {
+  const target = $('liveCostRows'), table = $('liveCostParts');
+  if (!target || !table) return;
+  const cost = live.cost || {};
+  const br = cost.breakdown || design.breakdown || {};
+  const num = (...values) => {
+    const value = values.find(v=>v != null && v !== '' && Number.isFinite(Number(v)));
+    return value == null ? null : Number(value);
+  };
+  const perUnit = key => br[key] == null ? null : Number(br[key]) * qty;
+  const amount = (key, fallback) => num(cost[key],design[key],perUnit(fallback));
+  const epdm = amount('epdmCost','epdm'), brush = amount('brushCost','brush');
+  let hardware = num(cost.hardwareCost,design.hardwareCost);
+  // The full hardware total includes seals, which have their own rows below.
+  hardware = hardware == null ? perUnit('hardware') : Math.max(0, hardware - (epdm || 0) - (brush || 0));
+  const rows = [
+    ['Aluminium', amount('aluminiumCost','aluminium')],
+    ['Powder coating', amount('coatingCost','coating')],
+    ['Glass', amount('glassCost','glass')],
+    ['Hardware', hardware],
+    ['EPDM gasket', epdm],
+    ['Brush seal', brush],
+    ['Mesh', amount('meshCost','mesh')],
+    ['Labour', amount('labourAmount','labour'), design.labourPerSft],
+    ['Installation', amount('installationAmount','installation'), design.installationPerSft],
+  ].filter(([label,value])=>Number.isFinite(value) &&
+    (value !== 0 || ['Aluminium','Powder coating','Labour','Installation'].includes(label)));
+  target.replaceChildren(...rows.map(([label,value,rate])=>{
+    const tr = document.createElement('tr');
+    const name = document.createElement('th');
+    name.scope = 'row';
+    name.textContent = label;
+    if (rate != null) {
+      const unit = document.createElement('small');
+      unit.textContent = rateMoney(rate) + '/sq ft';
+      name.append(unit);
+    }
+    const cell = document.createElement('td');
+    cell.textContent = money(value);
+    tr.append(name,cell);
+    return tr;
+  }));
+  table.hidden = !rows.length;
+}
 async function refreshLivePrice({pricingOnly = false} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
@@ -9058,7 +9174,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     if ($('lineProfitPct')?.value) setAutoPriceStatus('Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
-    if ($('liveCostParts')) $('liveCostParts').style.display = 'none';
+    if ($('liveCostParts')) $('liveCostParts').hidden = true;
     state.livePriceResolved = null;
     state._lastUnitCost = null;
     $('lineCostRate').textContent = '₹ —';
@@ -9156,62 +9272,9 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       $('liveCostBreak').style.display = showBreak ? '' : 'none';
       if ($('livePerWin')) $('livePerWin').textContent = perWin > 0 ? money(perWin) : money(costN / Math.max(draft.qty || 1, 1));
       if ($('liveProfitAmt')) $('liveProfitAmt').textContent = explicitRate ? money(profitAmt) : '₹ —';
-      const w = (live.cost && live.cost.wastage) || design.wastage || {};
-      const br = (live.cost && live.cost.breakdown) || design.breakdown || {};
-      if ($('liveWasteHint')) {
-        const eng = (live.cost && live.cost.costEngine) || design.costEngine || '';
-        const bits = [];
-        if (eng === 'live') bits.push('design cost');
-        else if (eng && eng !== 'stub') bits.push('cost ' + eng);
-        if (w.wastageMetres > 0) bits.push('waste ' + (w.wastagePercent != null ? w.wastagePercent + '%' : ''));
-        if ((live.cost && live.cost.wastageCost > 0) || br.wastage > 0) bits.push(money((live.cost && live.cost.wastageCost) || br.wastage || 0));
-        const unpriced = new Set(design.missingMaterialRates || []);
-        for (const item of design.hardware || []) {
-          if (item.qty > 0 && !(item.unitRate > 0)) unpriced.add(item.name);
-        }
-        if (unpriced.size) bits.push('Incomplete cost · set rates for ' + Array.from(unpriced).join(', '));
-        for (const issue of design.costIssues || []) if (!bits.includes(issue)) bits.push(issue);
-        if (design.costComplete === false) $('liveCost').textContent = 'Estimate · ' + money(costN);
-        if (design.glass && design.glass.areaBasis === 'linked profile geometry') bits.push('Glass dimensions use linked series geometry');
-        if (design.missingClip) bits.push('Incomplete material list · select the matching SG/DG clip in Series Setup');
-        $('liveWasteHint').textContent = bits.join(' · ');
-      }
-      if ($('liveCostParts')) {
-        const parts = [];
-        const cost = live.cost || {};
-        // Avoid `(cost && cost.aluminiumCost) != null` — when the field is missing,
-        // `undefined != null` is true in JS and we never fall back to designCost/breakdown.
-        const pickAmt = (...cands) => {
-          for (let i = 0; i < cands.length; i++) {
-            const v = cands[i];
-            if (v == null || v === '') continue;
-            const n = Number(v);
-            if (Number.isFinite(n) && n > 0) return n;
-          }
-          return 0;
-        };
-        const push = (label, v) => { if (v > 0) parts.push(label + ' ' + money(v)); };
-        // Al/Coat: show when nonzero. If profiles exist but Al stayed 0, surface a
-        // warning so a silent nest failure is visible (not hidden behind Glass/HW).
-        const alAmt = pickAmt(cost.aluminiumCost, design.aluminiumCost, br.aluminium);
-        const coatAmt = pickAmt(cost.coatingCost, design.coatingCost, br.coating);
-        const nProf = (design.profiles && design.profiles.length) || (cost.profiles && cost.profiles.length) || 0;
-        if (alAmt > 0) push('Al', alAmt);
-        else if (nProf > 0) parts.push('Al ₹0');
-        if (coatAmt > 0) push('Coat', coatAmt);
-        else if (nProf > 0 && alAmt > 0) parts.push('Coat ₹0');
-        push('EPDM', pickAmt(cost.epdmCost, design.epdmCost, br.epdm));
-        push('Brush', pickAmt(cost.brushCost, design.brushCost, br.brush));
-        push('Glass', pickAmt(cost.glassCost, design.glassCost, br.glass));
-        // HW strip uses seal-split breakdown.hardware when present; else full hardwareCost.
-        push('HW', pickAmt(br.hardware, cost.hardwareCost, design.hardwareCost));
-        if (design.labourPerSft != null) parts.push('Labour ' + money(Number(design.labourAmount) || 0) + ' @ ' + rateMoney(design.labourPerSft) + '/sq ft');
-        if (design.installationPerSft != null) parts.push('Install ' + money(Number(design.installationAmount) || 0) + ' @ ' + rateMoney(design.installationPerSft) + '/sq ft');
-        push('Mesh', pickAmt(cost.meshCost, design.meshCost, br.mesh));
-        push('Waste', pickAmt(cost.wastageCost, design.wastageCost, br.wastage));
-        $('liveCostParts').style.display = parts.length ? '' : 'none';
-        $('liveCostParts').textContent = parts.join(' · ');
-      }
+      if ($('liveProfitRow')) $('liveProfitRow').hidden = !explicitRate;
+      renderQuoteCostNotes(live, design);
+      renderQuoteExpenseRows(live, design, Math.max(1, Number(draft.qty) || 1));
     }
     const m = live.metrics || {};
     $('liveMeta').textContent = `${m.areaSqft||'—'} sft · ${draft.width}×${draft.height} mm · qty ${draft.qty}`;
@@ -9242,7 +9305,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     $('liveMeta').textContent = 'Cost calculation unavailable: ' + (e && e.message ? e.message : 'retry');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
-    if ($('liveCostParts')) $('liveCostParts').style.display = 'none';
+    if ($('liveCostParts')) $('liveCostParts').hidden = true;
     updateStickyProfit(NaN, localSell, false);
     setSellDisplay(currencyPrefix() + ' —');
   }
