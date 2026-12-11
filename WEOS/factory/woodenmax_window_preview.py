@@ -50,6 +50,61 @@ _ALLOWED_ESTIMATE_ISSUES = {
 }
 
 
+def _append_spec(rows, label, value):
+    if value:
+        rows.append({"label": label, "value": str(value)})
+
+
+def _profile_size(row):
+    depth, face, wall = (row.get(k) for k in ("sectionDepthMm", "widthMm", "wallThicknessMm"))
+    if not isinstance(depth, (int, float)) or not isinstance(face, (int, float)):
+        return None
+    size = f"{depth:g} × {face:g} mm (depth × face)"
+    if isinstance(wall, (int, float)) and wall > 0:
+        size += f" · wall {wall:g} mm"
+    return size
+
+
+def _hardware_rows(design):
+    return [r for r in (design or {}).get("hardware", []) if isinstance(r, dict) and (r.get("qty") or 0) > 0]
+
+
+def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=False):
+    hardware = _hardware_rows(design)
+    # Expose only selected customer-relevant hardware; never expose cut lists,
+    # rates, costs, or factory remarks from the costing engine.
+    names = [(str(r.get("name", "")).lower(), r) for r in hardware]
+    lock = next((r for n, r in names if "single point" in n or "single_point" in n), None)
+    if lock:
+        _append_spec(rows, "Lock / handle", "Single-point" + (" · " + lock["brand"] if lock.get("brand") else ""))
+    if sliding:
+        roller = next((r for n, r in names if "wheel" in n or "roller" in n), None)
+        if roller:
+            _append_spec(rows, "Rollers", "Sliding roller set" + (" · " + roller["brand"] if roller.get("brand") else ""))
+        rail = next((r for n, r in names if "track rail" in n), None)
+        if rail:
+            _append_spec(rows, "Bottom rail", "Aluminium track rail" if "aluminium" in rail.get("name", "").lower() else "Track rail")
+        seals = [label for term, label in (("epdm", "EPDM gasket"), ("brush", "Brush seal")) if any(term in n for n, _ in names)]
+        _append_spec(rows, "Seals", " + ".join(seals))
+        if mesh:
+            _append_spec(rows, "Insect screen", "1 sliding mesh shutter · standard in-track mesh")
+    elif opening == "top_hung":
+        stay = next((r for n, r in names if "friction stay" in n), None)
+        if stay:
+            _append_spec(rows, "Opening hardware", "Top-hung friction stay" + (" · " + stay["brand"] if stay.get("brand") else ""))
+    elif opening in ("side_hung_left", "side_hung_right"):
+        hinge = next((r for _, r in names if "side-swing door(s)" in r.get("remarks", "")), None)
+        if hinge:
+            s = f'{hinge["qty"]:g} side-hung hinges'
+            if hinge.get("brand"):
+                s += " · " + hinge["brand"]
+            if any("limitation arm" in n for n, _ in names):
+                s += " + opening limiter"
+            _append_spec(rows, "Opening hardware", s)
+    else:
+        _append_spec(rows, "Opening hardware", "Fixed glazing · no handles or hinges")
+
+
 def customer_price(cost_per_window, qty, markup=WOODENMAX_MARKUP):
     """Apply the selected markup to unmarked cost once, then extend the line."""
     unit = (Decimal(str(cost_per_window)) * markup).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -124,6 +179,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     price = None
     basis = "unavailable"
     notes = []
+    design = None
     if show_estimate or sku in verified:
         design = compute_design_cost(line, product=product)
         raw_cost = design.get("perWindowCost")
@@ -149,15 +205,19 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
                 if glass_rate_source == "commercial_formula":
                     notes.append("Glass upgrade uses an estimated catalogue formula.")
     catalogue = product.get("catalogue") or {}
-    track = next((row for row in catalogue.get("tracks") or [] if row.get("count") == float(tracks)), {})
     specs = product.get("specifications") or {}
-    frame = " × ".join(f"{track[k]:g}" for k in ("sectionDepthMm", "widthMm") if isinstance(track.get(k), (int, float)))
     window_specs = []
-    if frame:
-        window_specs.append({"label": "Track section (depth × face)", "value": f"{frame} mm"})
+    _append_spec(window_specs, "Profile series", specs.get("profileSeries"))
+    track_profiles = [r for r in catalogue.get("profiles", [])
+                      if r.get("trackCount") == tracks and r.get("usage") in {"track", "track_horizontal", "track_vertical"}]
+    for r in track_profiles:
+        label = {"track": "Track section", "track_horizontal": "Top / bottom track",
+                 "track_vertical": "Side tracks"}[r["usage"]]
+        _append_spec(window_specs, label, _profile_size(r))
     for key, label in (("sash", "Glass sash profile"), ("interlock", "Interlock profile")):
-        if specs.get(key):
-            window_specs.append({"label": label, "value": str(specs[key])})
+        _append_spec(window_specs, label, specs.get(key))
+    if price is not None:
+        _window_hardware_specs(window_specs, design, sliding=True, mesh=mesh)
     return {
         "product": product_id, "widthMm": width, "heightMm": height, "trackCount": tracks,
         "glassShutters": 2, "meshShutters": int(mesh), "quantity": qty,
@@ -213,9 +273,12 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening):
     else:
         notes.append("This configuration needs a custom quotation.")
     specs = product.get("specifications") or {}
-    window_specs = [{"label": "Outer frame", "value": str(specs["track"])}] if specs.get("track") else []
-    if hinge and specs.get("sash"):
-        window_specs.append({"label": "Sash section", "value": str(specs["sash"])})
+    window_specs = [{"label": "Profile series", "value": "50 mm Euro / Prestige casement"}]
+    _append_spec(window_specs, "Outer frame", specs.get("track"))
+    if hinge:
+        _append_spec(window_specs, "Sash section", specs.get("sash"))
+    if price is not None:
+        _window_hardware_specs(window_specs, design, sliding=False, opening=opening)
     return {
         "product": EURO_50, "system": "casement", "opening": opening,
         "openingLabel": label, "widthMm": width, "heightMm": height, "trackCount": None,

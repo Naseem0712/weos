@@ -65,6 +65,20 @@ class WindowPreviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "dgu_5_8_5", "black")
 
+    def test_customer_specs_follow_actual_sliding_configuration(self):
+        for page in ("domal-window-price", "3-track-sliding-window", "system-sliding-window-price"):
+            res = locked_window_preview(page, 1524, 1219.2, "6mm_toughened", "black")
+            specs = {r["label"]: r["value"] for r in res["windowSpecs"]}
+            self.assertIn("Lock / handle", specs)
+            self.assertIn("Rollers", specs)
+            self.assertIn("Bottom rail", specs)
+            self.assertIn("Insect screen", specs) if res["trackCount"] == 3 else self.assertNotIn("Insect screen", specs)
+            if page == "system-sliding-window-price":
+                self.assertIn("101 × 24.24 mm", specs["Side tracks"])
+                self.assertIn("95.3 × 31.2 mm", specs["Top / bottom track"])
+            self.assertNotIn("perWindowCost", res)
+            self.assertTrue(all("₹" not in r["value"] for r in res["windowSpecs"]))
+
     def test_glass_and_finish_reprice_one_configuration(self):
         def case(g, f):
             return locked_window_preview("system-sliding-window-price", 1524, 1219.2, g, f)["priceBeforeGst"]["unitPrice"]
@@ -117,6 +131,17 @@ class Euro50WindowTests(unittest.TestCase):
                 self.assertNotIn("perWindowCost", result)
                 existing[opening] = result["previewSvg"]
         self.assertEqual(len(set(existing.values())), 4)
+
+    def test_casement_hardware_distinguishes_hinged_stay_and_fixed(self):
+        for opening, expected in (("side_hung_left", "side-hung hinges"), ("top_hung", "friction stay"),
+                                  ("fixed", "Fixed glazing")):
+            result = locked_window_preview("system-casement-window-price", 609.6, 1219.2,
+                                           "6mm_toughened", "black", opening=opening)
+            specs = {r["label"]: r["value"] for r in result["windowSpecs"]}
+            self.assertIn(expected, specs["Opening hardware"])
+            if opening == "fixed":
+                self.assertNotIn("Lock / handle", specs)
+                self.assertNotIn("Sash section", specs)
 
     def test_unconfigured_glazing_does_not_get_an_sgu_price(self):
         with self.assertRaises(ValueError):
