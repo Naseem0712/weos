@@ -174,7 +174,8 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
     }
 
 
-def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any] | None = None,
+                            include_elevations: bool = False) -> dict[str, Any]:
     """One quote line → materials, hardware, glass with catalogue names."""
     from WEOS.factory.design_cost import compute_design_cost
     from WEOS.factory.quote_item_snapshot import product_id_of
@@ -381,6 +382,20 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                     "remarks": "",
                 })
 
+    from base64 import b64encode
+    from WEOS.factory.line_kind import line_world
+    from WEOS.factory.svg_export import elevation_svg_for_line
+
+    elevation_data = None
+    if include_elevations and line_world(line) in {"window", "other"} and pid and line.get("width") and line.get("height"):
+        # Regenerate from the saved line's options. No arbitrary cached preview
+        # SVG, uploaded photo, or current cart values are used in this report.
+        try:
+            drawing = elevation_svg_for_line({k:v for k,v in line.items() if k != "preview"}, style="preview")
+            if drawing:
+                elevation_data = "data:image/svg+xml;base64," + b64encode(drawing.encode("utf-8")).decode("ascii")
+        except (TypeError, ValueError, KeyError):
+            pass
     glass_name = _glass_catalogue_name(line)
     g = design.get("glass") if isinstance(design.get("glass"), Mapping) else {}
     glass_row = {
@@ -424,6 +439,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         "materials": materials,
         "hardware": hardware,
         "glass": glass_row,
+        "elevationData": elevation_data,
         "interlocks": design.get("interlocks") if isinstance(design.get("interlocks"), Mapping) else None,
         "wastageM": waste_m if waste_m > 0 else None,
         "wastagePercent": waste_pct if waste_pct > 0 else None,
@@ -503,6 +519,7 @@ def build_quote_materials_list(
     project_name: str | None = None,
     quote_id: str | None = None,
     project_id: str | None = None,
+    include_elevations: bool = False,
 ) -> dict[str, Any]:
     """Aggregate materials/hardware for all cart lines.
 
@@ -538,7 +555,8 @@ def build_quote_materials_list(
         packed = packed_lines[i] if i < len(packed_lines) else {}
         lid = _str(ln.get("lineId") or ln.get("id"))
         cost = cost_by_line.get(lid) or packed.get("cost")
-        row = materials_rows_for_line(ln, design=cost if isinstance(cost, Mapping) else None)
+        row = materials_rows_for_line(ln, design=cost if isinstance(cost, Mapping) else None,
+                                      include_elevations=include_elevations)
         from WEOS.factory.line_kind import is_gate_cart_line, is_pergola_cart_line
         row["lineId"] = row.get("lineId") or lid or packed.get("lineId") or f"L{i+1}"
         row["quantitiesAreLineTotals"] = is_pergola_cart_line(ln) or is_gate_cart_line(ln)

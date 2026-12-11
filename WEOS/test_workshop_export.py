@@ -68,6 +68,40 @@ class WorkshopExportTest(TestCase):
         self.assertEqual(sum(p["pieces"] for p in pack["glassPanes"]), 4)
         self.assertIn("Glass panes by size (estimate)", html)
 
+    def test_minimul_lap_keeps_equal_panes_without_releasing_cut_sizes(self):
+        from WEOS.factory.pipeline import generate_job
+        for count in (2,4):
+            line = dict(opening(1), product="minimul", sectionSeries="minimul",
+                        width=3000, height=2400, glassShutters=count, glass="10mm_toughened",
+                        opening="center" if count == 4 else "side")
+            job = generate_job(3000,2400,"minimul",track_count=2,glass_count=count,opening=line["opening"])
+            spans = job.drawing.metadata["shutters"]
+            self.assertTrue(job.drawing.metadata["schematicOnly"])
+            self.assertEqual(count, len(spans))
+            self.assertEqual(1, len({p["glassWidthMm"] for p in spans}))
+            self.assertLess(max(p["x1"]-p["x0"] for p in spans)-min(p["x1"]-p["x0"] for p in spans),.05)
+            pack = build_quote_materials_list([line], customer="Demo", include_elevations=True)
+            self.assertEqual([], pack["glassPanes"])
+            self.assertIn("Dimensioned quote design", render_workshop_export(pack))
+
+    def test_factory_pane_square_foot_each_and_item_total(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from WEOS.factory.pdf_engine import build_factory_pdf_bytes
+
+        line = dict(opening(8), designCost={"geometryVerified":True, "glass":{"name":"Safety glass",
+                     "panes":[{"widthMm":609.6,"heightMm":304.8},{"widthMm":304.8,"heightMm":304.8}]}})
+        pdf = build_factory_pdf_bytes(dict(lines=[line],customer="Demo"))
+        content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages)
+        for value in ("2.000 sq ft/pc", "4.000 sq ft", "Glass total for this item: 6.000 sq ft"):
+            self.assertIn(value, content)
+        line.update(product="minimul",sectionSeries="minimul")
+        line["designCost"]["geometryVerified"] = False
+        pdf = build_factory_pdf_bytes(dict(lines=[line],customer="Demo"))
+        content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages)
+        self.assertIn("HOLD - MINIMUL glass cut sizes are not verified", content)
+        self.assertNotIn("sq ft/pc", content)
+
     def test_materials_http_and_customer_pdf(self):
         from fastapi.testclient import TestClient
         from WEOS.api import server
@@ -77,8 +111,10 @@ class WorkshopExportTest(TestCase):
         m = client.post("/api/quote/materials-list", json={"lines":[line]})
         self.assertEqual(m.status_code, 200, m.text[:120])
         self.assertIn("W1",m.text)
+        self.assertIn("Dimensioned quote design",m.text)
+        self.assertIn("Sq ft / piece",m.text)
         doc = {"projectId":"test-workshop", "companyGst":"36ABCDE1234F1Z9",
-               "quotationId":"TEST-WORKSHOP", "customer":"Demo", "version":1,"lines":[line]}
+               "quotationId":"TEST-WORKSHOP", "customer":"Demo", "version":1,"status":"approved","lines":[line]}
         with patch("WEOS.factory.company_store.gst_for_session_token", return_value=doc["companyGst"]), \
                 patch("WEOS.api.server.load_project", side_effect=lambda _: deepcopy(doc)), \
                 patch("WEOS.api.server.save_project"), \
@@ -86,5 +122,14 @@ class WorkshopExportTest(TestCase):
             pdf = client.post("/api/projects/test-workshop/customer-pdf",
                               headers={"X-WEOS-Session":"synthetic"},
                               json={"lines":[line],"persist":False})
+            workshop = client.get("/api/projects/test-workshop/workshop/cuts",
+                                  headers={"X-WEOS-Session":"synthetic"},
+                                  params={"quoteId":"TEST-WORKSHOP","version":1})
+            self.assertEqual(200, workshop.status_code, workshop.text[:150])
+            self.assertIn("Dimensioned quote design", workshop.text)
+            factory = client.get("/api/projects/test-workshop/factory-pdf",
+                                 headers={"X-WEOS-Session":"synthetic"})
+            self.assertEqual(200, factory.status_code, factory.text[:150])
+            self.assertTrue(factory.content.startswith(b"%PDF"))
         self.assertEqual(pdf.status_code, 200, pdf.text[:150])
         self.assertTrue(pdf.content.startswith(b"%PDF"))

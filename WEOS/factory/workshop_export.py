@@ -14,6 +14,17 @@ def n(value):
         return "—"
 
 
+def pane_areas(width, height, pieces):
+    try:
+        width, height, pieces = float(width), float(height), float(pieces)
+        each = width * height / 92903.04
+        if min(width, height, pieces) <= 0 or not isfinite(each * pieces):
+            return None, None
+        return each, each * pieces
+    except (TypeError, ValueError):
+        return None, None
+
+
 def cell(value):
     return escape(str(value if value not in (None, "") else "—"), quote=True)
 
@@ -60,7 +71,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
     glass = [[g.get("name"), n(g.get("areaSft"))] for g in pack.get("glassSummary") or []]
     panes_for_order = [[g.get("name"), f"{n(g.get('widthMm'))} × {n(g.get('heightMm'))}",
-                        n(g.get("pieces")), ", ".join(g.get("items") or [])]
+                        n(g.get("pieces")), *(n(a) for a in pane_areas(g.get("widthMm"),g.get("heightMm"),g.get("pieces"))),
+                        ", ".join(g.get("items") or [])]
                        for g in pack.get("glassPanes") or []]
     conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
                  if "stock." not in issue]
@@ -85,7 +97,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + "<h2>Glass area estimate</h2>"
         + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
         + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"
-           + table(["Glass","Pane size (mm)","Pieces","Items"], panes_for_order,"") if panes_for_order else "")
+           + table(["Glass","Pane size (mm)","Pieces","Sq ft / piece","Total sq ft","Items"], panes_for_order,"") if panes_for_order else "")
         + "<p>Check the installation order separately for site fixings, plugs, sealant and any other accessories required by the quote.</p>"
         + "</section>"
     )
@@ -104,20 +116,35 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             profiles.append([m.get("name"), sides.get(side, str(side).replace("_"," ")),
                              n(float(m["cutLengthM"]) * 1000), n(float(m.get("pcs") or 0) * scale), m.get("joint") or m.get("angle")])
         g = row.get("glass") or {}
-        panes = [[f"Pane {i+1}", g.get("name"), f"{n(pane.get('widthMm'))} × {n(pane.get('heightMm'))}", n(row.get("qty"))]
-                 for i,pane in enumerate(g.get("panes") or []) if pane.get("widthMm") and pane.get("heightMm")]
+        panes = []
+        line_area = 0.0
+        for i,pane in enumerate(g.get("panes") or []):
+            pw, ph = pane.get("widthMm"), pane.get("heightMm")
+            pieces = float(pane.get("qty") or 1) * float(row.get("qty") or 1)
+            each, total = pane_areas(pw, ph, pieces)
+            if total is None:
+                continue
+            line_area += total
+            panes.append([f"Pane {i+1}", g.get("name"), f"{n(pw)} × {n(ph)}", n(pieces), n(each), n(total)])
+        if line_area:
+            panes.append(["Glass total", g.get("name"), "", "", "", n(line_area)])
         for m in row.get("materials") or []:
             if m.get("kind") in ("roof_cover","mesh"):
-                panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty"))])
+                panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty")),"",""])
         hw = [[h.get("name"), n(float(h.get("qty") or 0) * scale), h.get("unit")] for h in row.get("hardware") or [] if h.get("qty")]
         checks = list(row.get("costIssues") or []) + list(row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
+        drawing = row.get("elevationData")
+        drawing_html = (f'<figure class="elevation"><img alt="Dimensioned quote design" src="{cell(drawing)}">'
+                        '<figcaption>Quote design · panel dimensions are not glass cut dimensions.</figcaption></figure>') if (
+                            isinstance(drawing, str) and drawing.startswith("data:image/svg+xml;base64,")) else ""
         detail.append(
             "<article><h2>" + cell(title) + "</h2><p>Openings: " + cell(n(row.get("qty"))) + " · Finish: " + cell(row.get("colour")) + "</p>"
             + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Confirm catalogue deductions and hardware.</p>" if not verified or job_blocked
                else "<p>Confirm measurements, joint angles and hardware before cutting.</p>")
             + ("<p>" + cell(" · ".join(map(str, checks))) + "</p>" if checks else "")
+            + drawing_html
             + table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed.")
-            + (table(["Position","Glass / infill","Size (mm)","Pieces for this item"],panes,"") if panes else "")
+            + (table(["Position","Glass / infill","Size (mm)","Pieces for this item","Sq ft / piece","Total sq ft"],panes,"") if panes else "")
             + (table(["Hardware for this item","Qty","Unit"],hw,"") if hw else "") + "</article>"
         )
     html = """<!doctype html><html><head><meta charset="utf-8"><title>WEOS Workshop Materials</title>
@@ -126,6 +153,7 @@ body{font:14px system-ui,sans-serif;max-width:1100px;margin:20px auto;padding:0 
 nav{display:flex;gap:12px;flex-wrap:wrap;margin:1rem 0}button{padding:.55em .8em}
 h1{font-size:1.4rem;margin:1em 0 .4em}h2{font-size:1.08rem;margin:1em 0 .4em}p{margin:.35em 0 .55em}
 table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px solid #b5c9cb;text-align:left;padding:4px 6px;overflow-wrap:anywhere}th{background:#edf5f4}
+.elevation{margin:.6em 0;break-inside:avoid}.elevation img{display:block;width:min(100%,165mm);height:auto;max-height:105mm;object-fit:contain;object-position:left}.elevation figcaption{font-size:.9em}
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
 @media print{body{font-size:10pt;margin:0;padding:0}nav{display:none}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}

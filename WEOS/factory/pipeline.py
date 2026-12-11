@@ -161,6 +161,8 @@ def generate_job(
     glass_rules = {k: v for k, v in (product.get("glass") or {}).items() if not str(k).startswith("_") and k != "options"}
 
     geom = dict(product["geometry"])
+    if product.get("minimulRules"):
+        geom["equalLappedSashes"] = True
     series_doc = None
     if section_series:
         try:

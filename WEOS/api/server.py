@@ -4084,7 +4084,7 @@ def api_saved_project_workshop(project_id: str, part: str, request: Request,
     pack = build_quote_materials_list(
         lines, customer=doc.get("customer"), quote_date=doc.get("quoteDate") or doc.get("updatedAt"),
         colour=doc.get("colour") or doc.get("color"), project_name=doc.get("name"),
-        quote_id=saved_id, project_id=project_id,
+        quote_id=saved_id, project_id=project_id, include_elevations=part == "cuts",
     )
     pack["quoteVersion"] = doc.get("version")
     return HTMLResponse(render_workshop_export(pack, part=part), headers={"Cache-Control": "private, no-store"})
@@ -4121,7 +4121,7 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
         colour=body.get("colour") or body.get("color"),
         project_name=body.get("projectName") or body.get("project"),
         quote_id=body.get("quotationId"),
-        project_id=body.get("projectId"),
+        project_id=body.get("projectId"), include_elevations=True,
     )
     html = await run_in_threadpool(render_workshop_export, pack)
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8",

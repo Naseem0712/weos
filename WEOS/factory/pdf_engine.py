@@ -410,8 +410,12 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         else:
             paragraph("Window elevation unavailable for this product.")
 
+        from WEOS.factory.quote_item_snapshot import product_id_of
+
+        minimul = "minimul" in {str(line.get("sectionSeries") or "").lower(), str(product_id_of(line) or "").lower()}
+        verified_minimul = not minimul or design.get("geometryVerified") is True
         section_rows = []
-        for shape in rows(design.get("profiles")):
+        for shape in (rows(design.get("profiles")) if verified_minimul else []):
             source_side = desc(shape.get("sides") or shape.get("use") or shape.get("role")).replace("_", " ")
             side = sides.get(source_side.lower(), source_side)
             profile = desc(shape.get("catalogueName") or shape.get("name") or shape.get("sectionId"))
@@ -421,7 +425,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             section_rows.append(join(side, profile, f"{n} pcs x {cut} mm" if n and cut else "",
                                      desc(shape.get("ends") or shape.get("joint")),
                                      f"Stock: {stock}" if stock else ""))
-        if not section_rows:
+        if not section_rows and verified_minimul:
             for cut in rows(line.get("cutList")):
                 n = number(cut.get("quantity", cut.get("qty")))
                 length = number(cut.get("length_mm", cut.get("lengthMm")))
@@ -434,23 +438,38 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
         section("Section / side / cut size (per item)", section_rows or ["No verified section cuts available."])
 
+        from WEOS.factory.workshop_export import pane_areas
         glass = obj(design.get("glass"))
         pack = desc(glass.get("packName") or glass.get("name") or line.get("glassName") or opts.get("glass"))
         thick = number(glass.get("thicknessMm"))
         glass_rows = [join(pack, f"Thickness {thick} mm" if thick else "",
                            f"Tint: {desc(glass.get('colour'))}" if glass.get("colour") else "")] if pack else []
         panes = rows(glass.get("panes"))
-        for i, pane in enumerate(panes, 1):
-            pw, ph = number(pane.get("widthMm")), number(pane.get("heightMm"))
-            if pw and ph:
-                glass_rows.append(f"Pane {i}: {pw} x {ph} mm")
-        if not panes:
+        total_area = 0.0
+        line_qty = float(q)
+        if not verified_minimul:
+            panes = []
+            glass_rows.append("HOLD - MINIMUL glass cut sizes are not verified. Confirm the series deductions before cutting.")
+        elif panes:
+            for i, pane in enumerate(panes, 1):
+                pw, ph = number(pane.get("widthMm")), number(pane.get("heightMm"))
+                pieces = float(number(pane.get("qty")) or 1) * line_qty
+                each, total = pane_areas(pw, ph, pieces)
+                if total is not None:
+                    total_area += total
+                    glass_rows.append(f"Pane {i}: {pw} x {ph} mm · {pieces:g} pc · {each:.3f} sq ft/pc · {total:.3f} sq ft")
+        elif not minimul:
             for pane in rows(line.get("glass")):
                 pw, ph = number(pane.get("width")), number(pane.get("height"))
                 n, th = number(pane.get("qty")), number(pane.get("thicknessMm"))
-                if pw and ph:
+                each, total = pane_areas(pw, ph, n or line_qty)
+                if total is not None:
+                    total_area += total
                     glass_rows.append(join(desc(pane.get("name")), f"{pw} x {ph} mm",
-                                           f"{th} mm thick" if th else "", f"Listed qty {n}" if n else ""))
+                                           f"{th} mm thick" if th else "", f"Listed qty {n}" if n else "",
+                                           f"{each:.3f} sq ft/pc", f"{total:.3f} sq ft"))
+        if total_area:
+            glass_rows.append(f"Glass total for this item: {total_area:.3f} sq ft")
         if "linked" in str(glass.get("areaBasis") or "") or "nominal" in str(glass.get("areaBasis") or ""):
             glass_rows.append("Glass sizes use linked or nominal geometry. Verify against the actual profile before cutting.")
         section("Glass (pane sizes in mm)", glass_rows or ["No glass sizes recorded."])
