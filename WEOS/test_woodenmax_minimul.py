@@ -33,6 +33,24 @@ class MinimulPublic(TestCase):
         short = minimul_public_preview(width=1200, height=1200)
         self.assertLess(short["installationGeometry"]["fixingDepthMm"], 175)
 
+    def test_markup_is_shared_and_hardware_is_charged_once_before_markup(self):
+        from unittest.mock import patch
+        from WEOS.factory import woodenmax_minimul
+        original = woodenmax_minimul.compute_design_cost
+        for shutters, amount in ((2, 6000), (4, 12000)):
+            calc = {}
+            def capture(*args, **kwargs):
+                calc.update(original(*args, **kwargs))
+                return calc
+
+            with patch.object(woodenmax_minimul, "compute_design_cost", side_effect=capture):
+                result = minimul_public_preview(width=3048, height=2438.4, glassShutters=shutters)
+            package_rows = [h for h in calc["hardware"] if h["unit"] in ("PC","SET")]
+            self.assertEqual(sum(h["amount"] for h in package_rows), amount)
+            self.assertAlmostEqual(result["priceBeforeGst"]["unitPrice"],
+                                   calc["budgetEstimatePerWindow"] * 1.50, delta=.00501)
+            self.assertNotIn("hardwareCost", result)
+
     def test_height_limit_and_invalid_glass(self):
         c=TestClient(app)
         path="/api/public/woodenmax/minimul-preview"

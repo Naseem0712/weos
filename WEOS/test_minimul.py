@@ -44,8 +44,15 @@ class MinimulTest(TestCase):
         self.assertEqual(d["labourPerSft"],120)
         d4 = live_price({**LINE,"glassShutters":4})["designCost"]
         self.assertTrue(d4["blockedFinalCost"])
-        self.assertEqual(sum(h["amount"] for h in d4["hardware"] if h["unit"] in ("PC","SET")),6000)
+        self.assertEqual(sum(h["amount"] for h in d4["hardware"] if h["unit"] in ("PC","SET")),12000)
         self.assertTrue(any("meeting section" in x for x in d4["costIssues"]))
+
+    def test_legacy_hardware_defaults_and_custom_override(self):
+        from WEOS.factory.minimul import _effective_rates
+        rates = _effective_rates({"rates": {"hardwarePack2":6000, "hardwarePack4":6000}})
+        self.assertEqual((rates["hardwarePack2"], rates["hardwarePack4"]), (6000, 12000))
+        rates = _effective_rates({"rates": {"hardwarePack2":6200, "hardwarePack4":11800}})
+        self.assertEqual((rates["hardwarePack2"], rates["hardwarePack4"]), (6200, 11800))
 
     def test_config_guard_and_design_joint(self):
         for overrides in (dict(trackCount=3),dict(glassShutters=3),dict(height=3658),

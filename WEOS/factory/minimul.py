@@ -33,10 +33,11 @@ def _effective_rates(recipe):
     defaults = _current_rate_defaults()
     stored = recipe.get("rates") or {}
     out = {key: stored[key] if key in stored else value for key, value in defaults.items()}
-    # Prior versions deliberately left the 4-leaf pack blank. Use the newly
-    # confirmed per-window default, unless a different pack was saved.
-    if out.get("hardwarePack4") is None:
-        out["hardwarePack4"] = defaults.get("hardwarePack4")
+    # Migrate the previous stock pair (both ₹6,000) to the confirmed
+    # ₹3,000/shutter schedule. Keep genuinely customized workspace packages.
+    legacy_pair = _num(stored.get("hardwarePack2")) == 6000 and _num(stored.get("hardwarePack4")) == 6000
+    if out.get("hardwarePack4") is None or legacy_pair:
+        out["hardwarePack4"] = defaults["hardwarePack4"]
     return out
 
 
