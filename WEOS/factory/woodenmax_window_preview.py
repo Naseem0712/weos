@@ -7,6 +7,8 @@ from WEOS.factory.product_loader import load_product
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 
 DOMAL = "27mm_domal"
+FOUR_TRACK_PAGE = "4-track-sliding-window-price"
+FOUR_TRACK_BUDGET = "4track_budget"
 EURO_PAGE = "system-casement-window-price"
 EURO_50 = "50mm_casement_prestige"  # WoodenMax confirmed Euro/Prestige profile and hardware are the same set.
 EURO_OPENINGS = {
@@ -17,6 +19,7 @@ EURO_OPENINGS = {
 }
 # WoodenMax retail estimates only. Do not change vendor workspace defaults.
 WOODENMAX_MARKUP = Decimal("1.50")
+FOUR_TRACK_BUDGET_MARKUP = Decimal("2.10")
 
 
 def _woodenmax_service_rates(product_id):
@@ -47,9 +50,9 @@ _ALLOWED_ESTIMATE_ISSUES = {
 }
 
 
-def customer_price(cost_per_window, qty):
-    """Apply the 50% markup to unmarked cost exactly once, then extend the line."""
-    unit = (Decimal(str(cost_per_window)) * WOODENMAX_MARKUP).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+def customer_price(cost_per_window, qty, markup=WOODENMAX_MARKUP):
+    """Apply the selected markup to unmarked cost once, then extend the line."""
+    unit = (Decimal(str(cost_per_window)) * markup).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"unitPrice": float(unit), "lineTotal": float(unit * qty)}
 
 
@@ -62,6 +65,8 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
         return _euro_casement_preview(width, height, glass, finish, qty, opening or "side_hung_left")
     if opening is not None:
         raise ValueError("This sliding window has a fixed opening configuration.")
+    if page == FOUR_TRACK_PAGE:
+        return _four_track_budget(width, height, glass, finish, qty)
     if page not in WINDOW_PAGES:
         raise ValueError("No verified preview for this page.")
     product, tracks = WINDOW_PAGES[page]
@@ -70,7 +75,25 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
     return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True)
 
 
-def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False):
+def _four_track_budget(width, height, glass, finish, qty):
+    """Use the unmarked 3-track cost as a budget basis, never as 4-track geometry."""
+    if glass not in _BASE_GLASS | {"8mm_toughened"}:
+        raise ValueError("This four-track glass selection needs a custom quotation.")
+    proxy = _sliding_window_preview(DOMAL, width, height, 3, glass, finish, qty,
+                                    show_estimate=True, markup=FOUR_TRACK_BUDGET_MARKUP)
+    return {
+        "product": FOUR_TRACK_BUDGET, "system": "sliding", "trackCount": 4,
+        "widthMm": width, "heightMm": height, "quantity": qty,
+        "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
+        "priceBasis": "indicative" if proxy["priceBeforeGst"] else "unavailable",
+        "estimateMethod": "three_track_cost_reference",
+        "priceBeforeGst": proxy["priceBeforeGst"], "currency": "INR",
+        "previewSvg": None, "glassShutters": None, "meshShutters": None, "windowSpecs": [],
+        "priceNotes": [],
+    }
+
+
+def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False, markup=WOODENMAX_MARKUP):
     if not show_estimate and (glass not in _BASE_GLASS or finish not in ("black", "white")):
         raise ValueError("Choose a supported window configuration.")
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
@@ -94,7 +117,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     drawing = _render_preview(line, product)
     if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, 2, int(mesh)):
         raise ValueError("Preview is unavailable for this size and layout.")
-    # The requested price is the engine's unmarked cost × 1.5. Do not turn
+    # Use unmarked engine cost. Do not turn
     # indicative geometry into a fabrication release or a binding price.
     verified = product.get("woodenmaxVerifiedOptions") or []
     sku = f"{tracks}:{glass}:{finish}"
@@ -106,7 +129,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
         raw_cost = design.get("perWindowCost")
         cost_valid = isinstance(raw_cost, (int, float)) and isfinite(raw_cost) and raw_cost > 0
         if cost_valid and sku in verified and design.get("costComplete") is True and design.get("geometryVerified") is True:
-            price = customer_price(raw_cost, qty)
+            price = customer_price(raw_cost, qty, markup)
             basis = "verified"
         elif show_estimate and cost_valid and design.get("ok") is True and design.get("costEngine") == "live":
             issues = set(design.get("costIssues") or [])
@@ -115,7 +138,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
             if parts_priced and (not mesh or (design.get("meshCost") or 0) > 0) and issues <= _ALLOWED_ESTIMATE_ISSUES and glass_rate_source in {
                 "catalogue", "commercial_formula",
             }:
-                price = customer_price(raw_cost, qty)
+                price = customer_price(raw_cost, qty, markup)
                 basis = "indicative"
                 if not design.get("geometryVerified") or glass not in _BASE_GLASS:
                     notes.append("Final sizing and glass fit are subject to confirmation.")

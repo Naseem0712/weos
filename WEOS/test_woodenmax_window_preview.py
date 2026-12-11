@@ -2,7 +2,9 @@ import unittest
 from WEOS.factory.design_cost import compute_design_cost
 from unittest.mock import patch
 
-from WEOS.factory.woodenmax_window_preview import customer_price, domal_preview, locked_window_preview
+from WEOS.factory.woodenmax_window_preview import (
+    FOUR_TRACK_BUDGET_MARKUP, customer_price, domal_preview, locked_window_preview,
+)
 
 
 class WindowPreviewTests(unittest.TestCase):
@@ -41,8 +43,27 @@ class WindowPreviewTests(unittest.TestCase):
                 self.assertEqual(r["priceBeforeGst"], customer_price(expected_cost, 2))
                 if tracks == 3:
                     self.assertTrue(any("Mesh is included" in s for s in r["priceNotes"]))
+
+    def test_four_track_budget_uses_unmarked_matching_three_track_cost_without_geometry(self):
+        results = []
+        for glass in ("6mm_toughened", "8mm_toughened"):
+            with patch("WEOS.factory.woodenmax_window_preview.compute_design_cost", wraps=compute_design_cost) as calc:
+                result = locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, glass, "black", 2)
+                args, kwargs = calc.call_args
+                self.assertEqual(args[0]["trackCount"], 3)
+                self.assertEqual(args[0]["glass"], glass)
+                raw = compute_design_cost(*args, **kwargs)["perWindowCost"]
+                self.assertEqual(result["priceBeforeGst"], customer_price(raw, 2, FOUR_TRACK_BUDGET_MARKUP))
+                self.assertEqual((result["product"], result["trackCount"]), ("4track_budget", 4))
+                self.assertEqual(result["estimateMethod"], "three_track_cost_reference")
+                for key in ("previewSvg", "glassShutters", "meshShutters"):
+                    self.assertIsNone(result[key])
+                self.assertEqual(result["windowSpecs"], [])
+                self.assertNotIn("perWindowCost", result)
+                results.append(result["priceBeforeGst"]["unitPrice"])
+        self.assertGreater(results[1], results[0])
         with self.assertRaises(ValueError):
-            locked_window_preview("4-track-sliding-window-price", 1800, 1200, "6mm_toughened", "black")
+            locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "dgu_5_8_5", "black")
 
     def test_glass_and_finish_reprice_one_configuration(self):
         def case(g, f):
