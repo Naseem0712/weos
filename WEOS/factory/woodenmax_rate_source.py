@@ -23,7 +23,7 @@ def _number(value):
 
 
 def service_rates(product, base, *, market):
-    family = "casement" if product.get("productType") == "casement" else "sliding"
+    family = "casement" if "casement" in str(product.get("productType") or "").lower() else "sliding"
     costing = ((product.get("setup") or {}).get(family) or {}).get("costing") or {}
     rates = dict(base)
     for key in ("labourPerSft", "installationPerSft"):

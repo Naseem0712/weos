@@ -120,3 +120,14 @@ class WoodenMaxRateSyncTest(TestCase):
         finally:
             tenant_catalogue.vendor_gst.reset(token)
         self.assertGreater(price(),before)
+
+    def test_casement_plural_series_costing_uses_owner_inputs(self):
+        from WEOS.factory.woodenmax_rate_source import service_rates
+        p = {"productType":"casements", "setup":{"casement":{"costing":{
+            "labourPerSft":138, "installationPerSft":28
+        }}}}
+        base = {"labourPerSft":120, "installationPerSft":30}
+        self.assertEqual(service_rates(p, base, market="IN"),
+                         {"labourPerSft":138, "installationPerSft":28})
+        self.assertEqual(service_rates(p, base, market="AE"),
+                         {"labourPerSft":138, "installationPerSft":0})
