@@ -2195,7 +2195,19 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         if x_right <= x_left + 0.5:
             # Entirely swallowed by mesh clip — nothing left to stroke.
             continue
-        if hide_l and hide_r:
+        front_pair = bool(pair and sp.index == pair["frontIndex"])
+        if front_pair:
+            # Show only the exposed interlock edge beside the glass. The marked
+            # vertical strokes through the head/sill rail are not gasket joins:
+            # the rail meets the *inner* face, and the other track sits behind.
+            edge = pair["frontEdge"]
+            jamb = o.x1 if left_m else o.x0
+            for label, y in (("top", o.y1), ("bottom", o.y0)):
+                model.add_segment(Segment(Point(jamb, y), Point(edge, y),
+                                          layer="PROFILES", name=f"{oname}_{label}"))
+            model.add_segment(vertical_segment(jamb, o.y0, o.y1, layer="PROFILES", name=f"{oname}_jamb"))
+            model.add_segment(vertical_segment(edge, g.y0, g.y1, layer="PROFILES", name="sliding_front_lap"))
+        elif hide_l and hide_r:
             model.add_segment(Segment(Point(x_left, o.y1), Point(x_right, o.y1), layer="PROFILES", name=f"{oname}_top"))
             model.add_segment(Segment(Point(x_left, o.y0), Point(x_right, o.y0), layer="PROFILES", name=f"{oname}_bot"))
         elif hide_r and not hide_l:
@@ -2222,15 +2234,9 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         if not pair:
             g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
                      slim_inner("right", hide_r, o.x1, g.x1), g.y1)
-        if pair and sp.index == pair["frontIndex"]:
+        if front_pair:
             x = pair["rearEdge"]
             model.add_segment(vertical_segment(x, g.y0, g.y1, layer="PROFILES", name="sliding_rear_lap"))
-            # Short joint marks at the head and sill end inside the overlapping
-            # stiles, not beyond the vertical's inner face.
-            face_x = o.x1 if pair["frontEdge"] == o.x1 else o.x0
-            for rail_y in (g.y0, g.y1):
-                model.add_segment(Segment(Point(face_x, rail_y), Point(x, rail_y),
-                                          layer="PROFILES", name="sliding_rear_lap_end"))
 
         glass_name = f"fix_shutter_{sp.index}_glass" if fixed else f"shutter_{sp.index}_glass"
         model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=glass_name))
@@ -2250,7 +2256,7 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 continue
             side = "left" if tag in ("bl", "tl") else "right"
             detail = kinds.get((id(sp), side)) if is_meeting else None
-            if (detail and detail[0] == "slim") or square_joinery:
+            if (detail and detail[0] == "slim") or square_joinery or (front_pair and is_meeting):
                 model.add_segment(vertical_segment(p1.x, min(p0.y, p1.y), max(p0.y, p1.y),
                                                   layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
                 continue
