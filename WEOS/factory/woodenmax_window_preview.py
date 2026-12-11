@@ -115,13 +115,15 @@ def domal_preview(width, height, tracks, glass, finish, qty):
     return _sliding_window_preview(DOMAL, width, height, tracks, glass, finish, qty)
 
 
-def locked_window_preview(page, width, height, glass, finish, qty=1, opening=None):
+def locked_window_preview(page, width, height, glass, finish, qty=1, opening=None, stack_side=None):
+    if stack_side is not None and (page != FOUR_TRACK_PAGE or stack_side not in ("left", "right")):
+        raise ValueError("Invalid stacking side for this window page.")
     if page == EURO_PAGE:
         return _euro_casement_preview(width, height, glass, finish, qty, opening or "side_hung_left")
     if opening is not None:
         raise ValueError("This sliding window has a fixed opening configuration.")
     if page == FOUR_TRACK_PAGE:
-        return _four_track_budget(width, height, glass, finish, qty)
+        return _four_track_budget(width, height, glass, finish, qty, stack_side=stack_side)
     if page not in WINDOW_PAGES:
         raise ValueError("No verified preview for this page.")
     product, tracks = WINDOW_PAGES[page]
@@ -130,12 +132,13 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
     return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True)
 
 
-def _four_track_budget(width, height, glass, finish, qty):
+def _four_track_budget(width, height, glass, finish, qty, *, stack_side=None):
     """Use the unmarked 3-track cost as a budget basis, never as 4-track geometry."""
     if glass not in _BASE_GLASS | {"8mm_toughened"}:
         raise ValueError("This four-track glass selection needs a custom quotation.")
     proxy = _sliding_window_preview(DOMAL, width, height, 3, glass, finish, qty,
                                     show_estimate=True, markup=FOUR_TRACK_BUDGET_MARKUP)
+    cad = _four_track_cad(width, height, glass, finish, stack_side) if stack_side else {}
     return {
         "product": FOUR_TRACK_BUDGET, "system": "sliding", "trackCount": 4,
         "widthMm": width, "heightMm": height, "quantity": qty,
@@ -144,8 +147,29 @@ def _four_track_budget(width, height, glass, finish, qty):
         "estimateMethod": "three_track_cost_reference",
         "priceBeforeGst": proxy["priceBeforeGst"], "currency": "INR",
         "previewSvg": None, "glassShutters": None, "meshShutters": None, "windowSpecs": [],
-        "priceNotes": [],
+        "priceNotes": [], **cad,
     }
+
+
+def _four_track_cad(width, height, glass, finish, stack_side):
+    """Generate the standard WEOS sliding elevation and plan; no cut data is returned."""
+    from WEOS.factory.pipeline import generate_job
+    from WEOS.factory.svg_export import render_svg_string
+
+    colour = "wood_oak" if finish == "oak" else finish
+    job = generate_job(width, height, DOMAL, glass=glass, colour=colour, handle="standard",
+                       mesh=False, track_count=4, section_series=DOMAL, glass_count=4,
+                       mesh_count=0, opening="side", opening_side=stack_side,
+                       opening_explicit=True, system="sliding")
+    meta = job.layout_meta
+    leaves = meta.get("shutters") or []
+    if (meta.get("track_count") != 4 or meta.get("mesh_count") != 0 or len(leaves) != 4
+            or {r.get("depth") for r in leaves} != {1, 2, 3, 4}
+            or any(r.get("role") != "glass" or not r.get("operable") or
+                   r.get("openDir") != (-1 if stack_side == "left" else 1) for r in leaves)):
+        raise ValueError("Could not draw the requested four-track layout.")
+    return {"previewSvg": render_svg_string(job.drawing, colour=colour, annotations=True, include_plan=True),
+            "glassShutters": 4, "meshShutters": 0, "stackSide": stack_side, "drawingBasis": "layout_only"}
 
 
 def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False, markup=WOODENMAX_MARKUP):

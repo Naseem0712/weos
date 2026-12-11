@@ -65,6 +65,30 @@ class WindowPreviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "dgu_5_8_5", "black")
 
+    def test_four_track_cad_shares_three_shutter_renderer_and_keeps_same_price(self):
+        from WEOS.factory.pipeline import generate_job
+        from WEOS.factory.svg_export import render_svg_string
+        from xml.etree import ElementTree as ET
+
+        three = generate_job(1524, 1219.2, "27mm_domal", section_series="27mm_domal", glass_count=3,
+                             track_count=3, mesh=False, opening="side", opening_explicit=True)
+        ref = render_svg_string(three.drawing, colour="black", annotations=True, include_plan=True)
+        self.assertEqual(ref.count(">SLIDING</text>"), 3)
+        svgs = []
+        for direction in ("left", "right"):
+            result = locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "6mm_toughened", "black",
+                                           stack_side=direction)
+            svg = result["previewSvg"]
+            self.assertEqual(ET.fromstring(svg).attrib["data-weos-dimension-style"],
+                             ET.fromstring(ref).attrib["data-weos-dimension-style"])
+            self.assertEqual(svg.count(">SLIDING</text>"), 4)
+            self.assertIn(">PLAN</text>", svg)
+            self.assertEqual((result["glassShutters"], result["meshShutters"], result["stackSide"]), (4, 0, direction))
+            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 40150.05)
+            self.assertEqual(result["drawingBasis"], "layout_only")
+            svgs.append(svg)
+        self.assertNotEqual(*svgs)
+
     def test_customer_specs_follow_actual_sliding_configuration(self):
         for page in ("domal-window-price", "3-track-sliding-window", "system-sliding-window-price"):
             res = locked_window_preview(page, 1524, 1219.2, "6mm_toughened", "black")
