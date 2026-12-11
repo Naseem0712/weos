@@ -3630,6 +3630,7 @@ class WoodenMaxLockedWindowPreviewBody(BaseModel):
     tracks: int | None = None
     glass_count: int | None = None
     mesh_count: int | None = None
+    market: str | None = None
 
 
 @app.get("/api/public/woodenmax/window-options")

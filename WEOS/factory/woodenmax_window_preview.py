@@ -24,9 +24,33 @@ WOODENMAX_MARKUP = Decimal("1.50")
 FOUR_TRACK_BUDGET_MARKUP = Decimal("2.10")
 
 
-def _woodenmax_service_rates(product_id):
+# ISO 3166-1 alpha-2 codes. Like service scope, market does not select
+# currency or authorize a shipping/installation promise.
+MARKET_CODES = frozenset("""
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR
+BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ
+EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW
+GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY
+KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV
+MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY
+QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG
+TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM
+ZW
+""".split())
+
+
+def _window_service_scope(market):
+    code = str(market or "IN").strip().upper()
+    if code not in MARKET_CODES:
+        raise ValueError("Enter a valid ISO country code.")
+    return code, "supply_installation" if code == "IN" else "supply_only"
+
+
+def _woodenmax_service_rates(product_id, market="IN"):
     making, installation = (80, 20) if product_id == DOMAL else (120, 30)
-    return {"labourPerSft": making, "installationPerSft": installation}
+    return {"labourPerSft": making, "installationPerSft": installation if market == "IN" else 0}
+
+
 # Public page IDs, not client-supplied product, track, or shutter overrides.
 WINDOW_PAGES = {
     "domal-window-price": (DOMAL, 2),
@@ -221,13 +245,14 @@ def domal_preview(width, height, tracks, glass, finish, qty):
 
 
 def locked_window_preview(page, width, height, glass, finish, qty=1, opening=None, stack_side=None,
-                          series=None, tracks=None, glass_count=None, mesh_count=None):
+                          series=None, tracks=None, glass_count=None, mesh_count=None, market=None):
+    market, _ = _window_service_scope(market)
     if stack_side is not None and (page != FOUR_TRACK_PAGE or stack_side not in ("left", "right")):
         raise ValueError("Invalid stacking side for this window page.")
     if page == FOUR_TRACK_PAGE:
         if opening is not None or series not in (None, FOUR_TRACK_BUDGET) or tracks not in (None, 4) or glass_count not in (None, 4) or mesh_count not in (None, 0):
             raise ValueError("Choose a supported four-track layout.")
-        return _four_track_budget(width, height, glass, finish, qty, stack_side=stack_side)
+        return _four_track_budget(width, height, glass, finish, qty, stack_side=stack_side, market=market)
     product, page_track = WINDOW_PAGES.get(page, (None, None))
     forced = None
     if page in CASEMENT_PAGES:
@@ -241,7 +266,7 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
     if product in {EURO_40, EURO_50}:
         if tracks is not None or glass_count not in (None, 1) or mesh_count not in (None, 0) or (forced and opening not in (None, forced)):
             raise ValueError("Choose a supported casement layout.")
-        return _euro_casement_preview(width, height, glass, finish, qty, opening or forced or "side_hung_left", product_id=product)
+        return _euro_casement_preview(width, height, glass, finish, qty, opening or forced or "side_hung_left", product_id=product, market=market)
     if product not in SLIDING_SERIES or opening is not None or (page_track is not None and tracks not in (None, page_track)):
         raise ValueError("Choose the matching sliding series and tracks.")
     tracks = tracks if tracks is not None else (page_track or 2)
@@ -250,15 +275,15 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
     if (tracks, count, mesh) not in SLIDING_LAYOUTS or not _page_allows_layout(page, (tracks, count, mesh)):
         raise ValueError("This shutter combination does not fit the selected tracks.")
     return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True,
-                                   glass_count=count, mesh_count=mesh)
+                                   glass_count=count, mesh_count=mesh, market=market)
 
 
-def _four_track_budget(width, height, glass, finish, qty, *, stack_side=None):
+def _four_track_budget(width, height, glass, finish, qty, *, stack_side=None, market="IN"):
     """Use the unmarked 3-track cost as a budget basis, never as 4-track geometry."""
     if glass not in {g["id"] for g in _glass_rows(FOUR_TRACK_BUDGET)}:
         raise ValueError("This four-track glass selection needs a custom quotation.")
     proxy = _sliding_window_preview(DOMAL, width, height, 3, glass, finish, qty,
-                                    show_estimate=True, markup=FOUR_TRACK_BUDGET_MARKUP)
+                                    show_estimate=True, markup=FOUR_TRACK_BUDGET_MARKUP, market=market)
     cad = _four_track_cad(width, height, glass, finish, stack_side) if stack_side else {}
     return {
         "product": FOUR_TRACK_BUDGET, "system": "sliding", "trackCount": 4,
@@ -266,6 +291,7 @@ def _four_track_budget(width, height, glass, finish, qty, *, stack_side=None):
         "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
         "priceBasis": "indicative" if proxy["priceBeforeGst"] else "unavailable",
         "estimateMethod": "three_track_cost_reference",
+        "market": market, "serviceScope": proxy["serviceScope"],
         "priceBeforeGst": proxy["priceBeforeGst"], "currency": "INR",
         "previewSvg": None, "glassShutters": None, "meshShutters": None, "windowSpecs": [],
         "priceNotes": [], **cad,
@@ -294,7 +320,7 @@ def _four_track_cad(width, height, glass, finish, stack_side):
 
 
 def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False, markup=WOODENMAX_MARKUP,
-                            glass_count=2, mesh_count=None):
+                            glass_count=2, mesh_count=None, market="IN"):
     if not show_estimate and (glass not in _BASE_GLASS or finish not in ("black", "white")):
         raise ValueError("Choose a supported window configuration.")
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
@@ -311,7 +337,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
     if show_estimate:
-        line["windowServiceRates"] = _woodenmax_service_rates(product_id)
+        line["windowServiceRates"] = _woodenmax_service_rates(product_id, market)
     product = _apply_lock_override(load_product(product_id, strict=True), "single_point")
     track_options = (product.get("catalogue") or {}).get("trackOptions") or []
     if product.get("sectionSeries") != product_id or tracks not in track_options:
@@ -364,7 +390,8 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     if price is not None:
         _window_hardware_specs(window_specs, design, sliding=True, mesh=mesh_count)
     return {
-        "product": product_id, "system": "sliding", "widthMm": width, "heightMm": height, "trackCount": tracks,
+        "product": product_id, "system": "sliding", "market": market,
+        "serviceScope": _window_service_scope(market)[1], "widthMm": width, "heightMm": height, "trackCount": tracks,
         "glassShutters": glass_count, "meshShutters": mesh_count, "quantity": qty,
         "glass": glass, "finish": finish,
         "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
@@ -373,7 +400,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     }
 
 
-def _euro_casement_preview(width, height, glass, finish, qty, opening, *, product_id=EURO_50):
+def _euro_casement_preview(width, height, glass, finish, qty, opening, *, product_id=EURO_50, market="IN"):
     """Use the actual 50 mm catalogue and casement engine, not the sliding preview."""
     from WEOS.factory.pipeline import generate_job
     from WEOS.factory.svg_export import render_svg_string
@@ -391,7 +418,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     options = {
         "glass": glass, "colour": colour, "system": "casement", "casementPanels": panels,
         "glassShutters": 1, "openingExplicit": True, "mesh": False, "meshShutters": 0,
-        "windowServiceRates": _woodenmax_service_rates(product_id),
+        "windowServiceRates": _woodenmax_service_rates(product_id, market),
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
     job = generate_job(width, height, product_id, glass=glass, colour=colour,
@@ -425,7 +452,8 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     if price is not None:
         _window_hardware_specs(window_specs, design, sliding=False, opening=opening)
     return {
-        "product": product_id, "system": "casement", "opening": opening,
+        "product": product_id, "system": "casement", "market": market,
+        "serviceScope": _window_service_scope(market)[1], "opening": opening,
         "openingLabel": label, "widthMm": width, "heightMm": height, "trackCount": None,
         "glassShutters": 1, "meshShutters": 0, "quantity": qty,
         "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],

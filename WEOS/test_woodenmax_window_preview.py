@@ -226,3 +226,38 @@ class WoodenMaxWindowCatalogueTests(unittest.TestCase):
         self.assertEqual((c40["product"], c40["opening"]), ("40mm_casement_standard", "top_hung"))
         self.assertIn("friction stay", str(c40["windowSpecs"]))
         self.assertGreater(c40["priceBeforeGst"]["unitPrice"], 0)
+
+
+class WoodenMaxWindowMarketsTests(unittest.TestCase):
+    def test_export_pricing_removes_only_installation_and_extends_qty(self):
+        from decimal import Decimal, ROUND_HALF_UP
+
+        for page, unit_install, markup, more in (
+            ("domal-window-price", 20, "1.50", {}),
+            ("system-sliding-window-price", 30, "1.50", {}),
+            ("system-casement-window-price", 30, "1.50", {"opening": "fixed"}),
+            ("4-track-sliding-window-price", 20, "2.10", {"stack_side": "right"}),
+        ):
+            with self.subTest(page=page):
+                args = (page, 1219.2, 1219.2, "6mm_toughened", "black", 3)
+                old = locked_window_preview(*args, **more)
+                domestic = locked_window_preview(*args, market="IN", **more)
+                export = locked_window_preview(*args, market="ae", **more)
+                self.assertEqual(old, domestic)
+                self.assertEqual(export["market"], "AE")
+                self.assertEqual(domestic["serviceScope"], "supply_installation")
+                self.assertEqual(export["serviceScope"], "supply_only")
+                self.assertEqual(export["currency"], "INR")
+                self.assertEqual(export["priceBasis"], domestic["priceBasis"])
+                p = Decimal(str(export["priceBeforeGst"]["unitPrice"]))
+                self.assertEqual(Decimal(str(domestic["priceBeforeGst"]["unitPrice"])) - p,
+                                 Decimal(16 * unit_install) * Decimal(markup))
+                self.assertEqual(Decimal(str(export["priceBeforeGst"]["lineTotal"])), p * 3)
+                if page != "4-track-sliding-window-price":
+                    self.assertEqual(export["previewSvg"], domestic["previewSvg"])
+                with_wood = locked_window_preview(*args[:4], "oak", args[5], market="AE", **more)
+                self.assertEqual(Decimal(str(with_wood["priceBeforeGst"]["unitPrice"])),
+                                 (p * Decimal("1.05")).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+        for invalid in ("ZZ", "USD", "India", "1"):
+            with self.assertRaises(ValueError):
+                locked_window_preview("domal-window-price", 1219.2, 1219.2, "6mm_toughened", "black", market=invalid)
