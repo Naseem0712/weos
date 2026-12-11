@@ -1460,6 +1460,13 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
+        design_cost = line.get("designCost")
+        weight = design_cost.get("windowUnitWeight") if isinstance(design_cost, Mapping) else None
+        total_kg = weight.get("totalKg") if isinstance(weight, Mapping) else None
+        weight_label = (f"Est. weight per window: {total_kg:.2f} kg" if isinstance(total_kg, (int, float)) and total_kg > 0
+                        else "Est. weight per window: pending" if isinstance(weight, Mapping) else "")
+        weight_height = 12 if weight_label else 0
+        item_draw_h += weight_height
         item_draw_w = item_spec_width if full_page else draw_w
         combined_height = item_draw_h + specs_height if full_page else max(item_draw_h, specs_height)
         full_height = len(heading) * 13 + combined_height + 17
@@ -1483,9 +1490,14 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         drawing_bottom = y - item_draw_h
         try:
-            draw_line_elevation(c, line, M, drawing_bottom, item_draw_w, item_draw_h, project_id=str(payload.get("projectId") or ""))
+            draw_line_elevation(c, line, M, drawing_bottom + weight_height, item_draw_w, item_draw_h - weight_height, project_id=str(payload.get("projectId") or ""))
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
+
+        if weight_label:
+            set_font(c, 8, bold=True)
+            c.setFillColorRGB(0.27, 0.31, 0.34)
+            c.drawCentredString(M + item_draw_w / 2, drawing_bottom + 3, weight_label)
 
         if full_page:
             y = drawing_bottom - 5

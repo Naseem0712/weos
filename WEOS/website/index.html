@@ -310,6 +310,9 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .quote-location-toolbar strong{flex:1;font-size:.78rem}
 .quote-rate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-top:.35rem}
 .quote-rate-grid input,.quote-rate-grid select{width:100%;min-width:0}
+.window-unit-weight{text-align:center;font-size:.78rem;padding:.25rem .45rem}
+#livePriceBox summary{font-size:.78rem;font-weight:650;cursor:pointer}
+#view-cart .cart-inspector .inspector-sticky.rates-pinned{max-height:76vh;overflow:auto}
 .quote-window-service{border-top:1px dashed var(--line);margin-top:.35rem}
 #applyWindowServiceRates{margin-top:.35rem}
 #quoteWindowServiceStatus{display:block;font-size:.68rem;margin-top:.2rem}
@@ -1174,6 +1177,7 @@ textarea{max-width:100%}
           <div class="panel cart-preview design-stage">
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
+            <div id="windowUnitWeight" class="muted window-unit-weight" hidden></div>
           </div>
           </div>
           <div class="panel cart-tools cart-inspector">
@@ -1204,16 +1208,39 @@ textarea{max-width:100%}
                   <option value="rft">Per Running Ft</option>
                 </select>
               </div>
-              <div class="quote-rate-field"><label class="l" for="lineSellRate">Selling rate</label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
+              <div class="quote-rate-field"><label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· manual</span></label><input id="lineSellRate" type="number" step="0.1" placeholder="e.g. 950.0"/></div>
                 </div>
+                  <div class="quote-rate-grid"><div><label class="l" for="lineProfitPct">Profit % on cost</label><input id="lineProfitPct" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Manual selling rate" title="Set a markup to automatically adjust selling rate when costs change"></div></div>
                 <div id="quoteWindowServiceFields" class="quote-window-service" hidden>
                   <div class="quote-rate-grid">
                     <div><label class="l" for="quoteLabourRate">Labour ₹/sq ft</label><input type="number" id="quoteLabourRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
                     <div><label class="l" for="quoteInstallRate">Install ₹/sq ft</label><input type="number" id="quoteInstallRate" min="0" step=".01" inputmode="decimal" placeholder="Series rate"></div>
                   </div>
+                  <label style="display:block;font-size:.76rem;margin:.35rem 0"><input id="quoteSupplyOnly" type="checkbox"> Supply only (no installation)</label>
                   <button class="btn ghost sm" type="button" id="applyWindowServiceRates">Apply &amp; remember rates</button>
-                  <small id="quoteWindowServiceStatus" class="muted" role="status">For this draft and future windows.</small>
+                  <small id="quoteWindowServiceStatus" class="muted" role="status">Rates update this draft live. Apply &amp; remember keeps them for future windows.</small>
                 </div>
+                <details class="livebox" id="livePriceBox" open>
+                  <summary>Cost &amp; expenses</summary>
+            <div class="muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.06em">Total design cost</div>
+            <div class="big" id="liveCost">₹ —</div>
+            <div class="muted" id="liveMeta">Pick product + size — cost follows canvas profiles</div>
+            <div class="row" id="liveCostBreak" style="display:none;gap:.6rem;flex-wrap:wrap;margin:.35rem 0 .15rem;font-size:.78rem">
+              <span>Per window <strong id="livePerWin">₹ —</strong></span>
+              <span>Profit <strong id="liveProfitAmt">₹ —</strong></span>
+              <span class="muted" id="liveWasteHint"></span>
+            </div>
+            <div class="row muted" id="liveCostParts" style="display:none;gap:.45rem;flex-wrap:wrap;margin:0 0 .2rem;font-size:.72rem"></div>
+            <div class="row2">
+              <div class="kpi grow"><label class="l">Actual cost / unit</label><div class="big" style="font-size:1rem" id="lineCostRate">₹ —</div></div>
+
+              <div class="kpi" style="grid-column:1 / -1"><label class="l">Sell amount</label><div class="big" style="font-size:1.1rem" id="liveSell">₹ —</div></div>
+            </div>
+            <div class="live-actions">
+              <div class="muted" id="liveMargin"></div>
+              <button class="btn ghost sm" id="btnSaveRate" type="button">Save rate for customer</button>
+            </div>
+          </details>
               </div>
               <div class="insp-sticky-act">
                 <div class="insp-sticky-sell">
@@ -2488,26 +2515,6 @@ textarea{max-width:100%}
               </div>
               <div id="ventBom" class="rt-bom"></div>
               <div class="err" id="ventErr" style="font-size:.75rem"></div>
-            </div>
-          </div>
-          <div class="livebox" id="livePriceBox">
-            <div class="muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.06em">Live amount · design cost</div>
-            <div class="big" id="liveCost">₹ —</div>
-            <div class="muted" id="liveMeta">Pick product + size — cost follows canvas profiles</div>
-            <div class="row" id="liveCostBreak" style="display:none;gap:.6rem;flex-wrap:wrap;margin:.35rem 0 .15rem;font-size:.78rem">
-              <span>Per window <strong id="livePerWin">₹ —</strong></span>
-              <span>Profit <strong id="liveProfitAmt">₹ —</strong></span>
-              <span class="muted" id="liveWasteHint"></span>
-            </div>
-            <div class="row muted" id="liveCostParts" style="display:none;gap:.45rem;flex-wrap:wrap;margin:0 0 .2rem;font-size:.72rem"></div>
-            <div class="row2">
-              <div class="kpi grow"><label class="l">Actual cost / unit</label><div class="big" style="font-size:1rem" id="lineCostRate">₹ —</div></div>
-              <div class="kpi grow"><label class="l">Profit %</label><input id="lineProfitPct" type="number" step="0.1" min="0" placeholder="e.g. 100" title="Selling rate = cost × (1 + profit%/100)"/></div>
-              <div class="kpi" style="grid-column:1 / -1"><label class="l">Sell amount</label><div class="big" style="font-size:1.1rem" id="liveSell">₹ —</div></div>
-            </div>
-            <div class="live-actions">
-              <div class="muted" id="liveMargin"></div>
-              <button class="btn ghost sm" id="btnSaveRate" type="button">Save rate for customer</button>
             </div>
           </div>
           <div class="bulk-sizes-box" id="bulkSizesBox">
@@ -5030,11 +5037,6 @@ function applyProfitPercentToSellRate(opts) {
       const d = currentLineDraft();
       if (d) d.sellingRate = computed;
     } catch (_) {}
-  }
-  // Persist onto selected cart line when editing
-  const ln = state.lines && state.lines[state.selectedLine];
-  if (ln && typeof applyQuoteLineRate === 'function') {
-    applyQuoteLineRate(ln, computed, ($('lineSaleUnit') && $('lineSaleUnit').value) || ln.saleUnit);
   }
   return computed;
 }
@@ -8369,28 +8371,68 @@ function validatedWindowServiceRates(payload) {
   }
   return rates;
 }
-function quoteDraftWindowServiceRates(system, world, forceNew) {
-  if (world !== 'window' || !windowServiceRateSystem(system)) return null;
+function quoteRateContext() {
+  return JSON.stringify([savedCompanyGst(), state.projectId, state.editingLineId,
+    $('lineProduct')?.value, $('lineSeries')?.value]);
+}
+function windowRateBase(forceNew = false) {
   const idx = forceNew ? -1 : editingTargetIndex();
   if (idx >= 0) {
     const ln = state.lines?.[idx], edit = state.quoteServiceRateEdit;
     if (edit && edit.lineId === state.editingLineId && edit.projectId === state.projectId) return edit.rates;
-    return validatedWindowServiceRates(ln?.windowServiceRates ?? ln?.options?.windowServiceRates);
+    const base = validatedWindowServiceRates(ln?.windowServiceRates ?? ln?.options?.windowServiceRates);
+    if (base && ln?.supplyOnly && ln.quoteBaseInstallRate != null) base.installationPerSft = ln.quoteBaseInstallRate;
+    return base;
   }
   return state.quoteServiceRatesWorkspace === savedCompanyGst() ? state.quoteServiceRates || null : null;
 }
+function enteredWindowServiceRates(base) {
+  const read = (id,k) => {
+    const input = $(id);
+    if (input.validity.badInput) return -1;
+    return input.value === '' ? base?.[k] : input.value;
+  };
+  return validatedWindowServiceRates({
+    labourPerSft: read('quoteLabourRate','labourPerSft'),
+    installationPerSft: read('quoteInstallRate','installationPerSft')
+  });
+}
+function quoteDraftWindowServiceRates(system, world, forceNew) {
+  if (world !== 'window' || !windowServiceRateSystem(system)) return null;
+  const base = windowRateBase(forceNew);
+  const context = quoteRateContext();
+  const effective = state.quoteServiceEffectiveContext === context ? state.quoteServiceEffective : null;
+  const editingInput = state.quoteServiceFieldsEdited && state.quoteServiceInputContext === context;
+  const supply = $('quoteSupplyOnly')?.checked;
+  const rates = editingInput || supply ? enteredWindowServiceRates(base || effective) : base;
+  return rates && supply ? {...rates, installationPerSft:0} : rates;
+}
 function refreshWindowServiceRateInputs(effective) {
-  if (state.quoteServiceFieldsEdited || state.quoteServiceRatesSaving) return;
+  const current = validatedWindowServiceRates(effective);
+  const context = quoteRateContext();
+  if (current && !(state.quoteServiceFieldsEdited && state.quoteServiceEffectiveContext === context)) {
+    state.quoteServiceEffectiveContext = context;
+    state.quoteServiceEffective = current;
+  }
+  if (current && $('quoteSupplyOnly')?.checked && state.quoteServiceEffective && current.installationPerSft === 0) {
+    // The response carries the supply override, not the underlying install rate.
+    if (state.quoteServiceInstallContext === context) state.quoteServiceEffective.installationPerSft = state.quoteServiceInstallDefault;
+  } else if (current) {
+    state.quoteServiceInstallContext = context;
+    state.quoteServiceInstallDefault = current.installationPerSft;
+  }
+  if ((state.quoteServiceFieldsEdited && state.quoteServiceInputContext === context) || state.quoteServiceRatesSaving) return;
+  const rates = windowRateBase() || current;
   const fields = ['quoteLabourRate','quoteInstallRate'].map($);
   if (fields.includes(document.activeElement)) return;
-  const current = validatedWindowServiceRates(effective);
-  const rates = editingTargetIndex() >= 0 && current ? current : state.quoteServiceRates || current;
-  if (!rates) return;
-  if (fields[0]) fields[0].value = String(rates.labourPerSft);
-  if (fields[1]) fields[1].value = String(rates.installationPerSft);
+  if (fields[0]) fields[0].value = rates ? String(rates.labourPerSft) : '';
+  if (fields[1]) fields[1].value = rates ? String(rates.installationPerSft) : '';
 }
 async function loadWindowServiceRates(workspace) {
   if (state.quoteServiceRatesWorkspace !== workspace) {
+    state.quoteServiceEffective = null;
+    if ($('quoteSupplyOnly')) $('quoteSupplyOnly').checked = false;
+    if ($('quoteInstallRate')) $('quoteInstallRate').disabled = false;
     state.quoteServiceRatesWorkspace = workspace;
     state.quoteServiceRates = null;
     state.quoteServiceRateEdit = null;
@@ -8415,8 +8457,8 @@ async function saveWindowServiceRatesFromQuote() {
   if (state.quoteServiceRatesSaving) return;
   const workspace = savedCompanyGst(), lineId = state.editingLineId, projectId = state.projectId;
   const status = $('quoteWindowServiceStatus'), button = $('applyWindowServiceRates');
-  const rates = validatedWindowServiceRates({labourPerSft:$('quoteLabourRate').value, installationPerSft:$('quoteInstallRate').value});
-  if (!rates) { status.textContent = 'Enter both rates. Use 0 if a service is not charged.'; return; }
+  const rates = enteredWindowServiceRates(windowRateBase() || (state.quoteServiceEffectiveContext === quoteRateContext() ? state.quoteServiceEffective : null));
+  if (!rates) { status.textContent = 'Enter valid rates or wait for the series rates to load. Use 0 if not charged.'; return; }
   state.quoteServiceRatesSaving = true;
   state.quoteServiceRatesVersion = (state.quoteServiceRatesVersion || 0) + 1;
   button.disabled = true;
@@ -8434,7 +8476,7 @@ async function saveWindowServiceRatesFromQuote() {
     state.quoteServiceFieldsEdited = false;
     status.textContent = 'Saved for this draft and new windows. Existing lines unchanged.';
     scheduleLivePrice();
-  } catch (e) { status.textContent = e.message || 'Could not save the rates.'; }
+  } catch (e) { status.textContent = 'Not saved as defaults. ' + (e.message || 'Try again.'); }
   finally { state.quoteServiceRatesSaving = false; button.disabled = false; }
 }
 function syncQuoteRatePanelDisplay() {
@@ -8468,7 +8510,19 @@ function loadQuoteRatePanelDisplay() {
 $('toggleQuoteRatePin')?.addEventListener('click',()=>{state.quoteRatePanelPinned = state.quoteRatePanelPinned === false;saveQuoteRatePanelDisplay();});
 $('toggleQuoteRatePanel')?.addEventListener('click',()=>{state.quoteRatePanelVisible = state.quoteRatePanelVisible === false;saveQuoteRatePanelDisplay();});
 $('applyWindowServiceRates')?.addEventListener('click',saveWindowServiceRatesFromQuote);
-for (const id of ['quoteLabourRate','quoteInstallRate']) $(id)?.addEventListener('input',()=>{state.quoteServiceFieldsEdited = true;});
+for (const id of ['quoteLabourRate','quoteInstallRate']) $(id)?.addEventListener('input',()=>{
+  state.quoteServiceFieldsEdited = true;
+  state.quoteServiceInputContext = quoteRateContext();
+  const base = windowRateBase() || (state.quoteServiceEffectiveContext === quoteRateContext() ? state.quoteServiceEffective : null);
+  $('quoteWindowServiceStatus').textContent = enteredWindowServiceRates(base)
+    ? 'Applied to this draft. Apply & remember saves defaults.'
+    : 'Enter valid rates, or wait for the series defaults. Use 0 if not charged.';
+  scheduleLivePrice();
+});
+$('quoteSupplyOnly')?.addEventListener('change',()=>{
+  $('quoteInstallRate').disabled = $('quoteSupplyOnly').checked;
+  scheduleLivePrice();
+});
 function drawingHandleStyle(line) {
   const style = line?.handleStyle ?? line?.options?.handleStyle;
   return ['touch','mortice'].includes(style) ? style : 'standard';
@@ -8513,6 +8567,13 @@ function currentLineDraft({forceNew = false} = {}) {
     product: $('lineProduct').value,
     productId: $('lineProduct').value,
     windowServiceRates: quoteDraftWindowServiceRates(sys, dw, forceNew),
+    ...(dw === 'window' && windowServiceRateSystem(sys) && $('quoteSupplyOnly')?.checked ? {
+      supplyOnly:true, quoteBaseInstallRate: validatedWindowServiceRates({
+        labourPerSft:0, installationPerSft:$('quoteInstallRate').value === ''
+          ? (windowRateBase(forceNew) || state.quoteServiceEffective)?.installationPerSft
+          : $('quoteInstallRate').value
+      })?.installationPerSft ?? null
+    } : {}),
     sectionSeries,
     productType: (p && p.productType) || null,
     category: (p && p.category) || null,
@@ -8880,9 +8941,20 @@ function applySpecialLivePrice(kind) {
   // Display-only — never write special-product live rates into quote lines here.
   updateLiveCartTotal();
 }
+function renderWindowUnitWeight(weight) {
+  const node = $('windowUnitWeight');
+  if (!node) return;
+  node.hidden = !weight;
+  if (!weight) { node.textContent = ''; return; }
+  const kg = n => n == null ? 'pending' : Number(n).toFixed(2) + ' kg';
+  node.textContent = 'Estimated weight per window: ' + kg(weight.totalKg) + ' · Aluminium ' +
+    kg(weight.aluminiumKg) + ' · Glass ' + kg(weight.glassKg) + ' · Hardware allowance ' + kg(weight.hardwareKg);
+}
 async function refreshLivePrice() {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
+  renderWindowUnitWeight(null);
+  $('lineRateMode').textContent = $('lineProfitPct').value === '' ? '· manual' : '· auto from profit %';
   if (isRailingMode()) {
     try {
       if (!(state.railing && state.railing.quote)) await railingCalc();
@@ -8915,6 +8987,9 @@ async function refreshLivePrice() {
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
     if ($('liveCostParts')) $('liveCostParts').style.display = 'none';
+    state.livePriceResolved = null;
+    state._lastUnitCost = null;
+    $('lineCostRate').textContent = '₹ —';
     updateStickyProfit(NaN, 0, false);
     return;
   }
@@ -8936,13 +9011,16 @@ async function refreshLivePrice() {
       (live.lineCalc && live.lineCalc.price && live.lineCalc.price.total) ||
       0
     ) || 0;
-    const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
-      && $('lineSellRate') && String($('lineSellRate').value).trim() !== '';
-    const sellN = explicitRate ? Number(localSell || 0) : 0;
     const design = live.designCost || live.cost || {};
-    refreshWindowServiceRateInputs(design);
+    if (windowServiceRateSystem(draft.system)) {
+      refreshWindowServiceRateInputs(design);
+      const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
+      if (!draft.windowServiceRates && now) { scheduleLivePrice(); return; }
+    }
+    renderWindowUnitWeight(design.windowUnitWeight);
+    state.livePriceResolved = requestId;
+    state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
-    const profitAmt = Number(design.profitAmount != null ? design.profitAmount : (live.cost && live.cost.profitAmount)) || 0;
     if (design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
       state._lastHwClarity = {
         shutterGlassWeightKg: design.shutterGlassWeightKg,
@@ -8970,12 +9048,8 @@ async function refreshLivePrice() {
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
       const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
-      const unitCost = Number(
-        design.costPerUnit != null ? design.costPerUnit
-          : (design.suggestedSellRate != null ? design.suggestedSellRate
-            : (billable1 > 0 ? costN / billable1 : 0))
-      ) || 0;
-      state._lastUnitCost = unitCost > 0 ? roundRate1(unitCost) : null;
+      const unitCost = billable1 > 0 ? costN / billable1 : 0;
+      state._lastUnitCost = unitCost > 0 ? unitCost : null;
       if ($('lineCostRate')) {
         $('lineCostRate').textContent = state._lastUnitCost != null
           ? (rateMoney(state._lastUnitCost) + ' / ' + String(draft.saleUnit || design.saleUnit || 'sqft'))
@@ -8994,12 +9068,16 @@ async function refreshLivePrice() {
     } catch (_) {
       if ($('lineCostRate')) $('lineCostRate').textContent = '₹ —';
     }
+    const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
+      && String($('lineSellRate').value).trim() !== '';
+    const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
+    const profitAmt = explicitRate ? sellN - costN : 0;
     updateStickyProfit(costN,sellN,explicitRate);
     if ($('liveCostBreak')) {
       const showBreak = costN > 0 || perWin > 0 || profitAmt > 0;
       $('liveCostBreak').style.display = showBreak ? '' : 'none';
       if ($('livePerWin')) $('livePerWin').textContent = perWin > 0 ? money(perWin) : money(costN / Math.max(draft.qty || 1, 1));
-      if ($('liveProfitAmt')) $('liveProfitAmt').textContent = profitAmt > 0 ? money(profitAmt) : '₹ 0';
+      if ($('liveProfitAmt')) $('liveProfitAmt').textContent = explicitRate ? money(profitAmt) : '₹ —';
       const w = (live.cost && live.cost.wastage) || design.wastage || {};
       const br = (live.cost && live.cost.breakdown) || design.breakdown || {};
       if ($('liveWasteHint')) {
@@ -9014,6 +9092,8 @@ async function refreshLivePrice() {
           if (item.qty > 0 && !(item.unitRate > 0)) unpriced.add(item.name);
         }
         if (unpriced.size) bits.push('Incomplete cost · set rates for ' + Array.from(unpriced).join(', '));
+        for (const issue of design.costIssues || []) if (!bits.includes(issue)) bits.push(issue);
+        if (design.costComplete === false) $('liveCost').textContent = 'Estimate · ' + money(costN);
         if (design.glass && design.glass.areaBasis === 'linked profile geometry') bits.push('Glass dimensions use linked series geometry');
         if (design.missingClip) bits.push('Incomplete material list · select the matching SG/DG clip in Series Setup');
         $('liveWasteHint').textContent = bits.join(' · ');
@@ -9047,8 +9127,8 @@ async function refreshLivePrice() {
         push('Glass', pickAmt(cost.glassCost, design.glassCost, br.glass));
         // HW strip uses seal-split breakdown.hardware when present; else full hardwareCost.
         push('HW', pickAmt(br.hardware, cost.hardwareCost, design.hardwareCost));
-        push('Labour', pickAmt(cost.labourAmount, design.labourAmount, br.labour));
-        push('Install', pickAmt(cost.installationAmount, design.installationAmount, br.installation));
+        if (design.labourPerSft != null) parts.push('Labour ' + money(Number(design.labourAmount) || 0) + ' @ ' + rateMoney(design.labourPerSft) + '/sq ft');
+        if (design.installationPerSft != null) parts.push('Install ' + money(Number(design.installationAmount) || 0) + ' @ ' + rateMoney(design.installationPerSft) + '/sq ft');
         push('Mesh', pickAmt(cost.meshCost, design.meshCost, br.mesh));
         push('Waste', pickAmt(cost.wastageCost, design.wastageCost, br.wastage));
         $('liveCostParts').style.display = parts.length ? '' : 'none';
@@ -9074,8 +9154,8 @@ async function refreshLivePrice() {
     // Live price is display-only for the form draft. Quote lines update only via
     // Add to cart / Update (never from preview price refresh).
     updateLiveCartTotal();
-    if (live.margin && explicitRate && sellN > 0) {
-      $('liveMargin').textContent = `Margin ${money(live.margin.marginAmount)} (${live.margin.marginPercent}%) · bump sell rate to raise profit`;
+    if (explicitRate && sellN > 0) {
+      $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
     } else if (!explicitRate) {
       $('liveMargin').textContent = 'Enter selling rate (or profit %) to lock price — cost shown above';
     } else {
@@ -9083,6 +9163,9 @@ async function refreshLivePrice() {
     }
   } catch(e) {
     if (requestId !== (state.livePriceRequestId || 0)) return;
+    state.livePriceResolved = null;
+    state._lastUnitCost = null;
+    $('lineCostRate').textContent = '₹ —';
     $('liveMeta').textContent = 'Cost calculation unavailable: ' + (e && e.message ? e.message : 'retry');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
@@ -11671,6 +11754,10 @@ function beginLineEdit(i) {
   if (ln.serialIndex == null || ln.serialIndex === '') ln.serialIndex = i;
   stampSerialSlot(ln, i);
   state.editingLineId = ln.lineId;
+  state.quoteServiceFieldsEdited = false;
+  if ($('lineProfitPct')) $('lineProfitPct').value = ln.quoteMarkupPct ?? '';
+  $('quoteSupplyOnly').checked = !!ln.supplyOnly;
+  $('quoteInstallRate').disabled = !!ln.supplyOnly;
   state.quoteServiceRateEdit = null;
   state.selectedLine = i;
   syncAddButton();
@@ -11678,6 +11765,7 @@ function beginLineEdit(i) {
 function clearLineEdit() {
   state.editingLineId = null;
   state.quoteServiceRateEdit = null;
+  state.quoteServiceFieldsEdited = false;
   syncAddButton();
 }
 function commitCartLine(line, opts) {
@@ -11729,6 +11817,16 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  const automatic = $('lineProfitPct').value !== '';
+  const serviceEdited = state.quoteServiceFieldsEdited && state.quoteServiceInputContext === quoteRateContext();
+  if (windowServiceRateSystem(draft.system) && !overrides && !opts.forceNew && (automatic || serviceEdited || draft.supplyOnly)) {
+    if ((serviceEdited || draft.supplyOnly) && !draft.windowServiceRates) { toast('Enter valid labour and installation rates before adding.'); return; }
+    if (state.livePriceResolved == null || state.livePriceResolved !== (state.livePriceRequestId || 0) ||
+        (automatic && !(state._lastUnitCost > 0))) {
+      toast('Wait for the new cost and selling rate, then add or update.'); return;
+    }
+  }
+  if (automatic && !overrides) draft.quoteMarkupPct = Number($('lineProfitPct').value);
   if (overrides && typeof overrides === 'object') {
     if (overrides.width != null && overrides.width !== '') draft.width = +overrides.width;
     if (overrides.height != null && overrides.height !== '') draft.height = +overrides.height;
@@ -11804,7 +11902,10 @@ function addDraftLineToCart(overrides, opts) {
   stampQuoteGroup(draft, opts.quoteGroup || targetQuoteGroupForAdd());
   // Snapshot live design-cost breakdown (Al / coat / glass / HW / labour / waste)
   try {
-    const live = state.livePrice;
+    const matches = state.livePriceResolved === (state.livePriceRequestId || 0) &&
+      state.livePriceDraft && lineIdentityKey(state.livePriceDraft) === lineIdentityKey(draft) &&
+      JSON.stringify(state.livePriceDraft.windowServiceRates ?? null) === JSON.stringify(draft.windowServiceRates ?? null);
+    const live = matches ? state.livePrice : null;
     if (world !== 'pergola' && live && live.designCost && live.designCost.ok) {
       draft.designCost = live.designCost;
       draft.costBreakdown = live.designCost.breakdown || (live.cost && live.cost.breakdown) || null;
@@ -15747,11 +15848,10 @@ $('lineProductFamily')?.addEventListener('change', e => {
       return;
     }
     if (id === 'lineProfitPct') {
-      applyProfitPercentToSellRate({ unitCost: state._lastUnitCost });
-      stampSelectedDraftAmount();
       scheduleLivePrice();
       return;
     }
+    if (id === 'lineSellRate' && $('lineProfitPct')) $('lineProfitPct').value = '';
     if (id === 'lineSellRate' && $('lineSellRate') && $('lineSellRate').value !== '') {
       const rounded = roundRate1($('lineSellRate').value);
       if (rounded != null) $('lineSellRate').value = formatRateInput(rounded);
@@ -15814,10 +15914,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       forceCanvasRebuild('series-change');
     }
     if (id === 'lineFrameMaterial') applyFrameMaterialUi();
-    if (id === 'lineProfitPct') {
-      applyProfitPercentToSellRate({ unitCost: state._lastUnitCost });
-      stampSelectedDraftAmount();
-    }
+    if (id === 'lineProfitPct') scheduleLivePrice();
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     const ln = state.lines[state.selectedLine];

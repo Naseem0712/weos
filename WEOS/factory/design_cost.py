@@ -1441,6 +1441,31 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
     }
 
 
+def _window_unit_weight(cuts, panes, glass_id, *, estimated):
+    """Used cut lengths only (no bar remnants), plus actual pane makeup and hardware allowance."""
+    from WEOS.factory.glass_catalogue import get_glass, glass_weight
+
+    hw_kg = 2.0  # Workshop allowance per opening, not a measured hardware mass.
+    mass = [_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cuts if _f(c.get("lengthM")) > 0]
+    al_kg = sum(mass) if mass and all(kg > 0 and math.isfinite(kg) for kg in mass) else None
+    pane_kg = []
+    try:
+        spec = get_glass(_str(glass_id)) if glass_id else None
+        if spec:
+            pane_kg = [
+                _f(glass_weight(spec, width_mm=p["widthMm"], height_mm=p["heightMm"])["weightKg"])
+                for p in panes
+            ]
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        pass
+    glass_kg = sum(pane_kg) if pane_kg and len(pane_kg) == len(panes) and all(kg > 0 and math.isfinite(kg) for kg in pane_kg) else None
+    total = al_kg + glass_kg + hw_kg if al_kg is not None and glass_kg is not None else None
+    return {"aluminiumKg": round(al_kg, 3) if al_kg is not None else None,
+            "glassKg": round(glass_kg, 3) if glass_kg is not None else None,
+            "hardwareKg": hw_kg, "totalKg": round(total, 3) if total is not None else None,
+            "estimatedGeometry": bool(estimated)}
+
+
 def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, qty: float, order: Mapping[str, Any]) -> dict[str, Any]:
     area_sft = _f(order.get("areaSft"))
     rate = 0.0
@@ -1759,6 +1784,10 @@ def compute_casement_design_cost(
         "missingClip": cuts["missingClip"],
         "missingMaterialRates": [p["name"] for p in case_profiles if not _f(p.get("aluminiumPerM"))],
         "system": "casement",
+        "windowUnitWeight": _window_unit_weight(
+            case_cuts, order["panes"], line.get("glass"),
+            estimated=order.get("basis") != "verified C50 cut geometry" or cuts["missingClip"],
+        ),
         "currency": "INR",
         "qty": qty,
         "unitTotal": round(unit_total, 2),
@@ -2505,6 +2534,9 @@ def compute_sliding_design_cost(
         "rollerLoadVerified": False,
         "usedProfileKgPerWindow": None if missing_kg else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
         "system": "sliding",
+        "windowUnitWeight": _window_unit_weight(
+            cut_specs, order["panes"], line.get("glass"), estimated=not verified_cuts,
+        ),
         "currency": "INR",
         "qty": qty,
         "unitTotal": round(unit_total, 2),
