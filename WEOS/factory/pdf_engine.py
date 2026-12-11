@@ -393,7 +393,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 _log.debug("factory elevation unavailable", exc_info=True)
             if drawn:
                 y -= drawing_h + 10
-                weight = obj(design.get("windowUnitWeight"))
+                from WEOS.factory.window_weight import unit_weight_for_line
+
+                weight = unit_weight_for_line(line) or obj(design.get("windowUnitWeight"))
                 if weight:
                     total = weight.get("totalKg")
                     known = weight.get("knownSubtotalKg")

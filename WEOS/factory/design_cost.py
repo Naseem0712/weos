@@ -1458,26 +1458,41 @@ def _window_unit_weight(cuts, panes, glass_id, *, estimated):
     pane_kg = []
     try:
         spec = get_glass(_str(glass_id)) if glass_id else None
-        if spec:
-            pane_kg = [
-                _f(glass_weight(spec, width_mm=p["widthMm"], height_mm=p["heightMm"])["weightKg"])
-                for p in panes
-            ]
     except (FileNotFoundError, KeyError, TypeError, ValueError):
-        pass
-    glass_kg = sum(pane_kg) if pane_kg and len(pane_kg) == len(panes) and all(kg > 0 and math.isfinite(kg) for kg in pane_kg) else None
+        spec = None
+    if spec:
+        kind = _str(spec.get("makeup")).lower()
+        layers = spec.get("layersMm") or []
+        needed = 3 if "lam" in kind and "dgu" in kind else 2 if kind in ("dgu", "laminated") else 0
+        known = (len(layers) >= needed and all(_f(layer) > 0 for layer in layers[:needed])
+                 if needed else _f(spec.get("thicknessMm") or (layers[0] if layers else None)) > 0)
+        if known:
+            for p in panes:
+                try:
+                    w, h = _f(p["widthMm"]), _f(p["heightMm"])
+                    if not (0 < w < math.inf and 0 < h < math.inf):
+                        continue
+                    kg = _f(glass_weight(spec, width_mm=w, height_mm=h)["weightKg"])
+                    if 0 < kg < math.inf:
+                        pane_kg.append(kg)
+                except (KeyError, TypeError, ValueError):
+                    continue
+    glass_known = sum(pane_kg) if pane_kg else None
+    glass_kg = glass_known if len(pane_kg) == len(panes) else None
     total = al_kg + glass_kg + hw_kg if al_kg is not None and glass_kg is not None else None
     result = {"aluminiumKg": round(al_kg, 3) if al_kg is not None else None,
               "glassKg": round(glass_kg, 3) if glass_kg is not None else None,
               "hardwareKg": hw_kg, "totalKg": round(total, 3) if total is not None else None,
               "estimatedGeometry": bool(estimated)}
     if total is None:
+        if glass_known is not None and glass_kg is None:
+            result["knownGlassKg"] = round(glass_known, 3)
         result["knownAluminiumKg"] = round(al_known, 3) if al_known is not None else None
         result["missingComponents"] = list(dict.fromkeys(
             (missing or (["Aluminium cut lengths and weights"] if al_known is None else []))
             + (["Glass cut sizes or glass specification"] if glass_kg is None else [])))
-        result["knownSubtotalKg"] = (round((al_known or 0) + (glass_kg or 0) + hw_kg, 3)
-                                      if al_known is not None or glass_kg is not None else None)
+        result["knownSubtotalKg"] = (round((al_known or 0) + (glass_known or 0) + hw_kg, 3)
+                                      if al_known is not None or glass_known is not None else None)
     return result
 
 

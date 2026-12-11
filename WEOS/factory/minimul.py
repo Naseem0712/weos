@@ -363,7 +363,14 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     from WEOS.factory.design_cost import _window_unit_weight
     unknown_parts = [{"sectionName": role.replace("_", " ").title() + " section"}
                      for role, key in roles if _num(cuts.get(key)) not in sections]
-    base["windowUnitWeight"] = _window_unit_weight(cut_specs + unknown_parts, panes, glass["id"], estimated=not length_ok)
+    # When deductions aren't known, still show known-catalogue profile mass
+    # using the same opening-based length allowances as the series budget.
+    weight_cuts = cut_specs if length_ok else [
+        dict(lengthM=p["budgetMetres"], weightKgPerM=p["weightKgPerM"], sectionName=p["name"])
+        for p in profiles if p.get("budgetMetres")
+    ]
+    base["windowUnitWeight"] = _window_unit_weight(
+        weight_cuts + unknown_parts, panes, glass["id"], estimated=not length_ok)
     if complete:
         base["glass"] = dict(panes=panes, areaSft=gl_area, unitRate=gl_rate,
                              unitWeightKg=glass_weight(glass,width_mm=pane_w,height_mm=pane_h)["weightKg"])

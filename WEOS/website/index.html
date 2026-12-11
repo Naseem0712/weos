@@ -2624,6 +2624,7 @@ textarea{max-width:100%}
           </div>
           <div class="cart-lines-foot">
             <div id="cartCommercialTotals" class="cart-commercial-totals"></div>
+            <p id="quoteWindowLoad" class="muted" hidden></p>
             <div class="cart-lines-sticky" id="cartLinesSticky">
               <div>
                 <div class="cls-items" id="cartStickyItems">0 items</div>
@@ -5380,6 +5381,39 @@ function renderCommercialTotalsPanel() {
   html += row('Grand total', money(b.grandTotal), { strong: true });
   host.innerHTML = html;
 }
+function windowWeightSnapshot(line) {
+  return line?.windowUnitWeight || line?.designCost?.windowUnitWeight || null;
+}
+function windowMassLabel(ln) {
+  const w = windowWeightSnapshot(ln);
+  const kg = Number(w?.totalKg || w?.knownSubtotalKg);
+  if (!(kg > 0 && Number.isFinite(kg))) return '';
+  const qty = Number(ln.qty ?? ln.quantity ?? 1);
+  const each = kg.toFixed(2) + ' kg/window';
+  const total = Number.isInteger(qty) && qty > 1 ? ' · ' + (kg * qty).toFixed(2) + ' kg for ' + qty : '';
+  return each + total + (w.totalKg ? ' (est.)' : ' (partial est.)');
+}
+function updateWindowLoadSummary(lines) {
+  const node = $('quoteWindowLoad');
+  if (!node) return;
+  let count = 0, incomplete = 0, sum = 0;
+  for (const ln of lines || []) {
+    if (isLineCancelled(ln) || productWorldOf(null, ln) !== 'window') continue;
+    const qty = Number(ln.qty ?? ln.quantity ?? 1);
+    if (!Number.isInteger(qty) || qty <= 0) continue;
+    count += qty;
+    const w = windowWeightSnapshot(ln);
+    const total = Number(w?.totalKg), known = Number(w?.knownSubtotalKg);
+    if (!(total > 0 && Number.isFinite(total))) incomplete += qty;
+    if (total > 0 && Number.isFinite(total)) sum += total * qty;
+    else if (known > 0 && Number.isFinite(known)) sum += known * qty;
+  }
+  node.hidden = !count;
+  node.textContent = !count ? '' : sum > 0
+    ? (incomplete ? 'Partial window/door weight: ' : 'Estimated window/door weight: ') + sum.toFixed(2) + ' kg' +
+      (incomplete ? ' · ' + incomplete + ' item(s) incomplete' : '') + ' · excludes packing and racks'
+    : 'Window/door weight pending · ' + incomplete + ' item(s) need calculation';
+}
 function updateLiveCartTotal() {
   let sum = 0, any = false;
   const filt = String(state.quoteGroupFilter || 'All');
@@ -5390,6 +5424,7 @@ function updateLiveCartTotal() {
     const a = lineLiveAmount(ln);
     if (a != null && a > 0) { sum += a; any = true; }
   });
+  updateWindowLoadSummary(visible);
   if (!$('cartTotal')) return;
   const br = quoteCommercialBreakdown(visible);
   if (br && br.grandTotal != null) $('cartTotal').textContent = money(br.grandTotal);
@@ -9076,7 +9111,9 @@ function renderWindowUnitWeight(weight) {
     : 'Estimated weight per window: pending') + ' · ' +
     (weight.aluminiumKg == null && weight.knownAluminiumKg != null
       ? 'Known aluminium ' + kg(weight.knownAluminiumKg) : 'Aluminium ' + kg(weight.aluminiumKg)) +
-    ' · Glass ' + kg(weight.glassKg) + ' · Hardware allowance ' + kg(weight.hardwareKg) +
+    ' · ' + (weight.glassKg == null && weight.knownGlassKg != null
+      ? 'Known glass ' + kg(weight.knownGlassKg) : 'Glass ' + kg(weight.glassKg)) +
+    ' · Hardware allowance ' + kg(weight.hardwareKg) +
     (missing ? ' · Pending: ' + missing : '');
   if (node.textContent !== label) node.textContent = label;
   if (node.hidden) node.hidden = false;
@@ -9235,7 +9272,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
       if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    renderWindowUnitWeight(design.windowUnitWeight);
+    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
@@ -9529,6 +9566,7 @@ function renderCart() {
         '<div class="qlc-name' + (cancelled ? ' cart-strike' : '') + '">' + (cancelled ? '<span class="cart-cancelled-mark">CANCELLED </span>' : '') + cartLineProductLabel(ln) + '</div>' +
         (cardAddonHtml ? ('<div class="qlc-addons">' + cardAddonHtml + '</div>') : '') +
         '<div class="qlc-meta">' + esc(size) + ' · qty ' + (ln.qty != null ? ln.qty : 1) + (loc ? ' · ' + esc(loc) : '') + (ln.colour ? ' · ' + esc(ln.colour) : '') + (ln.glass ? ' · ' + esc(ln.glass) : '') + '</div>' +
+        (windowMassLabel(ln) ? '<div class="qlc-meta">' + esc(windowMassLabel(ln)) + '</div>' : '') +
         (function(){
           const gq = (ln.options && ln.options.gateQuote) || ln.gate || null;
           if (gq && (ln.productType === 'gate' || (ln.options && ln.options.productType === 'gate') || String(ln.product||'').indexOf('gate') >= 0)) {
@@ -9579,7 +9617,12 @@ function renderCart() {
       if (f === 'sellingRate') {
         applyQuoteLineRate(ln, inp.value, ln.saleUnit);
       } else {
-        state.lines[i][f] = f === 'qty' ? +inp.value : +inp.value;
+        const changed = Number(ln[f]) !== +inp.value;
+        state.lines[i][f] = +inp.value;
+        if (changed && (f === 'width' || f === 'height')) {
+          delete ln.windowUnitWeight;
+          if (ln.designCost) delete ln.designCost.windowUnitWeight;
+        }
         clearLinePriceStamp(ln);
         stampLineAmount(ln);
       }
@@ -12087,6 +12130,10 @@ function addDraftLineToCart(overrides, opts) {
       state.livePriceDraft && lineIdentityKey(state.livePriceDraft) === lineIdentityKey(draft) &&
       JSON.stringify(state.livePriceDraft.windowServiceRates ?? null) === JSON.stringify(draft.windowServiceRates ?? null);
     const live = matches ? state.livePrice : null;
+    if (world === 'window') {
+      const weight = live?.windowUnitWeight || live?.designCost?.windowUnitWeight;
+      if (weight) draft.windowUnitWeight = weight;
+    }
     if (world !== 'pergola' && live && live.designCost && live.designCost.ok) {
       draft.designCost = live.designCost;
       draft.costBreakdown = live.designCost.breakdown || (live.cost && live.cost.breakdown) || null;

@@ -298,10 +298,14 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
     # Legacy quotation.json / weight×aluminiumPerKg from calculate_line must not
     # supply a size-blind aluminium total that fights the canvas.
     design_cost: dict[str, Any] | None = None
+    unit_weight = None
     try:
         from WEOS.factory.design_cost import compute_design_cost
 
+        # Weight remains usable even for a series with no configured price.
         design_cost = compute_design_cost(payload, product=product)
+        if isinstance(design_cost, Mapping):
+            unit_weight = design_cost.get("windowUnitWeight")
         if not (
             isinstance(design_cost, Mapping)
             and design_cost.get("ok")
@@ -311,6 +315,11 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             design_cost = None
     except Exception:
         design_cost = None
+
+    from WEOS.factory.window_weight import fallback_unit_weight, is_weight_window
+
+    if not unit_weight and is_weight_window(payload, product):
+        unit_weight = fallback_unit_weight(payload, calc, product_id)
 
     if design_cost is not None:
         unit_before_profit = design_cost.get("perWindowCost")
@@ -433,6 +442,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         "saleUnitLabel": SALE_UNITS.get(sale_unit, SALE_UNITS["sqft"])["label"],
         "cost": cost_block,
         "designCost": design_cost,
+        "windowUnitWeight": unit_weight,
         "displayAmount": round(
             float((sell or {}).get("sellingAmount") or 0) or cost_total,
             2,

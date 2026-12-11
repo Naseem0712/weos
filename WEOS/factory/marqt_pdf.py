@@ -1460,8 +1460,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
-        design_cost = line.get("designCost")
-        weight = design_cost.get("windowUnitWeight") if isinstance(design_cost, Mapping) else None
+        from WEOS.factory.window_weight import unit_weight_for_line
+
+        weight = unit_weight_for_line(line) or None
         total_kg = weight.get("totalKg") if isinstance(weight, Mapping) else None
         weight_label = (f"Est. weight per window: {total_kg:.2f} kg" if isinstance(total_kg, (int, float)) and total_kg > 0
                         else f"Known weight per window (partial): {weight['knownSubtotalKg']:.2f} kg"
@@ -1651,6 +1652,18 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         y -= 16
     else:
         y -= 4
+    from WEOS.factory.window_weight import project_window_weight
+
+    load = project_window_weight(lines)
+    if load["knownKg"] is not None:
+        if y < bottom_limit + 38:
+            y = next_items_page()
+        c.setFillColorRGB(0, 0, 0)
+        set_font(c, 8)
+        label = "Partial window/door weight" if load["incompleteQty"] else "Estimated window/door weight"
+        detail = f" ({load['incompleteQty']} item(s) incomplete)" if load["incompleteQty"] else ""
+        c.drawString(M, y, f"{label}: {load['knownKg']:.2f} kg{detail}; excludes packing and racks.")
+        y -= 15
     if y < bottom_limit + 12:
         y = next_items_page()
     set_font(c, 12, bold=True)

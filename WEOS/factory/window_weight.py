@@ -1,0 +1,81 @@
+"""Installed window mass and quote rollup; excludes transport packaging."""
+from collections.abc import Mapping
+from math import isfinite
+
+from WEOS.factory.line_addons import is_line_cancelled
+from WEOS.factory.line_kind import line_world
+
+
+def _positive(value):
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if isfinite(n) and n > 0 else None
+
+
+def is_weight_window(line, product=None):
+    world = line_world(line, product=product)
+    if world == "window":
+        return True
+    if world != "other":
+        return False
+    system = str(line.get("system") or (line.get("options") or {}).get("system") or "").lower()
+    return system in {"sliding", "casement", "openable", "fixed", "bifold", "fold", "folding",
+                      "style", "telescopic", "synchro", "synchron", "top_hung", "grid"}
+
+
+def unit_weight_for_line(line):
+    weight = line.get("windowUnitWeight")
+    if not isinstance(weight, Mapping):
+        design = line.get("designCost")
+        weight = design.get("windowUnitWeight") if isinstance(design, Mapping) else None
+    return weight if isinstance(weight, Mapping) else {}
+
+
+def project_window_weight(lines):
+    """Use snapshots only; never replace a saved quote's rates or geometry."""
+    qty = incomplete = 0
+    estimated = False
+    known = 0.0
+    has_mass = False
+    for line in lines:
+        if not isinstance(line, Mapping) or is_line_cancelled(line) or not is_weight_window(line):
+            continue
+        count = _positive(line.get("qty", line.get("quantity", 1)))
+        if not count or not count.is_integer():
+            continue
+        count = int(count)
+        qty += count
+        weight = unit_weight_for_line(line)
+        total = _positive(weight.get("totalKg"))
+        kg = total or _positive(weight.get("knownSubtotalKg"))
+        if kg:
+            known += kg * count
+            has_mass = True
+            estimated |= bool(weight.get("estimatedGeometry"))
+        if total is None:
+            incomplete += count
+    return dict(qty=qty, incompleteQty=incomplete, estimatedGeometry=estimated,
+                knownKg=round(known, 3) if has_mass else None)
+
+
+def fallback_unit_weight(line, calc, product_id):
+    """No cross-series aluminium substitution: only use credible pane geometry."""
+    from WEOS.factory.design_cost import _window_unit_weight
+
+    if not _positive(line.get("width")) or not _positive(line.get("height")):
+        return None
+    panes = []
+    if product_id == "fixed_stub" and not line.get("casementLayout") and not (line.get("options") or {}).get("casementLayout"):
+        # A manual fixed placeholder may be drawn as generic sliding. Show a
+        # clearly marked rough single-opening glass estimate, not those panes.
+        panes = [dict(widthMm=float(line["width"]), heightMm=float(line["height"]))]
+    elif (product_id == "folding_stub" or str(line.get("system", "")).lower() in ("bifold", "fold")):
+        qty = _positive(line.get("qty", 1)) or 1
+        for row in calc.get("glass") or []:
+            w, h = _positive(row.get("width")), _positive(row.get("height"))
+            repeats = (_positive(row.get("qty")) or 0) / qty
+            if w and h and repeats.is_integer() and 0 < repeats <= 100:
+                panes.extend([dict(widthMm=w, heightMm=h)] * int(repeats))
+    return _window_unit_weight([], panes, line.get("glass"), estimated=True)
