@@ -28,6 +28,10 @@ class MinimulPublic(TestCase):
         self.assertNotIn("designCost",m)
         self.assertEqual(m["serviceScope"],"supply_only")
         self.assertIn("non-payable",str(m["specifications"]))
+        self.assertEqual(m["installationGeometry"], dict(trackDepthMm=76, interlockDepthMm=99,
+                          fixingDepthMm=175, bottomTrackRecessed=True))
+        short = minimul_public_preview(width=1200, height=1200)
+        self.assertLess(short["installationGeometry"]["fixingDepthMm"], 175)
 
     def test_height_limit_and_invalid_glass(self):
         c=TestClient(app)

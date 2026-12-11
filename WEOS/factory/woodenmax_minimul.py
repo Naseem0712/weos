@@ -6,7 +6,8 @@ from WEOS.factory import tenant_catalogue
 from WEOS.factory.design_cost import compute_design_cost
 from WEOS.factory.glass_catalogue import get_glass
 from WEOS.factory.mesh_addon import attach_mesh_addon_to_drawing, mesh_addon_for_line
-from WEOS.factory.minimul import _valid_glass
+from WEOS.factory.minimul import _valid_glass, minimul_installation
+from WEOS.factory.product_setup import assign_sliding_interlocks
 from WEOS.factory.pipeline import generate_job
 from WEOS.factory.product_loader import load_product
 from WEOS.factory.svg_export import render_svg_string
@@ -77,18 +78,24 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
                            "Final fabrication, pricing and delivery require review. Not for checkout.")
             else:
                 message = "This configuration needs a manual estimate."
+        installation = minimul_installation(product, assign_sliding_interlocks(
+            glass_count=glassShutters, opening=opening, track_count=2, opening_height_mm=height))
+        fixing = installation["fixingDepthMm"]
         specs = [
             {"label":"Profile series", "value":"MINIMUL · 14 mm slim interlock"},
             {"label":"Layout", "value":f"2-track · {glassShutters} sliding glass shutters"},
             {"label":"Glass", "value":glass_name},
             {"label":"Finish", "value":finish_label},
             {"label":"Mesh", "value":(f"Full-opening rolling mesh · {width:g} × {height:g} mm" if rollingMesh else "No mesh")},
+            {"label":"Fixing depth", "value":(f"{fixing:g} mm · full track + full interlock depth"
+                                               if fixing else "Full track depth + full interlock depth")},
+            {"label":"Bottom track", "value":"Recessed into the finished floor"},
             {"label":"Estimate basis", "value":"Indicative · supply only · non-payable" if status=="budget" else "Engineering review"},
         ]
         return {"status":status,"svg":svg,"priceBeforeGst":before,"priceWithGst":after,
                 "description":"MINIMUL Luxury Sliding Window", "specifications":specs, "message":message,
                 "widthMm":width,"heightMm":height,"glassShutters":glassShutters,"quantity":qty,
                 "market":market,"currency":"INR","serviceScope":"supply_only",
-                "areaSqft":round(width*height/92903.04,2),"priceBasis":"indicative" if status=="budget" else "pending"}
+                "installationGeometry":installation,"areaSqft":round(width*height/92903.04,2),"priceBasis":"indicative" if status=="budget" else "pending"}
     finally:
         tenant_catalogue.vendor_gst.reset(token)

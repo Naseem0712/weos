@@ -98,6 +98,22 @@ def _valid_glass(glass, options):
             <= options["glassThicknessMaxMm"])
 
 
+def minimul_installation(product, interlocks, *, sections=None):
+    part = product["minimulRules"]["partSections"]
+    if sections is None:
+        sections = {p["sectionNo"]: p for p in get_series(product["sectionSeries"])["sections"]}
+    track = [_num((sections.get(part[k]) or {}).get("sectionDepthMm"))
+             for k in ("jambTrackSection", "topTrackSection", "bottomTrackSection")]
+    used = [_num((sections.get(part[k]) or {}).get("sectionDepthMm"))
+            for k, count in (("slimInterlockSection", interlocks["slim"]),
+                             ("reinforcedInterlockSection", interlocks["renf"])) if count]
+    track_depth = max(track) if all(d and d > 0 for d in track) else None
+    interlock_depth = max(used) if used and all(d and d > 0 for d in used) else None
+    return dict(trackDepthMm=track_depth, interlockDepthMm=interlock_depth,
+                fixingDepthMm=round(track_depth + interlock_depth, 2) if track_depth and interlock_depth else None,
+                bottomTrackRecessed=True)
+
+
 def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     opts = line.get("options") or {}
     saved_layout = line.get("layout") or {}
@@ -132,7 +148,7 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     if str(pick("system", default="sliding")).lower() != "sliding":
         issues.append("MINIMUL is a sliding window series.")
     try:
-        glass = get_glass(str(pick("glass", "glassId", default="5mm_clear_toughened")))
+        glass = get_glass(str(pick("glass", "glassId", default="10mm_toughened")))
     except FileNotFoundError:
         glass = {}
     if not _valid_glass(glass, limits):
@@ -341,10 +357,13 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     base.update(epdmCost=round(epdm*q,2),brushCost=round(brush*q,2),
                 breakdown=dict(aluminium=round(al+adapters,2),coating=round(coating,2),
                                hardware=round(hw_amount-epdm-brush,2),epdm=epdm,brush=brush,glass=round(gamount,2)))
+    base["installationGeometry"] = minimul_installation(product, interlocks, sections=sections)
+    panes = [dict(widthMm=pane_w, heightMm=pane_h)]*g if length_ok else []
+    from WEOS.factory.design_cost import _window_unit_weight
+    unknown_parts = [{"sectionName": role.replace("_", " ").title() + " section"}
+                     for role, key in roles if _num(cuts.get(key)) not in sections]
+    base["windowUnitWeight"] = _window_unit_weight(cut_specs + unknown_parts, panes, glass["id"], estimated=not length_ok)
     if complete:
-        panes = [dict(widthMm=pane_w,heightMm=pane_h)]*g
-        from WEOS.factory.design_cost import _window_unit_weight
-        base["windowUnitWeight"] = _window_unit_weight(cut_specs,panes,glass["id"],estimated=False)
         base["glass"] = dict(panes=panes, areaSft=gl_area, unitRate=gl_rate,
                              unitWeightKg=glass_weight(glass,width_mm=pane_w,height_mm=pane_h)["weightKg"])
     return base

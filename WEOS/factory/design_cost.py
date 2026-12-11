@@ -1446,8 +1446,15 @@ def _window_unit_weight(cuts, panes, glass_id, *, estimated):
     from WEOS.factory.glass_catalogue import get_glass, glass_weight
 
     hw_kg = 2.0  # Workshop allowance per opening, not a measured hardware mass.
-    mass = [_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cuts if _f(c.get("lengthM")) > 0]
-    al_kg = sum(mass) if mass and all(kg > 0 and math.isfinite(kg) for kg in mass) else None
+    mass, missing = [], []
+    for c in cuts:
+        kg = _f(c.get("lengthM")) * _f(c.get("weightKgPerM"))
+        if kg > 0 and math.isfinite(kg):
+            mass.append(kg)
+        else:
+            missing.append(_str(c.get("sectionName")) or "Profile")
+    al_known = sum(mass) if mass else None
+    al_kg = al_known if not missing else None
     pane_kg = []
     try:
         spec = get_glass(_str(glass_id)) if glass_id else None
@@ -1460,10 +1467,18 @@ def _window_unit_weight(cuts, panes, glass_id, *, estimated):
         pass
     glass_kg = sum(pane_kg) if pane_kg and len(pane_kg) == len(panes) and all(kg > 0 and math.isfinite(kg) for kg in pane_kg) else None
     total = al_kg + glass_kg + hw_kg if al_kg is not None and glass_kg is not None else None
-    return {"aluminiumKg": round(al_kg, 3) if al_kg is not None else None,
-            "glassKg": round(glass_kg, 3) if glass_kg is not None else None,
-            "hardwareKg": hw_kg, "totalKg": round(total, 3) if total is not None else None,
-            "estimatedGeometry": bool(estimated)}
+    result = {"aluminiumKg": round(al_kg, 3) if al_kg is not None else None,
+              "glassKg": round(glass_kg, 3) if glass_kg is not None else None,
+              "hardwareKg": hw_kg, "totalKg": round(total, 3) if total is not None else None,
+              "estimatedGeometry": bool(estimated)}
+    if total is None:
+        result["knownAluminiumKg"] = round(al_known, 3) if al_known is not None else None
+        result["missingComponents"] = list(dict.fromkeys(
+            (missing or (["Aluminium cut lengths and weights"] if al_known is None else []))
+            + (["Glass cut sizes or glass specification"] if glass_kg is None else [])))
+        result["knownSubtotalKg"] = (round((al_known or 0) + (glass_kg or 0) + hw_kg, 3)
+                                      if al_known is not None or glass_kg is not None else None)
+    return result
 
 
 def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, qty: float, order: Mapping[str, Any]) -> dict[str, Any]:
@@ -2558,8 +2573,9 @@ def compute_sliding_design_cost(
         "usedProfileKgPerWindow": None if missing_kg or (not public_quote and meeting_pack.get("missingSection")) else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
         "system": "sliding",
         "windowUnitWeight": _window_unit_weight(
-            cut_specs + ([{"lengthM": H / 1000, "sectionName": "Meeting section"}]
-                         if not public_quote and meeting_pack.get("missingSection") else []),
+            cut_specs + ([{"sectionName": "Meeting section"}]
+                         if not public_quote and meeting_pack.get("missingSection") else [])
+                      + ([{"sectionName": "External fixed bay assembly"}] if parts else []),
             order["panes"], line.get("glass"), estimated=not verified_cuts,
         ),
         "currency": "INR",

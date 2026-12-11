@@ -9070,8 +9070,14 @@ function renderWindowUnitWeight(weight) {
     return;
   }
   const kg = n => n == null ? 'pending' : Number(n).toFixed(2) + ' kg';
-  const label = 'Estimated weight per window: ' + kg(weight.totalKg) + ' · Aluminium ' +
-    kg(weight.aluminiumKg) + ' · Glass ' + kg(weight.glassKg) + ' · Hardware allowance ' + kg(weight.hardwareKg);
+  const missing = (weight.missingComponents || []).join(', ');
+  const label = (weight.totalKg != null ? 'Estimated weight per window: ' + kg(weight.totalKg)
+    : weight.knownSubtotalKg != null ? 'Known weight per window (partial): ' + kg(weight.knownSubtotalKg)
+    : 'Estimated weight per window: pending') + ' · ' +
+    (weight.aluminiumKg == null && weight.knownAluminiumKg != null
+      ? 'Known aluminium ' + kg(weight.knownAluminiumKg) : 'Aluminium ' + kg(weight.aluminiumKg)) +
+    ' · Glass ' + kg(weight.glassKg) + ' · Hardware allowance ' + kg(weight.hardwareKg) +
+    (missing ? ' · Pending: ' + missing : '');
   if (node.textContent !== label) node.textContent = label;
   if (node.hidden) node.hidden = false;
 }
@@ -9229,7 +9235,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
       if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    if (!pricingOnly || !$('windowUnitWeight')?.textContent) renderWindowUnitWeight(design.windowUnitWeight);
+    renderWindowUnitWeight(design.windowUnitWeight);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;

@@ -1464,6 +1464,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         weight = design_cost.get("windowUnitWeight") if isinstance(design_cost, Mapping) else None
         total_kg = weight.get("totalKg") if isinstance(weight, Mapping) else None
         weight_label = (f"Est. weight per window: {total_kg:.2f} kg" if isinstance(total_kg, (int, float)) and total_kg > 0
+                        else f"Known weight per window (partial): {weight['knownSubtotalKg']:.2f} kg"
+                        if isinstance(weight, Mapping) and isinstance(weight.get("knownSubtotalKg"), (int, float))
                         else "Est. weight per window: pending" if isinstance(weight, Mapping) else "")
         weight_height = 12 if weight_label else 0
         item_draw_h += weight_height

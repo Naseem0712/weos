@@ -396,8 +396,13 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 weight = obj(design.get("windowUnitWeight"))
                 if weight:
                     total = weight.get("totalKg")
-                    label = f"{total:.2f} kg" if isinstance(total, (int, float)) and total > 0 else "pending"
-                    paragraph(f"Est. weight per window: {label}")
+                    known = weight.get("knownSubtotalKg")
+                    if isinstance(total, (int, float)) and total > 0:
+                        paragraph(f"Est. weight per window: {total:.2f} kg")
+                    elif isinstance(known, (int, float)):
+                        paragraph(f"Known weight per window (partial): {known:.2f} kg")
+                    else:
+                        paragraph("Est. weight per window: pending")
             else:
                 paragraph("Elevation unavailable for this item.")
         else:
