@@ -383,6 +383,7 @@ def _render_preview(line: Mapping[str, Any], product: Mapping[str, Any]) -> dict
                 float(line["width"]),
                 float(line["height"]),
                 engine_id,
+                public_quote=True,
                 glass=_str(line.get("glass") or "10mm_toughened"),
                 colour=_str(line.get("colour") or "black"),
                 handle="standard",
@@ -515,7 +516,7 @@ def build_public_package_quote(body: Mapping[str, Any] | None = None) -> dict[st
         },
     }
 
-    design = compute_design_cost(line, product=product)
+    design = compute_design_cost(line, product=product, public_quote=True)
     if not isinstance(design, Mapping) or not design.get("ok"):
         return {
             "ok": False,

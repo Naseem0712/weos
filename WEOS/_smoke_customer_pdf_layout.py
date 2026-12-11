@@ -84,7 +84,7 @@ def main():
         "sq ft total", "Rate / sq ft", "1,250.1234", "Sliding Windows", "Fixed Glazing",
         "Mixed Configurations", "W4 (continued)", "End of window note",
         "Scan to view, accept or reject quote", "Customer Signature / Date",
-        "Sliding panel frame", "Center meeting profile", "Reinforced center profile",
+        "Sliding panel frame", "Slim interlock", "Reinforced interlock",
         "Project description", "Payment terms", "Fixed Panel Profile",
     ):
         assert phrase in text, phrase

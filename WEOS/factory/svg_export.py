@@ -848,6 +848,7 @@ def _draw_plan(
             f'font-weight="700" fill="#111111">MESH</text>'
         )
 
+    ends = {(str(end["index"]), end["side"]): end for end in meta.get("slidingInterlockEnds", [])}
     # One offset track bar per glass sash: one line per track level
     for pos, s in enumerate(glass):
         x0, x1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
@@ -859,10 +860,14 @@ def _draw_plan(
             f'stroke="#0b3d7a" {_solid_sw(2.55 * stroke_scale)}/>'
         )
         # End ticks
-        for ex in (x0, x1):
+        for side, ex in (("left", x0), ("right", x1)):
+            end = ends.get((str(s.get("index")), side)) or {}
+            depth_mm = float(end.get("depthMm") or 0)
+            # Schematic plan only: cap projection within its drawing band.
+            tick = min(9.0, depth_mm * 0.095) * stroke_scale if depth_mm else 5 * stroke_scale
             parts.append(
-                f'<line x1="{tx(ex):.2f}" y1="{ty(yy) - 5 * stroke_scale:.2f}" x2="{tx(ex):.2f}" '
-                f'y2="{ty(yy) + 5 * stroke_scale:.2f}" stroke="#0b3d7a" stroke-width="{2.0 * stroke_scale:.2f}"/>'
+                f'<line x1="{tx(ex):.2f}" y1="{ty(yy) - tick:.2f}" x2="{tx(ex):.2f}" '
+                f'y2="{ty(yy) + tick:.2f}" stroke="#0b3d7a" stroke-width="{2.0 * stroke_scale:.2f}"/>'
             )
         # Circled panel number below
         cxp = (x0 + x1) / 2.0

@@ -78,6 +78,8 @@ def _profile_role(row: Mapping[str, Any], fixed: bool) -> str:
         return "Fixed Panel Profile" if fixed or use in ("fixed_panel", "fixed_glazing") else "Openable sash"
     if use in ("glass_clip", "glazing_bead"):
         return "Glazing bead"
+    if use == "meeting":
+        return "Meeting section"
     if use.startswith("interlock"):
         name = str(row.get("name") or "").lower()
         if use == "interlock_renf" or any(part in name for part in ("reinforc", "renf", "reinf")):
@@ -115,6 +117,8 @@ def selected_profile_rows(
     line_cards = line.get("sectionDetails") or []
     catalogue = {}
     grouped = {}
+    outer_track = None
+    outer_track_size = (-1.0, -1.0, -1.0)
     for row in chosen:
         if not isinstance(row, Mapping):
             continue
@@ -136,7 +140,8 @@ def selected_profile_rows(
         width = row.get("wMm") or row.get("widthMm") or card.get("wMm") or card.get("widthMm")
         depth = row.get("hMm") or row.get("depthMm") or card.get("hMm") or card.get("sectionDepthMm")
         wall = row.get("wallMm") or row.get("wallThicknessMm") or card.get("wallMm") or card.get("wallThicknessMm")
-        role = _profile_role(row, fixed)
+        is_outer_track = use in ("track", "outer_track") or use.startswith("track_") and use != "track_rail"
+        role = "Outer track" if customer_only and is_outer_track else _profile_role({**row, "use": use}, fixed)
         if customer_only and role == "Mesh shutter profile":
             role = {
                 "mesh_shutter_vertical": "Mesh shutter side frame",
@@ -148,7 +153,7 @@ def selected_profile_rows(
             display_name = re.sub(r"\s*\(\s*(?:no\s+need\s+clip|no\s+clip)\s*\)", "", display_name, flags=re.I)
             if "shutter" in role.casefold():
                 display_name = ""
-        if role in ("Slim interlock", "Reinforcement interlock") or name.casefold() == role.casefold():
+        if role in ("Outer track", "Slim interlock", "Reinforcement interlock", "Meeting section") or name.casefold() == role.casefold():
             display_name = ""
         bits = [display_name] if display_name else []
         if width and depth:
@@ -160,12 +165,24 @@ def selected_profile_rows(
         if wall:
             bits.append(f"wall {wall} mm")
         complete = bool(width and depth and wall)
+        if customer_only and is_outer_track:
+            def dim(value):
+                try:
+                    return float(value or 0)
+                except (TypeError, ValueError):
+                    return 0.0
+            w, d = dim(width), dim(depth)
+            size = (max(w, d), min(w, d), dim(wall))
+            if size > outer_track_size:
+                outer_track_size = size
+                outer_track = (role, " · ".join(bits) or "Dimensions unavailable", complete)
+            continue
         mesh_role = customer_only and use.startswith("mesh_shutter")
         roles, text, _ = grouped.setdefault((series, sid or name, width, depth, wall, display_name, mesh_role),
                                             ([], " · ".join(bits), complete))
         if role not in roles:
             roles.append(role)
-    return [(" / ".join(roles), text or "Dimensions unavailable", complete)
+    return ([outer_track] if outer_track else []) + [(" / ".join(roles), text or "Dimensions unavailable", complete)
             for roles, text, complete in grouped.values()]
 
 
@@ -208,8 +225,8 @@ def _customer_profile_rows(profiles: list[tuple[str, str, bool]]) -> list[tuple[
             else:
                 role = "Sliding panel horizontal frame"
             text = text.split(" · ", 1)[-1] if " · " in text and not text[0].isdigit() else text
-        elif "interlock" in role.casefold():
-            role = "Reinforced center profile" if "reinforcement" in role.casefold() else "Center meeting profile"
+        elif role == "Reinforcement interlock":
+            role = "Reinforced interlock"
         rows.append((role, text))
     return rows
 

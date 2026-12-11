@@ -39,8 +39,8 @@ def main():
     sliding = calculate_line(BASE, include_preview=False)
     printed = _customer_pdf_text(sliding)
     for visible in (
-        "Left and right vertical tracks", "Sliding panel side frame", "Mesh shutter side frame",
-        "Center meeting profile", "Reinforced center profile", "8 mm Toughened",
+        "Outer track", "Sliding panel side frame", "Mesh shutter side frame",
+        "Slim interlock", "8 mm Toughened",
         "Standard mesh (in-track)", "Rate / sq ft", "1,200",
     ):
         assert visible in printed, visible

@@ -874,6 +874,7 @@ def draw_model_elevation(
                 c.setFont("Helvetica", 3.8)
                 c.setFillColorRGB(0.10, 0.10, 0.10)
                 c.drawCentredString(px((mx0 + mx1) / 2.0), mesh_y - 4.2, "MESH")
+            ends = {(str(end["index"]), end["side"]): end for end in meta.get("slidingInterlockEnds", [])}
             for pos, s in enumerate(glass_meta):
                 sx0, sx1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
                 depth = int(s.get("depth") or 1)
@@ -882,8 +883,11 @@ def draw_model_elevation(
                 c.setStrokeColorRGB(0.05, 0.24, 0.48)
                 c.setLineWidth(1.0)
                 c.line(px(sx0), yy, px(sx1), yy)
-                for ex in (sx0, sx1):
-                    c.line(px(ex), yy - 2, px(ex), yy + 2)
+                for side, ex in (("left", sx0), ("right", sx1)):
+                    end = ends.get((str(s.get("index")), side)) or {}
+                    depth_mm = float(end.get("depthMm") or 0)
+                    tick = min(3.1, depth_mm * 0.035) if depth_mm else 2
+                    c.line(px(ex), yy - tick, px(ex), yy + tick)
                 cxp = (sx0 + sx1) / 2.0
                 num_y = ymid - band * 1.15
                 c.setLineWidth(0.8)

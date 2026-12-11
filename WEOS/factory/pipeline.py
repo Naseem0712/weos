@@ -149,6 +149,7 @@ def generate_job(
     casement_layout: Mapping[str, Any] | None = None,
     casement_panels: Sequence[Mapping[str, Any]] | None = None,
     hinges_per_door: int | None = None,
+    public_quote: bool = False,
 ) -> JobResult:
     from WEOS.factory.layout_options import resolve_mesh_track, resolve_shutter_config
 
@@ -314,11 +315,28 @@ def generate_job(
     except Exception:
         visual_layout = layout
         visual_mm = float(geom.get("trackWidth") or geom.get("frameWidth") or visual_mm)
+    interlock_cards = None
+    if not public_quote and layout.system in ("sliding", "telescopic", "synchron"):
+        from WEOS.factory.design_cost import resolve_costing_setup
+        from WEOS.factory.product_setup import derive_sliding_interlock_cuts
+
+        selected_setup = resolve_costing_setup(
+            {"sectionSeries": section_series, "trackCount": mesh_res["trackCount"]}, product=product
+        )
+        resolved = derive_sliding_interlock_cuts(
+            selected_setup, width_mm=width, height_mm=height, glass_count=layout.glass_count,
+            mesh_count=layout.mesh_count, opening=layout.opening, track_count=mesh_res["trackCount"],
+        )
+        interlock_cards = {
+            name: next((row for row in resolved.get("lines", []) if row.get("use") == "interlock_" + name), {})
+            for name in ("slim", "renf")
+        }
     drawing = build_drawing(
         visual_layout,
         product_name=str(product.get("displayName", product.get("id", "opening"))),
         parameters=params,
         style=style,
+        interlock_cards=interlock_cards,
     )
     # Stash mesh/track resolution on drawing metadata for PDF/preview consumers
     meta = dict(drawing.metadata or {})
@@ -436,6 +454,7 @@ def generate_job(
                 "sideSwingDoors": side_swing_n,
                 "topHungDoors": top_hung_n,
                 "system": str(layout.system or ""),
+                "opening": layout.opening,
             },
             glass_kg_total=glass_kg_total,
             shutter_count=float(geom.get("shutterCount") or layout.glass_count or 1),
@@ -446,6 +465,7 @@ def generate_job(
                 or ""
             ),
             qty=1.0,
+            public_quote=public_quote,
         )
         for m in setup_pack.get("members") or []:
             bom.append(

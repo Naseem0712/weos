@@ -2054,6 +2054,7 @@ def compute_sliding_design_cost(
     *,
     product: Mapping[str, Any] | None = None,
     setup: Mapping[str, Any] | None = None,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
     """Sliding cost from setup track/shutter rates + hardware (best-effort live)."""
     product = product if isinstance(product, Mapping) else {}
@@ -2153,6 +2154,7 @@ def compute_sliding_design_cost(
         glass_kg_total=glass_kg_total,
         shutter_count=shutters,
         system_type="sliding",
+        public_quote=public_quote,
         qty=1.0,
     )
     sl = norm.get("sliding") or {}
@@ -2229,6 +2231,9 @@ def compute_sliding_design_cost(
             "seriesId": ident["seriesId"] or series_label,
             "sectionId": ident["sectionId"],
             "sides": role.replace("_", " ") or "track",
+            "wMm": s.get("wMm"),
+            "hMm": s.get("hMm"),
+            "wallMm": s.get("wallMm"),
             "stock": _section_stock_label(s, fallback_std_m=std_m),
             "stdLengthM": round(std_m, 4),
             "sectionKey": key,
@@ -2249,6 +2254,7 @@ def compute_sliding_design_cost(
             if Lm <= 0:
                 Lm = H / 1000.0
             use_tag = _str(il.get("use") or default_use)
+            square = not public_quote and use_tag in {"interlock_slim", "interlock_mesh_slim"}
             if verified_cuts:
                 if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom"}:
                     Lm = verified_cuts["sashHorizontalMm"] / 1000
@@ -2280,6 +2286,7 @@ def compute_sliding_design_cost(
                     "role": ident["role"] or use_tag,
                     "colour": colour,
                     "use": use_tag,
+                    **({"startAngle": 90, "endAngle": 90} if square else {}),
                 })
             profile_lines.append({
                 "category": "profile",
@@ -2303,6 +2310,10 @@ def compute_sliding_design_cost(
                 "seriesId": ident["seriesId"] or series_label,
                 "sectionId": ident["sectionId"],
                 "sides": _str(il.get("sides") or use_tag),
+                "wMm": s.get("wMm"),
+                "hMm": s.get("hMm"),
+                "wallMm": s.get("wallMm"),
+                **({"ends": "90° / 90°"} if square else {}),
                 "stock": _section_stock_label(s, fallback_std_m=std_m),
                 "stdLengthM": round(std_m, 4),
                 "sectionKey": key,
@@ -2349,8 +2360,13 @@ def compute_sliding_design_cost(
     meeting_pack = bom.get("meeting") if isinstance(bom.get("meeting"), Mapping) else {}
     _append_bom_profile_lines(meeting_pack.get("lines") or [], default_use="meeting")
 
-    # Member cuts (legacy wFactor/hFactor) — metres already billed
+    # Structured profiles above are the single source for the interlock and
+    # dedicated meeting pieces; old generic member templates can duplicate them.
     for m in bom.get("members") or []:
+        role = _str(m.get("role")).lower()
+        name = _str(m.get("name")).lower()
+        if not public_quote and (role in {"interlock", "meeting"} or "interlock" in name or "meeting section" in name):
+            continue
         metres = _f(m.get("metres"))
         q = _f(m.get("qty") or metres)
         # Members may already convert rft; prefer metres × (kg rate) when weight present
@@ -2500,6 +2516,8 @@ def compute_sliding_design_cost(
     ] + [f"Missing profile weight: {name}" for name in dict.fromkeys(missing_kg)] + [
         f"Missing hardware rate: {name}" for name in dict.fromkeys(missing_hardware)
     ]
+    if not public_quote and meeting_pack.get("missingSection"):
+        issues.append("Missing centre meeting profile for this 4-glass configuration.")
     if _f(track_c) and _f(active_track) and _f(track_c) != _f(active_track):
         issues.append(
             f"Requested {_f(track_c):g}-track not configured; "
@@ -2537,10 +2555,12 @@ def compute_sliding_design_cost(
         "cutGeometry": verified_cuts,
         "glassPaneWeightsKg": pane_kg,
         "rollerLoadVerified": False,
-        "usedProfileKgPerWindow": None if missing_kg else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
+        "usedProfileKgPerWindow": None if missing_kg or (not public_quote and meeting_pack.get("missingSection")) else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
         "system": "sliding",
         "windowUnitWeight": _window_unit_weight(
-            cut_specs, order["panes"], line.get("glass"), estimated=not verified_cuts,
+            cut_specs + ([{"lengthM": H / 1000, "sectionName": "Meeting section"}]
+                         if not public_quote and meeting_pack.get("missingSection") else []),
+            order["panes"], line.get("glass"), estimated=not verified_cuts,
         ),
         "currency": "INR",
         "qty": qty,
@@ -2617,6 +2637,7 @@ def compute_design_cost(
     *,
     product: Mapping[str, Any] | None = None,
     remnant_pool: MutableMapping[str, list[float]] | None = None,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
     """Route to casement / sliding design cost; stub otherwise."""
     product = product if isinstance(product, Mapping) else {}
@@ -2657,7 +2678,7 @@ def compute_design_cost(
     if "casement" in system or "openable" in system or (setup and _str(setup.get("type")) == "casement"):
         return compute_casement_design_cost(payload, product=product, setup=setup)
     if "sliding" in system or (setup and _str(setup.get("type")) == "sliding"):
-        return compute_sliding_design_cost(payload, product=product, setup=setup)
+        return compute_sliding_design_cost(payload, product=product, setup=setup, public_quote=public_quote)
     if payload.get("casementLayout") or (payload.get("options") or {}).get("casementLayout"):
         return compute_casement_design_cost(payload, product=product, setup=setup)
     return {"ok": False, "costEngine": "stub", "reason": "unsupported", "total": 0.0}

@@ -1781,6 +1781,7 @@ def build_drawing(
     product_name: str,
     parameters: dict[str, float],
     style: DimStyleParams,
+    interlock_cards: Mapping[str, Any] | None = None,
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
     L = layout
@@ -1796,7 +1797,7 @@ def build_drawing(
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
         model.add_polyline(rect_polyline(Rect(0.0, 0.0, L.W, L.H), closed=True, layer="PROFILES", name="outer_frame"))
         return model
-    _build_profiles(model, L)
+    _build_profiles(model, L, interlock_cards=interlock_cards)
     _build_dimensions(model, L, style)
     return model
 
@@ -1940,7 +1941,8 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
         model.add_polyline(rect_polyline(sp.handle, closed=True, layer="HARDWARE", name=f"handle_{sp.index}"))
 
 
-def _build_profiles(model: DrawingModel, L: SlidingLayout) -> None:
+def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
+                    interlock_cards: Mapping[str, Any] | None = None) -> None:
     if L.system in ("casement", "openable", "opening"):
         _build_casement_profiles(model, L)
         return
@@ -1960,7 +1962,7 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout) -> None:
     if L.system == "bifold" and glass_panels:
         _build_bifold_profiles(model, L, glass_panels)
     elif glass_panels:
-        _build_shutter_profiles(model, L, glass_panels)
+        _build_shutter_profiles(model, L, glass_panels, interlock_cards=interlock_cards)
     else:  # pragma: no cover — legacy fallback
         model.add_polyline(rect_polyline(L.left_shutter, closed=True, layer="PROFILES", name="left_shutter_outer"))
         model.add_polyline(rect_polyline(L.right_shutter, closed=True, layer="PROFILES", name="right_shutter_outer"))
@@ -2011,7 +2013,8 @@ def _emit_mesh_sashes(model: DrawingModel, L: SlidingLayout) -> None:
             model.add_segment(Segment(p0, p1, layer="PROFILES", name=f"mesh_{sp.index}_miter_{tag}"))
 
 
-def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels: list[ShutterPanel]) -> None:
+def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels: list[ShutterPanel], *,
+                            interlock_cards: Mapping[str, Any] | None = None) -> None:
     """Emit sash frames, glass lites, meeting interlocks and handles for N shutters.
 
     Back-track sashes are drawn first so front-track sashes lap over them at the
@@ -2024,6 +2027,29 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
     # BACK sash meeting corners stay square (avoids double center line / cap stubs).
     by_pos = sorted(glass_panels, key=lambda p: p.nom_x0)
     pos_of = {id(p): k for k, p in enumerate(by_pos)}
+    # Use the selected section's face in elevation and its depth in plan.
+    # Put reinforcement on the exterior members first, as in the track layout.
+    ends = []
+    for left, right in zip(by_pos, by_pos[1:]):
+        if left.depth != right.depth:
+            ends.extend(((left, "right"), (right, "left")))
+    ends.sort(key=lambda item: -item[0].depth)
+    renf_count = int(((interlock_cards or {}).get("renf") or {}).get("qty") or 0)
+    kinds: dict[tuple[int, str], tuple[str, float, float]] = {}
+    if interlock_cards is not None:
+        for i, (panel, side) in enumerate(ends):
+            kind = "renf" if i < renf_count else "slim"
+            card = interlock_cards.get(kind) or {}
+            section = card.get("section") or {}
+            if not card:
+                continue
+            face, depth = float(section.get("wMm") or 0), float(section.get("hMm") or 0)
+            kinds[id(panel), side] = (kind, face, depth)
+        model.metadata["slidingInterlockEnds"] = [
+            {"index": panel.index, "side": side, "kind": kind, "faceMm": face, "depthMm": depth}
+            for panel, side in ends if (entry := kinds.get((id(panel), side)))
+            for kind, face, depth in (entry,)
+        ]
     # Mesh covers a glass bay (own track). Any glass outer/inner/45° that lands
     # under a mesh sash must be omitted — otherwise glass square corners + mesh
     # diagonals read as "XX" / inverted cuts / leftover inner stubs.
@@ -2139,6 +2165,21 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 continue  # under mesh — mesh miter is the visible cut
             # Mesh-clipped stile: skip that side's corner miters (mesh owns the cut).
             if (tag in ("bl", "tl") and clip_l is not None) or (tag in ("br", "tr") and clip_r is not None):
+                continue
+            side = "left" if tag in ("bl", "tl") else "right"
+            detail = kinds.get((id(sp), side)) if is_meeting else None
+            if detail and detail[0] == "slim":
+                direction = 1 if side == "left" else -1
+                face = min(detail[1] or abs(p1.x - p0.x), abs(p1.x - p0.x))
+                if face > 0:
+                    edge = p0.x + direction * face
+                    model.add_segment(Segment(p0, Point(edge, p0.y), layer="PROFILES",
+                                              name=f"{prefix}_{sp.index}_slim_seam_{tag}"))
+                    model.add_segment(vertical_segment(edge, min(p0.y, p1.y), max(p0.y, p1.y),
+                                                      layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
+                    if abs(edge - p1.x) > 0.1:
+                        model.add_segment(Segment(Point(edge, p1.y), p1, layer="PROFILES",
+                                                  name=f"{prefix}_{sp.index}_slim_rail_{tag}"))
                 continue
             model.add_segment(Segment(p0, p1, layer="PROFILES", name=f"{prefix}_{sp.index}_miter_{tag}"))
 

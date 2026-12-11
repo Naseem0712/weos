@@ -81,7 +81,7 @@ def _woodenmax_design_cost(line, shared_product, finish, market):
             lock = (((source.get("setup") or {}).get("sliding") or {}).get("hardwarePack") or {}).get("lock") or {}
             if lock.get("type") not in (None, "single_point"):
                 source = _apply_lock_override(source, "single_point")
-        return compute_design_cost(payload, product=source)
+        return compute_design_cost(payload, product=source, public_quote=True)
     finally:
         tenant_catalogue.vendor_gst.reset(token)
 
@@ -342,7 +342,7 @@ def _four_track_cad(width, height, glass, finish, stack_side):
     from WEOS.factory.svg_export import render_svg_string
 
     colour = _finish_colour(finish)
-    job = generate_job(width, height, DOMAL, glass=glass, colour=colour, handle="standard",
+    job = generate_job(width, height, DOMAL, public_quote=True, glass=glass, colour=colour, handle="standard",
                        mesh=False, track_count=4, section_series=DOMAL, glass_count=4,
                        mesh_count=0, opening="side", opening_side=stack_side,
                        opening_explicit=True, system="sliding")

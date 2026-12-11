@@ -2374,6 +2374,15 @@ def active_track_option(setup: Mapping[str, Any] | None, track_count: Any = None
     return select_track_option(setup, track_count=track_count)
 
 
+# WEOS fabrication rule uses the unadjusted opening height.
+SLIM_INTERLOCK_BELOW_MM = 1524.0  # 5 ft
+def sliding_meeting_required(glass_count: float, track_count: Any, opening: str | None = None) -> bool:
+    """The dedicated meeting stile only belongs to opposed centre-closing leaves."""
+    op = _str(opening).lower().replace("-", "_").replace(" ", "_")
+    return (_num(glass_count) == 4 and _num(track_count) in (2, 3)
+            and op in ("", "center", "centre", "center_opening", "centre_opening"))
+
+
 def assign_sliding_interlocks(
     *,
     glass_count: float | int = 2,
@@ -2381,6 +2390,7 @@ def assign_sliding_interlocks(
     opening: str | None = None,
     track_count: float | int | None = None,
     series_has_slim: bool = True,
+    opening_height_mm: float | None = None,
 ) -> dict[str, Any]:
     """Clear sliding interlock mix — glass shutters + mesh (slim only).
 
@@ -2425,6 +2435,11 @@ def assign_sliding_interlocks(
             slim, renf = 1, max(g - 1, 0)
             rule = f"{g}_glass_side_1slim_rest_renf"
 
+    slim_only = 0 < float(opening_height_mm or 0) < SLIM_INTERLOCK_BELOW_MM
+    if slim_only:
+        slim, renf = slim + renf, 0
+        rule = "under_5ft_slim_only"
+
     mesh_slim = m if m > 0 else 0
     if m > 0 and not series_has_slim:
         mesh_slim = m  # still slim-equivalent pcs; never renf on mesh
@@ -2436,6 +2451,7 @@ def assign_sliding_interlocks(
         "opening": op,
         "trackCount": tc if tc > 0 else None,
         "slim": slim,
+        "slimOnly": slim_only,
         "renf": renf,
         "meshSlim": mesh_slim,
         "glassReducerPcs": total_interlocks,
@@ -2649,6 +2665,7 @@ def derive_sliding_interlock_cuts(
     opening: str | None = None,
     track_count: float | None = None,
     colour: str | None = None,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
     """Profile cut lines for slim/renf/mesh interlocks + glass reducer (1/interlock)."""
     if not isinstance(setup, Mapping):
@@ -2669,6 +2686,7 @@ def derive_sliding_interlock_cuts(
         opening=opening,
         track_count=track_count,
         series_has_slim=series_has_slim,
+        opening_height_mm=None if public_quote else height_mm,
     )
     h_m = max(float(height_mm or 0), 0.0) / 1000.0
     lines: list[dict[str, Any]] = []
@@ -2707,12 +2725,19 @@ def derive_sliding_interlock_cuts(
     def _usable(sec: Mapping[str, Any]) -> bool:
         return bool(_str(sec.get("name")) or _num(sec.get("rate")) or _num(sec.get("weightKgPerM")))
 
+    # Leave an explicit unpriced part if the catalogue has no required slim card.
+    # Never substitute a heavy interlock below the height threshold (or on mesh).
     _add(slim_sec, assign["slim"], use="interlock_slim", label="Slim interlock")
     # Empty renf card must fall back to slim — `{}` is truthy in Python.
     renf_use = renf_sec if _usable(renf_sec) else slim_sec
-    _add(renf_use, assign["renf"], use="interlock_renf", label="Reinforcement interlock")
+    if _usable(renf_sec) or public_quote:
+        _add(renf_use, assign["renf"], use="interlock_renf", label="Reinforcement interlock")
+    else:
+        _add(renf_use, assign["renf"], use="interlock_slim", label="Slim interlock")
+        assign["slim"] += assign["renf"]
+        assign["renf"] = 0
     if assign["meshSlim"] > 0:
-        _add(slim_sec if _usable(slim_sec) else renf_sec, assign["meshSlim"], use="interlock_mesh_slim", label="Mesh slim interlock")
+        _add(renf_sec if public_quote and not _usable(slim_sec) else slim_sec, assign["meshSlim"], use="interlock_mesh_slim", label="Mesh slim interlock")
 
     reducer_pcs = float(assign.get("glassReducerPcs") or 0)
     if reducer_pcs > 0:
@@ -2923,24 +2948,23 @@ def derive_sliding_meeting_cuts(
     *,
     height_mm: float,
     glass_count: float = 4.0,
+    track_count: float | None = None,
     opening: str | None = None,
     colour: str | None = None,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
-    """Centre-meeting vertical for 4-glass centre-closing (rules)."""
+    """One dedicated meeting section; not a slim/reinforced interlock substitute."""
     if not isinstance(setup, Mapping):
         return {"lines": [], "cutSpecs": []}
-    g = max(int(round(float(glass_count or 0))), 0)
-    op = _str(opening).lower().replace("-", "_").replace(" ", "_")
-    if op in ("centre", "center_opening", "centre_opening", ""):
-        op = "center" if (op.startswith("cent") or (not op and g == 4)) else op
-    if g != 4 or op != "center":
+    track = select_track_option(setup, track_count=track_count) or {}
+    count = track_count or track.get("trackCount") or track.get("id")
+    if not sliding_meeting_required(glass_count, 2 if public_quote else count, opening):
         return {"lines": [], "cutSpecs": [], "enabled": False}
     sl = setup.get("sliding") if isinstance(setup.get("sliding"), Mapping) else {}
     meeting = sl.get("meeting") if isinstance(sl.get("meeting"), Mapping) else {}
     sec = normalize_section(meeting.get("section") if isinstance(meeting.get("section"), Mapping) else {})
-    if not _str(sec.get("name")) and not _num(sec.get("rate")):
-        # Fall back to renf / slim interlock as meeting section
-        sh = sl.get("shutters") if isinstance(sl.get("shutters"), Mapping) else {}
+    if public_quote and not _str(sec.get("name")) and not _num(sec.get("rate")):
+        sh = sl.get("shutters") or {}
         sec = normalize_section(sh.get("interlockRenf") or sh.get("interlockSlim") or {})
     h_m = max(float(height_mm or 0), 0.0) / 1000.0
     if h_m <= 0 or (not _str(sec.get("name")) and not _num(sec.get("rate"))):
@@ -3635,6 +3659,7 @@ def apply_setup_bom(
     shutter_count: float | None = None,
     system_type: str | None = None,
     qty: float = 1.0,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
     """Combine member cuts + weight-picked hardware for the calculate pipeline.
 
@@ -3704,7 +3729,9 @@ def apply_setup_bom(
             height_mm=height_mm,
             glass_count=shutters,
             opening=_str(opening) or None,
+            track_count=_num(track_c) or None,
             colour=colour_ctx,
+            public_quote=public_quote,
         )
         shutter_frames = derive_sliding_shutter_frame_cuts(
             setup,
@@ -3730,6 +3757,7 @@ def apply_setup_bom(
             opening=_str(opening) or None,
             track_count=float(track_c) if track_c not in (None, "") else None,
             colour=colour_ctx,
+            public_quote=public_quote,
         )
         pack_hw = derive_sliding_hardware_lines(
             setup,
