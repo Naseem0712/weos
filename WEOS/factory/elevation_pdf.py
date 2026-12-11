@@ -472,6 +472,14 @@ def draw_model_elevation(
         lname = (seg.name or "").lower()
         if lname.startswith("mesh_"):
             continue  # mesh miters redrawn on top of the opaque plate
+        if lname == "sliding_rear_lap":
+            c.saveState()
+            c.setStrokeColorRGB(0.33, 0.39, 0.45)
+            c.setLineWidth(0.42)
+            c.setDash(1.3, 1.3)
+            c.line(px(seg.start.x), py(seg.start.y), px(seg.end.x), py(seg.end.y))
+            c.restoreState()
+            continue
         is_il = "interlock" in lname or "meeting" in lname
         if is_il:
             c.setStrokeColorRGB(0.05, 0.05, 0.06)

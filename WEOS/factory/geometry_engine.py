@@ -7,7 +7,7 @@ Coordinates are never hardcoded; every inset/width comes from profile JSON geome
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
 from WEOS.factory.dimensioning import (
@@ -1775,6 +1775,53 @@ def _compute_grid_layout(
     )
 
 
+def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None):
+    """Symmetric two-sash *drawing* with the lap shared by both shutters.
+
+    The previous elevation added a whole lap to the front door only. Keep the
+    engineering layout (used by cut/glass/cost rules) untouched. An overlapping
+    portion is masked in elevation, but both nominal and drawn sash widths
+    are identical and the plan shows the full two-track overlap.
+    """
+    if interlock_cards is None or layout.system not in ("sliding", "telescopic", "synchron") or layout.mesh:
+        return layout, None
+    glass = [sp for sp in layout.shutters if sp.role == "glass"]
+    if len(glass) != 2 or len(layout.shutters) != 2:
+        return layout, None
+    left, right = sorted(glass, key=lambda sp: sp.nom_x0)
+    if not (left.operable and right.operable) or left.depth == right.depth:
+        return layout, None
+    if abs(left.nominal_width - right.nominal_width) > 0.01 or abs(left.nom_x1 - right.nom_x0) > 0.01:
+        return layout, None
+    def face(kind: str) -> float:
+        card = interlock_cards.get(kind) or {}
+        return float((card.get("section") or {}).get("wMm") or 0)
+    upper = left if left.depth < right.depth else right
+    # For the visible width use the slim face where there is one. A reinforced
+    # section's extra body is depth; it is displayed separately in the plan.
+    width = face("slim") or face("renf") or layout.interlock_width
+    width = min(width, left.nominal_width * 0.2)
+    if width <= 0:
+        return layout, None
+    c = (left.nom_x1 + right.nom_x0) / 2
+    # A thin visible rebate on both sides is needed to read two different tracks.
+    half_lap = width * 0.31
+    lap_left, lap_right = c - half_lap, c + half_lap
+    l_out = Rect(left.outer.x0, left.outer.y0, lap_right, left.outer.y1)
+    r_out = Rect(lap_left, right.outer.y0, right.outer.x1, right.outer.y1)
+    l_glass = Rect(left.glass.x0, left.glass.y0, lap_right - width, left.glass.y1)
+    r_glass = Rect(lap_left + width, right.glass.y0, right.glass.x1, right.glass.y1)
+    if l_glass.width <= 0 or r_glass.width <= 0:
+        return layout, None
+    mapped = {left.index: replace(left, outer=l_out, glass=l_glass),
+              right.index: replace(right, outer=r_out, glass=r_glass)}
+    updated = replace(layout, shutters=tuple(mapped[sp.index] for sp in layout.shutters))
+    front_edge = lap_right if upper.index == left.index else lap_left
+    rear_edge = lap_left if upper.index == left.index else lap_right
+    return updated, {"frontIndex": upper.index, "frontEdge": front_edge, "rearEdge": rear_edge,
+                     "left": lap_left, "right": lap_right}
+
+
 def build_drawing(
     layout: SlidingLayout,
     *,
@@ -1785,7 +1832,7 @@ def build_drawing(
     square_joinery: bool = False,
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
-    L = layout
+    L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
     model = DrawingModel(
         product_type=product_name,
         width=L.W,
@@ -1793,6 +1840,8 @@ def build_drawing(
         parameters=parameters,
         metadata=L.meta(),
     )
+    if pair_lap:
+        model.metadata["balancedSlidingLap"] = pair_lap
     if L.system == "grid":
         # Grid is rendered from metadata['grid'] by dedicated 2D routines in the
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
@@ -2136,6 +2185,13 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         hide_r = orr or clip_r is not None
         x_left = float(clip_l) if clip_l is not None else o.x0
         x_right = float(clip_r) if clip_r is not None else o.x1
+        pair = model.metadata.get("balancedSlidingLap")
+        if pair and sp.index != pair["frontIndex"]:
+            if ol:
+                x_left = max(x_left, pair["frontEdge"])
+            if orr:
+                x_right = min(x_right, pair["frontEdge"])
+
         if x_right <= x_left + 0.5:
             # Entirely swallowed by mesh clip — nothing left to stroke.
             continue
@@ -2163,8 +2219,19 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         # Move the *drawn* glazing edge onto the slim stile's inner edge.
         # Drawing a second stub back to the generic sash width made the rail
         # overshoot the stile. The cut/glass size still comes from the layout.
-        g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
-                 slim_inner("right", hide_r, o.x1, g.x1), g.y1)
+        if not pair:
+            g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
+                     slim_inner("right", hide_r, o.x1, g.x1), g.y1)
+        if pair and sp.index == pair["frontIndex"]:
+            x = pair["rearEdge"]
+            model.add_segment(vertical_segment(x, g.y0, g.y1, layer="PROFILES", name="sliding_rear_lap"))
+            # Short joint marks at the head and sill end inside the overlapping
+            # stiles, not beyond the vertical's inner face.
+            face_x = o.x1 if pair["frontEdge"] == o.x1 else o.x0
+            for rail_y in (g.y0, g.y1):
+                model.add_segment(Segment(Point(face_x, rail_y), Point(x, rail_y),
+                                          layer="PROFILES", name="sliding_rear_lap_end"))
+
         glass_name = f"fix_shutter_{sp.index}_glass" if fixed else f"shutter_{sp.index}_glass"
         model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=glass_name))
         miters = (

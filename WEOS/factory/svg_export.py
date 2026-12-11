@@ -1277,6 +1277,15 @@ def render_svg_string(
         lname = (seg.name or "").lower()
         if lname.startswith("mesh_"):
             continue  # mesh miters redrawn on top of the hatch
+        if lname == "sliding_rear_lap":
+            dash = 3.3 * k
+            parts.append(
+                f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
+                f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
+                f'stroke="#546373" stroke-dasharray="{dash:.2f} {dash:.2f}" '
+                f'{_solid_sw(sw_seg * .7)} data-weos-hidden-lap="true"/>'
+            )
+            continue
         is_il = "interlock" in lname or "meeting" in lname
         stroke = "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
