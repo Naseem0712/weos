@@ -27,7 +27,7 @@ def table(headers, rows, empty):
             ) + "</tbody></table>")
 
 
-def render_workshop_export(pack: Mapping) -> str:
+def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
     order_title = escape(export_stem("order", **title_args), quote=True)
     cuts_title = escape(export_stem("cutlist", **title_args), quote=True)
@@ -135,6 +135,16 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
         ("Customer", pack.get("customer")), ("Project", pack.get("projectName")),
         ("Quote", pack.get("quoteId") or "Unsaved / not supplied"),
         ("Project ID", pack.get("projectId") or "Unsaved / not supplied"), ("Date", pack.get("date"))))
+    if pack.get("quoteVersion") is not None:
+        identity += " · Version: " + cell(pack["quoteVersion"])
+    if part in {"order", "cuts"}:
+        title = order_title if part == "order" else cuts_title
+        section = order if part == "order" else ("<section id='cuts'><h1>Window-wise cutting and hardware</h1>"
+            "<p>Verify measurements, material stock and saw allowance before cutting. This report does not authorize release of held items.</p>"
+            + "".join(detail) + "</section>")
+        return (html.replace("<title>WEOS Workshop Materials</title>", f"<title>{title}</title>")
+                + identity + '</p></header><nav><button type="button" onclick="window.print()">Print / Save as PDF</button></nav>'
+                + section + "</body></html>")
     return (html + identity +
             """</p></header><nav><a href="#order">What to order</a><a href="#cuts">What to cut / for whom</a>
 <button type="button" onclick="printPart('order')">Print purchase estimate</button>

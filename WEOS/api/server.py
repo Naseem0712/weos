@@ -4029,6 +4029,38 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
     return result
 
 
+@app.get("/api/projects/{project_id}/workshop/{part}", response_class=HTMLResponse)
+def api_saved_project_workshop(project_id: str, part: str, request: Request,
+                               quoteId: str | None = None, version: int | None = None) -> HTMLResponse:
+    """Read-only workshop report from the exact approved project, not the active cart."""
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    from WEOS.factory.line_addons import is_line_cancelled
+    from WEOS.factory.materials_list import build_quote_materials_list
+    from WEOS.factory.workshop_export import render_workshop_export
+
+    if part not in {"order", "cuts"}:
+        raise HTTPException(status_code=404, detail="Unknown workshop report")
+    try:
+        _, doc = _require_owned_project(project_id, request)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found") from exc
+    saved_id = str(doc.get("quotationId") or doc.get("quoteNumber") or project_id)
+    if (quoteId and quoteId != saved_id) or (version is not None and version != doc.get("version")):
+        raise HTTPException(status_code=409, detail="This saved quote changed. Refresh the project before exporting.")
+    if str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        raise HTTPException(status_code=409, detail="Workshop reports are available after this quote is approved.")
+    lines = [ln for ln in doc.get("lines") or [] if isinstance(ln, dict) and not is_line_cancelled(ln)]
+    if not lines:
+        raise HTTPException(status_code=422, detail="This quote has no saved product lines with manufacturing data.")
+    pack = build_quote_materials_list(
+        lines, customer=doc.get("customer"), quote_date=doc.get("quoteDate") or doc.get("updatedAt"),
+        colour=doc.get("colour") or doc.get("color"), project_name=doc.get("name"),
+        quote_id=saved_id, project_id=project_id,
+    )
+    pack["quoteVersion"] = doc.get("version")
+    return HTMLResponse(render_workshop_export(pack, part=part), headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/api/quote/materials-list")
 async def api_quote_materials_list(request: Request) -> HTMLResponse:
     """Printable materials + hardware list for products already on the quote.

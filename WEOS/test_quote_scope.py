@@ -73,3 +73,34 @@ class QuoteScopeTest(TestCase):
         for expected in ("Customer: Example", "Project: Site", "Quote: Q-Demo", "Project ID: P-Demo",
                          "No section cuts generated", "No priced product amount", "DO NOT CUT"):
             self.assertIn(expected, html)
+
+    def test_workshop_exports_use_the_exact_approved_saved_quote(self):
+        gst = "36ABCDE1234F1Z9"
+        doc = {"customer":"Sample Buyer", "name":"Sample site", "companyGst":gst,
+               "projectId":"X", "quotationId":"Q-X", "version":3, "status":"approved",
+               "lines":[dict(opening(1), trackCount=7, sellingRate=0)]}
+        client = TestClient(server.app)
+        headers = {"X-WEOS-Session":"demo"}
+        with patch("WEOS.factory.company_store.gst_for_session_token", return_value=gst), \
+                patch("WEOS.api.server.load_project", side_effect=lambda _: deepcopy(doc)), \
+                patch("WEOS.api.server.save_project") as save:
+            base = "/api/projects/X/workshop/"
+            for part, present, absent in (("order", "Purchase estimate", "Window-wise cutting"),
+                                          ("cuts", "Window-wise cutting", "Purchase estimate")):
+                report = client.get(base+part+"?quoteId=Q-X&version=3", headers=headers)
+                self.assertEqual(report.status_code, 200, report.text)
+                self.assertIn("Quote: Q-X", report.text)
+                self.assertIn("Version: 3", report.text)
+                self.assertIn(present, report.text)
+                self.assertNotIn(absent, report.text)
+                self.assertIn("Print / Save as PDF", report.text)
+                self.assertEqual(report.headers["cache-control"], "private, no-store")
+            self.assertEqual(client.get(base+"cuts?quoteId=OTHER", headers=headers).status_code, 409)
+            self.assertEqual(client.get(base+"cuts?version=2", headers=headers).status_code, 409)
+            self.assertEqual(client.get(base+"cuts").status_code, 401)
+            doc["status"] = "draft"
+            self.assertEqual(client.get(base+"cuts", headers=headers).status_code, 409)
+            doc["status"] = "approved"
+            doc["companyGst"] = "27ABCDE1234F1Z9"
+            self.assertEqual(client.get(base+"cuts", headers=headers).status_code, 404)
+            save.assert_not_called()
