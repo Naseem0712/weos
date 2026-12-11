@@ -1,4 +1,5 @@
 from unittest import TestCase
+from xml.etree import ElementTree
 
 from WEOS.factory.pipeline import generate_job
 from WEOS.factory.svg_export import render_svg_string
@@ -27,8 +28,9 @@ class BalancedSlidingLapTest(TestCase):
                                   if abs(s.start.x-lap["frontEdge"]) < .01
                                   and abs(s.end.x-lap["frontEdge"]) < .01],[front])
                 self.assertFalse(any(p.name == f'shutter_{lap["frontIndex"]}_outer' for p in model.polylines))
-                self.assertIn('data-weos-hidden-lap="true"',
-                              render_svg_string(model, annotations=True, include_plan=True))
+                svg = render_svg_string(model, annotations=True, include_plan=True)
+                self.assertIn('data-weos-hidden-lap="true"', svg)
+                ElementTree.fromstring(svg)
 
     def test_drawing_only_does_not_touch_engineering_placement_or_public_quote(self):
         params = dict(width=1200,height=1200,product_id="25mm_prestige",track_count=2,glass_count=2,

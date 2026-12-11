@@ -1283,7 +1283,7 @@ def render_svg_string(
                 f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
                 f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
                 f'stroke="#546373" stroke-dasharray="{dash:.2f} {dash:.2f}" '
-                f'{_solid_sw(sw_seg * .7)} data-weos-hidden-lap="true"/>'
+                f'stroke-width="{sw_seg * .7:.2f}" stroke-linecap="butt" data-weos-hidden-lap="true"/>'
             )
             continue
         is_il = "interlock" in lname or "meeting" in lname
