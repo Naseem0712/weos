@@ -20345,10 +20345,38 @@ function fillGlassThk(){
 }
 if ($('glMakeup')) $('glMakeup').onchange = fillGlassThk;
 
+function libraryRateEditor(item) {
+  const unit = esc(String(item.rateUnit || item.unit || 'sqft'));
+  const number = item.rate != null && Number.isFinite(Number(item.rate)) ? Number(item.rate) : '';
+  return `<div class="row" style="gap:.25rem;flex-wrap:wrap">
+    <input type="number" min="0.01" step="any" inputmode="decimal" data-library-rate value="${number}"
+      aria-label="Rate in rupees per ${unit}" style="width:6.25rem">
+    <span class="muted">₹/${unit}</span>
+    <button class="btn ghost sm" type="button" data-save-library-rate>Save rate</button></div>`;
+}
+function bindLibraryRates(table, rows, kind, afterSave) {
+  table.querySelectorAll('[data-save-library-rate]').forEach((button,index)=>{
+    button.onclick = async ()=>{
+      const input = button.parentElement.querySelector('[data-library-rate]');
+      const value = Number(input.value);
+      if (!(value > 0) || !Number.isFinite(value)) { toast('Enter a rate greater than zero'); return; }
+      button.disabled = true;
+      try {
+        await api('/api/'+kind+'/library/'+encodeURIComponent(rows[index].id)+'/rate', {method:'PATCH',body:{rate:value}});
+        toast('Rate saved');
+        await afterSave();
+        scheduleLivePrice();
+      } catch(e) { toast(e.message || 'Could not save the rate'); }
+      finally { button.disabled = false; }
+    };
+  });
+}
 async function loadGlassList(){
   try {
     const d = await api('/api/glass/library');
-    $('glList').innerHTML = (d.glass||[]).map(g=>`<tr><td>${g.specLine||g.name}</td><td>${g.rate!=null?('₹'+g.rate+'/'+(g.rateUnit||'sqft')):'—'}</td><td><button class="btn ghost sm" data-delg="${g.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No glass yet — save one above.</td></tr>';
+    const rows = d.glass || [];
+    $('glList').innerHTML = rows.map(g=>`<tr><td>${g.specLine||g.name}</td><td>${libraryRateEditor(g)}</td><td><button class="btn ghost sm" data-delg="${g.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No glass yet — save one above.</td></tr>';
+    bindLibraryRates($('glList'), rows, 'glass', async()=>{ await loadGlassList(); await refreshWorkspaceGlassOptions(); });
     $('glList').querySelectorAll('[data-delg]').forEach(b=>b.onclick=async()=>{ await api('/api/glass/library/'+encodeURIComponent(b.dataset.delg),{method:'DELETE'}); await loadGlassList(); });
   } catch(e){}
 }
@@ -20379,7 +20407,9 @@ if ($('btnGlSync')) $('btnGlSync').onclick = () => refreshWorkspaceGlassOptions(
 async function loadHardwareList(){
   try {
     const d = await api('/api/hardware/library');
-    $('hwList').innerHTML = (d.hardware||[]).map(h=>`<tr><td>${h.name}${h.partNumber?(' · '+h.partNumber):''}</td><td>${h.category}</td><td>${h.rate!=null?('₹'+h.rate):'—'}</td><td><button class="btn ghost sm" data-delh="${h.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No hardware yet.</td></tr>';
+    const rows = d.hardware || [];
+    $('hwList').innerHTML = rows.map(h=>`<tr><td>${h.name}${h.partNumber?(' · '+h.partNumber):''}</td><td>${h.category}</td><td>${libraryRateEditor(h)}</td><td><button class="btn ghost sm" data-delh="${h.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No hardware yet.</td></tr>';
+    bindLibraryRates($('hwList'), rows, 'hardware', async()=>{ await loadHardwareList(); await refreshWheelOptionsFromLibrary(); });
     $('hwList').querySelectorAll('[data-delh]').forEach(b=>b.onclick=async()=>{ await api('/api/hardware/library/'+encodeURIComponent(b.dataset.delh),{method:'DELETE'}); await loadHardwareList(); });
   } catch(e){}
 }

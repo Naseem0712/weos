@@ -1501,6 +1501,11 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
                 breakdown = dict(g["rateBreakdown"])
             priced = commercial_rate_for_spec(g)
             if priced and str(g.get("makeup") or "").lower() in ("dgu", "laminated"):
+                # The saved rate editor marks a vendor's explicit pack price.
+                # Normal library seed packs still use engineering defaults.
+                if g.get("usesSavedRate") is True:
+                    priced = None
+            if priced and str(g.get("makeup") or "").lower() in ("dgu", "laminated"):
                 rate = _f(priced.get("rate"), rate)
                 if priced.get("rate") is not None:
                     source_unit = _str(priced.get("rateUnit")).lower() or "sqft"

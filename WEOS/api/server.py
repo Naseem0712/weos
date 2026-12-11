@@ -96,7 +96,12 @@ async def bind_workspace(request: Request, call_next):
     if not token and request.method in {"GET", "HEAD"}:
         token = request.cookies.get("weos_workspace")
     gst = await run_in_threadpool(gst_for_session_token, token) if token else None
-    scope = vendor_gst.set(gst)
+    public_window_path = request.url.path.rstrip("/") in {
+        "/api/public/woodenmax/domal-preview",
+        "/api/public/woodenmax/window-options",
+        "/api/public/woodenmax/window-preview",
+    }
+    scope = vendor_gst.set(None if public_window_path else gst)
     request_scope = http_request.set(True)
     path = request.url.path
     write = request.method in {"POST", "PUT", "PATCH", "DELETE"}
@@ -5553,6 +5558,25 @@ def api_glass_library_save(body: GlassSpecBody) -> dict[str, Any]:
     return {"ok": True, "glass": save_glass(body.model_dump(exclude_none=True))}
 
 
+class CatalogueRateBody(BaseModel):
+    rate: float = Field(gt=0, allow_inf_nan=False, strict=True)
+
+
+@app.patch("/api/glass/library/{glass_id}/rate")
+def api_glass_library_rate(glass_id: str, body: CatalogueRateBody) -> dict[str, Any]:
+    from WEOS.factory.glass_catalogue import get_glass
+    from WEOS.factory.tenant_catalogue import write
+
+    try:
+        spec = get_glass(glass_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Glass item not found") from exc
+    updated = {**spec, "rate":body.rate, "usesSavedRate":True}
+    updated.pop("rateBreakdown", None)
+    write("glass", glass_id, updated)
+    return {"ok":True, "rate":body.rate}
+
+
 @app.delete("/api/glass/library/{glass_id}")
 def api_glass_library_delete(glass_id: str) -> dict[str, Any]:
     from WEOS.factory.glass_catalogue import delete_glass
@@ -5693,6 +5717,19 @@ def api_hardware_library_save(body: HardwareItemBody) -> dict[str, Any]:
     from WEOS.factory.hardware_catalogue import save_hardware
 
     return {"ok": True, "hardware": save_hardware(body.model_dump(exclude_none=True))}
+
+
+@app.patch("/api/hardware/library/{hardware_id}/rate")
+def api_hardware_library_rate(hardware_id: str, body: CatalogueRateBody) -> dict[str, Any]:
+    from WEOS.factory.hardware_catalogue import get_hardware
+    from WEOS.factory.tenant_catalogue import write
+
+    try:
+        item = get_hardware(hardware_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Hardware item not found") from exc
+    write("hardware", hardware_id, {**item, "rate":body.rate})
+    return {"ok":True, "rate":body.rate}
 
 
 @app.delete("/api/hardware/library/{hardware_id}")

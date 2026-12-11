@@ -6,6 +6,8 @@ from WEOS.factory.design_cost import compute_design_cost
 from WEOS.factory.product_loader import load_product
 from WEOS.factory.glass_catalogue import get_glass
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
+from WEOS.factory import tenant_catalogue
+from WEOS.factory.woodenmax_rate_source import WOODENMAX_CATALOGUE_GST, apply_linked_hardware_rates, service_rates
 
 DOMAL = "27mm_domal"
 FINDER_PAGE = "aluminium-window-price-calculator"
@@ -49,6 +51,39 @@ def _window_service_scope(market):
 def _woodenmax_service_rates(product_id, market="IN"):
     making, installation = (80, 20) if product_id == DOMAL else (120, 30)
     return {"labourPerSft": making, "installationPerSft": installation if market == "IN" else 0}
+
+
+def _woodenmax_design_cost(line, shared_product, finish, market):
+    """Cost a public drawing with current WEOS catalogue rates; return internal data only."""
+    pid = line["product"]
+    token = tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
+    try:
+        saved = tenant_catalogue.read("products", pid) is not None
+        if saved:
+            source = load_product(pid, strict=True)
+            if source.get("sectionSeries") != pid or source.get("productType") != shared_product.get("productType"):
+                return {}
+            if str(source.get("status", "")).lower() in {"archived", "inactive"}:
+                return {}
+            # Do not publish a price for a different glazing make-up or track.
+            if pid in SLIDING_SERIES:
+                tracked = (source.get("catalogue") or {}).get("trackOptions") or []
+                if line.get("trackCount") not in tracked:
+                    return {}
+        else:
+            source = shared_product
+        rates = _woodenmax_service_rates(pid, market)
+        if saved:
+            rates = service_rates(source, rates, market=market)
+        payload = _pricing_line({**line, "windowServiceRates":rates}, finish)
+        source = apply_linked_hardware_rates(source, shared_product)
+        if pid in SLIDING_SERIES:
+            lock = (((source.get("setup") or {}).get("sliding") or {}).get("hardwarePack") or {}).get("lock") or {}
+            if lock.get("type") not in (None, "single_point"):
+                source = _apply_lock_override(source, "single_point")
+        return compute_design_cost(payload, product=source)
+    finally:
+        tenant_catalogue.vendor_gst.reset(token)
 
 
 # Public page IDs, not client-supplied product, track, or shutter overrides.
@@ -200,7 +235,10 @@ def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=0):
     hardware = _hardware_rows(design)
     # Expose only selected customer-relevant hardware; never expose cut lists,
     # rates, costs, or factory remarks from the costing engine.
-    names = [(str(r.get("name", "")).lower(), r) for r in hardware]
+    allowed_brands = {"hivic", "cmech", "ette", "vitco"}
+    names = [(str(r.get("name", "")).lower(), {
+        **r, "brand": r.get("brand") if str(r.get("brand", "")).casefold() in allowed_brands else ""
+    }) for r in hardware]
     lock = next((r for n, r in names if "single point" in n or "single_point" in n), None)
     if lock:
         _append_spec(rows, "Lock / handle", "Single-point" + (" · " + lock["brand"] if lock.get("brand") else ""))
@@ -354,7 +392,7 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     notes = []
     design = None
     if show_estimate or sku in verified:
-        design = compute_design_cost(_pricing_line(line, finish), product=product)
+        design = _woodenmax_design_cost(line, product, finish, market)
         raw_cost = design.get("perWindowCost")
         cost_valid = isinstance(raw_cost, (int, float)) and isfinite(raw_cost) and raw_cost > 0
         if cost_valid and sku in verified and design.get("costComplete") is True and design.get("geometryVerified") is True:
@@ -431,7 +469,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     if hinge and shutters[0].get("hingeSide") != hinge:
         raise ValueError("The selected Euro handing could not be produced.")
     svg = render_svg_string(job.drawing, annotations=True, include_plan=True)
-    design = compute_design_cost(_pricing_line(line, finish), product=product)
+    design = _woodenmax_design_cost(line, product, finish, market)
     raw_cost = design.get("perWindowCost")
     real_parts = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
     price = None
