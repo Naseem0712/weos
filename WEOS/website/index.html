@@ -3722,6 +3722,7 @@ function wipeLoggedOutUi() {
   state.workspaceRestored = false;
   state.workspaceRestoreDeferred = false;
   state._companyMediaKey = null;
+  clearDraftSellingPrice();
   state.projectId = null;
   state.quoteSaveTarget = null;
   state.lines = [];
@@ -3730,7 +3731,7 @@ function wipeLoggedOutUi() {
   state.lastResult = null;
   state.livePrice = null;
   if (state.saveTimer) clearTimeout(state.saveTimer);
-  if (state.liveTimer) clearTimeout(state.liveTimer);
+  if (state.liveTimer) { clearTimeout(state.liveTimer); state.liveTimer = null; }
   ['cartName','cartCustomer','projCustName','projMobile','projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms'].forEach(id => {
     if ($(id)) $(id).value = '';
   });
@@ -4737,7 +4738,6 @@ function captureSeriesDesignFromForm(opts) {
     topShape: draft.topShape || 'flat',
     curveRiseMm: draft.curveRiseMm,
     saleUnit: draft.saleUnit,
-    sellingRate: draft.sellingRate,
     savedAt: new Date().toISOString(),
   };
 }
@@ -4765,7 +4765,6 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineSeries')) $('lineSeries').value = entry.sectionSeries || '';
   if ($('lineSystem') && entry.system) $('lineSystem').value = entry.system;
   if ($('lineSaleUnit') && entry.saleUnit) $('lineSaleUnit').value = entry.saleUnit;
-  if ($('lineSellRate') && entry.sellingRate != null) $('lineSellRate').value = entry.sellingRate;
   if ($('lineCurvedTop')) $('lineCurvedTop').checked = String(entry.topShape || '').toLowerCase() === 'curved';
   if ($('lineCurveRise') && entry.curveRiseMm != null) $('lineCurveRise').value = entry.curveRiseMm;
   syncCurvedTopUi();
@@ -4919,9 +4918,7 @@ function updateStickyProfit(cost, sell, hasRate) {
  if(!Number.isFinite(c)||c<=0){node.textContent='Cost pending';return;}
  // No selling rate yet — never claim "-100% loss" against ₹0 sell.
  if(!hasRate || !Number.isFinite(v) || v <= 0){
-   const target=c*1.2;
-   panel.classList.add('profit-low');
-   node.textContent='Enter selling rate · cost '+money(c)+' · 20% target '+money(target);
+   node.textContent='Cost only · enter selling rate or profit %';
    return;
  }
  const sale=Math.max(0,v);
@@ -8472,7 +8469,7 @@ async function saveWindowServiceRatesFromQuote() {
       state.quoteServiceRateEdit = {lineId, projectId, rates:saved};
     state.quoteServiceFieldsEdited = false;
     status.textContent = 'Saved for this draft and new windows. Existing lines unchanged.';
-    scheduleLivePrice();
+    scheduleLivePrice({pricingOnly:true});
   } catch (e) { status.textContent = 'Not saved as defaults. ' + (e.message || 'Try again.'); }
   finally { state.quoteServiceRatesSaving = false; button.disabled = false; }
 }
@@ -8514,11 +8511,11 @@ for (const id of ['quoteLabourRate','quoteInstallRate']) $(id)?.addEventListener
   $('quoteWindowServiceStatus').textContent = enteredWindowServiceRates(base)
     ? 'Applied to this draft. Apply & remember saves defaults.'
     : 'Enter valid rates, or wait for the series defaults. Use 0 if not charged.';
-  scheduleLivePrice();
+  scheduleLivePrice({pricingOnly:true});
 });
 $('quoteSupplyOnly')?.addEventListener('change',()=>{
   $('quoteInstallRate').disabled = $('quoteSupplyOnly').checked;
-  scheduleLivePrice();
+  scheduleLivePrice({pricingOnly:true});
 });
 function drawingHandleStyle(line) {
   const style = line?.handleStyle ?? line?.options?.handleStyle;
@@ -8543,19 +8540,21 @@ function resetHandleDrawingForProduct() {
   syncHandleDrawingChoices(system);
   el.value = 'standard';
 }
-function currentLineDraft({forceNew = false} = {}) {
+function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
   const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
-  applyMeshTrackRules();
-  applySystemUiRules({ renderCasement: false });
+  if (!pricingOnly) {
+    applyMeshTrackRules();
+    applySystemUiRules({ renderCasement: false });
+  }
   const p = selectedProductMeta();
   let sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const dw = productWorldOf(p, null);
   if ((dw === 'window' || dw === 'louver' || dw === 'pergola' || dw === 'surface') && (sys === 'ventilator' || sys === 'shower' || sys === 'railing' || (dw !== 'window' && sys !== dw))) {
     sys = (dw === 'louver' || dw === 'pergola' || dw === 'surface') ? dw : (systemForProduct(p) || 'sliding');
-    if ($('lineSystem')) $('lineSystem').value = sys;
+    if (!pricingOnly && $('lineSystem')) $('lineSystem').value = sys;
   }
   const finish = ($('lineHandleFinish') && $('lineHandleFinish').value) || 'auto';
-  if (sys === 'casement') ensureCasementPanels({ render: false });
+  if (sys === 'casement' && !pricingOnly) ensureCasementPanels({ render: false });
   let sectionSeries = ($('lineSeries') && $('lineSeries').value) || null;
   if (!sectionSeries && p) {
     sectionSeries = p.sectionSeries || (p.catalogue && p.catalogue.sectionSeries) || null;
@@ -8926,7 +8925,7 @@ function updateMarkupFromCurrentCost() {
   if (!pct || pct.value === '') { setAutoPriceStatus(); return; }
   setAutoPriceStatus('Calculating selling rate…');
   try {
-    const draft = currentLineDraft();
+    const draft = currentLineDraft({pricingOnly:true});
     if (state.livePriceResolved == null || state.livePriceResolved !== (state.livePriceRequestId || 0) ||
         !state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft)) return;
     const computed = applyProfitPercentToSellRate({unitCost:state._lastUnitCost});
@@ -8937,13 +8936,42 @@ function updateMarkupFromCurrentCost() {
     setAutoPriceStatus();
   } catch (_) { /* The authoritative price request below can retry. */ }
 }
-function scheduleLivePrice() {
+function clearDraftSellingPrice() {
+  if ($('lineProfitPct')) $('lineProfitPct').value = '';
+  if ($('lineSellRate')) $('lineSellRate').value = '';
+  clearSellReadout();
+  setAutoPriceStatus();
+}
+function clearSellReadout() {
+  if ($('lineRateMode')) $('lineRateMode').textContent = '· not set';
+  setSellDisplay(currencyPrefix() + ' —');
+  if ($('liveProfitAmt')) $('liveProfitAmt').textContent = '₹ —';
+  if ($('liveMargin')) $('liveMargin').textContent = '';
+  updateStickyProfit(state._lastUnitCost || 0, 0, false);
+}
+function handleQuoteMarkupInput() {
+  // A typed markup and a typed selling rate are mutually exclusive.
+  // A generated rate must never turn into a manual rate when markup is erased.
+  if (!$('lineProfitPct').value) clearDraftSellingPrice();
+  else {
+    $('lineSellRate').value = '';
+    clearSellReadout();
+    updateMarkupFromCurrentCost();
+  }
+  scheduleLivePrice({pricingOnly:true});
+}
+function scheduleLivePrice({pricingOnly = false} = {}) {
   if ($('lineProfitPct')?.value) setAutoPriceStatus('Calculating selling rate…');
   else setAutoPriceStatus();
   if (state.bootstrappingCart || state.bootstrappingCartCost) return;
   state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
+  const unchangedDrawing = pricingOnly && (!state.liveTimer || state.livePriceTimerPricingOnly);
   clearTimeout(state.liveTimer);
-  state.liveTimer = setTimeout(refreshLivePrice, 220);
+  state.livePriceTimerPricingOnly = unchangedDrawing;
+  state.liveTimer = setTimeout(() => {
+    state.liveTimer = null;
+    return refreshLivePrice({pricingOnly:unchangedDrawing});
+  }, 220);
 }
 
 function applySpecialLivePrice(kind) {
@@ -8976,17 +9004,21 @@ function applySpecialLivePrice(kind) {
 function renderWindowUnitWeight(weight) {
   const node = $('windowUnitWeight');
   if (!node) return;
-  node.hidden = !weight;
-  if (!weight) { node.textContent = ''; return; }
+  if (!weight) {
+    if (!node.hidden) { node.hidden = true; node.textContent = ''; }
+    return;
+  }
   const kg = n => n == null ? 'pending' : Number(n).toFixed(2) + ' kg';
-  node.textContent = 'Estimated weight per window: ' + kg(weight.totalKg) + ' · Aluminium ' +
+  const label = 'Estimated weight per window: ' + kg(weight.totalKg) + ' · Aluminium ' +
     kg(weight.aluminiumKg) + ' · Glass ' + kg(weight.glassKg) + ' · Hardware allowance ' + kg(weight.hardwareKg);
+  if (node.textContent !== label) node.textContent = label;
+  if (node.hidden) node.hidden = false;
 }
-async function refreshLivePrice() {
+async function refreshLivePrice({pricingOnly = false} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
-  renderWindowUnitWeight(null);
-  $('lineRateMode').textContent = $('lineProfitPct').value === '' ? '· manual' : '· auto from profit %';
+  const markup = $('lineProfitPct').value !== '';
+  $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual');
   if (isRailingMode()) {
     try {
       if (!(state.railing && state.railing.quote)) await railingCalc();
@@ -9015,12 +9047,14 @@ async function refreshLivePrice() {
     return;
   }
   let draft;
-  try { draft = currentLineDraft(); }
+  try { draft = currentLineDraft({pricingOnly}); }
   catch (_) {
     if ($('lineProfitPct')?.value) setAutoPriceStatus('Cost unavailable. Check the window configuration, then recalculate.', true);
     return;
   }
   if (!draft.product || !draft.width || !draft.height) {
+    if (!pricingOnly) renderWindowUnitWeight(null);
+    clearSellReadout();
     if ($('lineProfitPct')?.value) setAutoPriceStatus('Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
@@ -9037,25 +9071,21 @@ async function refreshLivePrice() {
   const explicitRate0 = draft.sellingRate != null && Number(draft.sellingRate) >= 0 && $('lineSellRate') && $('lineSellRate').value !== '';
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
-    const body = { ...draft, customer: $('cartCustomer').value || null, lookupSavedRate: true };
+    const body = { ...draft, lookupSavedRate: false };
     const live = await readCanvasEndpoint('/api/quote/live', body);
     // A scheduled newer edit invalidates older requests. Comparing complete drafts
     // here was unsafe: UI normalization/auto wheel selection can change derived fields.
     if (requestId !== (state.livePriceRequestId || 0)) return;
     state.livePrice = live;
-    const costN = Number(
-      (live.cost && live.cost.total) ||
-      live.displayAmount ||
-      (live.lineCalc && live.lineCalc.price && live.lineCalc.price.total) ||
-      0
-    ) || 0;
+    // The server returns actual pre-profit cost separately from display/sale.
+    const costN = Number(live.cost?.total ?? 0) || 0;
     const design = live.designCost || live.cost || {};
     if (windowServiceRateSystem(draft.system)) {
       refreshWindowServiceRateInputs(design);
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
-      if (!draft.windowServiceRates && now) { scheduleLivePrice(); return; }
+      if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    renderWindowUnitWeight(design.windowUnitWeight);
+    if (!pricingOnly || !$('windowUnitWeight')?.textContent) renderWindowUnitWeight(design.windowUnitWeight);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
@@ -9092,7 +9122,7 @@ async function refreshLivePrice() {
     }
     // Hardware controls must never block a price that the server already returned.
     try {
-    if (design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
+    if (!pricingOnly && design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
       state._lastHwClarity = {
         shutterGlassWeightKg: design.shutterGlassWeightKg,
         wheelOptions: design.wheelOptions || state._wheelOptions,
@@ -9184,18 +9214,9 @@ async function refreshLivePrice() {
       }
     }
     const m = live.metrics || {};
-    $('liveMeta').textContent = `${m.areaSqft||'—'} sft · ${draft.width}×${draft.height} mm · qty ${draft.qty}` +
-      (live.rateSource === 'customer_saved' ? ' · rate from customer history' : '');
+    $('liveMeta').textContent = `${m.areaSqft||'—'} sft · ${draft.width}×${draft.height} mm · qty ${draft.qty}`;
     if (explicitRate && sellN > 0) {
       setSellDisplay(money(sellN));
-    } else if (!explicitRate && state._lastUnitCost != null && Number(state._lastUnitCost) > 0) {
-      // Suggest sell from live cost/unit × billable — do not show ₹0 as if priced.
-      const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
-      const suggestAmt = Number(state._lastUnitCost) * Math.max(billable1, 1);
-      setSellDisplay(suggestAmt > 0 ? ('~ ' + money(suggestAmt)) : (currencyPrefix() + ' —'));
-      if ($('liveMargin')) {
-        $('liveMargin').textContent = 'Suggested from cost — enter selling rate (or profit %) to lock price';
-      }
     } else {
       setSellDisplay(currencyPrefix() + ' —');
     }
@@ -11728,7 +11749,6 @@ async function calculate() {
       if (rl.productType && !(ln.itemSnapshot || ln.item_snapshot)) ln.productType = rl.productType;
       if (rl.sellingRate != null) {
         ln.sellingRate = rl.sellingRate;
-        if (idx === state.selectedLine && $('lineSellRate')) $('lineSellRate').value = rl.sellingRate;
       }
       if (rl.commercialTotal != null || (rl.selling && rl.selling.sellingAmount != null)) {
         ln.commercialTotal = rl.commercialTotal || rl.selling.sellingAmount;
@@ -14104,6 +14124,7 @@ async function restoreCartLineOntoCanvas(ln) {
   restorePick('lineColour', ln.colour);
   if (ln.handle && $('lineHandle')) $('lineHandle').value = ln.handle;
   if (ln.saleUnit && $('lineSaleUnit')) $('lineSaleUnit').value = ln.saleUnit;
+  if ($('lineProfitPct')) $('lineProfitPct').value = ln.quoteMarkupPct ?? '';
   if ($('lineSellRate')) $('lineSellRate').value = ln.sellingRate != null ? ln.sellingRate : '';
   if ($('lineDesc')) $('lineDesc').value = ln.description || '';
   if ($('lineSeries')) $('lineSeries').value = ln.sectionSeries || '';
@@ -15774,6 +15795,7 @@ function resetDraftPlacementAfterAdd() {
   state.selectedLine = null;
   state._previewLineId = null;
   state._previewKey = null;
+  clearDraftSellingPrice();
   if ($('lineLocation')) $('lineLocation').value = '';
   if ($('lineDesc')) $('lineDesc').value = keepDesc;
   if ($('partSide')) $('partSide').value = '';
@@ -15872,11 +15894,8 @@ function stampSelectedDraftAmount() {
   const merged = Object.assign({}, ln || {}, draft || {});
   if (draft) {
     const amt = lineLiveAmount(merged);
-    if (amt != null || draft.sellingRate == null) setSellDisplay(money(amt || 0));
-    if (amt > 0 && $('liveCost') && !isRailingMode() && !isShowerMode() && !isVentMode()) {
-      const raw = (($('liveCost').textContent) || '').replace(/[₹,\s]/g, '');
-      if (!raw || raw === '—' || raw === '-' || Number(raw) === 0) $('liveCost').textContent = money(amt);
-    }
+    if (draft.sellingRate != null && amt != null) setSellDisplay(money(amt));
+    else clearSellReadout();
   }
   updateLiveCartTotal();
 }
@@ -15900,8 +15919,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       return;
     }
     if (id === 'lineProfitPct') {
-      updateMarkupFromCurrentCost();
-      scheduleLivePrice();
+      handleQuoteMarkupInput();
       return;
     }
     if (id === 'lineSellRate' && $('lineProfitPct')) $('lineProfitPct').value = '';
@@ -15967,7 +15985,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       forceCanvasRebuild('series-change');
     }
     if (id === 'lineFrameMaterial') applyFrameMaterialUi();
-    if (id === 'lineProfitPct') scheduleLivePrice();
+    if (id === 'lineProfitPct') return; // input already handled the markup live
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     const ln = state.lines[state.selectedLine];
@@ -16402,6 +16420,7 @@ function resetSetupFormForNew() {
   state.quoteGroupFilter = 'All';
   state.bulkSizeRows = [emptyBulkSizeRow()];
   state._quoteCopySource = 'proj';
+  clearDraftSellingPrice();
   if ($('cartName')) $('cartName').value = '';
   if ($('cartCustomer')) $('cartCustomer').value = '';
   if ($('projCustName')) $('projCustName').value = '';
