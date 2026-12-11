@@ -3626,6 +3626,21 @@ class WoodenMaxLockedWindowPreviewBody(BaseModel):
     qty: int = 1
     opening: str | None = None
     stack_side: str | None = None
+    series: str | None = None
+    tracks: int | None = None
+    glass_count: int | None = None
+    mesh_count: int | None = None
+
+
+@app.get("/api/public/woodenmax/window-options")
+def api_woodenmax_window_options(page: str) -> Response:
+    from WEOS.factory.woodenmax_window_preview import woodenmax_window_options
+
+    try:
+        result = woodenmax_window_options(page)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Calculator unavailable for this page.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/public/woodenmax/window-preview")

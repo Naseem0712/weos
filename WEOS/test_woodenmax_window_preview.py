@@ -170,3 +170,59 @@ class Euro50WindowTests(unittest.TestCase):
     def test_unconfigured_glazing_does_not_get_an_sgu_price(self):
         with self.assertRaises(ValueError):
             locked_window_preview("system-casement-window-price", 609.6, 1219.2, "dgu_5_8_5", "black")
+
+
+class WoodenMaxWindowCatalogueTests(unittest.TestCase):
+    def test_public_catalogue_advertises_only_live_series_and_matching_products(self):
+        from WEOS.factory.woodenmax_window_preview import FINDER_PAGE, woodenmax_window_options
+        from WEOS.factory.section_catalogue import list_series
+
+        series = woodenmax_window_options(FINDER_PAGE)["series"]
+        self.assertEqual({r["id"] for r in series}, {r["id"] for r in list_series()})
+        self.assertEqual({r["family"] for r in series}, {"sliding", "casement"})
+        page = "3-track-sliding-window"
+        options = woodenmax_window_options(page)["series"]
+        self.assertEqual([r["id"] for r in options], ["27mm_domal"])
+        self.assertTrue(all(r["tracks"] == 3 and r["mesh_count"] > 0 for r in options[0]["configurations"]))
+        self.assertEqual(options[0]["configurations"][0]["mesh_count"], 1)
+        self.assertEqual(woodenmax_window_options("top-hung-casement-window")["series"][0]["openings"][0]["id"], "top_hung")
+        self.assertEqual(len(woodenmax_window_options("top-hung-casement-window")["series"][0]["openings"]), 1)
+        for page in ("2-track-aluminium-window-price", "aluminium-sliding-window-price-calculator"):
+            [item] = woodenmax_window_options(page)["series"]
+            self.assertEqual(item["id"], "29mm_premium")
+            self.assertEqual({c["tracks"] for c in item["configurations"]}, {2})
+        [four] = woodenmax_window_options("4-track-sliding-window-price")["series"]
+        self.assertEqual([(c["tracks"], c["glass_count"], c["mesh_count"]) for c in four["configurations"]], [(4, 4, 0)])
+
+    def test_real_layouts_and_wood_surcharge_with_glass_upgrade(self):
+        from decimal import Decimal, ROUND_HALF_UP
+        from WEOS.factory.woodenmax_window_preview import FINDER_PAGE
+
+        opts = dict(page=FINDER_PAGE, width=1828.8, height=1219.2, qty=3, series="35mm_gulf")
+        for tracks, glass_count, mesh_count in ((2, 2, 0), (2, 4, 0), (3, 2, 0), (3, 2, 1), (3, 4, 2)):
+            with self.subTest(layout=(tracks, glass_count, mesh_count)):
+                layout = dict(tracks=tracks, glass_count=glass_count, mesh_count=mesh_count)
+                base = locked_window_preview(glass="6mm_toughened", finish="black", **opts, **layout)
+                upgraded = locked_window_preview(glass="8mm_toughened", finish="black", **opts, **layout)
+                wood = locked_window_preview(glass="8mm_toughened", finish="teak", **opts, **layout)
+                self.assertEqual((wood["trackCount"], wood["glassShutters"], wood["meshShutters"]), (tracks, glass_count, mesh_count))
+                self.assertTrue(wood["previewSvg"])
+                self.assertGreater(upgraded["priceBeforeGst"]["unitPrice"], base["priceBeforeGst"]["unitPrice"])
+                reference = Decimal(str(upgraded["priceBeforeGst"]["unitPrice"]))
+                target = (reference * Decimal("1.05")).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+                self.assertEqual(wood["priceBeforeGst"], {"unitPrice": float(target), "lineTotal": float(target * 3)})
+
+    def test_locked_page_cannot_accept_a_mismatched_series_track_or_mesh(self):
+        for opts in (
+            dict(series="35mm_gulf"), dict(tracks=3), dict(mesh_count=1),
+        ):
+            with self.assertRaises(ValueError):
+                locked_window_preview("domal-window-price", 1500, 1200, "6mm_toughened", "black", **opts)
+        with self.assertRaises(ValueError):
+            locked_window_preview("3-track-sliding-window", 1500, 1200, "6mm_toughened", "black", mesh_count=0)
+        with self.assertRaises(ValueError):
+            locked_window_preview("top-hung-casement-window", 900, 900, "6mm_toughened", "black", opening="fixed")
+        c40 = locked_window_preview("top-hung-casement-window", 900, 900, "6mm_toughened", "black")
+        self.assertEqual((c40["product"], c40["opening"]), ("40mm_casement_standard", "top_hung"))
+        self.assertIn("friction stay", str(c40["windowSpecs"]))
+        self.assertGreater(c40["priceBeforeGst"]["unitPrice"], 0)

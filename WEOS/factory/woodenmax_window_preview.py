@@ -4,9 +4,11 @@ from math import isfinite
 
 from WEOS.factory.design_cost import compute_design_cost
 from WEOS.factory.product_loader import load_product
+from WEOS.factory.glass_catalogue import get_glass
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 
 DOMAL = "27mm_domal"
+FINDER_PAGE = "aluminium-window-price-calculator"
 FOUR_TRACK_PAGE = "4-track-sliding-window-price"
 FOUR_TRACK_BUDGET = "4track_budget"
 EURO_PAGE = "system-casement-window-price"
@@ -29,6 +31,8 @@ def _woodenmax_service_rates(product_id):
 WINDOW_PAGES = {
     "domal-window-price": (DOMAL, 2),
     "3-track-sliding-window": (DOMAL, 3),
+    "aluminium-sliding-window-price-calculator": ("29mm_premium", 2),
+    "2-track-aluminium-window-price": ("29mm_premium", 2),
     "aluminium-sliding-window": ("29mm_premium", 2),
     "system-sliding-window-price": ("35mm_gulf", 2),
 }
@@ -37,10 +41,109 @@ GLASS = {
     "6mm_toughened": "6 mm clear toughened",
     "8mm_toughened": "8 mm clear toughened",
     "10mm_toughened": "10 mm clear toughened",
+    "12mm_toughened": "12 mm clear toughened",
+    "6mm_grey_toughened": "6 mm grey toughened",
+    "6mm_brown_toughened": "6 mm brown toughened",
     "lam_5_152_5": "Laminated 5 + 1.52 + 5 mm",
-    "dgu_5_8_5": "DGU 5 + 8 + 5 mm",
+    "dgu_5_8_5": "DGU 5 + 8 + 5 mm · air",
+    "dgu_5_8_5_argon": "DGU 5 + 8 + 5 mm · argon",
 }
-FINISH = {"black": "Matte black", "white": "Classic white", "oak": "Wood-grain oak"}
+FINISH = {"black": "Matte black", "white": "Classic white", "oak": "Wood-grain oak",
+          "teak": "Wood-grain teak", "walnut": "Wood-grain walnut"}
+WOOD_FINISHES = {"oak", "teak", "walnut"}
+WOOD_SURCHARGE = Decimal("1.05")
+EURO_40 = "40mm_casement_standard"
+CASEMENT_PAGES = {EURO_PAGE: (EURO_50, None),
+                  "top-hung-casement-window": (EURO_40, "top_hung")}
+SLIDING_SERIES = {
+    DOMAL: ("27 mm Economical Domal", 8), "29mm_premium": ("29 mm Premium", 11.52),
+    "35mm_gulf": ("35 mm Gulf", 18), "25mm_prestige": ("25 mm Prestige", 8),
+    "35mm_prestige": ("35 mm Prestige", 11.52), "40mm_prestige": ("40 mm Prestige", 11.52),
+}
+SLIDING_LAYOUTS = [(2, 2, 0), (2, 4, 0), (3, 2, 1), (3, 2, 0), (3, 2, 2), (3, 4, 0), (3, 4, 2)]
+
+
+def _finish_colour(finish):
+    return "wood_oak" if finish in WOOD_FINISHES else finish
+
+
+def _pricing_line(line, finish):
+    # Same configured standard finish cost, not the vendor's wood coating
+    # multiplier. This rule applies only to public WoodenMax estimates.
+    if finish not in WOOD_FINISHES:
+        return line
+    return {**line, "colour": "black", "options": {**line["options"], "colour": "black"}}
+
+
+def _glass_rows(product):
+    if product in SLIDING_SERIES:
+        limit = SLIDING_SERIES[product][1]
+    elif product in {EURO_40, EURO_50}:
+        limit = 8 if product == EURO_40 else 10
+    else:
+        limit = 8
+    results = []
+    for glass, label in GLASS.items():
+        if product == FOUR_TRACK_BUDGET and glass not in _BASE_GLASS | {"8mm_toughened"}:
+            continue
+        record = get_glass(glass) or {}
+        thickness = record.get("overallMm") or record.get("thicknessMm")
+        if not isinstance(thickness, (int, float)) or not 0 < thickness <= limit:
+            continue
+        if (record.get("rate") or record.get("ratePerSft") or 0) <= 0:
+            continue
+        results.append({"id": glass, "label": label})
+    return results
+
+
+def _page_allows_layout(page, layout):
+    track = WINDOW_PAGES.get(page, (None, None))[1]
+    return (track is None or layout[0] == track) and (page != "3-track-sliding-window" or layout[2] > 0)
+
+
+def woodenmax_window_options(page):
+    if page == FINDER_PAGE:
+        ids = list(SLIDING_SERIES) + [EURO_50, EURO_40]
+    elif page in CASEMENT_PAGES:
+        ids = [CASEMENT_PAGES[page][0]]
+    elif page == FOUR_TRACK_PAGE:
+        ids = [FOUR_TRACK_BUDGET]
+    elif page in WINDOW_PAGES:
+        ids = [WINDOW_PAGES[page][0]]
+    else:
+        raise ValueError("No verified calculator for this page.")
+    result = []
+    for product in ids:
+        glasses = _glass_rows(product)
+        if not glasses:
+            continue
+        finishes = [{"id": k, "label": v, "wood_grain": k in WOOD_FINISHES} for k, v in FINISH.items()]
+        if product in {EURO_50, EURO_40}:
+            forced = CASEMENT_PAGES.get(page, (None, None))[1]
+            opens = [{"id": k, "label": v[2], "glasses": glasses} for k, v in EURO_OPENINGS.items() if not forced or forced == k]
+            result.append(dict(id=product, label="50 mm Euro / Prestige" if product == EURO_50 else "40 mm Standard",
+                               family="casement", glasses=glasses, finishes=finishes, openings=opens))
+            continue
+        if product == FOUR_TRACK_BUDGET:
+            layouts = [(4, 4, 0)]
+            label = "4-track budget reference"
+        else:
+            data = load_product(product, strict=True)
+            if data.get("sectionSeries") != product:
+                continue
+            allowed = set((data.get("catalogue") or {}).get("trackOptions") or [])
+            layouts = [c for c in SLIDING_LAYOUTS if c[0] in allowed and _page_allows_layout(page, c)]
+            label = SLIDING_SERIES[product][0]
+        configurations = [
+            dict(tracks=t, glass_count=g, mesh_count=m, glasses=glasses,
+                 label=f"{t} tracks · {g} glass" + (f" + {m} mesh" if m else ""))
+            for t, g, m in layouts
+        ]
+        if configurations:
+            result.append(dict(id=product, label=label, family="sliding", configurations=configurations,
+                               glasses=glasses, finishes=finishes))
+    return {"page": page, "series": result}
+
 _BASE_GLASS = {"5mm_clear_toughened", "6mm_toughened"}
 _ALLOWED_ESTIMATE_ISSUES = {
     "Missing profile rate: Glass reducer",
@@ -69,7 +172,7 @@ def _hardware_rows(design):
     return [r for r in (design or {}).get("hardware", []) if isinstance(r, dict) and (r.get("qty") or 0) > 0]
 
 
-def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=False):
+def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=0):
     hardware = _hardware_rows(design)
     # Expose only selected customer-relevant hardware; never expose cut lists,
     # rates, costs, or factory remarks from the costing engine.
@@ -87,7 +190,7 @@ def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=False):
         seals = [label for term, label in (("epdm", "EPDM gasket"), ("brush", "Brush seal")) if any(term in n for n, _ in names)]
         _append_spec(rows, "Seals", " + ".join(seals))
         if mesh:
-            _append_spec(rows, "Insect screen", "1 sliding mesh shutter · standard in-track mesh")
+            _append_spec(rows, "Insect screen", f"{mesh:g} sliding mesh shutter{'s' if mesh != 1 else ''} · standard in-track mesh")
     elif opening == "top_hung":
         stay = next((r for n, r in names if "friction stay" in n), None)
         if stay:
@@ -105,9 +208,11 @@ def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=False):
         _append_spec(rows, "Opening hardware", "Fixed glazing · no handles or hinges")
 
 
-def customer_price(cost_per_window, qty, markup=WOODENMAX_MARKUP):
+def customer_price(cost_per_window, qty, markup=WOODENMAX_MARKUP, finish=None):
     """Apply the selected markup to unmarked cost once, then extend the line."""
     unit = (Decimal(str(cost_per_window)) * markup).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if finish in WOOD_FINISHES:
+        unit = (unit * WOOD_SURCHARGE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"unitPrice": float(unit), "lineTotal": float(unit * qty)}
 
 
@@ -115,26 +220,42 @@ def domal_preview(width, height, tracks, glass, finish, qty):
     return _sliding_window_preview(DOMAL, width, height, tracks, glass, finish, qty)
 
 
-def locked_window_preview(page, width, height, glass, finish, qty=1, opening=None, stack_side=None):
+def locked_window_preview(page, width, height, glass, finish, qty=1, opening=None, stack_side=None,
+                          series=None, tracks=None, glass_count=None, mesh_count=None):
     if stack_side is not None and (page != FOUR_TRACK_PAGE or stack_side not in ("left", "right")):
         raise ValueError("Invalid stacking side for this window page.")
-    if page == EURO_PAGE:
-        return _euro_casement_preview(width, height, glass, finish, qty, opening or "side_hung_left")
-    if opening is not None:
-        raise ValueError("This sliding window has a fixed opening configuration.")
     if page == FOUR_TRACK_PAGE:
+        if opening is not None or series not in (None, FOUR_TRACK_BUDGET) or tracks not in (None, 4) or glass_count not in (None, 4) or mesh_count not in (None, 0):
+            raise ValueError("Choose a supported four-track layout.")
         return _four_track_budget(width, height, glass, finish, qty, stack_side=stack_side)
-    if page not in WINDOW_PAGES:
-        raise ValueError("No verified preview for this page.")
-    product, tracks = WINDOW_PAGES[page]
-    if product == DOMAL and glass not in (_BASE_GLASS | {"8mm_toughened"}):
-        raise ValueError("This Domal glass configuration needs a separate quote.")
-    return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True)
+    product, page_track = WINDOW_PAGES.get(page, (None, None))
+    forced = None
+    if page in CASEMENT_PAGES:
+        product, forced = CASEMENT_PAGES[page]
+    if page == FINDER_PAGE:
+        product = series or "29mm_premium"
+    if product is None or series not in (None, product) or finish not in FINISH:
+        raise ValueError("No matching preview for this page.")
+    if glass not in {g["id"] for g in _glass_rows(product)}:
+        raise ValueError("Choose compatible glazing from the series catalogue.")
+    if product in {EURO_40, EURO_50}:
+        if tracks is not None or glass_count not in (None, 1) or mesh_count not in (None, 0) or (forced and opening not in (None, forced)):
+            raise ValueError("Choose a supported casement layout.")
+        return _euro_casement_preview(width, height, glass, finish, qty, opening or forced or "side_hung_left", product_id=product)
+    if product not in SLIDING_SERIES or opening is not None or (page_track is not None and tracks not in (None, page_track)):
+        raise ValueError("Choose the matching sliding series and tracks.")
+    tracks = tracks if tracks is not None else (page_track or 2)
+    count = glass_count if glass_count is not None else 2
+    mesh = mesh_count if mesh_count is not None else (1 if tracks == 3 and count == 2 else 0)
+    if (tracks, count, mesh) not in SLIDING_LAYOUTS or not _page_allows_layout(page, (tracks, count, mesh)):
+        raise ValueError("This shutter combination does not fit the selected tracks.")
+    return _sliding_window_preview(product, width, height, tracks, glass, finish, qty, show_estimate=True,
+                                   glass_count=count, mesh_count=mesh)
 
 
 def _four_track_budget(width, height, glass, finish, qty, *, stack_side=None):
     """Use the unmarked 3-track cost as a budget basis, never as 4-track geometry."""
-    if glass not in _BASE_GLASS | {"8mm_toughened"}:
+    if glass not in {g["id"] for g in _glass_rows(FOUR_TRACK_BUDGET)}:
         raise ValueError("This four-track glass selection needs a custom quotation.")
     proxy = _sliding_window_preview(DOMAL, width, height, 3, glass, finish, qty,
                                     show_estimate=True, markup=FOUR_TRACK_BUDGET_MARKUP)
@@ -156,7 +277,7 @@ def _four_track_cad(width, height, glass, finish, stack_side):
     from WEOS.factory.pipeline import generate_job
     from WEOS.factory.svg_export import render_svg_string
 
-    colour = "wood_oak" if finish == "oak" else finish
+    colour = _finish_colour(finish)
     job = generate_job(width, height, DOMAL, glass=glass, colour=colour, handle="standard",
                        mesh=False, track_count=4, section_series=DOMAL, glass_count=4,
                        mesh_count=0, opening="side", opening_side=stack_side,
@@ -172,19 +293,21 @@ def _four_track_cad(width, height, glass, finish, stack_side):
             "glassShutters": 4, "meshShutters": 0, "stackSide": stack_side, "drawingBasis": "layout_only"}
 
 
-def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False, markup=WOODENMAX_MARKUP):
+def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qty, *, show_estimate=False, markup=WOODENMAX_MARKUP,
+                            glass_count=2, mesh_count=None):
     if not show_estimate and (glass not in _BASE_GLASS or finish not in ("black", "white")):
         raise ValueError("Choose a supported window configuration.")
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
         raise ValueError("Enter valid width and height in millimetres.")
     if tracks not in (2, 3) or glass not in GLASS or finish not in FINISH or not 1 <= qty <= 100:
         raise ValueError("Choose a supported window configuration.")
-    mesh = tracks == 3
+    mesh_count = int(tracks == 3) if mesh_count is None else mesh_count
+    mesh = bool(mesh_count)
     options = {
-        "glassShutters": 2, "trackCount": tracks, "mesh": mesh,
-        "meshShutters": int(mesh), "meshType": "standard" if mesh else None,
-        "opening": "side", "openingExplicit": True, "system": "sliding",
-        "glass": glass, "colour": "wood_oak" if finish == "oak" else finish, "lockType": "single_point",
+        "glassShutters": glass_count, "trackCount": tracks, "mesh": mesh,
+        "meshShutters": mesh_count, "meshType": "standard" if mesh else None,
+        "opening": "centre" if glass_count == 4 else "side", "openingExplicit": True, "system": "sliding",
+        "glass": glass, "colour": _finish_colour(finish), "lockType": "single_point",
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
     if show_estimate:
@@ -194,22 +317,22 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     if product.get("sectionSeries") != product_id or tracks not in track_options:
         raise ValueError("Profile or track data is unavailable.")
     drawing = _render_preview(line, product)
-    if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, 2, int(mesh)):
+    if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, glass_count, mesh_count):
         raise ValueError("Preview is unavailable for this size and layout.")
     # Use unmarked engine cost. Do not turn
     # indicative geometry into a fabrication release or a binding price.
     verified = product.get("woodenmaxVerifiedOptions") or []
-    sku = f"{tracks}:{glass}:{finish}"
+    sku = f"{tracks}:{glass}:{finish}" if (glass_count, mesh_count) == (2, int(tracks == 3)) else None
     price = None
     basis = "unavailable"
     notes = []
     design = None
     if show_estimate or sku in verified:
-        design = compute_design_cost(line, product=product)
+        design = compute_design_cost(_pricing_line(line, finish), product=product)
         raw_cost = design.get("perWindowCost")
         cost_valid = isinstance(raw_cost, (int, float)) and isfinite(raw_cost) and raw_cost > 0
         if cost_valid and sku in verified and design.get("costComplete") is True and design.get("geometryVerified") is True:
-            price = customer_price(raw_cost, qty, markup)
+            price = customer_price(raw_cost, qty, markup, finish)
             basis = "verified"
         elif show_estimate and cost_valid and design.get("ok") is True and design.get("costEngine") == "live":
             issues = set(design.get("costIssues") or [])
@@ -218,12 +341,10 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
             if parts_priced and (not mesh or (design.get("meshCost") or 0) > 0) and issues <= _ALLOWED_ESTIMATE_ISSUES and glass_rate_source in {
                 "catalogue", "commercial_formula",
             }:
-                price = customer_price(raw_cost, qty, markup)
+                price = customer_price(raw_cost, qty, markup, finish)
                 basis = "indicative"
                 if not design.get("geometryVerified") or glass not in _BASE_GLASS:
                     notes.append("Final sizing and glass fit are subject to confirmation.")
-                if "Missing profile rate: Glass reducer" in issues:
-                    notes.append("Glass reducer, if required, is not included in this estimate.")
                 if mesh and "Mesh fabric area estimated; confirm individual fabric cuts." in issues:
                     notes.append("Mesh is included using estimated fabric size.")
                 if glass_rate_source == "commercial_formula":
@@ -241,10 +362,10 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     for key, label in (("sash", "Glass sash profile"), ("interlock", "Interlock profile")):
         _append_spec(window_specs, label, specs.get(key))
     if price is not None:
-        _window_hardware_specs(window_specs, design, sliding=True, mesh=mesh)
+        _window_hardware_specs(window_specs, design, sliding=True, mesh=mesh_count)
     return {
-        "product": product_id, "widthMm": width, "heightMm": height, "trackCount": tracks,
-        "glassShutters": 2, "meshShutters": int(mesh), "quantity": qty,
+        "product": product_id, "system": "sliding", "widthMm": width, "heightMm": height, "trackCount": tracks,
+        "glassShutters": glass_count, "meshShutters": mesh_count, "quantity": qty,
         "glass": glass, "finish": finish,
         "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
         "priceBasis": basis, "priceNotes": notes, "windowSpecs": window_specs,
@@ -252,29 +373,29 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     }
 
 
-def _euro_casement_preview(width, height, glass, finish, qty, opening):
+def _euro_casement_preview(width, height, glass, finish, qty, opening, *, product_id=EURO_50):
     """Use the actual 50 mm catalogue and casement engine, not the sliding preview."""
     from WEOS.factory.pipeline import generate_job
     from WEOS.factory.svg_export import render_svg_string
 
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
         raise ValueError("Enter valid width and height in millimetres.")
-    if opening not in EURO_OPENINGS or glass not in {"6mm_toughened", "8mm_toughened"} or finish not in FINISH or not 1 <= qty <= 100:
+    if opening not in EURO_OPENINGS or glass not in {g["id"] for g in _glass_rows(product_id)} or finish not in FINISH or not 1 <= qty <= 100:
         raise ValueError("Choose a supported Euro window configuration.")
     role, hinge, label = EURO_OPENINGS[opening]
     panels = [{"role": role, **({"handleSide": "right" if hinge == "left" else "left"} if role == "openable" else {})}]
-    colour = "wood_oak" if finish == "oak" else finish
-    product = load_product(EURO_50, strict=True)
-    if product.get("sectionSeries") != EURO_50:
+    colour = _finish_colour(finish)
+    product = load_product(product_id, strict=True)
+    if product.get("sectionSeries") != product_id:
         raise ValueError("50 mm Euro profile data is unavailable.")
     options = {
         "glass": glass, "colour": colour, "system": "casement", "casementPanels": panels,
         "glassShutters": 1, "openingExplicit": True, "mesh": False, "meshShutters": 0,
-        "windowServiceRates": _woodenmax_service_rates(EURO_50),
+        "windowServiceRates": _woodenmax_service_rates(product_id),
     }
-    line = dict(product=EURO_50, sectionSeries=EURO_50, width=width, height=height, qty=qty, options=options, **options)
-    job = generate_job(width, height, EURO_50, glass=glass, colour=colour,
-                       system="casement", section_series=EURO_50, glass_count=1,
+    line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
+    job = generate_job(width, height, product_id, glass=glass, colour=colour,
+                       system="casement", section_series=product_id, glass_count=1,
                        opening_explicit=True, casement_panels=panels)
     meta = job.layout_meta
     shutters = meta.get("shutters") or []
@@ -283,7 +404,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening):
     if hinge and shutters[0].get("hingeSide") != hinge:
         raise ValueError("The selected Euro handing could not be produced.")
     svg = render_svg_string(job.drawing, annotations=True, include_plan=True)
-    design = compute_design_cost(line, product=product)
+    design = compute_design_cost(_pricing_line(line, finish), product=product)
     raw_cost = design.get("perWindowCost")
     real_parts = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
     price = None
@@ -293,18 +414,18 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening):
             and not design.get("costIssues") and isinstance(raw_cost, (int, float))
             and isfinite(raw_cost) and raw_cost > 0
             and (design.get("glass") or {}).get("rateSource") == "catalogue"):
-        price = customer_price(raw_cost, qty)
+        price = customer_price(raw_cost, qty, finish=finish)
     else:
         notes.append("This configuration needs a custom quotation.")
     specs = product.get("specifications") or {}
-    window_specs = [{"label": "Profile series", "value": "50 mm Euro / Prestige casement"}]
+    window_specs = [{"label": "Profile series", "value": "50 mm Euro / Prestige casement" if product_id == EURO_50 else "40 mm Standard casement"}]
     _append_spec(window_specs, "Outer frame", specs.get("track"))
     if hinge:
         _append_spec(window_specs, "Sash section", specs.get("sash"))
     if price is not None:
         _window_hardware_specs(window_specs, design, sliding=False, opening=opening)
     return {
-        "product": EURO_50, "system": "casement", "opening": opening,
+        "product": product_id, "system": "casement", "opening": opening,
         "openingLabel": label, "widthMm": width, "heightMm": height, "trackCount": None,
         "glassShutters": 1, "meshShutters": 0, "quantity": qty,
         "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
