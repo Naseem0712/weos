@@ -39,3 +39,64 @@ class BalancedSlidingLapTest(TestCase):
         job = generate_job(2400, 1500, "40mm_prestige", track_count=4, glass_count=4, opening="side")
         self.assertEqual(len(job.drawing.metadata["shutters"]), 4)
         self.assertNotIn("balancedSlidingLap", job.drawing.metadata)
+
+    def test_four_shutters_only_draw_front_butt_at_each_staggered_joint(self):
+        for tracks, opening, side, expected in (
+            (2, "center", "right", 2),
+            (3, "center", "right", 2),
+            (4, "side", "right", 3),
+            (4, "side", "left", 3),
+        ):
+            with self.subTest(tracks=tracks, opening=opening, side=side):
+                model = generate_job(2050, 1970, "40mm_prestige", track_count=tracks,
+                                     glass_count=4, opening=opening, opening_side=side).drawing
+                laps = model.metadata["fourShutterLaps"]
+                self.assertEqual(len(laps), expected)
+                names = {s.name: s for s in model.segments}
+                self.assertEqual("interlock_center" in names, tracks < 4)
+                for lap in laps:
+                    front = f'shutter_{lap["frontIndex"]}'
+                    back = f'shutter_{lap["rearIndex"]}'
+                    corners = {"left": ("bl", "tl"), "right": ("br", "tr")}
+                    for corner in corners[lap["frontSide"]]:
+                        joint = names[f"{front}_slim_butt_{corner}"]
+                        self.assertEqual(joint.start.x, joint.end.x)
+                        self.assertNotIn(f"{front}_miter_{corner}", names)
+                    for corner in corners[lap["rearSide"]]:
+                        self.assertNotIn(f"{back}_miter_{corner}", names)
+                        self.assertNotIn(f"{back}_slim_butt_{corner}", names)
+                    for prefix in (front, back):
+                        rail = names[f"{prefix}_outer_top"]
+                        self.assertIn(lap["frontEdge"], (rail.start.x, rail.end.x))
+
+    def test_four_shutter_render_is_only_presentation(self):
+        from unittest.mock import patch
+
+        for mesh in (0, 2):
+            args = dict(width=2050, height=1970, product_id="25mm_prestige", track_count=2 + bool(mesh),
+                        glass_count=4, mesh_count=mesh, opening="center")
+            new = generate_job(**args)
+            with patch("WEOS.factory.geometry_engine._four_shutter_elevation",
+                       side_effect=lambda layout, cards: (layout, [])):
+                old = generate_job(**args)
+            self.assertEqual(new.layout_meta, old.layout_meta)
+            self.assertEqual(new.glass, old.glass)
+            self.assertEqual(new.cut_list, old.cut_list)
+            self.assertEqual(len(new.drawing.metadata["shutters"]), 4 + mesh)
+
+    def test_preview_and_fresh_pdf_refresh_an_old_four_shutter_drawing(self):
+        from fastapi.testclient import TestClient
+        from WEOS.api.main import app
+        from WEOS.factory.marqt_pdf import _line_canvas_svg
+        from WEOS.factory.svg_export import is_stale_four_shutter_svg
+
+        line = dict(product="25mm_prestige", sectionSeries="25mm_prestige",
+                    width=2050, height=1970, trackCount=2, glassShutters=4,
+                    system="sliding", opening="center", glass="5mm_clear_toughened")
+        reply = TestClient(app).post("/api/preview", json=line)
+        self.assertEqual(reply.status_code, 200)
+        svg = reply.json()["svg"]
+        self.assertEqual(ElementTree.fromstring(svg).get("data-weos-four-lap"), "v1")
+        old_svg = svg.replace('data-weos-four-lap="v1" ', "", 1)
+        self.assertTrue(is_stale_four_shutter_svg(old_svg))
+        self.assertIn('data-weos-four-lap="v1"', _line_canvas_svg(dict(line, preview={"svg": old_svg})))

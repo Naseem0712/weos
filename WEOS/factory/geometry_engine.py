@@ -1832,6 +1832,43 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
                      "left": lap_left, "right": lap_right}
 
 
+def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None):
+    """Use the two-shutter visual rebate at each of four shutters' staggered joints."""
+    if layout.system != "sliding" or interlock_cards is None:
+        return layout, []
+    glass = sorted((p for p in layout.shutters if p.role == "glass"), key=lambda p: p.nom_x0)
+    if len(glass) != 4:
+        return layout, []
+    slim = ((interlock_cards.get("slim") or {}).get("section") or {}).get("wMm")
+    renf = ((interlock_cards.get("renf") or {}).get("section") or {}).get("wMm")
+    face = float(slim or renf or layout.interlock_width)
+    mapped = {p.index: p for p in glass}
+    laps = []
+    for original_left, original_right in zip(glass, glass[1:]):
+        left, right = mapped[original_left.index], mapped[original_right.index]
+        if left.depth == right.depth or abs(left.nom_x1 - right.nom_x0) > 0.01:
+            continue  # Same-track meeting stile is not an interlock overlap.
+        width = min(face, min(left.nominal_width, right.nominal_width) * 0.2)
+        if width <= 0:
+            continue
+        center = (left.nom_x1 + right.nom_x0) / 2
+        lap_left, lap_right = center - width * 0.31, center + width * 0.31
+        if lap_right - width <= left.glass.x0 or lap_left + width >= right.glass.x1:
+            continue
+        mapped[left.index] = replace(
+            left, outer=replace(left.outer, x1=lap_right), glass=replace(left.glass, x1=lap_right - width))
+        mapped[right.index] = replace(
+            right, outer=replace(right.outer, x0=lap_left), glass=replace(right.glass, x0=lap_left + width))
+        left_front = left.depth < right.depth
+        front, back = (left, right) if left_front else (right, left)
+        laps.append({
+            "frontIndex": front.index, "frontSide": "right" if left_front else "left",
+            "rearIndex": back.index, "rearSide": "left" if left_front else "right",
+            "frontEdge": lap_right if left_front else lap_left,
+        })
+    return replace(layout, shutters=tuple(mapped.get(p.index, p) for p in layout.shutters)), laps
+
+
 def build_drawing(
     layout: SlidingLayout,
     *,
@@ -1843,6 +1880,7 @@ def build_drawing(
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
     L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
+    L, four_laps = _four_shutter_elevation(L, interlock_cards)
     model = DrawingModel(
         product_type=product_name,
         width=L.W,
@@ -1852,6 +1890,8 @@ def build_drawing(
     )
     if pair_lap:
         model.metadata["balancedSlidingLap"] = pair_lap
+    if L.system == "sliding" and L.glass_count == 4 and interlock_cards is not None:
+        model.metadata["fourShutterLaps"] = four_laps
     if L.system == "grid":
         # Grid is rendered from metadata['grid'] by dedicated 2D routines in the
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
@@ -2173,6 +2213,11 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 return mo.x1 if side == "left" else mo.x0
         return None
 
+    # Both tracks share the rail edge; the rear sash cannot draw through the
+    # face of the sash in front. The front glass edge owns the interlock line.
+    laps = model.metadata.get("fourShutterLaps") or []
+    front_edges = {(l["frontIndex"], l["frontSide"]) for l in laps}
+    rear_edges = {(l["rearIndex"], l["rearSide"]): l["frontEdge"] for l in laps}
     # Back (larger depth) first so front sashes overlap on top.
     for sp in sorted(glass_panels, key=lambda p: -p.depth):
         o, g = sp.outer, sp.glass
@@ -2201,6 +2246,15 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 x_left = max(x_left, pair["frontEdge"])
             if orr:
                 x_right = min(x_right, pair["frontEdge"])
+
+        four_front_l = (sp.index, "left") in front_edges
+        four_front_r = (sp.index, "right") in front_edges
+        if ol:
+            x_left = max(x_left, rear_edges.get((sp.index, "left"), x_left))
+        if orr:
+            x_right = min(x_right, rear_edges.get((sp.index, "right"), x_right))
+        hide_l = hide_l or four_front_l
+        hide_r = hide_r or four_front_r
 
         if x_right <= x_left + 0.5:
             # Entirely swallowed by mesh clip — nothing left to stroke.
@@ -2253,17 +2307,18 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             ("tr", Point(o.x1, o.y1), Point(g.x1, g.y1), right_m, hide_r),
             ("tl", Point(o.x0, o.y1), Point(g.x0, g.y1), left_m, hide_l),
         )
-        for tag, p0, p1, is_meeting, is_back_lap in miters:
-            if is_meeting and is_back_lap:
-                continue  # back sash at lap — keep square; front sash draws the miter
+        for tag, p0, p1, is_meeting, is_hidden in miters:
+            side = "left" if tag in ("bl", "tl") else "right"
+            four_front = (sp.index, side) in front_edges
+            if is_meeting and is_hidden and not four_front:
+                continue
             if corner_under_mesh(p0.x, p0.y):
                 continue  # under mesh — mesh miter is the visible cut
             # Mesh-clipped stile: skip that side's corner miters (mesh owns the cut).
             if (tag in ("bl", "tl") and clip_l is not None) or (tag in ("br", "tr") and clip_r is not None):
                 continue
-            side = "left" if tag in ("bl", "tl") else "right"
             detail = kinds.get((id(sp), side)) if is_meeting else None
-            if (detail and detail[0] == "slim") or square_joinery or (front_pair and is_meeting):
+            if (detail and detail[0] == "slim") or square_joinery or four_front or (front_pair and is_meeting):
                 model.add_segment(vertical_segment(p1.x, min(p0.y, p1.y), max(p0.y, p1.y),
                                                   layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
                 continue

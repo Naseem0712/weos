@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Any, Mapping
 from xml.sax.saxutils import escape
@@ -180,6 +182,14 @@ def is_stale_dimension_svg(svg: str) -> bool:
     return ((('data-model-minx="' in svg and 'data-model-system="' in svg)
              or any(f'data-model-system="{system}"' in svg for system in ("shower", "pergola", "ventilator", "gate")))
             and f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}"' not in svg)
+
+
+def is_stale_four_shutter_svg(svg: str) -> bool:
+    """Refresh an old four-glass sliding elevation when exporting a fresh PDF."""
+    if 'data-model-system="sliding"' not in svg or 'data-weos-four-lap="v1"' in svg:
+        return False
+    shutters = re.search(r'data-shutters="([^"]*)"', svg)
+    return bool(shutters and len(shutters.group(1).split("|")) == 4)
 
 
 def _opening_span(row: Mapping[str, Any], axis: str, extent: float) -> tuple[float, float] | None:
@@ -1138,10 +1148,11 @@ def render_svg_string(
         _title_bits.append("center opening" if _op0 in ("center", "centre") else "side opening")
     # Wider checks + slimmer stroke so wire mesh reads light, not a dark block.
     _mesh_cell = 24.0 * k
+    lap_revision = 'data-weos-four-lap="v1" ' if "fourShutterLaps" in _meta0 else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" '
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
-        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" '
+        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}'
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
         f'data-visual-profile-mm="{escape(str((model.metadata or {}).get("visualProfileMm") or ""))}" '
         f'data-visual-series="{escape(str((model.metadata or {}).get("visualSeries") or ""))}" '
@@ -1653,7 +1664,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

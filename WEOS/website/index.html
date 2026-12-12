@@ -4679,6 +4679,8 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
+      p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
   if (/^(casement|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       drawingHandleStyle(ln) === 'standard' && p.svg.includes('class="weos-handle"') &&
       !p.svg.includes('data-handle-revision="lever-100-v1"')) return false;
