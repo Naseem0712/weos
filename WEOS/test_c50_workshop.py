@@ -31,14 +31,14 @@ class C50WorkshopTests(TestCase):
                 {"axis": "horizontal", "children": [{"role": "fix"}, {"role": "door"}]}}]},
         ]}
         p = plan(job(width=1600, height=1800, casementLayout=layout))
-        self.assertEqual(p["state"], "review", p)
+        self.assertEqual(p["state"], "sized", p)
         self.assertEqual(len(p["panes"]), 4)
         self.assertEqual([x["position"] for x in p["panes"]],
                          ["R1P1 (fix)", "R2P1 (door)", "R2P2.1 (fix)", "R2P2.2 (door)"])
         dividers = [x for x in p["cuts"] if x["sectionId"] == "20702"]
         self.assertEqual(len(dividers), 3)
-        self.assertEqual(dividers[0]["clearSpanMm"], 1548.88)
-        self.assertTrue(all(x["lengthM"] is None for x in dividers))
+        self.assertAlmostEqual(dividers[0]["lengthM"] * 1000, 1548.88)
+        self.assertTrue(all(x["clearSpanMm"] is None for x in dividers))
         split = plan(job(width=1200, glassShutters=2, fixShutters="1"))
         self.assertEqual([x["position"] for x in split["panes"]], ["R1P1 (fix)", "R1P2 (openable)"])
 
@@ -145,3 +145,44 @@ class C40WorkshopTests(TestCase):
             pdf = " ".join(p.get_text() for p in doc)
         for label in ("20525 Door sash", "DGU clip", "347 x 847 mm", "322.6 mm"):
             self.assertIn(label, pdf)
+
+    def test_mullion_cuts_use_the_two_actual_support_faces(self):
+        from WEOS.factory.c50_workshop import SERIES, C40_SERIES, build_casement_workshop_plan as workshop
+        def lengths(result):
+            return [round(c["lengthM"]*1000, 2) for c in result["cuts"] if c["use"]=="mullion"]
+        for series, outer, face in ((SERIES,25.56,33),(C40_SERIES,24.5,25.2)):
+            line = job(product=series,sectionSeries=series,width=1600,height=1800)
+            def pair():
+                return {"panels":[{"role":"fix"},{"role":"fix"}]}
+            # In a single band, the vertical mullion is between two outer faces.
+            p = workshop(dict(line,casementLayout={"bands":[pair()]}))
+            self.assertEqual(lengths(p), [round(1800-2*outer,2)])
+            # Middle band's vertical meets two transoms; top/bottom meet outer
+            # plus transom. At every adjacency the layout removed the faces once.
+            p = workshop(dict(line,casementLayout={"bands":[pair(),pair(),pair()]}))
+            h=round((1800-2*outer-2*face)/3,2)
+            tr=round(1600-2*outer,2)
+            self.assertEqual(lengths(p), [h,tr,h,tr,h])
+            # Unequal top/bottom bays stated as actual clear heights. The
+            # middle bay takes exactly the balance between the bearing faces.
+            top,bottom=pair(),pair()
+            top["heightMm"],bottom["heightMm"]=450,500
+            p = workshop(dict(line,casementLayout={"bands":[top,pair(),bottom]}))
+            self.assertEqual(lengths(p),[450,tr,round(1800-2*outer-2*face-950,2),tr,500])
+
+    def test_casement_stock_warning_is_separate_from_mullion_cut(self):
+        from WEOS.factory.c50_workshop import C40_SERIES
+        from WEOS.test_workshop_export import opening
+        line = job(product=C40_SERIES, sectionSeries=C40_SERIES, width=1200, height=1200,
+                   casementLayout={"panels":[{"role":"fix"},{"role":"fix"}]})
+        pack = build_quote_materials_list([line,opening(2)],customer="Synthetic mixed")
+        report = render_workshop_export(pack)
+        self.assertIn("Stock plan pending",report)
+        self.assertIn("Do not order bars for these items", report)
+        self.assertIn("20518 Mullion / transom",report)
+        self.assertIn("1151",report)
+        self.assertNotIn("Clear span only; verify end engagement", report)
+        self.assertTrue(pack["lines"][0]["stockPlanPending"])
+        self.assertFalse(pack["lines"][1]["stockPlanPending"])
+        self.assertTrue(pack["purchaseList"])
+        self.assertTrue(all(not item["key"].startswith(C40_SERIES) for item in pack["purchaseList"]))

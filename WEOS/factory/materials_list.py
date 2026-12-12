@@ -440,6 +440,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
 
     return {
         "c50CutPlan": fabrication,
+        "stockPlanPending": bool(fabrication),
         "lineId": line.get("lineId"),
         "serial": line.get("serial"),
         "product": _product_label(line),
@@ -581,7 +582,6 @@ def build_quote_materials_list(
         row["procurementIssues"] = _selection_conflicts(ln, row)
         if row.get("c50CutPlan"):
             row["procurementIssues"].extend(row["c50CutPlan"]["checks"])
-            row["procurementIssues"].append("Verify supplier stock and saw allowance; the commercial nest is not a purchase list for these workshop cuts.")
         if row["serial"] in unpriced:
             row["procurementIssues"].append("No priced product amount on the quote. Recheck the quote before releasing this item.")
         row["location"] = _str(ln.get("locationName") or ln.get("positionName"))

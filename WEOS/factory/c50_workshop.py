@@ -66,7 +66,7 @@ def build_casement_workshop_plan(line):
     """Return None for other series, or a versioned plan for the workshop.
 
     Quote W/H are finished, outside-of-frame sizes. Nothing is deducted for
-    installation. Divider spans are clear spans, never unconfirmed saw lengths.
+    installation. A divider's computed clear span is its finished saw length.
     """
     from WEOS.factory.design_cost import _resolve_casement_layout_from_line, _window_unit_weight
     from WEOS.factory.glass_catalogue import get_glass
@@ -149,7 +149,9 @@ def build_casement_workshop_plan(line):
         cut("frame", "Outer horizontal", W, 2, "outer_frame", "45° / 45°; long points")
 
         def divider(label, span):
-            cut("mullion", label, span, 1, "mullion", "Clear span only; verify end engagement / notch", span=True)
+            # The parent bay has already removed the outer/mullion face at
+            # each boundary. No second face or engagement deduction applies.
+            cut("mullion", label, span, 1, "mullion", "Butt joint; cut to inner span")
 
         def bay(panel, w, h, label):
             role = str(panel.get("role") or default_role).lower().strip().replace("-", "_").replace(" ", "_")
@@ -210,8 +212,6 @@ def build_casement_workshop_plan(line):
                     bay(p, w, h, label)
         if values or any(p.get("doorSize") or p.get("mullionSize") for band in bands for p in (band.get("panels") or []) if isinstance(p, Mapping)):
             checks.append(f"Sizes are for the printed {model} profile set only, not for a generic Slim/Big substitute. Confirm section IDs against the job.")
-        if any(p.get("use") == "mullion" and p.get("clearSpanMm") is not None for p in cuts):
-            checks.append(f"{cfg['mullion']['section']} rows show clear spans only. Confirm end engagement and machining before sawing mullions/transoms.")
         result.update(state="review" if checks else "sized", glassClearancePerEdgeMm=float(clearance),
                       openingWidthMm=_out(widths), openingHeightMm=_out(heights),
                       glassKgPerWindow=_window_unit_weight([], panes, glass, estimated=False).get("glassKg"))

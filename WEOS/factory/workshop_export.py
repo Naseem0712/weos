@@ -76,6 +76,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                        for g in pack.get("glassPanes") or []]
     conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
                  if "stock." not in issue]
+    pending_stock = [[row.get("serial"), row.get("location"), row.get("c50CutPlan", {}).get("profileSet")]
+                     for row in lines if row.get("stockPlanPending")]
     job_blocked = not pack.get("customer") or pack["customer"] == "—"
     if job_blocked:
         conflicts.insert(0, ("Job", "No customer attached. Verify the customer before issuing this document."))
@@ -89,6 +91,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + ("<h2>Stock length blocks</h2><p class='hold'>No purchase quantity is issued for affected profiles. Confirm longer supplier stock or an approved joint plan; no splice has been assumed.</p>"
            + table(["Item", "Section", "Required cut (mm)", "Pieces", "Available stock (mm)"], held_stock, "") if held_stock else "")
         + ("<h2>Specification conflicts</h2>" + table(["Item", "Needs confirmation"], conflicts, "") if conflicts else "")
+        + ("<h2>Stock plan pending</h2><p class='hold'>Do not order bars for these items from this report. Cut dimensions are separate from bar quantities. Confirm stock lengths and saw allowance.</p>"
+           + table(["Item", "Location", "Profile set"], pending_stock, "") if pending_stock else "")
         + "<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
         + "<h2>Hardware requirements</h2>"
