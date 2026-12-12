@@ -41,4 +41,8 @@ class ShutterPrintLabelsTest(TestCase):
                     for idx in range(shutters, 1, -1):
                         for a, b in zip(page.search_for(f"S{idx}"), page.search_for(f"S{idx-1}")):
                             self.assertLess(a.x1, b.x0)
-                    self.assertTrue(page.search_for("M1 MESH") if mesh else not page.search_for("M1 MESH"))
+                    self.assertEqual(bool(page.search_for("M1")), bool(mesh))
+                    self.assertFalse(page.search_for("M1 MESH"))
+                    # Keep the category label in the text schedule, not inside any lite.
+                    plan_top = min(rect.y0 for rect in plan_boxes)
+                    self.assertTrue(all(rect.y0 > plan_top for rect in page.search_for("SLIDING")))

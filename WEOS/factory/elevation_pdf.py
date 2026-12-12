@@ -642,9 +642,8 @@ def draw_model_elevation(
         if sp_meta:
             printed_shutter_ids[str(sp_meta.get("index"))] = panel_id
         if is_sliding:
-            # Fit both labels in the glass, not in the adjacent stile or arrow.
-            # Keep an ID above the arrow even on tiny sashes; the role is redundant
-            # below the minimum readable size because the arrow already shows motion.
+            # Keep the short printed ID inside the glass and above the arrow.
+            # The arrow alone shows motion, so there is no repeated role label.
             pane_w, pane_h = (x1 - x0) * scale, (y1 - y0) * scale
             if pane_w <= 0 or pane_h <= 0:
                 continue
@@ -657,11 +656,6 @@ def draw_model_elevation(
             c.setFillColorRGB(*role_rgb)
             c.setFont("Helvetica-Bold", id_size)
             c.drawCentredString(px(cx), id_y - id_size * 0.34, panel_id)
-            role_size = min(5.0, pane_w * 0.76 / stringWidth(role, "Helvetica-Bold", 1), pane_h * 0.11)
-            if role_size >= 3.6:
-                c.setFont("Helvetica-Bold", role_size)
-                c.drawCentredString(px(cx), py(y0 + (y1 - y0) * 0.29) - role_size * 0.34, role)
-
             c.setStrokeColorRGB(*role_rgb)
             c.setLineWidth(0.75)
             ay = py(cy)
@@ -679,12 +673,12 @@ def draw_model_elevation(
             c.drawCentredString(px(cx), py(cy - (y1 - y0) * 0.30) - 2, role)
         c.setFont("Helvetica-Bold", 7)
 
-    # Mesh sash chips — "M1 MESH" low in the net so it never collides with
+    # Mesh sash chips low in the net so they never collide with
     # the glass sash label behind it.
     for mi, (mx0, my0, mx1, my1) in enumerate(mesh_nets):
         cxm = (mx0 + mx1) / 2.0
         ly = my0 + (my1 - my0) * 0.12
-        label = f"M{mi + 1} MESH"
+        label = f"M{mi + 1}" if system == "sliding" else f"M{mi + 1} MESH"
         pane_w, pane_h = (mx1 - mx0) * scale, (my1 - my0) * scale
         if pane_w <= 0 or pane_h <= 0:
             continue
@@ -891,9 +885,10 @@ def draw_model_elevation(
                 c.setStrokeColorRGB(0.10, 0.10, 0.10)
                 c.setLineWidth(1.1)
                 c.line(px(mx0), mesh_y, px(mx1), mesh_y)
-                c.setFont("Helvetica", 3.8)
-                c.setFillColorRGB(0.10, 0.10, 0.10)
-                c.drawCentredString(px((mx0 + mx1) / 2.0), mesh_y - 4.2, "MESH")
+                if system != "sliding":
+                    c.setFont("Helvetica", 3.8)
+                    c.setFillColorRGB(0.10, 0.10, 0.10)
+                    c.drawCentredString(px((mx0 + mx1) / 2.0), mesh_y - 4.2, "MESH")
             ends = {(str(end["index"]), end["side"]): end for end in meta.get("slidingInterlockEnds", [])}
             for pos, s in enumerate(glass_meta):
                 sx0, sx1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
