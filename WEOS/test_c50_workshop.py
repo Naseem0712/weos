@@ -80,3 +80,43 @@ class C50WorkshopTests(TestCase):
             self.assertAlmostEqual(dg["glassKgPerWindow"], 2 * sg["glassKgPerWindow"], delta=.002)
         pack = build_quote_materials_list([job(glass="dgu_6_12_6")], customer="Demo")
         self.assertIn("DGU glass only: 8.639 kg/window", render_workshop_export(pack))
+
+
+class C40WorkshopTests(TestCase):
+    def test_c40_sgu_clipless_sash_uses_twelve_mm_bite(self):
+        from WEOS.factory.c50_workshop import C40_SERIES, build_casement_workshop_plan as workshop
+        line = job(product=C40_SERIES, sectionSeries=C40_SERIES)
+        for role in ("casement", "door", "top_hung"):
+            result = workshop(dict(line, system=role))
+            self.assertEqual(result["state"], "sized", result)
+            self.assertEqual((result["openingHeightMm"], result["openingWidthMm"]), (951, 451))
+            self.assertEqual([round(c["lengthM"] * 1000) for c in result["cuts"]], [1000, 500, 963, 463])
+            self.assertEqual([(g["heightMm"], g["widthMm"]) for g in result["panes"]], [(878, 378)])
+            self.assertFalse(any(c["use"] == "glass_clip" for c in result["cuts"]))
+
+    def test_fixed_and_mixed_keep_clip_and_mullion_checks_isolated(self):
+        from WEOS.factory.c50_workshop import C40_SERIES, build_casement_workshop_plan as workshop
+        line = job(product=C40_SERIES, sectionSeries=C40_SERIES)
+        fixed = workshop(dict(line, system="fixed"))
+        self.assertEqual((fixed["panes"][0]["heightMm"], fixed["panes"][0]["widthMm"]), (946, 446))
+        self.assertEqual([c["sectionId"] for c in fixed["cuts"][-2:]], ["20509", "20509"])
+        self.assertEqual(fixed["cuts"][-1]["clearSpanMm"], 451)
+        mixed = dict(line, width=1600, casementLayout={"panels": [{"role":"fix"}, {"role":"door"}]})
+        with_sgu = workshop(mixed)
+        self.assertEqual(len(with_sgu["panes"]), 2)
+        self.assertEqual([c["sectionId"] for c in with_sgu["cuts"] if c["use"] == "mullion"], ["20518"])
+        with_dgu = workshop(dict(mixed, glass="dgu_6_12_6"))
+        self.assertEqual(len(with_dgu["panes"]), 1)
+        self.assertTrue(any("DGU sash profile" in reason for reason in with_dgu["checks"]))
+        pack = build_quote_materials_list([line], customer="Synthetic C40")
+        html = render_workshop_export(pack)
+        self.assertIn("378 × 878",html)
+        self.assertIn("20519 Outer frame",html)
+        self.assertNotIn("Glass clip (SGU)",html)
+        self.assertEqual(pack["purchaseList"],[])
+        import fitz
+        from WEOS.factory.pdf_engine import build_factory_pdf_bytes
+        with fitz.open(stream=build_factory_pdf_bytes({"lines":[line]}),filetype="pdf") as doc:
+            pdf = " ".join(p.get_text() for p in doc)
+        self.assertIn("378 x 878 mm",pdf)
+        self.assertNotIn("Glass clip (SGU)",pdf)

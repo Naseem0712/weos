@@ -422,9 +422,9 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         "remarks": "",
     }
 
-    from WEOS.factory.c50_workshop import build_c50_workshop_plan
+    from WEOS.factory.c50_workshop import build_casement_workshop_plan
 
-    fabrication = build_c50_workshop_plan(line)
+    fabrication = build_casement_workshop_plan(line)
     if fabrication:
         materials = [m for m in materials if m.get("kind") != "profile"]
         materials.extend(dict(cut, kind="profile", colour=colour_raw, cutLengthM=cut.get("lengthM")) for cut in fabrication["cuts"])
@@ -434,7 +434,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                          heightMm=panes[0]["heightMm"] if panes else None,
                          sizeLabel=" + ".join(f"{p['widthMm']:g}×{p['heightMm']:g} mm" for p in panes),
                          areaSft=sum(p["widthMm"] * p["heightMm"] for p in panes) / 92903.04 if panes else None,
-                         areaBasis="C50 workshop cut sizes" if panes else "C50: hold",
+                         areaBasis="Workshop cut sizes" if panes else "Workshop geometry: hold",
                          glazingUnit=fabrication.get("glazingUnit"),
                          glassKgPerWindow=fabrication.get("glassKgPerWindow"))
 
@@ -581,7 +581,7 @@ def build_quote_materials_list(
         row["procurementIssues"] = _selection_conflicts(ln, row)
         if row.get("c50CutPlan"):
             row["procurementIssues"].extend(row["c50CutPlan"]["checks"])
-            row["procurementIssues"].append("C50 20700: verify supplier stock and saw allowance; the commercial nest is not a purchase list for these cut sizes.")
+            row["procurementIssues"].append("Verify supplier stock and saw allowance; the commercial nest is not a purchase list for these workshop cuts.")
         if row["serial"] in unpriced:
             row["procurementIssues"].append("No priced product amount on the quote. Recheck the quote before releasing this item.")
         row["location"] = _str(ln.get("locationName") or ln.get("positionName"))
@@ -621,11 +621,10 @@ def build_quote_materials_list(
             rows[i][k] = cost.get(k)
 
     # Expose physical fit checks without altering the commercial costing basis.
-    from WEOS.factory.c50_workshop import SERIES as C50_SERIES
-    has_c50 = any(row.get("c50CutPlan") for row in rows)
+    workshop_series_ids = {r["c50CutPlan"]["seriesId"] for r in rows if r.get("c50CutPlan")}
     purchase = [dict(item) for item in quote_pack.get("purchaseList") or []
-                if not (has_c50 and (str(item.get("seriesId") or item.get("series") or "").lower() == C50_SERIES
-                                      or str(item.get("key") or "").lower().split("|", 1)[0] == C50_SERIES))]
+                if not (str(item.get("seriesId") or item.get("series") or "").lower() in workshop_series_ids
+                        or str(item.get("key") or "").lower().split("|", 1)[0] in workshop_series_ids)]
     by_line = {_str(row.get("lineId")): row for row in rows if row.get("lineId")}
     for item in purchase:
         overlength = item.get("overlengthCuts") or []

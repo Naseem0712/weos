@@ -1,0 +1,32 @@
+{
+  "seriesId": "40mm_casement_standard",
+  "label": "C40",
+  "frame": {
+    "section": "20519",
+    "faceMm": 24.5,
+    "collarMm": 14.6,
+    "kgPer12Ft": 2.1
+  },
+  "leaf": {
+    "section": "52 mm clipless",
+    "faceMm": 37.9,
+    "collarMm": 14.1,
+    "additionPerEdgeMm": 6,
+    "glassBiteMm": 12,
+    "cliplessSgu": true,
+    "dguConfirmed": false,
+    "kgPer12Ft": 2.45
+  },
+  "mullion": {
+    "section": "20518",
+    "faceMm": 25.2,
+    "collarMm": 14.5,
+    "kgPer12Ft": 2.5
+  },
+  "bead": {
+    "section": "20509",
+    "endDeductionMm": null,
+    "kgPer12Ft": 0.76
+  },
+  "glassClearancePerEdgeMm": 2.5
+}

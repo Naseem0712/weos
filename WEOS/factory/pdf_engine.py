@@ -414,11 +414,11 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
 
         minimul = "minimul" in {str(line.get("sectionSeries") or "").lower(), str(product_id_of(line) or "").lower()}
         verified_minimul = not minimul or design.get("geometryVerified") is True
-        from WEOS.factory.c50_workshop import build_c50_workshop_plan
+        from WEOS.factory.c50_workshop import build_casement_workshop_plan
 
-        c50 = build_c50_workshop_plan(line)
+        c50 = build_casement_workshop_plan(line)
         if c50:
-            paragraph("C50 workshop profile set: 20700 / 20701 / 20702 / 20704. Verify profile IDs against the job.")
+            paragraph(f"Workshop profile set: {c50['profileSet']}. Verify profiles against the job.")
             for check in c50["checks"]:
                 paragraph(check)
         section_rows = []
@@ -517,9 +517,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         current = ""
 
     opt = obj(payload.get("optimization"))
-    from WEOS.factory.c50_workshop import is_c50_workshop_line
-    if opt and any(is_c50_workshop_line(ln) for ln in sheet_lines):
-        paragraph("Stock optimization omitted: the commercial nest does not use these C50 workshop cuts.")
+    from WEOS.factory.c50_workshop import workshop_series
+    if opt and any(workshop_series(ln) for ln in sheet_lines):
+        paragraph("Stock optimization omitted: the commercial nest does not use these casement workshop cuts.")
         opt = {}
     if opt:
         alu, glass = obj(opt.get("aluminium")), obj(opt.get("glass"))

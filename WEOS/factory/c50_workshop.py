@@ -1,4 +1,4 @@
-"""Workshop-only sizing for the specific owner-confirmed C50 20700 profile set."""
+"""Workshop-only sizing for owner-supplied C40/C50 profile sets."""
 from collections.abc import Mapping
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
@@ -8,11 +8,13 @@ from pathlib import Path
 from WEOS.factory.layout_options import casement_panel_subdivision
 
 SERIES = "50mm_casement_prestige"
+C40_SERIES = "40mm_casement_standard"
+RULE_FILES = {SERIES: "workshop_20700.json", C40_SERIES: "workshop_20519.json"}
 
 
-@lru_cache(maxsize=1)
-def _rules():
-    p = Path(__file__).resolve().parents[1] / "products" / SERIES / "rules" / "workshop_20700.json"
+@lru_cache(maxsize=2)
+def _rules(series):
+    p = Path(__file__).resolve().parents[1] / "products" / series / "rules" / RULE_FILES[series]
     return json.loads(p.read_text())
 
 
@@ -41,20 +43,26 @@ def _sizes(entries, field, clear, face):
         # previous schematic frame. Keep split proportions in the true opening.
         return [v * available / specified for v in vals]
     if specified >= available:
-        raise ValueError("Entered bay dimensions exceed the C50 clear opening.")
+        raise ValueError("Entered bay dimensions exceed the actual clear opening.")
     return [v if v is not None else (available - specified) / missing for v in vals]
 
 
-def is_c50_workshop_line(line):
+def workshop_series(line):
     from WEOS.factory.quote_item_snapshot import product_id_of
 
     if not isinstance(line, Mapping):
-        return False
+        return None
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
-    return str(line.get("sectionSeries") or opts.get("sectionSeries") or product_id_of(line) or "").lower() == SERIES
+    series = str(line.get("sectionSeries") or opts.get("sectionSeries") or product_id_of(line) or "").lower()
+    return series if series in RULE_FILES else None
 
 
 def build_c50_workshop_plan(line):
+    """Retain the old C50-only entry point for callers outside shared reports."""
+    return build_casement_workshop_plan(line) if workshop_series(line) == SERIES else None
+
+
+def build_casement_workshop_plan(line):
     """Return None for other series, or a versioned plan for the workshop.
 
     Quote W/H are finished, outside-of-frame sizes. Nothing is deducted for
@@ -64,17 +72,21 @@ def build_c50_workshop_plan(line):
     from WEOS.factory.glass_catalogue import get_glass
     from WEOS.factory.layout_options import normalize_fixed_shutters
 
-    if not is_c50_workshop_line(line):
+    series = workshop_series(line)
+    if not series:
         return None
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
-    cfg = _rules()
-    result = {"profileSet": "C50 / 20700", "cuts": [], "panes": [], "checks": [], "state": "hold"}
+    cfg = _rules(series)
+    model = cfg.get("label") or "C50"
+    profiles = " / ".join(cfg[k]["section"] for k in ("frame", "leaf", "mullion", "bead"))
+    result = {"profileSet": f"{model}: {profiles}", "seriesId": series, "cuts": [], "panes": [], "checks": [], "state": "hold"}
     cuts, panes, checks = result["cuts"], result["panes"], result["checks"]
     face = _num(cfg["mullion"]["faceMm"])
     edge = _num(cfg["frame"]["faceMm"])
     add = _num(cfg["leaf"]["additionPerEdgeMm"])
     leaf_edge = _num(cfg["leaf"]["faceMm"]) + _num(cfg["leaf"]["collarMm"])
-    bead_end = _num(cfg["bead"]["endDeductionMm"])
+    bead_raw = cfg["bead"].get("endDeductionMm")
+    bead_end = _num(bead_raw) if bead_raw is not None else None
 
     def cut(key, label, size, qty, use, joint, *, span=False):
         profile = cfg[key]
@@ -84,7 +96,7 @@ def build_c50_workshop_plan(line):
         name = {"frame": "Outer frame", "leaf": "Door sash", "mullion": "Mullion / transom", "bead": "Glass clip"}[key]
         if key == "bead":
             name += " (" + result["glazingUnit"] + ")"
-        cuts.append({"name": f"{profile['section']} {name}", "sectionId": profile["section"], "seriesId": SERIES,
+        cuts.append({"name": f"{profile['section']} {name}", "sectionId": profile["section"], "seriesId": series,
                      "sides": label, "use": use, "qty": qty, "pcs": qty, "unit": "RM",
                      "lengthM": None if span else length / 1000, "clearSpanMm": length if span else None,
                      "ends": joint, "weightKgPerM": round(profile["kgPer12Ft"] / 3.6576, 4)})
@@ -95,13 +107,13 @@ def build_c50_workshop_plan(line):
             raise ValueError("Finished frame dimensions are too small.")
         system = str(line.get("system") or opts.get("system") or "casement").lower().replace("-", "_")
         if system not in {"casement", "openable", "fixed", "fix", "top_hung", "tophung", "door", "side_hung", "side_swing"}:
-            raise ValueError("This operating system is not covered by the C50 20700 workshop rule.")
+            raise ValueError(f"This operating system is not covered by the {model} workshop rule.")
         layout = _resolve_casement_layout_from_line(line, width_mm=float(W), height_mm=float(H)) or {}
         override_keys = ("frameVariant", "outerFrameType", "frameType", "mullionSize", "doorSize")
         values = [str(obj.get(k)).strip().lower() for obj in (line, opts, layout)
                   for k in override_keys if obj.get(k)]
         if any("grill" in x or "threshold" in x or x == "no_bottom" for x in values):
-            raise ValueError("An alternate C50 outer frame or threshold was selected. The 20700 rule does not apply.")
+            raise ValueError(f"An alternate {model} outer frame or threshold was selected. The supplied profile set does not apply.")
         glass = str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
         glass_makeup = str(line.get("glassMakeup") or opts.get("glassMakeup") or "")
         if not glass.strip():
@@ -119,7 +131,7 @@ def build_c50_workshop_plan(line):
         bands = layout.get("bands") or ({"panels": layout.get("panels")},)
         if not isinstance(bands, (list, tuple)) or any(not isinstance(b, Mapping) or
                 (b.get("panels") and not isinstance(b["panels"], (list, tuple))) for b in bands):
-            raise ValueError("The C50 bay layout is invalid.")
+            raise ValueError(f"The {model} bay layout is invalid.")
         default_role = {"fix": "fix", "fixed": "fix", "tophung": "top_hung", "top_hung": "top_hung", "door": "door"}.get(system, "openable")
         # Legacy number-only layouts create generic openable bays. Explicit
         # band or handle roles still take priority.
@@ -140,9 +152,14 @@ def build_c50_workshop_plan(line):
             role = str(panel.get("role") or default_role).lower().strip().replace("-", "_").replace(" ", "_")
             if not explicit_roles and role != "fix":
                 role = default_role
+            clipless = False
             if role in ("fix", "fixed"):
                 pocket_w, pocket_h = w, h
             elif role in ("openable", "casement", "door", "top_hung", "tophung", "top", "side_hung", "side_swing"):
+                clipless = cfg["leaf"].get("cliplessSgu") and not double
+                if double and cfg["leaf"].get("dguConfirmed") is False:
+                    checks.append(f"{label}: DGU sash profile and glass seating are not confirmed. No sash or pane cuts issued.")
+                    return
                 sash_w = _num(_out(w + 2 * add, "1"))
                 sash_h = _num(_out(h + 2 * add, "1"))
                 cut("leaf", f"{label} sash vertical", sash_h, 2, "door", "45° / 45°; long points")
@@ -150,11 +167,20 @@ def build_c50_workshop_plan(line):
                 pocket_w, pocket_h = sash_w - 2 * leaf_edge, sash_h - 2 * leaf_edge
             else:
                 raise ValueError(f"{label}: {role} needs a different fabrication rule.")
-            gw, gh = pocket_w - 2 * clearance, pocket_h - 2 * clearance
-            if min(gw, gh) <= 0 or pocket_w <= 2 * bead_end:
-                raise ValueError(f"{label}: insufficient room for glass and 20704 clips.")
-            cut("bead", f"{label} clip vertical", pocket_h, 2, "glass_clip", "90° / 90°")
-            cut("bead", f"{label} clip horizontal", pocket_w - 2 * bead_end, 2, "glass_clip", "90° / 90°; −41.60 mm")
+            bite = _num(cfg["leaf"]["glassBiteMm"]) if clipless else Decimal(0)
+            gw, gh = pocket_w + 2 * bite - 2 * clearance, pocket_h + 2 * bite - 2 * clearance
+            if min(pocket_w, pocket_h, gw, gh) <= 0 or (not clipless and bead_end is not None and pocket_w <= 2 * bead_end):
+                raise ValueError(f"{label}: insufficient room for glass or clips.")
+            if not clipless:
+                cut("bead", f"{label} clip vertical", pocket_h, 2, "glass_clip", "90° / 90°")
+                if bead_end is None:
+                    cut("bead", f"{label} clip horizontal", pocket_w, 2, "glass_clip", "Pocket span only; verify clip end deduction", span=True)
+                    msg = f"{cfg['bead']['section']} horizontal clip lengths are on hold pending confirmation of the cut-face deduction."
+                    if msg not in checks:
+                        checks.append(msg)
+                else:
+                    cut("bead", f"{label} clip horizontal", pocket_w - 2 * bead_end, 2, "glass_clip",
+                        f"90° / 90°; −{2 * bead_end:.2f} mm")
             panes.append(dict(position=f"{label} ({role})", widthMm=_out(gw, "1"), heightMm=_out(gh, "1"), qty=1))
 
         for i, (band, h) in enumerate(zip(bands, band_heights), 1):
@@ -169,8 +195,8 @@ def build_c50_workshop_plan(line):
                 label = f"R{i}P{j}"
                 if j > 1:
                     divider(f"{label} left mullion", h)
-                other = str(p.get("profileSeries") or p.get("fixedSeries") or SERIES).lower()
-                if other != SERIES:
+                other = str(p.get("profileSeries") or p.get("fixedSeries") or series).lower()
+                if other != series:
                     raise ValueError(f"{label}: mixed profile series needs its own cut rules.")
                 split = casement_panel_subdivision(p)
                 if split:
@@ -183,12 +209,14 @@ def build_c50_workshop_plan(line):
                 else:
                     bay(p, w, h, label)
         if values or any(p.get("doorSize") or p.get("mullionSize") for band in bands for p in (band.get("panels") or []) if isinstance(p, Mapping)):
-            checks.append("Sizes are for the printed 20700/20701/20702/20704 set only, not for a generic Slim/Big substitute. Confirm section IDs against the job.")
-        if any(p.get("clearSpanMm") is not None for p in cuts):
-            checks.append("20702 rows show clear spans only. Confirm end engagement and machining before sawing mullions/transoms.")
+            checks.append(f"Sizes are for the printed {model} profile set only, not for a generic Slim/Big substitute. Confirm section IDs against the job.")
+        if any(p.get("use") == "mullion" and p.get("clearSpanMm") is not None for p in cuts):
+            checks.append(f"{cfg['mullion']['section']} rows show clear spans only. Confirm end engagement and machining before sawing mullions/transoms.")
         result.update(state="review" if checks else "sized", glassClearancePerEdgeMm=float(clearance),
                       openingWidthMm=_out(widths), openingHeightMm=_out(heights),
-                      glassKgPerWindow=_window_unit_weight([], panes, glass, estimated=False).get("glassKg"))
+                      glassKgPerWindow=(_window_unit_weight([], panes, glass, estimated=False).get("glassKg")
+                                        if not (double and cfg["leaf"].get("dguConfirmed") is False and
+                                                any("DGU sash profile" in note for note in checks)) else None))
     except (ArithmeticError, TypeError, ValueError) as exc:
         return {**result, "cuts": [], "panes": [], "checks": [str(exc) or "Check C50 opening and input measurements."]}
     return result
