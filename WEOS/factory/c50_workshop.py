@@ -83,11 +83,6 @@ def build_casement_workshop_plan(line):
     cuts, panes, checks = result["cuts"], result["panes"], result["checks"]
     face = _num(cfg["mullion"]["faceMm"])
     edge = _num(cfg["frame"]["faceMm"])
-    add = _num(cfg["leaf"]["additionPerEdgeMm"])
-    leaf_edge = _num(cfg["leaf"]["faceMm"]) + _num(cfg["leaf"]["collarMm"])
-    bead_raw = cfg["bead"].get("endDeductionMm")
-    bead_end = _num(bead_raw) if bead_raw is not None else None
-
     def cut(key, label, size, qty, use, joint, *, span=False):
         profile = cfg[key]
         if size <= 0:
@@ -96,7 +91,7 @@ def build_casement_workshop_plan(line):
         name = {"frame": "Outer frame", "leaf": "Door sash", "mullion": "Mullion / transom", "bead": "Glass clip"}[key]
         if key == "bead":
             name += " (" + result["glazingUnit"] + ")"
-        cuts.append({"name": f"{profile['section']} {name}", "sectionId": profile["section"], "seriesId": series,
+        cuts.append({"name": profile.get("label") or f"{profile['section']} {name}", "sectionId": profile["section"], "seriesId": series,
                      "sides": label, "use": use, "qty": qty, "pcs": qty, "unit": "RM",
                      "lengthM": None if span else length / 1000, "clearSpanMm": length if span else None,
                      "ends": joint, "weightKgPerM": round(profile["kgPer12Ft"] / 3.6576, 4)})
@@ -125,6 +120,14 @@ def build_casement_workshop_plan(line):
         double = any(x in (glass + " " + glass_makeup + " " + catalogue_makeup).lower()
                      for x in ("dgu", "double", "igu", "insulated"))
         result["glazingUnit"] = "DGU" if double else "SGU"
+        if double and cfg.get("dguLeaf"):
+            cfg = {**cfg, "leaf": cfg["dguLeaf"], "bead": cfg["dguBead"]}
+            profiles = " / ".join(cfg[k].get("label") or cfg[k]["section"] for k in ("frame", "leaf", "mullion", "bead"))
+            result["profileSet"] = f"{model}: {profiles}"
+        add = _num(cfg["leaf"]["additionPerEdgeMm"])
+        leaf_edge = _num(cfg["leaf"]["faceMm"]) + _num(cfg["leaf"]["collarMm"])
+        bead_raw = cfg["bead"].get("endDeductionMm")
+        bead_end = _num(bead_raw) if bead_raw is not None else None
         clearance = _num(opts.get("glassClearancePerEdgeMm", line.get("glassClearancePerEdgeMm", cfg["glassClearancePerEdgeMm"])))
         if clearance < 0 or clearance > 15:
             raise ValueError("Check glass clearance per edge.")
@@ -157,9 +160,6 @@ def build_casement_workshop_plan(line):
                 pocket_w, pocket_h = w, h
             elif role in ("openable", "casement", "door", "top_hung", "tophung", "top", "side_hung", "side_swing"):
                 clipless = cfg["leaf"].get("cliplessSgu") and not double
-                if double and cfg["leaf"].get("dguConfirmed") is False:
-                    checks.append(f"{label}: DGU sash profile and glass seating are not confirmed. No sash or pane cuts issued.")
-                    return
                 sash_w = _num(_out(w + 2 * add, "1"))
                 sash_h = _num(_out(h + 2 * add, "1"))
                 cut("leaf", f"{label} sash vertical", sash_h, 2, "door", "45° / 45°; long points")
@@ -214,9 +214,7 @@ def build_casement_workshop_plan(line):
             checks.append(f"{cfg['mullion']['section']} rows show clear spans only. Confirm end engagement and machining before sawing mullions/transoms.")
         result.update(state="review" if checks else "sized", glassClearancePerEdgeMm=float(clearance),
                       openingWidthMm=_out(widths), openingHeightMm=_out(heights),
-                      glassKgPerWindow=(_window_unit_weight([], panes, glass, estimated=False).get("glassKg")
-                                        if not (double and cfg["leaf"].get("dguConfirmed") is False and
-                                                any("DGU sash profile" in note for note in checks)) else None))
+                      glassKgPerWindow=_window_unit_weight([], panes, glass, estimated=False).get("glassKg"))
     except (ArithmeticError, TypeError, ValueError) as exc:
         return {**result, "cuts": [], "panes": [], "checks": [str(exc) or "Check C50 opening and input measurements."]}
     return result

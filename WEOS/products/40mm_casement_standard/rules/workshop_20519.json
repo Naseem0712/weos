@@ -14,7 +14,6 @@
     "additionPerEdgeMm": 6,
     "glassBiteMm": 12,
     "cliplessSgu": true,
-    "dguConfirmed": false,
     "kgPer12Ft": 2.45
   },
   "mullion": {
@@ -25,8 +24,24 @@
   },
   "bead": {
     "section": "20509",
-    "endDeductionMm": null,
+    "endDeductionMm": 14.6,
     "kgPer12Ft": 0.76
   },
-  "glassClearancePerEdgeMm": 2.5
+  "glassClearancePerEdgeMm": 2.5,
+  "dguLeaf": {
+    "section": "20525",
+    "outerWidthMm": 70,
+    "depthMm": 40,
+    "faceMm": 41.2,
+    "collarMm": 14.4,
+    "additionPerEdgeMm": 6,
+    "kgPer12Ft": 3.0
+  },
+  "dguBead": {
+    "section": "c40-dgu-clip",
+    "label": "DGU clip",
+    "endDeductionMm": 14.6,
+    "kgPer12Ft": 0.76,
+    "weightApproximate": true
+  }
 }
