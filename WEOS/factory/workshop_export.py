@@ -110,11 +110,12 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
         profiles = []
         for m in row.get("materials") or []:
-            if m.get("kind") != "profile" or not m.get("cutLengthM"):
+            if m.get("kind") != "profile" or not (m.get("cutLengthM") or m.get("clearSpanMm")):
                 continue
             side = m.get("sides") or m.get("roleLabel") or m.get("role") or ""
             profiles.append([m.get("name"), sides.get(side, str(side).replace("_"," ")),
-                             n(float(m["cutLengthM"]) * 1000), n(float(m.get("pcs") or 0) * scale), m.get("joint") or m.get("angle")])
+                             f"{n(m['clearSpanMm'])} span" if m.get("clearSpanMm") else n(float(m["cutLengthM"]) * 1000),
+                             n(float(m.get("pcs") or 0) * scale), m.get("joint") or m.get("ends") or m.get("angle")])
         g = row.get("glass") or {}
         panes = []
         line_area = 0.0
@@ -125,7 +126,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             if total is None:
                 continue
             line_area += total
-            panes.append([f"Pane {i+1}", g.get("name"), f"{n(pw)} × {n(ph)}", n(pieces), n(each), n(total)])
+            panes.append([pane.get("position") or f"Pane {i+1}", g.get("name"), f"{n(pw)} × {n(ph)}", n(pieces), n(each), n(total)])
         if line_area:
             panes.append(["Glass total", g.get("name"), "", "", "", n(line_area)])
         for m in row.get("materials") or []:

@@ -414,18 +414,26 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
 
         minimul = "minimul" in {str(line.get("sectionSeries") or "").lower(), str(product_id_of(line) or "").lower()}
         verified_minimul = not minimul or design.get("geometryVerified") is True
+        from WEOS.factory.c50_workshop import build_c50_workshop_plan
+
+        c50 = build_c50_workshop_plan(line)
+        if c50:
+            paragraph("C50 workshop profile set: 20700 / 20701 / 20702 / 20704. Verify profile IDs against the job.")
+            for check in c50["checks"]:
+                paragraph(check)
         section_rows = []
-        for shape in (rows(design.get("profiles")) if verified_minimul else []):
+        for shape in (c50["cuts"] if c50 else rows(design.get("profiles")) if verified_minimul else []):
             source_side = desc(shape.get("sides") or shape.get("use") or shape.get("role")).replace("_", " ")
             side = sides.get(source_side.lower(), source_side)
             profile = desc(shape.get("catalogueName") or shape.get("name") or shape.get("sectionId"))
             n = number(shape.get("pcs", shape.get("qty")))
             cut = number(shape.get("lengthM"), by=1000)
             stock = desc(shape.get("stock"))
-            section_rows.append(join(side, profile, f"{n} pcs x {cut} mm" if n and cut else "",
+            span = number(shape.get("clearSpanMm"))
+            section_rows.append(join(side, profile, f"{n} pcs x {cut} mm" if n and cut else f"{n} pcs · {span} mm clear span (not saw length)" if span else "",
                                      desc(shape.get("ends") or shape.get("joint")),
                                      f"Stock: {stock}" if stock else ""))
-        if not section_rows and verified_minimul:
+        if not section_rows and verified_minimul and not c50:
             for cut in rows(line.get("cutList")):
                 n = number(cut.get("quantity", cut.get("qty")))
                 length = number(cut.get("length_mm", cut.get("lengthMm")))
@@ -444,7 +452,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         thick = number(glass.get("thicknessMm"))
         glass_rows = [join(pack, f"Thickness {thick} mm" if thick else "",
                            f"Tint: {desc(glass.get('colour'))}" if glass.get("colour") else "")] if pack else []
-        panes = rows(glass.get("panes"))
+        panes = c50["panes"] if c50 else rows(glass.get("panes"))
         total_area = 0.0
         line_qty = float(q)
         if not verified_minimul:
@@ -457,8 +465,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 each, total = pane_areas(pw, ph, pieces)
                 if total is not None:
                     total_area += total
-                    glass_rows.append(f"Pane {i}: {pw} x {ph} mm · {pieces:g} pc · {each:.3f} sq ft/pc · {total:.3f} sq ft")
-        elif not minimul:
+                    label = desc(pane.get("position")) or f"Pane {i}"
+                    glass_rows.append(f"{label}: {pw} x {ph} mm · {pieces:g} pc · {each:.3f} sq ft/pc · {total:.3f} sq ft")
+        elif not minimul and not c50:
             for pane in rows(line.get("glass")):
                 pw, ph = number(pane.get("width")), number(pane.get("height"))
                 n, th = number(pane.get("qty")), number(pane.get("thicknessMm"))
@@ -470,7 +479,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                            f"{each:.3f} sq ft/pc", f"{total:.3f} sq ft"))
         if total_area:
             glass_rows.append(f"Glass total for this item: {total_area:.3f} sq ft")
-        if "linked" in str(glass.get("areaBasis") or "") or "nominal" in str(glass.get("areaBasis") or ""):
+        if not c50 and ("linked" in str(glass.get("areaBasis") or "") or "nominal" in str(glass.get("areaBasis") or "")):
             glass_rows.append("Glass sizes use linked or nominal geometry. Verify against the actual profile before cutting.")
         section("Glass (pane sizes in mm)", glass_rows or ["No glass sizes recorded."])
 
@@ -503,6 +512,10 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         current = ""
 
     opt = obj(payload.get("optimization"))
+    from WEOS.factory.c50_workshop import is_c50_workshop_line
+    if opt and any(is_c50_workshop_line(ln) for ln in sheet_lines):
+        paragraph("Stock optimization omitted: the commercial nest does not use these C50 workshop cuts.")
+        opt = {}
     if opt:
         alu, glass = obj(opt.get("aluminium")), obj(opt.get("glass"))
         section("Stock and optimization", [

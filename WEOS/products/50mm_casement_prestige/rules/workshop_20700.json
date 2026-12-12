@@ -1,0 +1,8 @@
+{
+  "seriesId": "50mm_casement_prestige",
+  "frame": {"section": "20700", "faceMm": 25.56, "collarMm": 21, "kgPer12Ft": 2.8},
+  "leaf": {"section": "20701", "faceMm": 39.49, "collarMm": 19.5, "additionPerEdgeMm": 8, "kgPer12Ft": 4.13},
+  "mullion": {"section": "20702", "faceMm": 33, "collarMm": 21, "kgPer12Ft": 3.6},
+  "bead": {"section": "20704", "endDeductionMm": 20.8, "kgPer12Ft": 1.1},
+  "glassClearancePerEdgeMm": 2.5
+}
