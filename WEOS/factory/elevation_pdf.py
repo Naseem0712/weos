@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from reportlab.pdfbase.pdfmetrics import stringWidth
+
 from WEOS.factory.fmt import mm_n
 from WEOS.factory.geometry import HINGE_FILL_RGB, hinge_capsule_geom
 from WEOS.factory.svg_export import _cad_dimension_marks, _parse_grid
@@ -596,7 +598,8 @@ def draw_model_elevation(
     c.setFont("Helvetica-Bold", 7)
     slide_idx = 0
     fix_idx = 0
-    # Sliding sashes labelled A1, A2 … from the RIGHT (rightmost = A1), like reference.
+    # Sliding sashes labelled S1, S2 … from the right, in both elevation and plan.
+    printed_shutter_ids = {}
     n_slide = sum(
         1 for _nm, *_ in glasses
         if not any(t in (str(_nm) or "").lower() for t in ("fix", "leaf", "door"))
@@ -621,9 +624,10 @@ def draw_model_elevation(
             role_rgb = (0.05, 0.30, 0.55)
         else:
             slide_idx += 1
-            panel_id, role = f"A{max(n_slide - slide_idx + 1, 1)}", sys_role
+            role = sys_role
             role_rgb = (0.05, 0.30, 0.55)
             is_sliding = role == "SLIDING"
+            panel_id = f"{'S' if is_sliding else 'A'}{max(n_slide - slide_idx + 1, 1)}"
 
         if not is_sliding:
             chip_w, chip_h = 18, 9
@@ -635,48 +639,64 @@ def draw_model_elevation(
             c.drawCentredString(px(cx), py(cy + (y1 - y0) * 0.28) - 2.2, panel_id)
 
         c.setFillColorRGB(*role_rgb)
-        c.setFont("Helvetica-Bold", 6)
-        c.drawCentredString(px(cx), py(cy - (y1 - y0) * 0.30) - 2, role)
-        c.setFont("Helvetica-Bold", 7)
-
+        if sp_meta:
+            printed_shutter_ids[str(sp_meta.get("index"))] = panel_id
         if is_sliding:
-            c.setStrokeColorRGB(0.05, 0.30, 0.55)
-            c.setFillColorRGB(0.05, 0.30, 0.55)
+            # Fit both labels in the glass, not in the adjacent stile or arrow.
+            # Keep an ID above the arrow even on tiny sashes; the role is redundant
+            # below the minimum readable size because the arrow already shows motion.
+            pane_w, pane_h = (x1 - x0) * scale, (y1 - y0) * scale
+            if pane_w <= 0 or pane_h <= 0:
+                continue
+            id_size = min(6.5, pane_w * 0.72 / stringWidth(panel_id, "Helvetica-Bold", 1), pane_h * 0.16)
+            id_y = py(y0 + (y1 - y0) * 0.72)
+            id_w = stringWidth(panel_id, "Helvetica-Bold", id_size)
+            c.setFillColorRGB(1, 1, 1)
+            c.roundRect(px(cx) - id_w / 2 - id_size * 0.22, id_y - id_size * 0.62,
+                        id_w + id_size * 0.44, id_size * 1.24, id_size * 0.20, fill=1, stroke=0)
+            c.setFillColorRGB(*role_rgb)
+            c.setFont("Helvetica-Bold", id_size)
+            c.drawCentredString(px(cx), id_y - id_size * 0.34, panel_id)
+            role_size = min(5.0, pane_w * 0.76 / stringWidth(role, "Helvetica-Bold", 1), pane_h * 0.11)
+            if role_size >= 3.6:
+                c.setFont("Helvetica-Bold", role_size)
+                c.drawCentredString(px(cx), py(y0 + (y1 - y0) * 0.29) - role_size * 0.34, role)
+
+            c.setStrokeColorRGB(*role_rgb)
             c.setLineWidth(0.75)
-            ay = cy
+            ay = py(cy)
             od = float(sp_meta.get("openDir") or 0) if sp_meta else 0.0
             if od == 0:
                 od = 1.0 if slide_idx % 2 == 1 else -1.0
-            if od > 0:
-                ax0, ax1 = cx - (x1 - x0) * 0.24, cx + (x1 - x0) * 0.22
-                lx, align = ax0 - (x1 - x0) * 0.02, "right"
-            else:
-                ax0, ax1 = cx + (x1 - x0) * 0.24, cx - (x1 - x0) * 0.22
-                lx, align = ax0 + (x1 - x0) * 0.02, "left"
-            c.line(px(ax0), py(ay), px(ax1), py(ay))
-            ah = 2.8
-            direction = 1 if ax1 > ax0 else -1
-            c.line(px(ax1), py(ay), px(ax1) - direction * ah, py(ay) + ah * 0.7)
-            c.line(px(ax1), py(ay), px(ax1) - direction * ah, py(ay) - ah * 0.7)
-            c.setFont("Helvetica-Bold", 7)
-            if align == "right":
-                c.drawRightString(px(lx), py(ay) - 8, panel_id)
-            else:
-                c.drawString(px(lx), py(ay) - 8, panel_id)
+            direction = 1 if od > 0 else -1
+            ax0, ax1 = px(cx) - direction * pane_w * 0.24, px(cx) + direction * pane_w * 0.22
+            c.line(ax0, ay, ax1, ay)
+            ah = min(2.8, pane_w * 0.16, pane_h * 0.13)
+            c.line(ax1, ay, ax1 - direction * ah, ay + ah * 0.7)
+            c.line(ax1, ay, ax1 - direction * ah, ay - ah * 0.7)
+        else:
+            c.setFont("Helvetica-Bold", 6)
+            c.drawCentredString(px(cx), py(cy - (y1 - y0) * 0.30) - 2, role)
+        c.setFont("Helvetica-Bold", 7)
 
     # Mesh sash chips — "M1 MESH" low in the net so it never collides with
     # the glass sash label behind it.
     for mi, (mx0, my0, mx1, my1) in enumerate(mesh_nets):
         cxm = (mx0 + mx1) / 2.0
         ly = my0 + (my1 - my0) * 0.12
-        chip_w, chip_h = 30, 9
+        label = f"M{mi + 1} MESH"
+        pane_w, pane_h = (mx1 - mx0) * scale, (my1 - my0) * scale
+        if pane_w <= 0 or pane_h <= 0:
+            continue
+        size = min(6.0, pane_w * 0.70 / stringWidth(label, "Helvetica-Bold", 1), pane_h * 0.15)
+        chip_w, chip_h = stringWidth(label, "Helvetica-Bold", size) + size * 0.72, size * 1.5
         c.setFillColorRGB(1, 1, 1)
         c.setStrokeColorRGB(0.1, 0.1, 0.1)
-        c.setLineWidth(0.5)
-        c.roundRect(px(cxm) - chip_w / 2, py(ly) - chip_h / 2, chip_w, chip_h, 1.5, fill=1, stroke=1)
+        c.setLineWidth(min(0.5, size * 0.08))
+        c.roundRect(px(cxm) - chip_w / 2, py(ly) - chip_h / 2, chip_w, chip_h, size * 0.25, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont("Helvetica-Bold", 6)
-        c.drawCentredString(px(cxm), py(ly) - 2.2, f"M{mi + 1} MESH")
+        c.setFont("Helvetica-Bold", size)
+        c.drawCentredString(px(cxm), py(ly) - size * 0.34, label)
     c.setFont("Helvetica-Bold", 7)
 
     # Dimension helpers in PDF points
@@ -771,7 +791,7 @@ def draw_model_elevation(
         c.drawString(px(0), y + 0.5, "; ".join(str(n) for n in notes)[:120])
 
     if include_plan and plan_h > 0:
-        py0 = y + 4
+        py0 = y + (12 if system == "sliding" else 4)
         box_ph = plan_h - 4
         c.setStrokeColorRGB(*stroke)
         c.setLineWidth(0.55)
@@ -889,12 +909,24 @@ def draw_model_elevation(
                     tick = min(3.1, depth_mm * 0.035) if depth_mm else 2
                     c.line(px(ex), yy - tick, px(ex), yy + tick)
                 cxp = (sx0 + sx1) / 2.0
-                num_y = ymid - band * 1.15
-                c.setLineWidth(0.8)
-                c.circle(px(cxp), num_y, 4.5, fill=0, stroke=1)
-                c.setFont("Helvetica", 5)
                 c.setFillColorRGB(0.05, 0.24, 0.48)
-                c.drawCentredString(px(cxp), num_y - 1.8, str(pos + 1))
+                if system == "sliding":
+                    # Separate legend row under the plan keeps text off the rails.
+                    plan_id = printed_shutter_ids.get(str(s.get("index")))
+                    if plan_id:
+                        nominal_l = float(s.get("nomX0", sx0))
+                        nominal_r = float(s.get("nomX1", sx1))
+                        cap = max((nominal_r - nominal_l) * scale * 0.70, 0)
+                        size = min(5, cap / stringWidth(plan_id, "Helvetica-Bold", 1))
+                        if size > 0:
+                            c.setFont("Helvetica-Bold", size)
+                            c.drawCentredString(px((nominal_l + nominal_r) / 2), py0 - 7, plan_id)
+                else:
+                    num_y = ymid - band * 1.15
+                    c.setLineWidth(0.8)
+                    c.circle(px(cxp), num_y, 4.5, fill=0, stroke=1)
+                    c.setFont("Helvetica", 5)
+                    c.drawCentredString(px(cxp), num_y - 1.8, str(pos + 1))
 
 
 def draw_line_model_elevation(c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float) -> bool:
