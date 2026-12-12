@@ -138,6 +138,10 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         drawing_html = (f'<figure class="elevation"><img alt="Dimensioned quote design" src="{cell(drawing)}">'
                         '<figcaption>Quote design · panel dimensions are not glass cut dimensions.</figcaption></figure>') if (
                             isinstance(drawing, str) and drawing.startswith("data:image/svg+xml;base64,")) else ""
+        glass_kg = g.get("glassKgPerWindow")
+        glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
+                   f"{n(glass_kg * scale)} kg for this item (unpacked).</p>"
+                   if glass_kg is not None and g.get("glazingUnit") else "")
         detail.append(
             "<article><h2>" + cell(title) + "</h2><p>Openings: " + cell(n(row.get("qty"))) + " · Finish: " + cell(row.get("colour")) + "</p>"
             + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Confirm catalogue deductions and hardware.</p>" if not verified or job_blocked
@@ -146,7 +150,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             + drawing_html
             + table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed.")
             + (table(["Position","Glass / infill","Size (mm)","Pieces for this item","Sq ft / piece","Total sq ft"],panes,"") if panes else "")
-            + (table(["Hardware for this item","Qty","Unit"],hw,"") if hw else "") + "</article>"
+            + glazing + (table(["Hardware for this item","Qty","Unit"],hw,"") if hw else "") + "</article>"
         )
     html = """<!doctype html><html><head><meta charset="utf-8"><title>WEOS Workshop Materials</title>
 <style>

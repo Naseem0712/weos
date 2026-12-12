@@ -60,7 +60,8 @@ def build_c50_workshop_plan(line):
     Quote W/H are finished, outside-of-frame sizes. Nothing is deducted for
     installation. Divider spans are clear spans, never unconfirmed saw lengths.
     """
-    from WEOS.factory.design_cost import _resolve_casement_layout_from_line
+    from WEOS.factory.design_cost import _resolve_casement_layout_from_line, _window_unit_weight
+    from WEOS.factory.glass_catalogue import get_glass
     from WEOS.factory.layout_options import normalize_fixed_shutters
 
     if not is_c50_workshop_line(line):
@@ -81,6 +82,8 @@ def build_c50_workshop_plan(line):
             raise ValueError(f"{label}: insufficient room for a cut.")
         length = _out(size)
         name = {"frame": "Outer frame", "leaf": "Door sash", "mullion": "Mullion / transom", "bead": "Glass clip"}[key]
+        if key == "bead":
+            name += " (" + result["glazingUnit"] + ")"
         cuts.append({"name": f"{profile['section']} {name}", "sectionId": profile["section"], "seriesId": SERIES,
                      "sides": label, "use": use, "qty": qty, "pcs": qty, "unit": "RM",
                      "lengthM": None if span else length / 1000, "clearSpanMm": length if span else None,
@@ -101,9 +104,15 @@ def build_c50_workshop_plan(line):
             raise ValueError("An alternate C50 outer frame or threshold was selected. The 20700 rule does not apply.")
         glass = str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
         glass_makeup = str(line.get("glassMakeup") or opts.get("glassMakeup") or "")
-        double = any(x in (glass + " " + glass_makeup).lower() for x in ("dgu", "double", "igu", "insulated"))
-        if double or not glass.strip():
-            raise ValueError("Confirm the glass and its bead/pocket dimensions; the supplied 20704 rule is not a verified DGU setup.")
+        if not glass.strip():
+            raise ValueError("Select the glass specification before issuing cuts.")
+        try:
+            catalogue_makeup = str(get_glass(glass).get("makeup") or "")
+        except (FileNotFoundError, KeyError, TypeError, ValueError):
+            catalogue_makeup = ""
+        double = any(x in (glass + " " + glass_makeup + " " + catalogue_makeup).lower()
+                     for x in ("dgu", "double", "igu", "insulated"))
+        result["glazingUnit"] = "DGU" if double else "SGU"
         clearance = _num(opts.get("glassClearancePerEdgeMm", line.get("glassClearancePerEdgeMm", cfg["glassClearancePerEdgeMm"])))
         if clearance < 0 or clearance > 15:
             raise ValueError("Check glass clearance per edge.")
@@ -178,7 +187,8 @@ def build_c50_workshop_plan(line):
         if any(p.get("clearSpanMm") is not None for p in cuts):
             checks.append("20702 rows show clear spans only. Confirm end engagement and machining before sawing mullions/transoms.")
         result.update(state="review" if checks else "sized", glassClearancePerEdgeMm=float(clearance),
-                      openingWidthMm=_out(widths), openingHeightMm=_out(heights))
+                      openingWidthMm=_out(widths), openingHeightMm=_out(heights),
+                      glassKgPerWindow=_window_unit_weight([], panes, glass, estimated=False).get("glassKg"))
     except (ArithmeticError, TypeError, ValueError) as exc:
         return {**result, "cuts": [], "panes": [], "checks": [str(exc) or "Check C50 opening and input measurements."]}
     return result

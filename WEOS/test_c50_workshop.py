@@ -43,7 +43,7 @@ class C50WorkshopTests(TestCase):
         self.assertEqual([x["position"] for x in split["panes"]], ["R1P1 (fix)", "R1P2 (openable)"])
 
     def test_unverified_configurations_do_not_export_nominal_cuts(self):
-        for bad in (job(glass="dgu_6_12_6"), job(width=110),
+        for bad in (job(glass=""), job(width=110),
                     job(casementLayout={"panels": [{"role": "sliding"}]}),
                     job(frameType="with_grill")):
             self.assertEqual(plan(bad)["state"], "hold")
@@ -68,3 +68,15 @@ class C50WorkshopTests(TestCase):
         self.assertIn("305.42", result)
         self.assertIn("342 x 842 mm", result)
         self.assertNotIn("Do not print legacy stock", result)
+
+    def test_dgu_and_sgu_share_cut_dimensions_but_not_mass_or_label(self):
+        for system in ("casement", "fixed", "top_hung"):
+            sg = plan(job(system=system))
+            dg = plan(job(system=system, glass="dgu_6_12_6"))
+            self.assertEqual(sg["panes"], dg["panes"])
+            self.assertEqual([c["lengthM"] for c in sg["cuts"]], [c["lengthM"] for c in dg["cuts"]])
+            self.assertEqual(dg["glazingUnit"], "DGU")
+            self.assertIn("DGU", dg["cuts"][-1]["name"])
+            self.assertAlmostEqual(dg["glassKgPerWindow"], 2 * sg["glassKgPerWindow"], delta=.002)
+        pack = build_quote_materials_list([job(glass="dgu_6_12_6")], customer="Demo")
+        self.assertIn("DGU glass only: 8.639 kg/window", render_workshop_export(pack))

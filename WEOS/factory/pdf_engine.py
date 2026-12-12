@@ -449,6 +449,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         from WEOS.factory.workshop_export import pane_areas
         glass = obj(design.get("glass"))
         pack = desc(glass.get("packName") or glass.get("name") or line.get("glassName") or opts.get("glass"))
+        if c50 and c50.get("glazingUnit"):
+            pack = join(pack or desc(line.get("glass")), c50["glazingUnit"])
         thick = number(glass.get("thicknessMm"))
         glass_rows = [join(pack, f"Thickness {thick} mm" if thick else "",
                            f"Tint: {desc(glass.get('colour'))}" if glass.get("colour") else "")] if pack else []
@@ -479,6 +481,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                            f"{each:.3f} sq ft/pc", f"{total:.3f} sq ft"))
         if total_area:
             glass_rows.append(f"Glass total for this item: {total_area:.3f} sq ft")
+        if c50 and c50.get("glassKgPerWindow") is not None:
+            kg = c50["glassKgPerWindow"]
+            glass_rows.append(f"Glass only (unpacked): {kg:.3f} kg/window · {kg * line_qty:.3f} kg for this item")
         if not c50 and ("linked" in str(glass.get("areaBasis") or "") or "nominal" in str(glass.get("areaBasis") or "")):
             glass_rows.append("Glass sizes use linked or nominal geometry. Verify against the actual profile before cutting.")
         section("Glass (pane sizes in mm)", glass_rows or ["No glass sizes recorded."])

@@ -434,7 +434,9 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                          heightMm=panes[0]["heightMm"] if panes else None,
                          sizeLabel=" + ".join(f"{p['widthMm']:g}×{p['heightMm']:g} mm" for p in panes),
                          areaSft=sum(p["widthMm"] * p["heightMm"] for p in panes) / 92903.04 if panes else None,
-                         areaBasis="C50 workshop cut sizes" if panes else "C50: hold")
+                         areaBasis="C50 workshop cut sizes" if panes else "C50: hold",
+                         glazingUnit=fabrication.get("glazingUnit"),
+                         glassKgPerWindow=fabrication.get("glassKgPerWindow"))
 
     return {
         "c50CutPlan": fabrication,
@@ -692,6 +694,8 @@ def build_quote_materials_list(
             slot["qty"] = _f(slot["qty"]) + _f(h.get("qty")) * lq
         g = row.get("glass") or {}
         gname = _str(g.get("name"))
+        if g.get("glazingUnit"):
+            gname = f"{gname} ({g['glazingUnit']})"
         if gname and gname != "—":
             slot = glass_roll.setdefault(gname.lower(), {"name": gname, "areaSft": 0.0, "unit": "sft"})
             slot["areaSft"] = _f(slot["areaSft"]) + _f(g.get("areaSft")) * lq
