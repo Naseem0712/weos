@@ -265,6 +265,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .cart-topbar #previewLabel{font-size:.68rem;margin:0;max-width:11rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 .cart-topbar .stage-tools{display:inline-flex;align-items:center;gap:.12rem;flex:0 0 auto}
 .cart-topbar #prevZoomLabel{min-width:2.4rem;font-size:.66rem}
+.cart-topbar #quotePdfRateDisplay{flex:0 0 auto;max-width:7rem}
 .cart-topbar #exportSetupSelect{max-width:8.5rem;min-width:5.5rem}
 .cart-topbar #cartVersionPick{max-width:8.5rem;min-width:5.5rem;flex:0 1 7rem}
 .cart-topbar .cart-tb-export > .l{display:none}
@@ -791,6 +792,7 @@ textarea{max-width:100%}
  #view-cart .cart-topbar .cart-tb-export #exportSetupSelect{grid-column:2;min-width:0;width:100%}
  #view-cart .cart-topbar .cart-tb-export>label.l{display:none}
  #view-cart .cart-topbar .cart-tb-export #btnPrintCopyToggle{grid-column:1}
+ #view-cart .cart-topbar .cart-tb-export #quotePdfRateDisplay{grid-column:1;min-width:0;max-width:none;width:100%}
  #view-cart .cart-topbar .cart-tb-export .actions-inline{grid-column:2;min-width:0}
  #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{width:100%;justify-content:center}
  #view-cart .cart-topbar .btn,#view-cart .cart-topbar select{min-height:36px}
@@ -1142,6 +1144,10 @@ textarea{max-width:100%}
             <label for="exportSetupSelect" class="l" style="margin:0;font-size:.62rem">Project setup</label>
             <select id="exportSetupSelect" aria-label="Project setup" title="Select a project, then click Save Quote to add the current cart to it"></select>
             <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
+            <select id="quotePdfRateDisplay" aria-label="Quote PDF price" title="Changes only the printed price column, not the quote amounts">
+              <option value="rate">Standard rate</option>
+              <option value="unit">Price / unit</option>
+            </select>
             <div class="actions-inline">
                 <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms.">📄 Quote PDF</a>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
@@ -17270,6 +17276,7 @@ async function openProjectPdf(kind, opts = {}) {
   const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
   const body = _liveExportBody(brand, {persist:false});
   body.quoteDiscount = state.quoteDiscount || null;
+  if (kind === 'customer') body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
   // A confirmed and unchanged saved quote can use its online acceptance link.
   // Otherwise print the current cart without creating a quote or a QR target.
   if (source?.projectId) body.sourceProjectId = source.projectId;

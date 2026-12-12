@@ -68,3 +68,35 @@ class WindowQuotePricingTest(TestCase):
         pdf = render_marqt_pdf({}, payload)
         with fitz.open(stream=pdf, filetype="pdf") as doc:
             self.assertIn("Est. weight per window: 22.35 kg", "".join(p.get_text() for p in doc))
+
+    def test_quote_pdf_print_modes_and_quantity_weight(self):
+        import fitz
+        import re
+        from WEOS.factory.customer_line_view import customer_line_amount
+
+        base = dict(system="sliding", product="25mm_prestige", sectionSeries="25mm_prestige",
+                    width=1500, height=1200, sellingRate=800, saleUnit="sqft", glass="5mm_clear")
+        line = dict(base, qty=36, windowUnitWeight={"totalKg": 28.27})
+        partial = dict(base, qty=10, windowUnitWeight={"knownSubtotalKg": 10.91})
+        cancelled = dict(base, qty=500, cancelled=True, windowUnitWeight={"totalKg": 30})
+        payload = dict(customer="Synthetic quote", lines=[line, partial, cancelled])
+
+        def print_text(**mode):
+            pdf = render_marqt_pdf({}, {**payload, **mode})
+            with fitz.open(stream=pdf, filetype="pdf") as doc:
+                return "".join(p.get_text() for p in doc)
+
+        rates = print_text()
+        units = print_text(pdfPriceDisplay="unit")
+        self.assertIn("Rate / sq ft", rates)
+        self.assertNotIn("Price / unit", rates)
+        self.assertIn("Price / unit", units)
+        self.assertNotIn("Rate / sq ft", units)
+        self.assertIn(f"{customer_line_amount(line) / 36:,.2f}".replace(",", ""), units.replace(",", ""))
+        self.assertEqual(re.search(r"Grand Total\s*[^\n]+", rates).group(0), re.search(r"Grand Total\s*[^\n]+", units).group(0))
+        for printed in (rates, units):
+            self.assertIn("Line weight (36 units): 1,017.72 kg", printed)
+            self.assertIn("Known line weight (10 units): 109.10 kg", printed)
+            self.assertNotIn("Line weight (500 units)", printed)
+            self.assertIn("Known window/door weight (partial) (46 units, unpacked): 1,126.82 kg", printed)
+            self.assertIn("Weight data incomplete for 10 of 46 units.", printed)

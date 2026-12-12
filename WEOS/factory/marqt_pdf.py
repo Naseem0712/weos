@@ -1468,7 +1468,15 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                         else f"Known weight per window (partial): {weight['knownSubtotalKg']:.2f} kg"
                         if isinstance(weight, Mapping) and isinstance(weight.get("knownSubtotalKg"), (int, float))
                         else "Est. weight per window: pending" if isinstance(weight, Mapping) else "")
-        weight_height = 12 if weight_label else 0
+        # Keep each figure explicit: the first is for one window, the second
+        # is for the entire line. Missing parts never count as zero weight.
+        weight_lines = [weight_label] if weight_label else []
+        if weight and not line_cancelled and qty > 1:
+            if isinstance(total_kg, (int, float)) and total_kg > 0:
+                weight_lines.append(f"Line weight ({qty} units): {total_kg * qty:,.2f} kg")
+            elif isinstance(weight.get("knownSubtotalKg"), (int, float)):
+                weight_lines.append(f"Known line weight ({qty} units): {weight['knownSubtotalKg'] * qty:,.2f} kg")
+        weight_height = 12 * len(weight_lines)
         item_draw_h += weight_height
         item_draw_w = item_spec_width if full_page else draw_w
         combined_height = item_draw_h + specs_height if full_page else max(item_draw_h, specs_height)
@@ -1497,10 +1505,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
 
-        if weight_label:
+        if weight_lines:
             set_font(c, 8, bold=True)
             c.setFillColorRGB(0.27, 0.31, 0.34)
-            c.drawCentredString(M + item_draw_w / 2, drawing_bottom + 3, weight_label)
+            for j, weight_text in enumerate(weight_lines):
+                c.drawCentredString(M + item_draw_w / 2, drawing_bottom + weight_height - 9 - 12 * j, weight_text)
 
         if full_page:
             y = drawing_bottom - 5
@@ -1508,11 +1517,18 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit"}.get(unit, unit)
         places = 2
         numeric_rate = float(rate or 0)
-        if abs(numeric_rate - round(numeric_rate, 2)) > 1e-9:
-            places = 4
+        if payload.get("pdfPriceDisplay") == "unit":
+            price_label = "Price / unit"
+            # Show the quoted selling price per item, never production cost.
+            price_text = money_text(float(amount or 0) / qty) if qty > 0 else "—"
+        else:
+            if abs(numeric_rate - round(numeric_rate, 2)) > 1e-9:
+                places = 4
+            price_label = f"Rate / {unit_label}"
+            price_text = f"{_rs} {numeric_rate:,.{places}f}"
         for index, (label, value) in enumerate((
             ("Qty", f"{qty} pc" if full_page else str(qty)),
-            (f"Rate / {unit_label}", f"{_rs} {numeric_rate:,.{places}f}"),
+            (price_label, price_text),
             ("Amount", money_text(amount)),
         )):
             edge = item_spec_x + item_spec_width * (index + 1) / 3
@@ -1656,14 +1672,17 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
     load = project_window_weight(lines)
     if load["knownKg"] is not None:
-        if y < bottom_limit + 38:
+        if y < bottom_limit + (50 if load["incompleteQty"] else 38):
             y = next_items_page()
         c.setFillColorRGB(0, 0, 0)
         set_font(c, 8)
-        label = "Partial window/door weight" if load["incompleteQty"] else "Estimated window/door weight"
-        detail = f" ({load['incompleteQty']} item(s) incomplete)" if load["incompleteQty"] else ""
-        c.drawString(M, y, f"{label}: {load['knownKg']:.2f} kg{detail}; excludes packing and racks.")
-        y -= 15
+        label = "Known window/door weight (partial)" if load["incompleteQty"] else "Estimated total window/door weight"
+        c.drawString(M, y, f"{label} ({load['qty']} units, unpacked): {load['knownKg']:,.2f} kg")
+        y -= 12
+        if load["incompleteQty"]:
+            c.drawString(M, y, f"Weight data incomplete for {load['incompleteQty']} of {load['qty']} units.")
+            y -= 12
+        y -= 3
     if y < bottom_limit + 12:
         y = next_items_page()
     set_font(c, 12, bold=True)

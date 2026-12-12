@@ -366,6 +366,7 @@ class CartPdfExportBody(PdfExportBody):
     """Render current cart contents without creating or updating a quote."""
 
     sourceProjectId: str | None = None
+    pdfPriceDisplay: str = "rate"
     quoteDiscount: dict[str, Any] | None = None
     cartQuoteGroups: list[Any] | None = None
     activeQuoteGroup: str | None = None
@@ -998,6 +999,7 @@ def _render_project_pdf(
         "name": project_print_name({"name": doc.get("name"), "projectName": (overlay or {}).get("projectName")}),
         "brand": brand or doc.get("brand") or ("marqt" if kind == "customer" else ""),
         "templateId": template_id,
+        "pdfPriceDisplay": "unit" if kind == "customer" and doc.get("pdfPriceDisplay") == "unit" else "rate",
         "createdAt": created_at,
         "updatedAt": updated_at,
         "version": version,
@@ -3071,6 +3073,8 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         if value is not None:
             doc[key] = value
     doc.update(lines=lines, companyGst=gst)
+    if kind == "customer":
+        doc["pdfPriceDisplay"] = body.pdfPriceDisplay
     response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
                                    request=request, read_only=True, unpublished=not existing)
     response.headers["Cache-Control"] = "private, no-store"

@@ -57,3 +57,26 @@ class CartExportsNoSaveTest(TestCase):
             project["companyGst"] = "27ABCDE1234F1Z9"
             self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=body,
                                          headers=self.headers).status_code, 404)
+
+    def test_customer_pdf_rate_choice_changes_display_only(self):
+        import fitz
+
+        def extract(response):
+            self.assertEqual(response.status_code, 200, response.text if response.status_code != 200 else "")
+            with fitz.open(stream=response.content, filetype="pdf") as doc:
+                return "\n".join(p.get_text() for p in doc)
+
+        draft = {"customer": "Synthetic customer", "lines": [{**self.line, "qty": 3}]}
+        client = TestClient(server.app)
+        with patch("WEOS.factory.company_store.gst_for_session_token", return_value=self.gst), \
+             patch.object(server, "save_project", side_effect=AssertionError("unexpected project write")) as save:
+            original = extract(client.post("/api/quote/cart-pdf/customer", json=draft, headers=self.headers))
+            by_unit = extract(client.post("/api/quote/cart-pdf/customer",
+                                          json={**draft, "pdfPriceDisplay": "unit"}, headers=self.headers))
+            self.assertIn("Rate / sq ft", original)
+            self.assertNotIn("Rate / sq ft", by_unit)
+            self.assertIn("Price / unit", by_unit)
+            self.assertIn("weight (3 units)", by_unit)
+            self.assertIn("(3 units, unpacked)", by_unit)
+            self.assertEqual(original.split("Grand Total", 1)[1], by_unit.split("Grand Total", 1)[1])
+            save.assert_not_called()
