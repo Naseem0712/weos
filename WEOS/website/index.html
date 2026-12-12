@@ -735,6 +735,13 @@ textarea{max-width:100%}
   .chip-row{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.12rem;-webkit-overflow-scrolling:touch}
   .chip-row button{flex:0 0 auto}
   table{min-width:620px;font-size:.78rem}
+  /* This two-column breakdown fits the inspector, not the scrollable quote tables. */
+  #livePriceBox,#liveCostBreak,#liveCostParts{min-width:0;max-width:100%}
+  #livePriceBox .quote-expenses-table{min-width:0;max-width:100%;table-layout:fixed}
+  #livePriceBox .quote-expenses-table :is(th,td){overflow-wrap:anywhere}
+  #livePriceBox .quote-expenses-table :is(td,th):last-child{width:47%;white-space:normal}
+  #livePriceBox :is(summary, .quote-cost-kpis dd, .quote-cost-profit){overflow-wrap:anywhere}
+  #livePriceBox .quote-cost-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   th,td{padding:.42rem .32rem}
   th:nth-child(n+5),td:nth-child(n+5){display:table-cell}
   .actions-inline{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
