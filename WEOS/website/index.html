@@ -9305,7 +9305,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
       if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight, draft.qty);
+    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
