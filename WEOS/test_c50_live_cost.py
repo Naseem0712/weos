@@ -1,0 +1,66 @@
+from copy import deepcopy
+from unittest import TestCase
+
+from WEOS.api.server import LivePriceRequest, api_quote_live
+from WEOS.factory.c50_workshop import SERIES, build_c50_workshop_plan
+from WEOS.factory.design_cost import _resolve_casement_clip_section, _section_rate_per_m
+
+
+def quote(panels, *, glass="6mm_toughened", qty=1, **kw):
+    payload = dict(product="casement_stub", sectionSeries=SERIES, system="casement",
+                   width=3050, height=2940, qty=qty, glass=glass, lookupSavedRate=False,
+                   mullionSize="slim", doorSize="slim",
+                   casementLayout={"bands": [{"panels": panels}]})
+    payload.update(kw)
+    return payload, api_quote_live(LivePriceRequest(**payload))
+
+
+class C50LiveCostTests(TestCase):
+    def test_live_divisions_add_material_and_connectors_and_doors_add_sash_and_hardware(self):
+        fixed, door = {"role": "fix"}, {"role": "door"}
+        designs = [[fixed], [fixed, fixed], [fixed, door], [door, {
+            "subdivision": {"axis": "horizontal", "children": [fixed, door]}
+        }]]
+        totals = []
+        for panels, dividers, doors in zip(designs, (0, 1, 1, 2), (0, 0, 1, 2)):
+            payload, response = quote(panels, qty=2, sellingRate=1200)
+            design = response["designCost"]
+            totals.append(response["cost"]["total"])
+            self.assertEqual(design["counts"]["mullionCount"], dividers)
+            self.assertEqual(design["counts"]["operable"], doors)
+            self.assertEqual(design["glass"]["areaBasis"], "verified C50 cut geometry")
+            plan = build_c50_workshop_plan(payload)
+            for usage in ("door", "mullion", "glass_clip"):
+                self.assertAlmostEqual(sum(x["lengthM"] for x in design["cutSpecs"] if x["use"] == usage),
+                                       sum(x["lengthM"] * x["qty"] for x in plan["cuts"] if x["use"] == usage))
+            hardware = {row["name"]: row for row in design["hardware"]}
+            if dividers:
+                self.assertEqual(hardware["Mullion connectors"]["qty"], 2 * dividers)
+                self.assertGreater(hardware["Mullion connectors"]["amount"], 0)
+            if doors:
+                self.assertEqual(hardware["Door connectors"]["qty"], 4 * doors)
+                self.assertGreater(hardware["Door connectors"]["amount"], 0)
+        self.assertTrue(all(a < b for a, b in zip(totals, totals[1:])), totals)
+
+    def test_length_rates_and_quantity(self):
+        lengths = []
+        for glass, price in (("6mm_toughened", 650), ("dgu_6_12_6", 550)):
+            _, response = quote([{"role": "fix"}, {"role": "door"}], qty=3, glass=glass)
+            design = response["designCost"]
+            rows = [r for r in design["cutSpecs"] if r["use"] == "glass_clip"]
+            run_m = sum(r["lengthM"] for r in rows)
+            lengths.append(run_m)
+            self.assertTrue(rows)
+            self.assertTrue(all(abs(r["aluminiumPerM"] * 3.6576 - price) < .005 for r in rows))
+            self.assertAlmostEqual(design["glassClipCost"], run_m * 3 * price / 3.6576, delta=.07)
+        self.assertAlmostEqual(*lengths)
+
+    def test_saved_kg_default_is_replaced_but_editable_linear_rate_is_retained(self):
+        setup = {"glassClips": {"sg": {"section": {"name": "clip sg", "weightKgPerM": .3,
+                 "rate": 450, "rateUnit": "kg", "stdLength": "12, 16"}}}}
+        section = _resolve_casement_clip_section(setup, series_id=SERIES, glass_kind="6mm_toughened")
+        self.assertAlmostEqual(_section_rate_per_m(section) * 3.6576, 650, delta=.005)
+        custom = deepcopy(setup)
+        custom["glassClips"]["sg"]["section"].update(rate=60, rateUnit="rft")
+        section = _resolve_casement_clip_section(custom, series_id=SERIES, glass_kind="6mm_toughened")
+        self.assertAlmostEqual(_section_rate_per_m(section) * 4.8768, 960)

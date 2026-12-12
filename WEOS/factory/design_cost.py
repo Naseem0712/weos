@@ -1010,6 +1010,15 @@ def _resolve_casement_clip_section(
         ):
             out = normalize_section(cand)
             out["role"] = out.get("role") or "clip"
+            # Older saved C50 setups still carry the retired ₹/kg clip rate.
+            # Read the replacement from the series catalogue; keep custom linear rates.
+            if series_id == "50mm_casement_prestige" and _str(out.get("rateUnit")).lower() in (
+                "", "kg", "per_kg", "kgm", "rs_kg", "inr_kg",
+            ):
+                rated = _clip_section_from_catalogue(series_id, kind="sg" if active == "sg" else "dg")
+                if rated and _section_rate_per_m(rated) > 0:
+                    rate_m = _section_rate_per_m(rated)
+                    out.update(rate=rate_m, rateUnit="rmt")
             return out
     return _clip_section_from_catalogue(series_id, kind="sg" if active == "sg" else "dg")
 
@@ -1106,6 +1115,7 @@ def derive_casement_profile_cuts(
     glass_kind: str | None = None,
     leaf_sizes: Sequence[Mapping[str, Any]] = (),
     subdivision_mullions: Sequence[tuple[str, float]] | None = None,
+    workshop_plan: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Cut list from what is on the canvas — only profiles actually used."""
     if not isinstance(setup, Mapping):
@@ -1237,6 +1247,31 @@ def derive_casement_profile_cuts(
             "weightKg": round(kg_m * total_m, 3) if kg_m else None,
             "colour": _str(colour),
         })
+
+    if workshop_plan:
+        roles = [p["position"].rsplit("(", 1)[-1].rstrip(")") for p in workshop_plan["panes"]]
+        roles = [_role(role) for role in roles]
+        side = sum(role in ("openable", "door") for role in roles)
+        top = roles.count("top_hung")
+        cuts = workshop_plan["cuts"]
+        for c in cuts:
+            use = c["use"]
+            sec = secs[{"outer_frame": "frame", "mullion": "mullion", "door": "door", "glass_clip": "clip"}[use]]
+            sec = {**sec, "name": c["name"], "sectionId": c["sectionId"],
+                   "weightKgPerM": c["weightKgPerM"], "weightUnit": "m"}
+            add_profile(c["name"], c["lengthM"], c["qty"], sec, use=use, remarks=c["sides"])
+        return {
+            "lines": lines, "cutsM": cuts_m, "cutSpecs": cut_specs, "panels": panels,
+            "doorPerimeterM": sum(c["lengthM"] * c["qty"] for c in cuts if c["use"] == "door"),
+            "missingClip": False,
+            "counts": {
+                "bands": n_bands, "panels": len(roles), "sideSwingDoors": side, "topHungDoors": top,
+                "operable": side + top, "fixed": roles.count("fix"),
+                "mullionCount": sum(c["qty"] for c in cuts if c["use"] == "mullion"),
+                "mullionSize": secs["mullionSize"], "doorSize": secs["doorSize"], "hasClip": True,
+            },
+            "sections": secs,
+        }
 
     # Outer frame — always used
     frame = secs["frame"]
@@ -1671,7 +1706,36 @@ def compute_casement_design_cost(
     )
     glass_kind = _str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
 
-    order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm, layout=layout)
+    workshop = None
+    # Match only the supplied standard C50 profile set. Alternate profile/track
+    # sets keep their existing estimator and are not certified by this rule.
+    if series_id == "50mm_casement_prestige" and mull_ov in ("", "slim") and door_ov in ("", "slim"):
+        cm = norm["casement"]
+        frame = cm.get("outerFrame") or {}
+        cells = [p for b in ((layout or {}).get("bands") or [{"panels": (layout or {}).get("panels")}])
+                 if isinstance(b, Mapping) for p in (b.get("panels") or []) if isinstance(p, Mapping)]
+        if (frame.get("activeVariant") in (None, "", "plain") and
+            (mull_ov or (cm.get("mullions") or {}).get("active")) in (None, "", "slim") and
+            (door_ov or (cm.get("doors") or {}).get("active")) in (None, "", "slim") and
+            all(p.get("doorSize") in (None, "", "slim") and p.get("mullionSize") in (None, "", "slim")
+                for p in cells)):
+            from WEOS.factory.c50_workshop import build_c50_workshop_plan
+
+            candidate = build_c50_workshop_plan({**line, "sectionSeries": series_id,
+                "glass": glass_kind, "casementLayout": layout})
+            if candidate and candidate["panes"] and all(c["lengthM"] for c in candidate["cuts"]):
+                workshop = candidate
+    if workshop:
+        panes = workshop["panes"]
+        order = dict(leafSizes=[], subdivisionMullions=None, localDivision=False,
+                     panes=panes, paneCount=len(panes), paneWidthMm=panes[0]["widthMm"],
+                     paneHeightMm=panes[0]["heightMm"],
+                     areaSft=sum(p["widthMm"] * p["heightMm"] for p in panes) / 92903.04,
+                     perimeterM=sum(2 * (p["widthMm"] + p["heightMm"]) for p in panes) / 1000,
+                     basis="verified C50 cut geometry")
+        glass_kind = workshop["glazingUnit"]
+    else:
+        order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm, layout=layout)
     cuts = derive_casement_profile_cuts(
         norm,
         width_mm=W,
@@ -1684,6 +1748,7 @@ def compute_casement_design_cost(
         glass_kind=glass_kind or None,
         leaf_sizes=order["leafSizes"],
         subdivision_mullions=order["subdivisionMullions"],
+        workshop_plan=workshop,
     )
     counts = cuts.get("counts") or {}
     cm = norm.get("casement") or {}
@@ -1714,6 +1779,7 @@ def compute_casement_design_cost(
     waste = nest.get("wastage") or {}
     al_amt, coat_amt, al_purch, coat_purch = _live_al_coat_from_nest(nest, case_profiles)
     wastage_cost = _f(nest.get("wastageCost"))  # 0 — balance already in purchased Al
+    clip_amt = sum(p["aluminiumPerM"] * p["lengthM"] for p in case_cuts if p.get("use") == "glass_clip")
     profile_net = al_amt + coat_amt
     profile_purchased = al_purch + coat_purch  # materials / full-bar nest
 
@@ -1840,6 +1906,7 @@ def compute_casement_design_cost(
         "colour": colour,
         "materialCost": round(material_sub * qty, 2),
         "aluminiumCost": round(al_amt * qty, 2),
+        **({"glassClipCost": round(clip_amt * qty, 2)} if series_id == "50mm_casement_prestige" else {}),
         "coatingCost": round(coat_amt * qty, 2),
         "aluminiumPurchaseCost": round(al_purch * qty, 2),
         "coatingPurchaseCost": round(coat_purch * qty, 2),

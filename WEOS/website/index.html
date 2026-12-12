@@ -9195,8 +9195,11 @@ function renderQuoteExpenseRows(live, design, qty) {
   let hardware = num(cost.hardwareCost,design.hardwareCost);
   // The full hardware total includes seals, which have their own rows below.
   hardware = hardware == null ? perUnit('hardware') : Math.max(0, hardware - (epdm || 0) - (brush || 0));
+  const clip = num(design.glassClipCost);
+  const aluminium = amount('aluminiumCost','aluminium');
   const rows = [
-    ['Aluminium', amount('aluminiumCost','aluminium')],
+    ['Aluminium', clip != null && aluminium != null ? Math.max(0, aluminium - clip) : aluminium],
+    ['Glass clips', clip],
     ['Powder coating', amount('coatingCost','coating')],
     ['Glass', amount('glassCost','glass')],
     ['Hardware', hardware],
@@ -9229,7 +9232,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
   const markup = $('lineProfitPct').value !== '';
-  $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual');
+  $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual · stays fixed');
   if (isRailingMode()) {
     try {
       if (!(state.railing && state.railing.quote)) await railingCalc();
