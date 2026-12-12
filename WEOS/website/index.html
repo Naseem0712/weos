@@ -7959,6 +7959,7 @@ function applyProductWorld(opts) {
   if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
+  if (world !== 'window') renderWindowUnitWeight(null);
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
   const bulk = $('bulkSizesBox');
@@ -9123,25 +9124,27 @@ function applySpecialLivePrice(kind) {
   // Display-only — never write special-product live rates into quote lines here.
   updateLiveCartTotal();
 }
-function renderWindowUnitWeight(weight) {
+function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value) {
+  state._canvasWindowUnitWeight = weight || null;
   const node = $('windowUnitWeight');
   if (!node) return;
-  if (!weight) {
-    if (!node.hidden) { node.hidden = true; node.textContent = ''; }
+  const total = Number(weight?.totalKg);
+  const known = Number(weight?.knownSubtotalKg);
+  const complete = Number.isFinite(total) && total > 0;
+  const kg = complete ? total : known;
+  const qty = Number(quantity);
+  if (!Number.isFinite(kg) || kg <= 0 || !Number.isSafeInteger(qty) || qty <= 0 ||
+      !Number.isFinite(kg * qty)) {
+    node.hidden = true;
+    node.textContent = '';
+    node.title = '';
     return;
   }
-  const kg = n => n == null ? 'pending' : Number(n).toFixed(2) + ' kg';
-  const missing = (weight.missingComponents || []).join(', ');
-  const label = (weight.totalKg != null ? 'Estimated weight per window: ' + kg(weight.totalKg)
-    : weight.knownSubtotalKg != null ? 'Known weight per window (partial): ' + kg(weight.knownSubtotalKg)
-    : 'Estimated weight per window: pending') + ' · ' +
-    (weight.aluminiumKg == null && weight.knownAluminiumKg != null
-      ? 'Known aluminium ' + kg(weight.knownAluminiumKg) : 'Aluminium ' + kg(weight.aluminiumKg)) +
-    ' · ' + (weight.glassKg == null && weight.knownGlassKg != null
-      ? 'Known glass ' + kg(weight.knownGlassKg) : 'Glass ' + kg(weight.glassKg)) +
-    ' · Hardware allowance ' + kg(weight.hardwareKg) +
-    (missing ? ' · Pending: ' + missing : '');
+  const bound = complete ? '' : '≥ ';
+  const displayKg = n => (complete ? n : Math.floor(n * 100) / 100).toFixed(2);
+  const label = `Unit ${bound}${displayKg(kg)} kg · Qty ${qty}: ${bound}${displayKg(kg * qty)} kg`;
   if (node.textContent !== label) node.textContent = label;
+  node.title = complete ? '' : 'Known weight only; some components have no weight data.';
   if (node.hidden) node.hidden = false;
 }
 function renderQuoteCostNotes(live, design) {
@@ -9302,7 +9305,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
       if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight);
+    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight, draft.qty);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
@@ -9683,6 +9686,7 @@ function renderCart() {
       if ($('lineW')) $('lineW').value = ln.width;
       if ($('lineH')) $('lineH').value = ln.height;
       if ($('lineQty')) $('lineQty').value = ln.qty;
+      if (f === 'qty' || f === 'width' || f === 'height') renderWindowUnitWeight(windowWeightSnapshot(ln));
       if ($('lineSellRate')) $('lineSellRate').value = ln.sellingRate != null ? ln.sellingRate : '';
       if (ln.saleUnit && $('lineSaleUnit')) $('lineSaleUnit').value = ln.saleUnit;
       if (ln.options && ln.options.railing) {
@@ -14307,6 +14311,7 @@ async function restoreCartLineOntoCanvas(ln) {
   if ($('lineW') && ln.width != null) $('lineW').value = ln.width;
   if ($('lineH') && ln.height != null) $('lineH').value = ln.height;
   if ($('lineQty') && ln.qty != null) $('lineQty').value = ln.qty;
+  renderWindowUnitWeight(windowWeightSnapshot(ln));
   const restorePick = (id, value) => {
     const select = $(id);
     if (!select || !value) return;
@@ -16107,6 +16112,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
     }
   });
   el.addEventListener('input', () => {
+    if (id === 'lineQty') renderWindowUnitWeight(state._canvasWindowUnitWeight);
     if (id === 'lineProduct') {
       // Select fires change for the real switch; avoid double rebuild on input.
       return;

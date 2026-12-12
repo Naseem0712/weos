@@ -1800,6 +1800,32 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     except Exception:
         pass
 
+    # Six catalogue links fit under the customer signature, opposite the QR.
+    # This block is part of the customer quote only, not any workshop PDF.
+    categories = (
+        ("Windows", "/products/aluminium-windows"),
+        ("Pergolas", "/products/pergola"),
+        ("Railings", "/products/glass-railing"),
+        ("Grills", "/products/grills"),
+        ("Louvers", "/products/metal-louvers"),
+        ("Shower Partitions", "/products/shower-partitions"),
+    )
+    service_x = W / 2
+    service_top = M + 83
+    set_font(c, 9, bold=True)
+    c.setFillColorRGB(*primary)
+    c.drawString(service_x, service_top, "Explore our product ranges")
+    column = (W - M - service_x) / 2
+    set_font(c, 8)
+    c.setFillColorRGB(0.11, 0.31, 0.49)
+    for i, (label, path) in enumerate(categories):
+        link_x = service_x + (i % 2) * column
+        link_y = service_top - 14 - (i // 2) * 13
+        c.drawString(link_x, link_y, label)
+        width = c.stringWidth(label, c._fontname, 8)
+        c.linkURL("https://woodenmax.in" + path, (link_x, link_y - 2, link_x + width, link_y + 8),
+                  relative=0, thickness=0)
+
     _terms_footer()
     c.showPage()
     c.save()
