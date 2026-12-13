@@ -35,6 +35,47 @@ class BalancedSlidingLapTest(TestCase):
         self.assertIn("balancedSlidingLap", a.drawing.metadata)
         self.assertNotIn("balancedSlidingLap", b.drawing.metadata)
 
+    def test_two_sliding_panes_share_lap_in_cost_and_factory_pdf(self):
+        from io import BytesIO
+
+        from pypdf import PdfReader
+
+        from WEOS.api.server import _render_project_pdf
+        from WEOS.factory.design_cost import compute_design_cost
+        from WEOS.factory.materials_list import build_quote_materials_list
+
+        line = dict(product="25mm_prestige", sectionSeries="25mm_prestige",
+                    width=2050, height=1970, trackCount=2, glassShutters=2,
+                    glass="8mm_toughened", system="sliding", qty=1, serial="W1")
+        job = generate_job(2050, 1970, line["product"], track_count=2, glass_count=2)
+        leaves = [row for row in job.drawing.metadata["shutters"] if row["role"] == "glass"]
+        self.assertEqual(leaves[0]["widthMm"], leaves[1]["widthMm"])
+        self.assertEqual(job.layout_meta["left_shutter_width"], 1016.5)
+        self.assertEqual(job.layout_meta["right_shutter_width"], 1016.5)
+        for settings in ({}, {"trackCount": 3, "meshShutters": 1, "mesh": True}):
+            cost = compute_design_cost(dict(line, **settings))
+            self.assertFalse(cost["geometryVerified"])
+            self.assertEqual(cost["glass"]["panes"],
+                             [{"widthMm": 910.5, "heightMm": 1778.0}] * 2)
+            self.assertEqual(cost["glass"]["areaSft"], 34.851)
+
+        # The actual factory PDF route must replace the old glass geometry,
+        # including when the item being re-exported still has an older cost.
+        old_line = dict(line, designCost={"glass": {"panes": [
+            {"widthMm": 879, "heightMm": 1778}, {"widthMm": 942, "heightMm": 1778},
+        ]}})
+        pdf = _render_project_pdf({"lines": [old_line], "customer": "Workshop test"},
+                                  "DEMO", "factory", read_only=True)
+        content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.body)).pages)
+        self.assertIn("Pane 1: 910.5 x 1778 mm", content)
+        self.assertIn("Pane 2: 910.5 x 1778 mm", content)
+        self.assertIn("34.851 sq ft", content)
+        self.assertIn("Verify against the actual profile", content)
+        self.assertNotIn("879 x 1778", content)
+        pack = build_quote_materials_list([old_line], customer="Workshop test")
+        self.assertEqual([(x["widthMm"], x["heightMm"], x["pieces"]) for x in pack["glassPanes"]],
+                         [(910.5, 1778, 2)])
+
     def test_four_shutter_layout_keeps_existing_geometry(self):
         job = generate_job(2400, 1500, "40mm_prestige", track_count=4, glass_count=4, opening="side")
         self.assertEqual(len(job.drawing.metadata["shutters"]), 4)

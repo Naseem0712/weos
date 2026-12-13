@@ -1440,11 +1440,15 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
     leaf_sizes = []
     geometry = product.get("geometry")
     if geometry and width_mm > 0 and height_mm > 0:
+        system = str(opts.get("system") or "sliding")
         drawing = compute_two_track_layout(
-            width_mm, height_mm, geometry, system="casement" if casement else "sliding",
+            width_mm, height_mm, geometry,
+            system="casement" if casement else system if system in {"sliding", "telescopic", "synchron"} else "sliding",
             partitions=opts.get("partitions"), glass_count=count,
             mesh=bool(opts.get("mesh")), mesh_count=opts.get("meshCount"),
             track_count=opts.get("trackCount"), opening=opts.get("opening"),
+            opening_side=opts.get("openingSide"),
+            fixed_shutters=opts.get("fixedShutters") if not casement else None,
             section_sizes=sizes, casement_layout=layout,
             sash_overlap_mm=opts.get("sashOverlapMm"),
             mullion_gap_mm=opts.get("mullionGapMm") or sizes.get("mullion"),

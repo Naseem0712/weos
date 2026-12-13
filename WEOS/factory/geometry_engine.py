@@ -403,8 +403,8 @@ def _build_shutters(
         # interlock; the back sash keeps its nominal edge (hidden behind front).
         xa, xb = nom_x0, nom_x1
         if not casement and equal_lapped_sashes:
-            # MINIMUL: split each physical interlock lap across the paired
-            # equal sashes; a same-track centre meeting does not overlap.
+            # Divide the physical interlock lap between the equal sashes.
+            # A same-track centre meeting does not overlap.
             if i > 0 and depths[i] != depths[i - 1]:
                 xa -= overlap / 2
             if i < G - 1 and depths[i] != depths[i + 1]:
@@ -1369,8 +1369,14 @@ def compute_two_track_layout(
             handle_level=h_level,
             handle_overrides=handle_overrides,
             opening_side=side_in,
-            equal_lapped_sashes=bool(geometry.get("equalLappedSashes")) and
-                                 (g_count == 2 or (g_count == 4 and mode == "center")) and not fixed_set,
+            # A standard two-glass slider is two equal manufactured leaves:
+            # share the one overlap before deriving either glass opening.
+            # Keep fixed/sliding pairs and telescopic layouts on their own rules.
+            equal_lapped_sashes=not fixed_set and (
+                (sys_kind == "sliding" and g_count == 2)
+                or (bool(geometry.get("equalLappedSashes"))
+                    and (g_count == 2 or (g_count == 4 and mode == "center")))
+            ),
             track_count=(float(track_count) if track_count is not None else float(geometry.get("trackCount") or 2)),
         )
         casement_mullions = []
