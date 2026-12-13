@@ -44,8 +44,9 @@ def sliding_glass_cuts(width, height, config, *, glazing, shutter_count):
         leaf_w = (usable / 2 + overlap) / 2
     else:
         raise ValueError("S35 geometry requires two, three or four glass shutters.")
-    sash_rail = down(leaf_w, leaf_step) - mm(config, "handleFaceMm") - mm(config, "interlockFaceMm")
-    sash_rail += mm(config, "handleCollarMm") + mm(config, "interlockCollarMm")
+    inner_sash_w = down(leaf_w, leaf_step) - mm(config, "handleFaceMm") - mm(config, "interlockFaceMm")
+    inner_sash_h = leaf_h - mm(config, "topSashFaceMm") - mm(config, "bottomSashFaceMm")
+    sash_rail = inner_sash_w + mm(config, "handleCollarMm") + mm(config, "interlockCollarMm")
     # Practice can call for rounding down to a chosen shop increment.
     step = mm(config, "horizontalCutIncrementMm")
     sash_rail = down(sash_rail, step)
@@ -55,11 +56,12 @@ def sliding_glass_cuts(width, height, config, *, glazing, shutter_count):
     glass_step = mm(config, "glassCutIncrementMm") if "glassCutIncrementMm" in config else 0
     glass_w, glass_h = down(glass_w, glass_step), down(glass_h, glass_step)
     rail = inner + mm(config, "railSeatAdjustmentMm")
-    if not all(isfinite(v) and v > 0 for v in (w,h,inner,head,leaf_h,leaf_w,sash_rail,glass_w,glass_h,rail)):
+    if not all(isfinite(v) and v > 0 for v in (w,h,inner,head,leaf_h,leaf_w,inner_sash_w,inner_sash_h,sash_rail,glass_w,glass_h,rail)):
         raise ValueError("S35 cuts do not fit these dimensions.")
     return dict(jambMm=h, horizontalTrackMm=head, sashVerticalMm=round(leaf_h, 6),
                 sashHorizontalMm=sash_rail, railMm=rail, glassWidthMm=glass_w,
-                glassHeightMm=glass_h)
+                glassHeightMm=glass_h, innerSashWidthMm=round(inner_sash_w, 6),
+                innerSashHeightMm=round(inner_sash_h, 6))
 
 
 def two_track_two_glass(width, height, config, *, glazing):

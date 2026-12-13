@@ -2211,6 +2211,7 @@ def compute_sliding_design_cost(
     gulf_workshop = series_id == "35mm_gulf" and not public_quote
     fabrication_issues = []
     glazing = ""
+    gulf_reducer = False
     geometry_config = product.get("s35CutGeometry")
     tracks = _f(track_c or active_track)
     from WEOS.factory.mesh_addon import is_intrack_mesh
@@ -2227,6 +2228,16 @@ def compute_sliding_design_cost(
             spec = get_glass(_str(line.get("glass")))
             makeup = _str(spec.get("makeup")).lower()
             glazing = "dgu" if makeup == "dgu" else "laminated" if makeup == "laminated" else "sgu"
+            if gulf_workshop:
+                glazing = {"single": "sgu", "sgu": "sgu", "dgu": "dgu",
+                           "laminated": "laminated", "laminated_dgu": "dgu"}.get(makeup, "")
+                thickness = _f(spec.get("thicknessMm") or spec.get("overallMm"))
+                max_reducer = _f((geometry_config or {}).get("singleGlassReducerMaxThicknessMm"))
+                if glazing == "sgu":
+                    if thickness > 0 and max_reducer > 0:
+                        gulf_reducer = thickness <= max_reducer
+                    else:
+                        glazing = ""
         except FileNotFoundError:
             pass
     if ((standard_gulf or (tracks == 2 and shutters == 2 and not gulf_workshop
@@ -2240,6 +2251,8 @@ def compute_sliding_design_cost(
             if gulf_workshop and isinstance(config, Mapping):
                 if H >= 1524:
                     raise ValueError("Confirm reinforced interlock dimensions and glass bite for S35 Gulf at 5 ft or taller.")
+                if glazing == "sgu" and not gulf_reducer:
+                    raise ValueError("Confirm S35 Gulf glass seating depths above 12 mm without a reducer.")
                 config = dict(config)
                 for key in ("openingMarginWidthMm", "openingMarginHeightMm", "closingGapMm"):
                     override = _line_opt(line, key)
@@ -2250,10 +2263,6 @@ def compute_sliding_design_cost(
             verified_cuts = sliding_glass_cuts(W, H, config, glazing=glazing, shutter_count=shutters)
             if gulf_workshop and not config.get("railSeatVerified"):
                 fabrication_issues.append("Confirm the S35 Gulf bottom rail run length before cutting.")
-            if gulf_workshop and glazing == "sgu" and not config.get("reducerPlacementVerified"):
-                fabrication_issues.append("Confirm S35 Gulf single-glass reducer placement and cut lengths.")
-            if gulf_mesh:
-                fabrication_issues.append("Confirm S35 Gulf mesh adapter end allowance before cutting.")
             if gulf_workshop and shutters == 3:
                 fabrication_issues.append("Confirm centre shutter cut and glass pocket with interlocks on both sides.")
         except ValueError as exc:
@@ -2404,19 +2413,24 @@ def compute_sliding_design_cost(
             if Lm <= 0:
                 Lm = H / 1000.0
             use_tag = _str(il.get("use") or default_use)
-            if gulf_workshop and use_tag == "glass_reducer" and glazing and glazing != "sgu":
+            if gulf_workshop and use_tag == "glass_reducer" and default_use == "interlock":
+                continue
+            if gulf_mesh and use_tag == "mesh_adapter" and not verified_cuts:
                 continue
             square = (not public_quote and use_tag in {"interlock_slim", "interlock_mesh_slim"}
-                      or bool(gulf_workshop and verified_cuts and use_tag.startswith(("shutter_", "mesh_shutter_"))))
+                      or bool(gulf_workshop and verified_cuts and (
+                           use_tag.startswith(("shutter_", "mesh_shutter_"))
+                           or use_tag in {"mesh_adapter", "glass_reducer"})))
             if verified_cuts:
                 if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom", "mesh_shutter_horizontal"}:
                     Lm = verified_cuts["sashHorizontalMm"] / 1000
                 elif use_tag in {"shutter_vertical", "shutter_handle", "mesh_shutter_vertical"} or use_tag.startswith("interlock") or default_use == "interlock":
                     Lm = verified_cuts["sashVerticalMm"] / 1000
                 elif gulf_mesh and use_tag == "mesh_adapter":
-                    Lm = verified_cuts["sashVerticalMm" if "vertical" in str(il.get("remarks")).lower()
-                                       else "sashHorizontalMm"] / 1000
-                elif gulf_workshop and use_tag in {"glass_reducer", "meeting"}:
+                    vertical = "vertical" in _str(il.get("remarks")).lower()
+                    Lm = verified_cuts["glassHeightMm" if vertical else "innerSashWidthMm"] / 1000
+                    il = dict(il, sides="vertical" if vertical else "horizontal")
+                elif gulf_workshop and use_tag == "meeting":
                     Lm = verified_cuts["sashVerticalMm"] / 1000
                 elif use_tag == "track_rail":
                     Lm = verified_cuts["railMm"] / 1000
@@ -2513,9 +2527,21 @@ def compute_sliding_design_cost(
     mesh_shutter_pack = bom.get("meshShutters") if isinstance(bom.get("meshShutters"), Mapping) else {}
     _append_bom_profile_lines(mesh_shutter_pack.get("lines") or [], default_use="mesh_shutter")
 
-    # Interlocks (slim / renf / mesh-slim) + glass reducer 1/interlock
+    # Other series retain the legacy one-per-interlock reducer.
     inter_pack = bom.get("interlocks") if isinstance(bom.get("interlocks"), Mapping) else {}
     _append_bom_profile_lines(inter_pack.get("lines") or [], default_use="interlock")
+    if gulf_reducer and verified_cuts:
+        reducer_section = (sl.get("shutters") or {}).get("glassReducer") or {}
+        if not _str(reducer_section.get("name")):
+            fabrication_issues.append("Missing S35 Gulf single-glass reducer in the profile catalogue.")
+        else:
+            _append_bom_profile_lines([
+                {"section": reducer_section, "use": "glass_reducer", "qty": 2 * shutters,
+                 "lengthM": verified_cuts[dimension] / 1000, "sides": side,
+                 "remarks": f"Install before glazing: {side}, 2 per glass shutter"}
+                for side, dimension in (("vertical", "innerSashHeightMm"),
+                                        ("horizontal", "innerSashWidthMm"))
+            ], default_use="s35_glazing")
 
     # 4-glass centre meeting vertical
     meeting_pack = bom.get("meeting") if isinstance(bom.get("meeting"), Mapping) else {}

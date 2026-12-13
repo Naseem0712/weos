@@ -16,7 +16,7 @@ GEOMETRY = {
     "railProjectionMm": 3, "interlockOverlapMm": 22, "closingGapMm": 10,
     "handleFaceMm": 58, "interlockFaceMm": 22, "handleCollarMm": 0, "interlockCollarMm": 0,
     "horizontalCutIncrementMm": 1, "topSashFaceMm": 60, "bottomSashFaceMm": 60,
-    "railSeatAdjustmentMm": 0,
+    "railSeatAdjustmentMm": 0, "singleGlassReducerMaxThicknessMm": 12,
     "glass": {"sgu": {"handleBiteMm": 12, "interlockBiteMm": 8, "topBiteMm": 10,
                       "bottomBiteMm": 10, "glassMarginWidthMm": 5, "glassMarginHeightMm": 5}},
 }
@@ -29,7 +29,7 @@ def main():
     assert cost["geometryVerified"] and isclose(cost["areaSft"], 10.764)
     assert cost["cutGeometry"] == dict(jambMm=995, horizontalTrackMm=955, sashVerticalMm=967,
                                       sashHorizontalMm=403, railMm=955, glassWidthMm=418,
-                                      glassHeightMm=862), cost["cutGeometry"]
+                                      glassHeightMm=862, innerSashWidthMm=403.5, innerSashHeightMm=847), cost["cutGeometry"]
     assert cost["glass"]["panes"] == [{"widthMm": 418, "heightMm": 862}]*2
     rail = next(h for h in cost["hardware"] if "track rail" in h["name"].lower())
     assert isclose(rail["qty"], 1.910/.3048)

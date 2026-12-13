@@ -1,5 +1,6 @@
 """S35 Gulf: Naseem's measured split-track, male/female sash example."""
 from unittest import TestCase
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -63,7 +64,39 @@ class GulfWorkshop(TestCase):
         self.assertAlmostEqual(cost["meshCost"], 2 * 481 * 906 / 92903.04 * 160, places=1)
         horizontal = [x for x in cost["cutSpecs"] if x["use"] == "mesh_shutter_horizontal"]
         self.assertEqual([x["lengthM"] for x in horizontal], [.436] * 4)
-        self.assertIn("481 × 906", render_workshop_export(build_quote_materials_list([line]), part="cutlist"))
+        clips = [x for x in cost["cutSpecs"] if x["use"] == "mesh_adapter"]
+        self.assertCountEqual([x["lengthM"] for x in clips], [.856] * 4 + [.399] * 4)
+        html = render_workshop_export(build_quote_materials_list([line]), part="cutlist")
+        for label in ("481 × 906", "399", "856"):
+            self.assertIn(label, html)
+
+    def test_sgu_reducer_on_all_sides_up_to_and_including_12mm(self):
+        cost = compute_design_cost(dict(LINE, glass="12mm_toughened", trackCount=3,
+                                        glassShutters=4, meshShutters=1))
+        self.assertTrue(cost["geometryVerified"])
+        cuts = [x for x in cost["cutSpecs"] if x["use"] == "glass_reducer"]
+        self.assertCountEqual([x["lengthM"] for x in cuts], [.8244] * 8 + [.163] * 8)
+        rows = [r for r in cost["profiles"] if r["use"] == "glass_reducer"]
+        self.assertEqual({r["sides"] for r in rows}, {"vertical", "horizontal"})
+        self.assertTrue(all(r["amount"] > 0 and r["weightKg"] > 0 for r in rows))
+        self.assertFalse(any("reducer placement" in x for x in cost["costIssues"]))
+
+    def test_over_12mm_single_and_multi_pane_do_not_get_glass_reducer(self):
+        from WEOS.factory.glass_catalogue import get_glass
+
+        def catalogue(glass_id):
+            if glass_id == "test_thick_sgu":
+                return dict(get_glass("12mm_toughened"), thicknessMm=12.1, overallMm=12.1)
+            return get_glass(glass_id)
+
+        with patch("WEOS.factory.glass_catalogue.get_glass", side_effect=catalogue):
+            for glass in ("test_thick_sgu", "dgu_5_12_5"):
+                cost = compute_design_cost(dict(LINE, glass=glass, trackCount=3, meshShutters=1))
+                self.assertFalse(cost["geometryVerified"])
+                self.assertNotIn("glass_reducer", {x["use"] for x in cost["profiles"]})
+                self.assertNotIn("mesh_adapter", {x["use"] for x in cost["cutSpecs"]})
+                if glass == "test_thick_sgu":
+                    self.assertTrue(any("above 12 mm" in x for x in cost["costIssues"]))
 
     def test_fabrication_holds_and_quantity(self):
         dgu = compute_design_cost(dict(LINE, glass="dgu_5_12_5"))

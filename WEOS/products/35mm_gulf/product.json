@@ -3081,7 +3081,7 @@
     "bottomSashFaceMm": 58,
     "railSeatAdjustmentMm": 0,
     "railSeatVerified": false,
-    "reducerPlacementVerified": false,
+    "singleGlassReducerMaxThicknessMm": 12,
     "meshFabricExtraMm": 50,
     "glass": {
       "sgu": {
