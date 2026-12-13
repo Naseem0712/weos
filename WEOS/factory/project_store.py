@@ -33,16 +33,38 @@ def _project_db_key(project_id: str, *, archived: bool = False) -> str:
     return f"{prefix}:{project_id}"
 
 
+class AcceptedProposalConflict(ValueError):
+    """A stale write cannot undo an atomically accepted customer proposal."""
+
+
 def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
     pid = str(doc.get("projectId") or "").strip()
     if not pid:
         return False
     try:
-        from WEOS.db.durable_store import put_json
+        from WEOS.db.durable_store import put_json, db_ready
+        from WEOS.db.engine import session_scope
+        from WEOS.db.models import DurableRecord
+        from sqlalchemy import select
 
         clean = {k: v for k, v in doc.items() if not str(k).startswith("_")}
         kind = "project_archived" if archived else "project"
+        if not db_ready():
+            return False
+        with session_scope() as session:
+            existing = session.scalar(select(DurableRecord).where(
+                DurableRecord.key == _project_db_key(pid, archived=False),
+            ).with_for_update())
+            if existing is not None:
+                accepted = (existing.payload or {}).get("acceptedCustomerProposalId")
+                if accepted and accepted != clean.get("acceptedCustomerProposalId"):
+                    raise AcceptedProposalConflict("This quote was just approved from a customer proposal. Reopen it before editing.")
+                if not archived:
+                    existing.payload = clean
+                    return True
         return put_json(_project_db_key(pid, archived=archived), kind, clean)
+    except AcceptedProposalConflict:
+        raise
     except Exception:
         _log.exception("project DB put failed for %s", pid)
         return False
@@ -299,9 +321,9 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
         doc["lines"] = out["lines"]
     except Exception:
         _log.exception("quote item snapshot freeze failed for %s", pid)
-    path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     archived = str(doc.get("status") or "") == "archived"
     _db_put_project(out, archived=archived)
+    path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     if archived:
         # Active key must not linger after archive.
         try:
@@ -378,6 +400,24 @@ def set_project_status(
     order_terms: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Set project status (draft → approved → rejected/cancelled; archive)."""
+    doc = load_project(project_id)
+    apply_project_status(doc, status, source=source, by_name=by_name, by_mobile=by_mobile,
+                         note=note, approved_version=approved_version, order_terms=order_terms)
+    return save_project(doc, bump_version=False, action=f"status_{doc['status']}")
+
+
+def apply_project_status(
+    doc: dict[str, Any],
+    status: str,
+    *,
+    source: str = "admin",
+    by_name: Any = None,
+    by_mobile: Any = None,
+    note: Any = None,
+    approved_version: int | None = None,
+    order_terms: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply status and snapshot metadata before the caller persists it."""
     st = (status or "").strip().lower() or "draft"
     allowed = {
         "draft", "active", "unused", "approved", "confirmed", "accepted", "finalized",
@@ -385,7 +425,7 @@ def set_project_status(
     }
     if st not in allowed:
         raise ValueError(f"Unknown status {status!r}")
-    doc = load_project(project_id)
+    project_id = str(doc.get("projectId") or "")
     prev = str(doc.get("status") or "draft").strip().lower()
     doc["status"] = st
     now = datetime.now(timezone.utc).isoformat()
@@ -476,7 +516,7 @@ def set_project_status(
             pin_approved_snapshot(doc)
         except Exception:
             _log.exception("approved version pin skipped for %s", project_id)
-    return save_project(doc, bump_version=False, action=f"status_{st}")
+    return doc
 
 
 def _norm_company_gst(value: Any) -> str:
@@ -627,7 +667,12 @@ def load_project(project_id: str) -> dict[str, Any]:
             dest = ARCHIVE_DIR / f"{project_id}.json" if status == "archived" else project_path(project_id)
             dest.write_text(json.dumps(db_doc, indent=2), encoding="utf-8")
             path = dest
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    local_doc = json.loads(path.read_text(encoding="utf-8"))
+    if str(local_doc.get("status") or "").lower() in {"active", "draft", "unused"}:
+        durable = _db_get_project(project_id)
+        if isinstance(durable, dict) and durable.get("acceptedCustomerProposalId"):
+            local_doc = durable
+    doc = local_doc
     doc["_path"] = path.as_posix()
     try:
         from WEOS.factory.quote_line_versions import hydrate_commercial_lines, stamp_change_flags

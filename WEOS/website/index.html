@@ -2715,6 +2715,14 @@ textarea{max-width:100%}
       <p id="quoteDecisionIdentity"></p>
       <p id="quoteDecisionQuoted"></p>
       <p id="quoteDecisionStatus" role="status" aria-live="polite" aria-atomic="true" style="overflow-wrap:anywhere"></p>
+      <section id="quoteProposalBox" hidden style="background:#f0f8f5;border:1px solid #b9d9cc;border-radius:.6rem;padding:.7rem;margin:.55rem 0">
+        <strong id="quoteProposalSummary"></strong>
+        <p id="quoteProposalNote" style="margin:.35rem 0;overflow-wrap:anywhere" hidden></p>
+        <div class="row" style="gap:.4rem;flex-wrap:wrap">
+          <button class="btn ghost sm" type="button" id="quoteProposalReview" hidden>Review proposed amount</button>
+          <button class="btn ghost sm" type="button" id="quoteProposalDecline" hidden>Decline proposal</button>
+        </div>
+      </section>
       <div id="quoteDecisionFields" hidden>
         <div style="display:grid;gap:.55rem">
           <label>GST treatment
@@ -6089,7 +6097,7 @@ function renderSavedProjectRow(p) {
     <td class="weos-project-action-cell">
       <div class="weos-project-actions">
         ${action('Open quote','open')}
-        ${archived?'':action('Approve / reject','decision')}
+        ${archived?'':action(p.hasCustomerProposal ? 'Review customer proposal' : 'Approve / reject','decision')}
         ${!archived && p.customer ? action('Record advance','advance') : ''}
         ${isQuoteApprovedStatus(p.status) ? `<details class="weos-project-more"><summary class="btn ghost sm">Workshop</summary>
           <div class="weos-project-overflow">${action('Materials &amp; hardware','workshop-order')}${action('Cutting list','workshop-cuts')}</div></details>` : ''}
@@ -11919,15 +11927,25 @@ async function openQuoteDecision(pid, context = null, draft = null) {
   const taxHint = $('quoteDecisionTaxHint');
   const taxMode = $('quoteDecisionTaxMode');
   const payable = $('quoteDecisionPayable');
+  const proposalBox = $('quoteProposalBox');
+  const proposalSummary = $('quoteProposalSummary');
+  const proposalNote = $('quoteProposalNote');
+  const proposalReview = $('quoteProposalReview');
+  const proposalDecline = $('quoteProposalDecline');
+  const extraGstOption = taxMode.querySelector('option[value="extra"]');
   const say = (message, issue = false) => {
     status.textContent = message;
     status.style.color = issue ? '#991b1b' : '';
   };
   const setBusy = value => {
-    close.disabled = value;
+    close.disabled = proposalReview.disabled = proposalDecline.disabled = value;
     dialog.dataset.writing = value ? 'yes' : '';
   };
-  fields.hidden = check.hidden = true;
+  fields.hidden = check.hidden = proposalBox.hidden = proposalReview.hidden = proposalDecline.hidden = true;
+  approve.textContent = 'Approve';
+  proposalReview.textContent = 'Review proposed amount';
+  proposalReview.onclick = proposalDecline.onclick = null;
+  if (extraGstOption) extraGstOption.disabled = false;
   check.onclick = () => openQuoteDecision(pid, context, draft);
   close.textContent = 'Close';
   setBusy(false);
@@ -11957,6 +11975,13 @@ async function openQuoteDecision(pid, context = null, draft = null) {
       return;
     }
     const terms = account.terms || {};
+    const proposal = account.customerProposal;
+    const proposalValid = proposal && proposal.quoteId === q.quotationId && typeof proposal.id === 'string' &&
+      Number.isFinite(proposal.amount) && proposal.amount > 0 && ['pending','accepted','rejected','stale'].includes(proposal.status);
+    const proposalPending = !!proposalValid && proposal.status === 'pending' && proposal.quoteUpdatedAt === q.updatedAt
+      && !account.approved && q.status !== 'rejected';
+    let reviewingProposal = false;
+    let previousInput;
     const restore = !account.approved && q.status !== 'rejected' && draft &&
       draft.quoteId === q.quotationId && draft.updatedAt === q.updatedAt;
     $('quoteDecisionIdentity').textContent = q.customer + ' · ' + q.quotationId + ' · ' + pid + (q.version ? ' · v' + q.version : '');
@@ -12012,10 +12037,54 @@ async function openQuoteDecision(pid, context = null, draft = null) {
       : 'Review this saved quote and its final amount.', !!missing.length && !account.approved);
     let submitting = false;
     let locked = false;
+    function showProposal(state) {
+      proposalBox.hidden = !proposalValid;
+      proposalSummary.textContent = proposalValid ? 'Customer proposal: ' + money(proposal.amount) + ' · ' + state : '';
+      proposalNote.hidden = !proposalValid || !proposal.note;
+      proposalNote.textContent = proposalValid ? (proposal.note || '') : '';
+      proposalReview.hidden = proposalDecline.hidden = state !== 'Awaiting your decision' || !proposalPending;
+    }
+    if (proposalValid) showProposal(proposalPending ? 'Awaiting your decision'
+      : {accepted:'Accepted', rejected:'Declined', stale:'Older quote revision', pending:'No longer open'}[proposal.status]);
+    else if (account.customerProposalUnavailable) {
+      proposalBox.hidden = false;
+      proposalSummary.textContent = 'Customer proposals are temporarily unavailable. You can still review the saved quote.';
+    }
+    proposalReview.onclick = () => {
+      if (!active() || submitting || locked || !proposalPending) return;
+      reviewingProposal = !reviewingProposal;
+      reject.hidden = reviewingProposal || q.status === 'rejected';
+      total.readOnly = reviewingProposal;
+      if (extraGstOption) extraGstOption.disabled = reviewingProposal;
+      approve.textContent = reviewingProposal ? 'Accept & approve order' : 'Approve';
+      proposalReview.textContent = reviewingProposal ? 'Back to quote amount' : 'Review proposed amount';
+      if (reviewingProposal) {
+        previousInput = {total:total.value, tax:tax.value, taxMode:taxMode.value, manualTax};
+        total.value = proposal.amount.toFixed(2);
+        taxMode.value = q.totalGst === 0 ? 'none' : 'included';
+        manualTax = false;
+        calculateTax();
+        say(missing.length ? 'Fix pricing for ' + missing.join(', ') + ' before accepting this proposal.'
+          : 'Review the GST. Accepting will approve the order for exactly ' + money(proposal.amount) + '.', !!missing.length);
+      } else if (previousInput) {
+        total.value = previousInput.total; tax.value = previousInput.tax;
+        taxMode.value = previousInput.taxMode; manualTax = previousInput.manualTax;
+        updateTaxUI();
+        say('Review this saved quote and its final amount.');
+      }
+    };
+    proposalDecline.onclick = () => submit('proposal-reject');
     async function submit(action) {
       if (!active() || submitting || locked || (action === 'approve' && (account.approved || missing.length))) return;
-      const body = {expectedCustomer:q.customer, expectedQuoteId:q.quotationId, expectedUpdatedAt:q.updatedAt};
-      if (action === 'reject') {
+      const proposalReject = action === 'proposal-reject';
+      const proposalAccept = action === 'approve' && reviewingProposal;
+      const isProposalAction = proposalReject || proposalAccept;
+      if (isProposalAction && !proposalPending) return;
+      let body = {expectedCustomer:q.customer, expectedQuoteId:q.quotationId, expectedUpdatedAt:q.updatedAt};
+      if (proposalReject) {
+        if (!confirm('Decline this proposed amount? The original quote will stay open.')) return;
+        body = {decision:'rejected'};
+      } else if (action === 'reject') {
         if (!confirm('Reject ' + q.quotationId + ' for ' + q.customer + '? History and advances are kept.')) return;
         body.confirm = true;
       } else {
@@ -12033,23 +12102,51 @@ async function openQuoteDecision(pid, context = null, draft = null) {
           field.focus({preventScroll:true});
           return;
         }
+        if (proposalAccept && (taxMode.value === 'extra' || amountDue() !== proposal.amount)) {
+          say('The approved total must match the customer’s proposed amount exactly.', true);
+          return;
+        }
         body.orderTerms = {approvedAmount:amountDue(), includedGst:+tax.value};
       }
       submitting = approve.disabled = reject.disabled = true;
       total.readOnly = tax.readOnly = taxMode.disabled = true;
       setBusy(true);
-      const verb = action === 'approve' ? 'Approving quote' : 'Rejecting quote';
+      const verb = proposalReject ? 'Declining the proposal' : proposalAccept ? 'Accepting the proposal'
+        : action === 'approve' ? 'Approving quote' : 'Rejecting quote';
       say(verb + '…');
       const slowWrite = setTimeout(() => {
         if (active()) say(verb + ' is taking longer than usual. The connection or server may be slow. Please don’t submit again.');
       }, 3500);
       try {
-        await api(path + action, {method:'POST', body});
+        const requestPath = isProposalAction ? path + 'customer-proposal/' + encodeURIComponent(proposal.id) + '/decision' : path + action;
+        const response = await api(requestPath, {method:'POST', body:proposalAccept
+          ? {decision:'accepted',includedGst:body.orderTerms.includedGst} : body});
         if (!active()) return;
+        if (proposalReject) {
+          if (response?.customerProposal?.status !== 'rejected') throw new Error('Decision not confirmed');
+          showProposal('Declined');
+          if (reviewingProposal) {
+            reviewingProposal = false;
+            approve.textContent = 'Approve';
+            reject.hidden = false;
+            if (extraGstOption) extraGstOption.disabled = false;
+            if (previousInput) {
+              total.value = previousInput.total; tax.value = previousInput.tax;
+              taxMode.value = previousInput.taxMode; manualTax = previousInput.manualTax;
+              updateTaxUI();
+            }
+          }
+          say('Proposal declined. The original quote stays open.');
+          return;
+        }
+        if (proposalAccept && response?.customerProposal?.status !== 'accepted') throw new Error('Decision not confirmed');
+        if (proposalAccept) showProposal('Accepted');
+        else if (proposalPending) showProposal('No longer open');
         locked = true;
         approve.hidden = reject.hidden = true;
         close.textContent = 'Done';
-        say(action === 'approve' ? 'Quote approved for ' + money(body.orderTerms.approvedAmount) + (body.orderTerms.includedGst ? ' including GST.' : '. No GST applied.')
+        say(action === 'approve' ? (proposalAccept ? 'Proposal accepted. Order approved for ' : 'Quote approved for ') + money(body.orderTerms.approvedAmount) + (body.orderTerms.includedGst ? ' including GST.' : '. No GST applied.')
+          + (proposalAccept && response?.remnantStock?.posted === false ? ' Offcuts were not posted to stock.' : '')
           : 'Quote rejected. Its history and advances were kept.');
         toast(q.quotationId + (action === 'approve' ? ' approved' : ' rejected'));
         if (context?.updated) Promise.resolve().then(() => context.updated()).catch(() => {});
@@ -12073,7 +12170,9 @@ async function openQuoteDecision(pid, context = null, draft = null) {
           submitting = false;
           reject.disabled = locked;
           approve.disabled = locked || !!missing.length;
-          total.readOnly = tax.readOnly = taxMode.disabled = locked || !!account.approved;
+          tax.readOnly = taxMode.disabled = locked || !!account.approved;
+          total.readOnly = taxMode.disabled || reviewingProposal;
+          proposalReview.disabled = proposalDecline.disabled = locked;
         }
       }
     }

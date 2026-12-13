@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const src = fs.readFileSync(__dirname + '/website/index.html','utf8');
 const ui = src.slice(src.indexOf('let decisionRound = 0;'), src.indexOf('async function openProject('));
 const els = {};
-const $ = id => els[id] ||= {open:false, value:'', validity:{valid:true}, style:{}, dataset:{}, addEventListener(){}, removeAttribute(){}, setAttribute(){}, focus(){}, showModal(){this.open=true;}, close(){this.open=false;}};
+const $ = id => els[id] ||= {open:false, value:'', validity:{valid:true}, style:{}, dataset:{}, addEventListener(){}, querySelector(){return null;}, removeAttribute(){}, setAttribute(){}, focus(){}, showModal(){this.open=true;}, close(){this.open=false;}};
 const state = {projectId:'A',loadedQuoteVersion:'current',companyGst:'demo'};
 let calls = [];
 const waits = {};

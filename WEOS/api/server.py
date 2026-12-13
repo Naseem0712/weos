@@ -2032,6 +2032,7 @@ def api_list_projects(
     offset: int = 0,
 ) -> dict[str, Any]:
     from WEOS.factory.company_index import query_projects
+    from WEOS.factory.customer_proposal import pending_project_ids
     from WEOS.factory.company_workspace import require_company_gst
 
     g = require_company_gst(request, gst)
@@ -2046,8 +2047,14 @@ def api_list_projects(
         limit=limit,
         offset=offset,
     )
+    items = packed.get("items") or []
+    try:
+        pending = pending_project_ids(items, company_gst=g)
+    except Exception:
+        _log.warning("Pending proposal indicators unavailable")
+        pending = set()
     return {
-        "projects": packed.get("items") or [],
+        "projects": [{**row, "hasCustomerProposal": row.get("projectId") in pending} for row in items],
         "total": packed.get("total") or 0,
         "fy": packed.get("fy"),
         "availableFy": packed.get("availableFy") or [],
@@ -2757,6 +2764,7 @@ def api_order_account(project_id: str, request: Request, gst: str | None = None)
     _, doc = _require_owned_project(project_id, request, gst)
     account = _project_order_account(doc)
     from WEOS.factory.order_account import quote_values
+    from WEOS.factory.customer_proposal import latest_proposal
     from WEOS.factory.customer_line_view import unpriced_quote_lines
     account["quote"] = {
         "projectId": project_id,
@@ -2768,7 +2776,42 @@ def api_order_account(project_id: str, request: Request, gst: str | None = None)
         "unpricedItems": unpriced_quote_lines(doc.get("lines")),
         **quote_values(doc),
     }
+    try:
+        account["customerProposal"] = latest_proposal(doc)
+    except Exception:
+        _log.warning("Proposal history unavailable")
+        account["customerProposal"] = None
+        account["customerProposalUnavailable"] = True
     return account
+
+
+class CustomerProposalDecisionBody(BaseModel):
+    decision: str
+    includedGst: str | float | None = None
+
+
+@app.post("/api/projects/{project_id}/customer-proposal/{proposal_id}/decision")
+def api_customer_proposal_decision(
+    project_id: str, proposal_id: str, body: CustomerProposalDecisionBody, request: Request,
+) -> dict[str, Any]:
+    from WEOS.factory.customer_proposal import ProposalConflict, decide_proposal
+
+    _, doc = _require_owned_project(project_id, request)
+    try:
+        proposal = decide_proposal(doc, proposal_id=proposal_id, decision=body.decision, included_gst=body.includedGst)
+    except ProposalConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    except Exception as exc:
+        _log.warning("Customer proposal decision temporarily unavailable")
+        raise HTTPException(503, detail="Proposal service temporarily unavailable. Refresh and try again.") from exc
+    result = {"ok": True, "customerProposal": proposal}
+    if proposal["status"] == "accepted":
+        # Approval pins the workshop snapshot. The old remnant writer is a
+        # separate inventory operation, not part of the approval transaction.
+        result["remnantStock"] = {"posted": False, "reason": "not_posted_by_proposal_approval"}
+    return result
 
 
 @app.put("/api/projects/{project_id}/order-account")
@@ -3354,6 +3397,51 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
 def public_quote_ledger(ref: str, request: Request) -> Response:
     """Public customer ledger HTML (card layout, same language as scan)."""
     return _public_scan_response(ref, request, fmt="ledger")
+
+
+@app.post("/q/{ref}/customer-proposal")
+def public_customer_proposal(
+    ref: str, request: Request, mobile: str = Form(...), action: str = Form("submit"),
+    quoteId: str = Form(""), quoteUpdatedAt: str = Form(""),
+    amount: str = Form(""), note: str = Form(""),
+) -> Response:
+    from WEOS.factory.customer_proposal import ProposalConflict, latest_proposal, submit_proposal
+    from WEOS.factory.order_account import verify_customer_mobile
+    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html, resolve_public_ref
+
+    doc = resolve_public_ref(ref)
+    if not doc:
+        raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    result = None
+    notice = ""
+    code = 200
+    try:
+        verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+        if action == "view":
+            result = latest_proposal(doc)
+            if result is None:
+                notice = "No special price request has been sent on this quote."
+        elif action == "submit":
+            result = submit_proposal(doc, quote_id=quoteId, quote_updated_at=quoteUpdatedAt, amount=amount, note=note)
+        else:
+            raise ValueError("Unknown proposal action.")
+    except PermissionError as exc:
+        notice, code = str(exc), 403
+    except ProposalConflict as exc:
+        notice, code = str(exc), 409
+    except ValueError as exc:
+        notice, code = str(exc), 400
+    except Exception:
+        _log.warning("Public customer proposal temporarily unavailable")
+        notice, code = "Special price requests are temporarily unavailable. Try again in a moment.", 503
+    record = build_public_quote_record(ref)
+    if not record:
+        raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    record = _public_quote_summary(record)
+    record["customerProposalResult"] = result
+    record["customerProposalNotice"] = notice
+    return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
+                        status_code=code, headers=_PUBLIC_QUOTE_HEADERS)
 
 
 @app.post("/q/{ref}/order-account")

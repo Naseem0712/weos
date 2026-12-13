@@ -8,7 +8,7 @@ let tid=0, posted=[], res, rej;
 const $ = id => {
   if (!els.has(id)) els.set(id, {
     open:false, value:'', validity:{valid:true}, style:{}, dataset:{}, attr:{},
-    addEventListener(){}, setAttribute(k,v){this.attr[k]=v;}, removeAttribute(k){delete this.attr[k];},
+    addEventListener(){}, querySelector(){return null;}, setAttribute(k,v){this.attr[k]=v;}, removeAttribute(k){delete this.attr[k];},
     focus(){this.focused=true;}, showModal(){this.open=true;}, close(){this.open=false;},
   });
   return els.get(id);
@@ -67,5 +67,27 @@ const status=()=>$('quoteDecisionStatus').textContent;
   assert.equal(posted.at(-1)[1].body.orderTerms.includedGst,0);
   res({status:'approved'}); await third;
   assert.match(status(),/No GST applied/);
+  account.customerProposal={id:'offer-demo',status:'pending',quoteId:'Q',quoteUpdatedAt:'rev1',amount:185000,note:'My proposed total.'};
+  await app.openQuoteDecision('P');
+  assert.match($('quoteProposalSummary').textContent,/Awaiting your decision/);
+  $('quoteProposalReview').onclick();
+  assert.equal(total.value,'185000.00');
+  assert.equal(total.readOnly,true);
+  assert.equal(tax.value,'28220.34');
+  const accept=click.onclick();
+  const [offerPath,offerOpts]=posted.at(-1);
+  assert.equal(offerPath,'/api/projects/P/customer-proposal/offer-demo/decision');
+  assert.equal(offerOpts.body.decision,'accepted');
+  assert.equal(offerOpts.body.includedGst,28220.34);
+  res({ok:true,customerProposal:{...account.customerProposal,status:'accepted'}}); await accept;
+  assert.match(status(),/Proposal accepted. Order approved for ₹185000/);
+  await app.openQuoteDecision('P');
+  const decline=$('quoteProposalDecline').onclick();
+  assert.equal(posted.at(-1)[1].body.decision,'rejected');
+  assert.equal(posted.at(-1)[0],offerPath);
+  res({ok:true,customerProposal:{...account.customerProposal,status:'rejected'}}); await decline;
+  assert.match(status(),/original quote stays open/);
+  assert.equal(click.disabled,false);
+  console.log('PASS: accept exact proposed total with included GST, or decline without quote rejection.');
   console.log('PASS: revised GST, manual GST, field error, slow write, unknown outcome, refresh before retry and confirmation.');
 })().catch(e=>{console.error(e);process.exitCode=1});

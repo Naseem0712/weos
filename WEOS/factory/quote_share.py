@@ -1300,6 +1300,52 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     {f'<div style="margin-top:.65rem"><div class="muted" style="margin-bottom:.25rem">By type</div>{type_tot_html}</div>' if type_tot_html else ''}
   </div>"""
 
+    proposal_html = ""
+    if not access_restricted and token:
+        from urllib.parse import quote as encode_ref
+
+        notice = str(record.get("customerProposalNotice") or "")
+        proposal = record.get("customerProposalResult") or {}
+        display_status = {
+            "pending": "Sent to the vendor for review. Your order is not approved yet.",
+            "accepted": "The vendor accepted your request and approved the order.",
+            "rejected": "The vendor declined this request. The quote itself was not rejected.",
+            "stale": "This request is no longer current. Review the latest quote.",
+        }.get(str(proposal.get("status") or ""), "")
+        status_notice = ""
+        if display_status:
+            status_notice = f'<p><strong>Requested total: {inr(proposal.get("amount"))} incl. GST</strong><br>{esc(display_status)}</p>'
+        if notice:
+            status_notice += f'<p role="status">{esc(notice)}</p>'
+        quote_open = not approved and status.lower() in {"active", "draft", "unused"}
+        proposal_input = ""
+        if quote_open and not proposal:
+            proposal_input = """
+      <label>Proposed total including GST (₹)
+        <input name="amount" type="number" min="0.01" max="100000000000" step="0.01" inputmode="decimal">
+      </label>
+      <label>Message for vendor (optional)
+        <textarea name="note" maxlength="500" rows="2"></textarea>
+      </label>
+      <button class="btn" type="submit" name="action" value="submit">Send special price request</button>"""
+        if quote_open or approved or status_notice:
+            proposal_url = f"/q/{encode_ref(str(record.get('shareToken')), safe='')}/customer-proposal"
+            proposal_html = f"""
+  <section class="card section" id="customer-proposal">
+    <h2>Special price request</h2>
+    <p class="muted">You can suggest a total including GST. Sending a request does not approve the quote or take payment.</p>
+    {status_notice}
+    <form method="post" action="{esc(proposal_url)}#customer-proposal" class="proposal-form">
+      <input type="hidden" name="quoteId" value="{esc(record.get('quoteNumber'))}">
+      <input type="hidden" name="quoteUpdatedAt" value="{esc(record.get('updatedAt'))}">
+      <label>Mobile number saved on this quote
+        <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required>
+      </label>
+      {proposal_input}
+      <button class="btn ghost" type="submit" name="action" value="view" formnovalidate>Check request status</button>
+    </form>
+  </section>"""
+
     co_name = esc(co.get("name") or "CutList")
     try:
         from WEOS.factory.pdf_rich_text import markdown_emphasis_to_html
@@ -1341,6 +1387,9 @@ body{{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:v
 .wrap{{max-width:860px;margin:0 auto;padding:1.25rem 1rem 2.75rem}}
 .card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.05rem 1.15rem;margin-bottom:.9rem;
   box-shadow:0 10px 40px rgba(20,20,16,.06)}}
+.proposal-form{{display:grid;gap:.65rem;max-width:520px}}
+.proposal-form label{{display:grid;gap:.25rem}}
+.proposal-form input,.proposal-form textarea{{font:inherit;width:100%;padding:.55rem;border:1px solid var(--line);border-radius:8px}}
 .section h2{{border-bottom:1px solid var(--line);padding-bottom:.4rem;margin-bottom:.7rem}}
 h1{{font-size:1.45rem;margin:.2rem 0 .3rem;letter-spacing:-.01em}}
 h2{{font-size:.92rem;margin:0 0 .55rem;letter-spacing:.02em;text-transform:uppercase;color:var(--green)}}
@@ -1377,7 +1426,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   html,body{{background:#fff!important}}
   .wrap{{max-width:none;margin:0;padding:0}}
   .card{{box-shadow:none;break-inside:avoid;border-radius:8px}}
-  .btn{{display:none!important}}
+  .btn,.proposal-form{{display:none!important}}
 }}
 </style>
 </head>
@@ -1419,6 +1468,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   {terms_html}
   {pack_html}
   {decide_html}
+  {proposal_html}
   {monitor_html}
   <p class="foot">{esc(date_line)}. This page always loads the live project from the company database — not a PDF snapshot.</p>
 </div>
