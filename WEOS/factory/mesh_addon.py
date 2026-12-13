@@ -1,9 +1,9 @@
 """Mesh fabric costing + preview cues (in-track / rolling / collapsible / vent).
 
 In-track (sliding shutters)
-  ``standard`` / ``premium`` — mesh sash on its own track.
+  Regular / Classic / Standard / Premium — fabric for the same in-track sash.
   Use verified fabric cuts when present; otherwise estimate per mesh shutter.
-  Rates: Standard ₹150/sft · Premium ₹220/sft.
+  Rates: Regular ₹30 · Classic ₹100 · Standard ₹150 · Premium ₹220 per sft.
 
 Add-ons (no extra track)
   ``rolling`` — charged on full W×H · ₹450/sft.
@@ -26,6 +26,8 @@ from typing import Any, Mapping
 from math import isfinite
 
 MESH_TYPES: dict[str, str] = {
+    "regular": "Regular mesh (in-track)",
+    "classic": "Classic mesh (in-track)",
     "standard": "Standard mesh (in-track)",
     "premium": "Premium mesh (in-track)",
     "sliding": "Standard mesh (in-track)",  # legacy alias → standard
@@ -33,7 +35,7 @@ MESH_TYPES: dict[str, str] = {
     "collapsible": "Collapsible mesh",
     "pleated": "Collapsible mesh",  # legacy alias → collapsible
 }
-INTRACK_MESH_TYPES = ("standard", "premium", "sliding")
+INTRACK_MESH_TYPES = ("regular", "classic", "standard", "premium")
 ADDON_MESH_TYPES = ("rolling", "collapsible", "pleated")
 MESH_PLACEMENTS: dict[str, str] = {
     "full": "Whole window",
@@ -48,6 +50,8 @@ MESH_COLLAPSE_STYLES: dict[str, str] = {
 
 # Default fabric rates ₹ / sft
 DEFAULT_MESH_RATES: dict[str, float] = {
+    "regular": 30.0,
+    "classic": 100.0,
     "standard": 150.0,
     "premium": 220.0,
     "sliding": 150.0,
@@ -70,6 +74,8 @@ def normalize_mesh_type(raw: Any) -> str:
     t = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
     if not t:
         return "standard"
+    if t in ("regular", "classic"):
+        return t
     if t in ("standard", "std", "normal"):
         return "standard"
     if t in ("premium", "prem"):
@@ -133,7 +139,7 @@ def mesh_type_of_line(line: Mapping[str, Any] | None) -> str:
     t = normalize_mesh_type(raw)
     if t == "standard" and grade:
         g = normalize_mesh_type(grade)
-        if g in ("standard", "premium"):
+        if g in INTRACK_MESH_TYPES:
             return g
     return t
 
@@ -143,7 +149,7 @@ def is_addon_mesh(line: Mapping[str, Any] | None) -> bool:
 
 
 def is_intrack_mesh(line: Mapping[str, Any] | None) -> bool:
-    return mesh_type_of_line(line) in ("standard", "premium")
+    return mesh_type_of_line(line) in INTRACK_MESH_TYPES
 
 
 def default_mesh_rate(mtype: str) -> float:
@@ -281,7 +287,7 @@ def mesh_fabric_for_line(line: Mapping[str, Any] | None) -> dict[str, Any] | Non
     amount_unit = round(area_sqft * rate_n, 2)
     amount = round(amount_unit * qty, 2)
     name = _pick(line, "meshName", "mesh_name")
-    grade = "premium" if mtype == "premium" else "standard"
+    grade = mtype
     label_bits = [
         MESH_TYPES.get(mtype, "Standard mesh"),
         f"{int(mesh_n)} shutter" + ("s" if int(mesh_n) != 1 else ""),

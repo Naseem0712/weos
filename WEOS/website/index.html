@@ -349,7 +349,17 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #inspectorStickyBar .btn{display:inline-flex;justify-content:center;align-items:center;text-align:center;white-space:normal;line-height:1.15}
 #inspectorStickyBar [hidden]{display:none!important}
 #inspectorStickyBar #lineRateMode{font-size:.62rem;letter-spacing:0;text-transform:none;white-space:nowrap}
-.window-unit-weight{text-align:center;font-size:.78rem;padding:.25rem .45rem}
+.window-unit-weight{
+  position:absolute;inset:auto 0 0;text-align:center;font-size:.78rem;
+  line-height:1.2;padding:.2rem .45rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+#view-cart .design-canvas-frame{position:relative;padding-bottom:1.4rem;overflow-anchor:none}
+#view-cart :is(.inspector-sticky,#lineSpecs,#liveCostBreak,#liveCostParts){overflow-anchor:none}
+@media(max-width:700px){
+  #view-cart .cart-inspector :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px!important}
+  #view-cart .cart-topbar .cart-tb-group.cart-tb-stage{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  #view-cart .cart-tb-stage #previewLabel{max-width:none}
+}
 #view-cart .cart-inspector .inspector-sticky.rates-pinned{max-height:76vh;overflow:auto}
 .quote-supply-toggle{display:flex;align-items:center;gap:.4rem;min-height:36px;font-size:.76rem}
 .quote-supply-toggle input{width:auto!important;margin:0;flex:none}
@@ -1719,8 +1729,10 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </select>
             </div>
             <div id="wrapMeshType" style="display:none"><label class="l">Mesh type</label>
-              <select id="lineMeshType" style="width:250px" title="Standard/Premium = in-track mesh sash (W/2×H). Rolling ₹450/sft · Collapsible ₹480/sft on full window.">
+              <select id="lineMeshType" style="width:250px" title="In-track fabric uses mesh shutter area. Rolling and collapsible mesh use the whole window area.">
                 <option value="standard" selected>Standard mesh (in-track) ₹150/sft</option>
+                <option value="regular">Regular mesh (in-track) ₹30/sft</option>
+                <option value="classic">Classic mesh (in-track) ₹100/sft</option>
                 <option value="premium">Premium mesh (in-track) ₹220/sft</option>
                 <option value="rolling">Rolling mesh (one-side) ₹450/sft</option>
                 <option value="collapsible">Collapsible mesh ₹480/sft</option>
@@ -5062,10 +5074,7 @@ function fitPreviewToStage(opts) {
       el.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     }
     const sig = _previewElementSignature(el);
-    if (sig && sig !== box._previewSig) {
-      box._previewSig = sig;
-      if (!opts.reset) resetPreviewCamera();
-    }
+    if (sig) box._previewSig = sig;
     const zoom = previewZoomValue();
     const label = $('prevZoomLabel');
     if (label) label.textContent = Math.abs(zoom - 1) < 0.02 ? '' : Math.round(zoom * 100) + '%';
@@ -5076,13 +5085,8 @@ function fitPreviewToStage(opts) {
     const cw = Math.max(80, content.w * (1 - inset * 2));
     const ch = Math.max(80, content.h * (1 - inset * 2));
     const size = _previewIntrinsicSize(el);
-    if (!(size.w > 0 && size.h > 0 && content.w > 40 && content.h > 40)) {
-      if (!box._fitRetry) {
-        box._fitRetry = true;
-        requestAnimationFrame(() => { box._fitRetry = false; fitPreviewToStage(opts); });
-      }
-      return;
-    }
+    // ResizeObserver / image load will fit as soon as the canvas is visible.
+    if (!(size.w > 0 && size.h > 0 && content.w > 40 && content.h > 40)) return;
     const fit = Math.min(cw / size.w, ch / size.h);
     const s = fit * zoom;
     const pw = Math.max(1, size.w * s);
@@ -5093,6 +5097,7 @@ function fitPreviewToStage(opts) {
     el.style.height = ph + 'px';
     applyPreviewPan(box);
   };
+  if (opts.immediate) { run(); return; }
   box._fitRaf = requestAnimationFrame(() => {
     // Second frame so flex stage size is settled after product-world swaps.
     box._fitRaf = requestAnimationFrame(run);
@@ -5195,7 +5200,7 @@ function initPreviewZoom() {
       state.previewPanY = (Number(state.previewPanY) || 0) - ev.deltaY * unit;
       applyPreviewPan(box);
     }, { passive: false });
-    const obs = new MutationObserver(() => fitPreviewToStage({ reset: true }));
+    const obs = new MutationObserver(() => fitPreviewToStage({ immediate: true }));
     obs.observe(box, { childList: true, subtree: false });
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => fitPreviewToStage({ reset: false }));
@@ -5271,7 +5276,7 @@ function linePreviewIsValid(ln) {
 function markLivePreviewLine(ln, key) {
   state._previewLineId = (ln && (ln.lineId || ln.id)) || null;
   state._previewKey = key || (ln ? lineIdentityKey(ln) : null);
-  if (typeof fitPreviewToStage === 'function') fitPreviewToStage({ reset: true });
+  fitPreviewToStage({ immediate: true });
 }
 function invalidatePdfCache() {
   if (state._custPdfCache && state._custPdfCache.url) {
@@ -5518,7 +5523,10 @@ function syncCurvedTopUi() {
 function forceCanvasRebuild(reason) {
   state._previewLineId = null;
   state._previewKey = null;
-  if ($('livePreview')) $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
+  if (['product-change','series-change','saved-design'].includes(reason)) resetPreviewCamera();
+  if ($('livePreview') && !$('livePreview').querySelector('svg, img')) {
+    $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
+  }
   if (typeof refreshPreview === 'function') refreshPreview();
 }
 function deselectCartIfSeriesChanged(prevBucket) {
@@ -7468,14 +7476,14 @@ function renderPartChips() {
 }
 
 // Mesh type helpers —
-// 'standard' / 'premium' = in-track mesh sash · (W/2)×H · ₹150 / ₹220
+// Regular, Classic, Standard and Premium use the same in-track sash geometry.
 // 'rolling' / 'collapsible' = priced add-on on full W×H · ₹450 / ₹480 (no extra track).
-const MESH_DEFAULT_RATES = { standard: 150, premium: 220, rolling: 450, collapsible: 480, sliding: 150, pleated: 480 };
+const MESH_DEFAULT_RATES = { regular: 30, classic: 100, standard: 150, premium: 220, rolling: 450, collapsible: 480, sliding: 150, pleated: 480 };
 function normalizeMeshTypeUi(v) {
   v = String(v || 'standard').toLowerCase().replace(/-/g, '_');
   if (v === 'pleated' || v === 'collapsable') return 'collapsible';
   if (v === 'sliding' || v === 'in_track' || v === 'intrack') return 'standard';
-  if (v === 'premium' || v === 'rolling' || v === 'collapsible' || v === 'standard') return v;
+  if (Object.hasOwn(MESH_DEFAULT_RATES, v)) return v;
   return 'standard';
 }
 function currentMeshType() {
@@ -7488,7 +7496,7 @@ function isAddonMeshType(t) {
 }
 function isIntrackMeshType(t) {
   t = normalizeMeshTypeUi(t);
-  return t === 'standard' || t === 'premium';
+  return t === 'regular' || t === 'classic' || t === 'standard' || t === 'premium';
 }
 function defaultMeshRateForType(t) {
   return MESH_DEFAULT_RATES[normalizeMeshTypeUi(t)] || 150;
@@ -7691,8 +7699,13 @@ function applySystemUiRules(opts) {
     }
   }
   if ($('lineMeshType')) {
-    for (const o of $('lineMeshType').options) if (o.value) o.disabled = minimul && o.value !== 'rolling';
-    if (minimul && $('lineMeshType').value !== 'rolling') $('lineMeshType').value = 'rolling';
+    for (const o of $('lineMeshType').options) {
+      o.disabled = minimul ? o.value !== 'rolling' : (sys === 'casement' && isIntrackMeshType(o.value));
+    }
+    if (minimul && $('lineMeshType').value !== 'rolling') {
+      $('lineMeshType').value = 'rolling';
+      if ($('lineMeshRate')) $('lineMeshRate').value = '';
+    }
   }
   const bifold = sys === 'bifold';
   const casement = sys === 'casement';
@@ -7762,10 +7775,11 @@ function fillWheelSelect(sel, opts, selectedId) {
   const rows = Array.isArray(opts) ? opts : [];
   const cur = selectedId || sel.value || '';
   if (!rows.length) {
-    sel.innerHTML = '<option value="">— no wheels in library —</option>';
+    if (sel._wheelMarkup !== '') sel.innerHTML = '<option value="">— no wheels in library —</option>';
+    sel._wheelMarkup = '';
     return;
   }
-  sel.innerHTML = rows.map(o => {
+  const markup = rows.map(o => {
     const id = o.id || '';
     const cap = o.weightCapacityKg != null ? o.weightCapacityKg : '';
     const rate = o.rate != null ? o.rate : 0;
@@ -7773,7 +7787,8 @@ function fillWheelSelect(sel, opts, selectedId) {
     const label = `${o.name || 'Wheel'}${cap !== '' ? ' · ' + cap + ' kg' : ''} · ₹${rate}${o.unit ? '/' + o.unit.toLowerCase() : ''}${fit}`;
     return `<option value="${id}" ${id && id === cur ? 'selected' : ''}>${label}</option>`;
   }).join('');
-  if (cur && ![...sel.options].some(o => o.value === cur) && rows[0]) sel.value = rows[0].id || '';
+  if (sel._wheelMarkup !== markup) { sel.innerHTML = markup; sel._wheelMarkup = markup; }
+  sel.value = rows.some(o => o.id === cur) ? cur : (rows[0].id || '');
 }
 
 function applyHardwareClarityUi(meta) {
@@ -7801,7 +7816,8 @@ function applyHardwareClarityUi(meta) {
       if (auto && (meta.wheelOptions || []).length > 1) {
         const groups = document.createElement('option');
         groups.textContent = meta.wheelOptions.map(r => r.qty + ' ' + r.unit + ' · ' + r.name).join(' / ');
-        $('lineWheel').replaceChildren(groups);
+        if ($('lineWheel').textContent !== groups.textContent) $('lineWheel').replaceChildren(groups);
+        $('lineWheel')._wheelMarkup = undefined;
       }
     }
     if (showMesh) fillWheelSelect($('lineMeshWheel'), meta.meshWheelOptions || state._meshWheelOptions || [], $('lineMeshWheel') && $('lineMeshWheel').value);
@@ -8299,8 +8315,10 @@ function syncTrackRailChoices(design) {
   const label = x => x.label + (x.ratePerFt == null ? ' · rate missing' : ' · ₹' + Number(x.ratePerFt).toLocaleString('en-IN') + '/ft');
   const opts = [new Option('Default: ' + label(defaultLabel), ''), ...choices.map(x => new Option(label(x), x.material))];
   if (current && !existing) opts.push(new Option('Saved choice not configured', current));
-  sel.replaceChildren(...opts);
-  sel.value = current;
+  if (sel.options.length !== opts.length || opts.some((o, i) => o.value !== sel.options[i]?.value || o.text !== sel.options[i]?.text)) {
+    sel.replaceChildren(...opts);
+    sel.value = current;
+  }
 }
 function draftTrackSetupMissing(draft) {
   const product = selectedProductMeta();
@@ -10720,15 +10738,8 @@ function paintRestoredCartPreview() {
 }
 
 let _previewGen = 0;
-let _specialPreviewAt = 0;
 function markSpecialPreview() {
-  _specialPreviewAt = Date.now();
-  if (typeof fitPreviewToStage === 'function') fitPreviewToStage({ reset: true });
-}
-function specialPreviewFresh() {
-  const box = $('livePreview');
-  if (!box || !box.querySelector('svg')) return false;
-  return (Date.now() - _specialPreviewAt) < 450;
+  fitPreviewToStage({ immediate: true });
 }
 
 async function refreshPreview() {
@@ -10740,7 +10751,6 @@ async function refreshPreview() {
   const world = designerWorld();
   syncPreviewRoomy(world);
   if (world === 'ventilator') {
-    if (specialPreviewFresh()) return;
     try {
       await ventCalc();
     } catch (e) {
@@ -10749,7 +10759,6 @@ async function refreshPreview() {
     return;
   }
   if (world === 'shower') {
-    if (specialPreviewFresh()) return;
     try {
       await showerCalc();
     } catch (e) {
@@ -10759,7 +10768,6 @@ async function refreshPreview() {
   }
   // Railing mode: shared livePreview shows railing 2D drawing (never window geometry).
   if (world === 'railing' || world === 'staircase_railing') {
-    if (specialPreviewFresh()) return;
     try {
       await railingCalc();
       refreshDesignPhotoUi();
@@ -10773,7 +10781,6 @@ async function refreshPreview() {
   }
   // Gates / privacy — never hit window /api/preview (that caused missing-sections spam).
   if (world === 'gate' || state.gateMode) {
-    if (specialPreviewFresh()) return;
     try {
       showGateTools(true);
       await gateCalc();
@@ -10817,7 +10824,11 @@ async function refreshPreview() {
     $('previewLabel').textContent = lbl;
     $('previewLabel').title = lbl;
   }
-  if (ln.system === 'pergola') showPergolaFootprintPreview(ln);
+  if (!(ln.width > 0 && ln.height > 0)) return; // empty intermediate size while typing
+  if (ln.system === 'pergola' && !$('livePreview')?.querySelector('svg[data-model-system="pergola"]')) {
+    showPergolaFootprintPreview(ln);
+    fitPreviewToStage({immediate:true});
+  }
   try {
     const prev = await readCanvasEndpoint('/api/preview', {
       product: ln.product, width:+ln.width, height:+ln.height,
@@ -10887,7 +10898,6 @@ async function refreshPreview() {
       const saved = state.lines.find(x => x && previewTargetId && (x.lineId === previewTargetId || x.id === previewTargetId));
       if (prev.svg && saved && sameIdentity && !prev.pergola?.errors?.length && prev.pergola?.profiles) stampLinePreviewSvg(saved, prev.svg);
       markLivePreviewLine(prev.svg && sameIdentity ? saved : null, lineIdentityKey(ln));
-      fitPreviewToStage({reset:true});
       return;
     }
     if (prev.meshTrack && prev.meshTrack.shifted && $('lineTrack')) {
@@ -10921,7 +10931,7 @@ async function refreshPreview() {
     }
     else if (prev.heroImage) $('livePreview').innerHTML = `<img src="${prev.heroImage}" alt=""/>`;
     else $('livePreview').innerHTML = '<span class="muted">No preview</span>';
-    if (typeof fitPreviewToStage === 'function') fitPreviewToStage({ reset: true });
+    if (!prev.svg) fitPreviewToStage({ immediate: true });
     refreshDesignPhotoUi();
     const specs = prev.specifications || {};
     const layout = prev.layout || {};
@@ -11022,9 +11032,12 @@ async function refreshPreview() {
       if ($('gateErr')) $('gateErr').textContent = msg;
       return;
     }
-    const keep = $('livePreview') && $('livePreview').querySelector && $('livePreview').querySelector('svg');
-    if (keep && (e?.name === 'RequestTimeout' || /missing\/invalid sections/i.test(msg))) {
-      if ($('previewLabel')) $('previewLabel').textContent = 'Last drawing shown · latest changes not rendered';
+    const keep = $('livePreview')?.querySelector('svg');
+    if (keep) {
+      if ($('previewLabel')) {
+        $('previewLabel').textContent = 'Last drawing shown · latest changes not rendered';
+        $('previewLabel').title = msg;
+      }
       return;
     }
     $('livePreview').innerHTML = `<span class="muted">${esc(msg)}</span>`;
@@ -14720,6 +14733,7 @@ function renderRailingBom(q){
   }
 }
 async function railingCalc(){
+  const gen = ++_previewGen;
   if ($('railingErr')) $('railingErr').textContent='';
   try {
     state.railingMode = true;
@@ -14740,6 +14754,7 @@ async function railingCalc(){
       if ($('rHtMm') && !$('rHtMm').value) $('rHtMm').value = cfg.heightMm;
     }
     const res = await api('/api/railing/quote', { method:'POST', body: cfg });
+    if (gen !== _previewGen) return null;
     state.railing = { cfg, quote: res.quote };
     const q = res.quote || {};
     const shape = q.shape || cfg.shape || 'straight';
@@ -14770,11 +14785,10 @@ async function railingCalc(){
     }
     renderRailingBom(q);
     renderRailingLineSpecs(q, cfg);
-    renderRailingLineSpecs(q, cfg);
     markSpecialPreview();
     applySpecialLivePrice('railing');
     return res;
-  } catch(e){ if ($('railingErr')) $('railingErr').textContent = e.message; }
+  } catch(e){ if (gen === _previewGen && $('railingErr')) $('railingErr').textContent = e.message; }
 }
 function syncSelectedRailingLineFromTools() {
   // Push live designer onto the selected cart line before Calculate.
@@ -14821,6 +14835,7 @@ function syncSelectedRailingLineFromTools() {
   delete ln.meshShutters;
   return true;
 }
+
 async function railingAdd(opts){
   const res = await railingCalc();
   if (!res || !state.railing) return;
@@ -16160,6 +16175,7 @@ function renderShowerLineSpecs(q, cfg) {
   ).join('');
 }
 async function showerCalc() {
+  const gen = ++_previewGen;
   if ($('showerErr')) $('showerErr').textContent = '';
   try {
     state.showerMode = true;
@@ -16167,6 +16183,7 @@ async function showerCalc() {
     syncShowerUi();
     const cfg = showerConfig();
     const res = await api('/api/shower/quote', { method: 'POST', body: cfg });
+    if (gen !== _previewGen) return null;
     const q = res.quote || {};
     state.shower = { cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · Shower · ${q.shape || cfg.shape} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0}`;
@@ -16192,10 +16209,12 @@ async function showerCalc() {
     applySpecialLivePrice('shower');
     return res;
   } catch (e) {
+    if (gen !== _previewGen) return null;
     if ($('showerErr')) $('showerErr').textContent = e.message || String(e);
-    if ($('livePreview')) $('livePreview').innerHTML = '<span class="muted">Shower preview failed</span>';
+    if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Shower preview failed</span>';
   }
 }
+
 async function showerAdd(opts) {
   const res = await showerCalc();
   if (!res || !state.shower) return;
@@ -16363,6 +16382,7 @@ function renderVentBom(q) {
       <span class="muted">(${money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
 }
 async function ventCalc() {
+  const gen = ++_previewGen;
   if ($('ventErr')) $('ventErr').textContent = '';
   try {
     state.ventMode = true;
@@ -16370,6 +16390,7 @@ async function ventCalc() {
     syncVentUi();
     const cfg = ventConfig();
     const res = await api('/api/ventilator/quote', { method: 'POST', body: cfg });
+    if (gen !== _previewGen) return null;
     const q = res.quote || {};
     state.ventilator = { cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · Ventilator · ${q.mode || cfg.mode} · ${q.widthMm || 0}×${q.heightMm || 0}`;
@@ -16395,10 +16416,12 @@ async function ventCalc() {
     applySpecialLivePrice('ventilator');
     return res;
   } catch (e) {
+    if (gen !== _previewGen) return null;
     if ($('ventErr')) $('ventErr').textContent = e.message || String(e);
-    if ($('livePreview')) $('livePreview').innerHTML = '<span class="muted">Ventilator preview failed</span>';
+    if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Ventilator preview failed</span>';
   }
 }
+
 async function ventAdd(opts) {
   const res = await ventCalc();
   if (!res || !state.ventilator) return;
@@ -17327,6 +17350,9 @@ applyMeshNameVisibility();
 ['lineMeshType','lineMeshPlacement','lineMeshCollapse','lineMeshW','lineMeshH','lineMeshRate'].forEach(id => {
   const el = $(id); if (!el) return;
   const handler = () => {
+    // Restored lines may carry the previous fabric's rate snapshot.
+    // A new selection must not inherit that rate.
+    if (id === 'lineMeshType' && $('lineMeshRate')) $('lineMeshRate').value = '';
     applyMeshTrackRules();
     if (typeof updateLiveCartTotal === 'function') { try { updateLiveCartTotal(); } catch (_e) {} }
     refreshPreview();

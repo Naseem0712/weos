@@ -3326,7 +3326,7 @@ def derive_sliding_hardware_lines(
             f"regular mesh wheels · per mesh shutter · {mesh_n:g} shutter(s)",
             brand=_str(mw.get("brand")),
             origin=_str(mw.get("origin") or "indian"),
-            capacity=_num(mw.get("weightCapacityKg") or 40),
+            capacity=_num(mw.get("weightCapacityKg")),
             source="sliding.hardwarePack.meshWheels",
         )
     return [ln for ln in lines if ln["qty"] > 0 or ln["unitRate"] > 0]
@@ -3584,7 +3584,20 @@ def list_wheel_options_for_weight(
     req = max(float(required_kg or 0), 0.0)
     rows: list[dict[str, Any]] = []
     for it in items:
-        if not isinstance(it, Mapping) or _str(it.get("id")).startswith(("hw_workshop_system_wheel_", "hw_workshop_domal_wheel")):
+        if not isinstance(it, Mapping):
+            continue
+        hid = _str(it.get("id"))
+        if hid == "hw_workshop_domal_wheel":
+            if for_mesh:
+                rows.append({
+                    "id": hid, "name": "Domal mesh wheel",
+                    "brand": _str(it.get("brand")), "origin": _str(it.get("origin") or "indian"),
+                    "rate": float(it.get("rate") or 0), "unit": "PC", "qtyPerShutter": 2,
+                    "weightCapacityKg": _num(it.get("weightCapacityKg")),
+                    "fits": True, "forMesh": True, "systemGroup": _str(it.get("systemGroup")),
+                })
+            continue
+        if hid.startswith("hw_workshop_system_wheel_"):
             continue
         cat = _str(it.get("category")).lower()
         if cat not in ("wheel", "roller"):
@@ -3608,7 +3621,8 @@ def list_wheel_options_for_weight(
             "forMesh": for_mesh,
             "systemGroup": _str(it.get("systemGroup")),
         })
-    rows.sort(key=lambda r: (0 if r.get("fits") else 1, float(r.get("weightCapacityKg") or 0), float(r.get("rate") or 0)))
+    rows.sort(key=lambda r: (r.get("id") != "hw_workshop_domal_wheel", not r.get("fits"),
+                             float(r.get("weightCapacityKg") or 0), float(r.get("rate") or 0)))
     return rows
 
 
