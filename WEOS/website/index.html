@@ -3223,6 +3223,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </label>
               <button class="btn sm" id="btnCpAdvAdd" type="button">Add advance</button>
               <button class="btn ghost sm" id="btnCpRefund" type="button">Record refund</button>
+              <button class="btn ghost sm" id="btnCpAdjustment" type="button" disabled>Add charge / deduction</button>
             </div>
           </div>
           <p class="muted" style="margin:0 0 .45rem;font-size:.75rem">Add the advance first. Slip is optional — generate <strong>Slip PDF</strong> · <strong>Print</strong> · <strong>Excel</strong> anytime from the table (stamp/signature if uploaded).</p>
@@ -3267,6 +3268,18 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </div>
               <div id="cpOrderRows"></div>
             </div>
+          </details>
+          <details id="cpSimpleAdjustment" style="margin:.65rem 0">
+            <summary><strong>Quote charges and deductions</strong></summary>
+            <p class="muted">Adjust the selected approved quote. This does not record a payment.</p>
+            <form id="cpSimpleAdjustmentForm" class="row" style="gap:.5rem;flex-wrap:wrap">
+              <label>Type <select name="kind"><option value="charge">Add charge</option><option value="deduction">Deduct amount</option></select></label>
+              <label>Reason <input name="reason" maxlength="120" required/></label>
+              <label>Final amount ₹ <input name="amount" inputmode="decimal" type="number" min=".01" step=".01" required/></label>
+              <button class="btn sm" type="submit">Save adjustment</button>
+            </form>
+            <p id="cpSimpleAdjustmentStatus" role="status"></p>
+            <div id="cpSimpleAdjustmentRows"></div>
           </details>
           <div id="cpAdvances" style="margin-bottom:.8rem"></div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
@@ -21722,6 +21735,61 @@ function orderTermsFromForm() {
     manufacturingAt:$('cpManufacturingAt').value, deliveredAt:$('cpDeliveredAt').value, installedAt:$('cpInstalledAt').value,
   };
 }
+function renderSimpleAdjustmentRows(account) {
+  const list = $('cpSimpleAdjustmentRows');
+  list.replaceChildren();
+  for (const row of account.additions || []) {
+    const item = document.createElement('p');
+    const direction = row.amount < 0 ? 'Deduction' : 'Charge';
+    item.textContent = direction + ' · ' + row.productType + ' · ' + money(row.amount) + ' · ' + row.date;
+    list.append(item);
+  }
+  $('cpSimpleAdjustmentStatus').textContent = 'Original ' + money(account.terms.approvedAmount) +
+    ' · Adjustments ' + money(account.addedTotal) + ' · Total ' + money(account.total) +
+    ' · Received ' + money(account.paid) + ' · Balance ' + money(account.balance);
+}
+$('btnCpAdjustment')?.addEventListener('click', async () => {
+  const selected = selectedCustomerLedgerQuote();
+  if (!selected) { toast('Select the saved quote first.'); return; }
+  const box = $('cpSimpleAdjustment');
+  box.open = true;
+  box.scrollIntoView({block:'nearest',behavior:'smooth'});
+  $('cpSimpleAdjustmentRows').replaceChildren();
+  $('cpSimpleAdjustmentStatus').textContent = 'Loading this quote…';
+  try {
+    const account = await api('/api/projects/' + encodeURIComponent(selected.pid) + '/order-account');
+    const check = selectedCustomerLedgerQuote();
+    if (!check || check.pid !== selected.pid || check.qid !== selected.qid || check.scope !== selected.scope) return;
+    if (!account.approved) {
+      $('cpSimpleAdjustmentStatus').textContent = 'Approve this quote before adding an adjustment.';
+      return;
+    }
+    renderSimpleAdjustmentRows(account);
+    $('cpSimpleAdjustmentForm').elements.reason.focus();
+  } catch (e) { $('cpSimpleAdjustmentStatus').textContent = e.message; }
+});
+$('cpSimpleAdjustmentForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const selected = selectedCustomerLedgerQuote();
+  const form = event.currentTarget;
+  if (!selected) { toast('Select the saved quote first.'); return; }
+  const data = Object.fromEntries(new FormData(form));
+  const fingerprint = JSON.stringify([selected.pid,selected.qid,data]);
+  if (form.adjustmentRequest?.fingerprint !== fingerprint)
+    form.adjustmentRequest = {fingerprint,id:crypto.randomUUID()};
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const account = await api('/api/projects/' + encodeURIComponent(selected.pid) + '/order-adjustments', {
+      method:'POST',body:{...data,quoteId:selected.qid,requestId:form.adjustmentRequest.id}
+    });
+    form.reset();form.adjustmentRequest = null;
+    const check = selectedCustomerLedgerQuote();
+    if (!check || check.pid !== selected.pid || check.qid !== selected.qid || check.scope !== selected.scope) return;
+    renderSimpleAdjustmentRows(account);
+  } catch(e) { $('cpSimpleAdjustmentStatus').textContent = e.message; }
+  finally { button.disabled = false; }
+});
 $('cpOrderAccount').addEventListener('toggle', refreshOrderAccount);
 $('cpOrderSave').onclick = async () => {
   const round = orderAccountLoad;
@@ -21868,6 +21936,7 @@ function syncCustomerLedgerActions() {
   for (const id of ['btnCpDecision','btnCpAdvanceFocus','btnCpAdvAdd','btnCpRefund']) $(id).disabled = !ready;
   $('btnCpAdvAdd').disabled = !ready || !!pendingLedgerAdvance;
   if ($('btnCpCustomerEmail')) $('btnCpCustomerEmail').disabled = !ready;
+  if ($('btnCpAdjustment')) $('btnCpAdjustment').disabled = !ready;
 }
 $('btnCpDecision').onclick = () => {
   const t = selectedCustomerLedgerQuote();

@@ -17,7 +17,7 @@ import platform
 import re
 import sys
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -560,6 +560,14 @@ class OrderTermsBody(BaseModel):
     manufacturingAt: str | None = None
     deliveredAt: str | None = None
     installedAt: str | None = None
+
+
+class OrderAdjustmentBody(BaseModel):
+    requestId: str
+    quoteId: str = Field(min_length=1, max_length=120)
+    kind: Literal["charge", "deduction"]
+    reason: str = Field(min_length=1, max_length=120)
+    amount: str = Field(min_length=1, max_length=16)
 
 
 class OrderAdditionBody(BaseModel):
@@ -3164,6 +3172,38 @@ def api_order_terms(project_id: str, body: OrderTermsBody, request: Request, gst
         raise HTTPException(400, detail=str(exc)) from exc
     saved = save_project(doc, bump_version=False, action="order_terms")
     return _project_order_account(saved)
+
+
+@app.post("/api/projects/{project_id}/order-adjustments")
+def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Request) -> dict[str, Any]:
+    import re
+    from datetime import datetime
+    from uuid import UUID
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    from WEOS.factory.order_account import IST, money, prepare_terms, record_addition
+
+    _, doc = _require_owned_project(project_id, request, None)
+    actual_quote = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    if not actual_quote or body.quoteId != actual_quote:
+        raise HTTPException(409, "Reopen the exact saved quote before adding an adjustment.")
+    if str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        raise HTTPException(409, "Approve this quote before recording an adjustment.")
+    try:
+        entry_id = UUID(body.requestId)
+        reason = body.reason.strip()
+        if not reason or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", body.amount):
+            raise ValueError("Enter a reason and a positive final amount, up to two decimals.")
+        value = money(body.amount)
+        if value <= 0:
+            raise ValueError("Enter a positive adjustment amount.")
+        signed = -value if body.kind == "deduction" else value
+        row = {"id":str(entry_id),"adjustmentKind":body.kind,"quoteId":actual_quote,"productType":reason,"size":"","qty":1,
+               "rate":float(signed),"amount":float(signed),"date":datetime.now(IST).date().isoformat(),
+               "note":""}
+        record_addition(project_id, row, approved_total=prepare_terms(doc, doc.get("orderTerms") or {})["approvedAmount"])
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _project_order_account(doc, strict_quote=True)
 
 
 @app.post("/api/projects/{project_id}/order-additions")

@@ -88,23 +88,38 @@ def prepare_terms(doc: Mapping[str, Any], raw: Mapping[str, Any]) -> dict[str, A
     return terms
 
 
-def record_addition(project_id: str, row: dict[str, Any]) -> None:
-    from sqlalchemy import select
-    from sqlalchemy.exc import IntegrityError
+def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any = None) -> None:
+    from sqlalchemy import select, update
+    from WEOS.db.durable_store import insert_json_if_missing
     from WEOS.db.engine import init_db, session_scope
     from WEOS.db.models import DurableRecord
 
     init_db()
     key = f"order-addition:{project_id}:{row['id']}"
-    try:
-        with session_scope() as session:
-            session.add(DurableRecord(key=key, kind="order_addition", payload=row))
-            session.flush()
-    except IntegrityError:
-        with session_scope() as session:
-            existing = session.scalar(select(DurableRecord.payload).where(DurableRecord.key == key))
-        if existing != row:
-            raise ValueError("This addition already exists with different details.")
+    lock_key = f"order-addition-lock:{project_id}"
+    with session_scope() as session:
+        insert_json_if_missing(session, lock_key, "order_addition_lock", {})
+        if session.get_bind().dialect.name == "sqlite":
+            session.execute(update(DurableRecord).where(DurableRecord.key == lock_key)
+                            .values(key=DurableRecord.key))
+        session.execute(select(DurableRecord.key).where(DurableRecord.key == lock_key).with_for_update()).scalar_one()
+        existing = session.scalar(select(DurableRecord.payload).where(DurableRecord.key == key))
+        if existing is not None:
+            if existing != row:
+                raise ValueError("This adjustment already exists with different details.")
+            return
+        if approved_total is not None and money(row["amount"]) < 0:
+            rows = session.scalars(select(DurableRecord.payload).where(
+                DurableRecord.kind == "order_addition",
+                DurableRecord.key.startswith(f"order-addition:{project_id}:", autoescape=True),
+            ))
+            active_quote = row.get("quoteId")
+            net = sum((money(previous["amount"]) for previous in rows
+                       if not previous.get("quoteId") or previous.get("quoteId") == active_quote), Decimal(0))
+            if money(approved_total) + net + money(row["amount"]) < 0:
+                raise ValueError("The deduction cannot make the order total negative.")
+        session.add(DurableRecord(key=key, kind="order_addition", payload=row))
+        session.flush()
 
 
 def additions(project_id: str) -> list[dict[str, Any]]:
@@ -127,6 +142,8 @@ def build_account(doc: Mapping[str, Any], payments: list[dict[str, Any]], *, tod
     stored = doc.get("orderTerms") or {}
     terms = prepare_terms(doc, stored)
     rows = additions(str(doc["projectId"])) if approved and doc.get("projectId") else []
+    quote_id = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    rows = [row for row in rows if not row.get("quoteId") or row.get("quoteId") == quote_id]
     base = money(terms["approvedAmount"])
     extra = sum((money(row["amount"]) for row in rows), Decimal(0))
     paid = sum((money(row["amount"]) for row in payments), Decimal(0))
@@ -149,8 +166,18 @@ def build_account(doc: Mapping[str, Any], payments: list[dict[str, Any]], *, tod
                             [True, bool(delivered), bool(installed)]))
     elif approved:
         schedule.append(("Approved order balance", None, base, None, False))
-    if extra:
-        schedule.append(("Site additions", None, extra, None, False))
+    if extra > 0:
+        schedule.append(("Site adjustments", None, extra, None, False))
+    elif extra < 0:
+        # Credits reduce the last unpaid stages first, without a negative due.
+        credit = -extra
+        for i in range(len(schedule) - 1, -1, -1):
+            title, percent, amount, due_on, triggered = schedule[i]
+            applied = min(amount, credit)
+            schedule[i] = (title, percent, amount - applied, due_on, triggered)
+            credit -= applied
+            if not credit:
+                break
     remaining_paid = max(paid, Decimal(0))
     milestones = []
     for title, percent, amount, due_on, triggered in schedule:
@@ -186,7 +213,7 @@ def account_rows(account: Mapping[str, Any]) -> list[tuple[str, str]]:
     rows = [
         ("Approved amount", money_text(terms["approvedAmount"])),
         ("GST included in approved amount", money_text(terms["includedGst"])),
-        ("Site additions", money_text(a["addedTotal"])),
+        ("Net adjustments", money_text(a["addedTotal"])),
         ("Total payable", money_text(a["total"])),
         ("Total received", money_text(a["paid"])),
         ("Balance outstanding", money_text(max(a["balance"], 0))),
@@ -223,7 +250,11 @@ def account_rows(account: Mapping[str, Any]) -> list[tuple[str, str]]:
         rows.append((entry["title"] + pct,
                      f"{milestone_date} · {money_text(entry['amount'])} · Paid {money_text(entry['paid'])} · Due {money_text(entry['due'])}"))
     for row in a["additions"]:
-        rows.append((f"Added: {row['productType']}", f"{row['date']} · {row['size']} · Qty {row['qty']:g} × {money_text(row['rate'])} · {money_text(row['amount'])}" + (f" · {row['note']}" if row.get('note') else '')))
+        if row.get("adjustmentKind"):
+            direction = "Deduction" if row["adjustmentKind"] == "deduction" else "Charge"
+            rows.append((f"{direction}: {row['productType']}", f"{row['date']} · {money_text(row['amount'])}"))
+        else:
+            rows.append((f"Added: {row['productType']}", f"{row['date']} · {row['size']} · Qty {row['qty']:g} × {money_text(row['rate'])} · {money_text(row['amount'])}" + (f" · {row['note']}" if row.get('note') else '')))
     for row in a["payments"]:
         rows.append(("Payment / refund", f"{str(row.get('date') or '')[:10]} · {row['paymentMode']} · {money_text(row['amount'])}"))
     return rows
