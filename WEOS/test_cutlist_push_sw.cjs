@@ -17,6 +17,7 @@ const asPath=url=>new URL(url,origin).pathname;
 const cache={
  async put(req,value){entries.set(asPath(req.url),value);cacheWrites.push(req.url)},
  async match(input){return entries.get(asPath(input.url||input))},
+ async delete(input){return entries.delete(asPath(input.url||input))},
 };
 const request=async req=>{
  net.push(req);
@@ -55,7 +56,7 @@ async function navigate(path,method='GET',mode='navigate'){
 
  await dispatch('install',{});
  assert.equal(cacheWrites.length,3);
- assert.ok(cacheWrites.every(x=>new URL(x).origin===origin && (asPath(x).startsWith('/static/cutlist-offline-') || asPath(x)==='/static/cutlist-touch-feedback.js')));
+ assert.ok(cacheWrites.every(x=>new URL(x).origin===origin && (asPath(x).startsWith('/static/cutlist-offline-') || asPath(x)==='/static/cutlist-touch-feedback-v2.js')));
  assert.ok(net.every(x=>x.credentials==='omit'));
  cachedShell=[...entries.values()].find(x=>x.fixture.endsWith('.html'));
  assert.ok(cachedShell);

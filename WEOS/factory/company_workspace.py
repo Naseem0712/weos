@@ -23,6 +23,7 @@ from WEOS.factory.company_store import (
     gst_for_session_token,
     mint_pin_reset_token,
     mint_workspace_session,
+    renew_installed_workspace_session,
     normalise_gstin,
     public_company_profile,
     revoke_workspace_session,
@@ -111,6 +112,7 @@ def open_workspace(
     session_token: str | None = None,
     login: str | None = None,
     include_summary: bool = True,
+    installed_app: bool = False,
 ) -> dict[str, Any]:
     """Login / open seller company workspace by GSTIN, name, or mobile + PIN.
 
@@ -189,9 +191,12 @@ def open_workspace(
                 existing = save_company_by_gst(gst, patch)
         company = existing
 
+    if installed_app and not pin_provided and session_token:
+        token = renew_installed_workspace_session(gst, session_token)
+    else:
+        token = mint_workspace_session(gst, login_pin=pin_digits, installed_app=installed_app,
+                                       previous_token=None if pin_provided else session_token)
     set_active_gst(gst)
-    token = mint_workspace_session(gst, login_pin=pin_digits,
-                                   previous_token=None if pin_provided else session_token)
     summary = build_workspace_summary(gst) if include_summary else {}
     return {
         "ok": True,

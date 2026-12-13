@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/cutlist-icon-180.png"/>
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
 <script defer src="/static/cutlist-install.js"></script>
-<script defer src="/static/cutlist-touch-feedback.js"></script>
+<script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v1.js"></script>
 <style>
 :root{
@@ -3867,6 +3867,7 @@ function finishPdfMachine(url, label, printNow, filename, revision) {
   dl.href = url;
   dl.download = filename || pdfDownloadFilename('customer');
   dl.removeAttribute('aria-disabled');
+  globalThis.CutListTouchFeedback?.ready('pdf', revision);
   const view = $('pdfMachineView');
   let finished = false;
   let timer;
@@ -3987,6 +3988,9 @@ window.goCompanyLogin = goCompanyLogin;
 /** Persist active seller GST so refresh / minimize does not log out the workspace. */
 const WEOS_GST_KEY = 'weos.activeCompanyGst';
 const WEOS_SESSION_KEY = 'weos.workspaceSession';
+function isInstalledCutList() {
+  return navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)')?.matches === true;
+}
 function persistCompanyGst(gst) {
   const g = (gst || '').trim().toUpperCase();
   if (!g) return;
@@ -4234,7 +4238,7 @@ async function restoreCompanyWorkspace(options = {}) {
     const ws = await api('/api/company/workspace/open', {
       method: 'POST',
       timeoutMs: onRefresh ? 8000 : 20000,
-      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh },
+      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh, installedApp: isInstalledCutList() },
     });
     if (gst !== savedCompanyGst() || token !== savedSessionToken() || ws?.needPick) return null;
     await applyWorkspacePayload(ws, options);
@@ -10101,7 +10105,10 @@ function renderCart() {
     beginLineEdit(+b.dataset.sel);
     const ln = state.lines[state.selectedLine];
     if (ln) {
-      restoreCartLineOntoCanvas(ln).catch((e) => console.warn(e));
+      restoreCartLineOntoCanvas(ln).then(() => {
+        if (state.view === 'cart' && state.lines[state.selectedLine]?.lineId === ln.lineId &&
+            $('livePreview')?.querySelector('svg')) globalThis.CutListTouchFeedback?.ready('item', ln.lineId);
+      }).catch((e) => console.warn(e));
     }
     renderCart(); scheduleLivePrice(); syncAddButton();
   });
@@ -12545,6 +12552,7 @@ async function openProject(id, beforeAdopt) {
     const nLines = (state.lines || []).length;
     const nExcel = importedCartRows().length;
     toast('Loaded ' + id + (nLines ? (' · ' + nLines + ' line(s)') : (nExcel ? (' · ' + nExcel + ' Excel line(s)') : ' · empty quote')));
+    globalThis.CutListTouchFeedback?.ready('project', id + ':' + round);
     return doc;
   } finally {
     if (round === openQuoteRound) endQuoteHydrate();
@@ -20102,6 +20110,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       companyName: regName || undefined,
       email: regEmail || undefined,
       create: wantCreate,
+      installedApp: isInstalledCutList(),
     };
     const ws = await api('/api/company/workspace/open', {method:'POST', body});
     if (ws && ws.needPick) {

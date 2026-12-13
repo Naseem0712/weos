@@ -6,7 +6,10 @@
   const buttonSelector = 'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], [role="tab"], [role="switch"]:not(input[switch]), summary, a.btn, label.btn';
   const busyControl = '[disabled], :disabled, [aria-disabled="true"], [inert], [data-no-haptic]';
   const dragSurface = 'input, textarea, select, [contenteditable="true"], canvas, [data-no-haptic-scroll], #livePreview, .canvas-wrap, .svg-pan-surface';
-  let lastPulse = -1000, finger, settle, moved = 0;
+  const textEntry = 'textarea,input:not([type]),input[type="text"],input[type="search"],input[type="number"],input[type="tel"],input[type="email"],input[type="url"],[contenteditable="true"]';
+  const privateEntry = 'input[type="password"],input[autocomplete="one-time-code"],input[autocomplete="current-password"],input[autocomplete="new-password"],[data-private-input]';
+  let lastPulse = -1000, lastInteraction = -Infinity, finger, settle, moved = 0;
+  let lastReadyId = '', lastReadyAt = -Infinity;
   function active() {
     return !document.hidden && !reduced?.matches && (touch?.matches || navigator.maxTouchPoints > 0);
   }
@@ -21,9 +24,23 @@
     moved = 0;
     clearTimeout(settle);
   }
+  window.CutListTouchFeedback = Object.freeze({
+    ready(kind, id) {
+      if (!['pdf','project','item'].includes(kind)) return;
+      const now = performance.now(), key = String(kind) + ':' + String(id ?? '');
+      // Only acknowledge a completed action after a nearby deliberate touch.
+      // Fast, cached loads already have the tap pulse; background work is silent.
+      if (now - lastInteraction < 180 || now - lastInteraction > 120000 ||
+          (lastReadyId === key && now - lastReadyAt < 1000)) return;
+      lastReadyId = key;
+      lastReadyAt = now;
+      pulse(12);
+    },
+  });
   document.addEventListener('click', event => {
     if (!event.isTrusted || !active() || event.detail === 0 ||
         (event.pointerType && event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
+    lastInteraction = performance.now();
     const target = event.target?.closest?.(buttonSelector);
     if (!target || target.closest(busyControl) || target.matches('label:has(input[switch])')) return;
     resetScroll();
@@ -31,6 +48,15 @@
     // On browsers without an arbitrary-button vibration API, still give
     // immediate visual feedback and leave native switches entirely native.
     try { target.animate?.([{filter:'brightness(.91)'}, {filter:'none'}], {duration:120,easing:'ease-out'}); } catch (_) {}
+  }, {passive:true,capture:true});
+
+  document.addEventListener('input', event => {
+    if (!event.isTrusted || event.isComposing || !active() ||
+        !/^(insertText|deleteContentBackward|deleteContentForward)$/.test(event.inputType || '')) return;
+    const field = event.target?.closest?.(textEntry);
+    if (!field || field.readOnly || field.closest(busyControl) || field.closest(privateEntry)) return;
+    lastInteraction = performance.now();
+    pulse(5);
   }, {passive:true,capture:true});
 
   document.addEventListener('touchstart', event => {

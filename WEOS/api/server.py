@@ -4500,6 +4500,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
     sessionToken: str | None = None
     create: bool = False
     includeSummary: bool = True
+    installedApp: bool = False
     companyName: str | None = None
     email: str | None = None
     phone: str | None = None
@@ -4527,6 +4528,7 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     session_token = dumped.pop("sessionToken", None)
     login = dumped.pop("login", None)
     include_summary = dumped.pop("includeSummary", True)
+    installed_app = dumped.pop("installedApp", False)
     if pin:
         _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
     try:
@@ -4538,6 +4540,7 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
             session_token=session_token,
             login=login,
             include_summary=include_summary,
+            installed_app=installed_app,
         )
         if workspace.get("sessionToken"):
             _set_workspace_cookie(response, workspace["sessionToken"])

@@ -671,6 +671,7 @@ def bootstrap_company() -> dict[str, Any]:
 
 
 SESSION_DAYS = 30
+INSTALLED_SESSION_IDLE_DAYS = 365
 PIN_RESET_HOURS = 1
 
 
@@ -751,7 +752,7 @@ def _replace_sessions(doc, sessions, session):
 
 
 def mint_workspace_session(gst: str, *, login_pin: str | None = None,
-                           previous_token: str | None = None) -> str:
+                           previous_token: str | None = None, installed_app: bool = False) -> str:
     """Persist indexed opaque credentials and the scoped authority atomically."""
     from WEOS.db.durable_store import insert_json_if_missing, mutate_json
 
@@ -772,13 +773,48 @@ def mint_workspace_session(gst: str, *, login_pin: str | None = None,
         sessions = [item for item in (doc.get("loginSessions") or []) if isinstance(item, dict)
                     and str(item.get("expiresAt") or "") > now.isoformat()]
         sessions.append({"hash": hash_session_token(token, g), "indexKey": key,
-                         "createdAt": now.isoformat(), "expiresAt": (now + timedelta(days=SESSION_DAYS)).isoformat()})
+                         "createdAt": now.isoformat(), "expiresAt": (now + timedelta(days=INSTALLED_SESSION_IDLE_DAYS if installed_app else SESSION_DAYS)).isoformat()})
         _replace_sessions(doc, sessions[-8:], session)
         insert_json_if_missing(session, key, _SESSION_INDEX_KIND, {"gstNo": g})
         return doc
 
     mutate_json(company_gst_key(g), "company", edit)
     return token
+
+
+def renew_installed_workspace_session(gst: str, token: str) -> str:
+    """Extend a still-valid installed app session without rotating its token."""
+    from WEOS.db.durable_store import insert_json_if_missing, mutate_json
+
+    g = normalise_gstin(gst)
+    raw = str(token or "").strip()
+    if not g or not raw:
+        raise PermissionError("Workspace session expired. Log in with its PIN.")
+    digest = hash_session_token(raw, g)
+    key = _session_key(raw)
+
+    def edit(current, session):
+        doc = dict(current or {})
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+        current_sessions = [item for item in (doc.get("loginSessions") or []) if isinstance(item, dict)
+                            and str(item.get("expiresAt") or "") > now_iso]
+        previous = next((item for item in current_sessions
+                         if secrets.compare_digest(str(item.get("hash") or ""), digest)), None)
+        if previous is None:
+            raise PermissionError("Workspace session expired. Log in with its PIN.")
+        expiry = (now + timedelta(days=INSTALLED_SESSION_IDLE_DAYS)).isoformat()
+        renewed = {**previous, "expiresAt": expiry, "indexKey": key}
+        _replace_sessions(doc, [item for item in current_sessions if item is not previous] + [renewed], session)
+        if previous.get("indexKey") != key:
+            insert_json_if_missing(session, key, _SESSION_INDEX_KIND, {"gstNo": g})
+        return doc
+
+    try:
+        mutate_json(company_gst_key(g), "company", edit)
+    except FileNotFoundError as exc:
+        raise PermissionError("Workspace session expired. Log in with its PIN.") from exc
+    return raw
 
 
 def gst_for_session_token(token: str | None) -> str | None:

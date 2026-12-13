@@ -115,6 +115,68 @@ class IndexedWorkspaceSessionsTest(unittest.TestCase):
         self.assertEqual(open_workspace(self.a, pin="1234", create=False,
                                         include_summary=False)["gstNo"], self.a)
 
+    def session_expiry(self, gst, token):
+        digest = store.hash_session_token(token, gst)
+        row = next(row for row in store.load_company_by_gst(gst)["loginSessions"] if row["hash"] == digest)
+        return datetime.fromisoformat(row["expiresAt"])
+
+    def test_installed_reopens_keep_one_token_and_browser_keeps_30_day_policy(self):
+        from fastapi.testclient import TestClient
+        from WEOS.api.main import app
+
+        def open_for(client, gst, **body):
+            return client.post("/api/company/workspace/open",
+                               json={"gstNo": gst, "create": False, "includeSummary": False, **body})
+
+        now = datetime.now(timezone.utc)
+        # Different cookie jars simulate an app launch, a process restart and a normal tab.
+        with TestClient(app, base_url="https://weos.allukraft.com") as client:
+            desktop = open_for(client, self.b, pin="1234")
+            self.assertEqual(desktop.status_code, 200, desktop.text)
+            browser_token = desktop.json()["sessionToken"]
+            self.assertLess(self.session_expiry(self.b, browser_token) - now, timedelta(days=31))
+            login = open_for(client, self.a, pin="1234", installedApp=True)
+            self.assertEqual(login.status_code, 200, login.text)
+            token = login.json()["sessionToken"]
+            first_expiry = self.session_expiry(self.a, token)
+            self.assertGreater(first_expiry - now, timedelta(days=364))
+
+        with TestClient(app, base_url="https://weos.allukraft.com") as reopened:
+            self.assertEqual(open_for(reopened, self.b, sessionToken=token, installedApp=True).status_code, 401)
+            for _ in range(10):
+                result = open_for(reopened, self.a, sessionToken=token, installedApp=True)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["sessionToken"], token)
+            self.assertGreater(self.session_expiry(self.a, token), first_expiry)
+            self.assertEqual(len(store.load_company_by_gst(self.a)["loginSessions"]), 1)
+            self.assertEqual(reopened.post("/api/company/workspace/logout", json={"sessionToken": token}).status_code, 200)
+            self.assertEqual(open_for(reopened, self.a, sessionToken=token, installedApp=True).status_code, 401)
+            self.assertEqual(store.gst_for_session_token(browser_token), self.b)
+
+    def test_installed_renewal_will_not_revive_expired_rotated_or_logged_out_token(self):
+        expired = self.token()
+        def age(doc, session):
+            return {**doc, "loginSessions": [{**item, "expiresAt": "2000-01-01T00:00:00+00:00"}
+                                             for item in doc["loginSessions"]]}
+        mutate_json(store.company_gst_key(self.a), "company", age)
+        for token in (expired, self.token(self.b), "stale_token"):
+            with self.assertRaises(PermissionError):
+                store.renew_installed_workspace_session(self.a, token)
+        renewed = self.token()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            renewal = pool.submit(store.renew_installed_workspace_session, self.a, renewed)
+            revoke = pool.submit(store.revoke_workspace_session, self.a, renewed)
+            revoke.result()
+            try:
+                renewal.result()
+            except PermissionError:
+                pass
+        self.assertIsNone(store.gst_for_session_token(renewed))
+        installed = self.token()
+        store.consume_pin_reset_token(store.mint_pin_reset_token(self.a), "4321")
+        with self.assertRaises(PermissionError):
+            store.renew_installed_workspace_session(self.a, installed)
+
 
 if __name__ == "__main__":
     unittest.main()

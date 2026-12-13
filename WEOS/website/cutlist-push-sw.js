@@ -2,7 +2,7 @@
 const offlineCache = 'cutlist-public-offline-v1';
 const offlineShell = '/static/cutlist-offline-v1.html';
 const offlineScript = '/static/cutlist-offline-v1.js';
-const feedbackScript = '/static/cutlist-touch-feedback.js';
+const feedbackScript = '/static/cutlist-touch-feedback-v2.js';
 const publicAssets = new Map([[offlineShell, /text\/html/i], [offlineScript, /(?:java|ecma)script/i],
   [feedbackScript, /(?:java|ecma)script/i]]);
 const publicAsset = path => new Request(new URL(path, self.location.origin), {
@@ -22,6 +22,7 @@ async function preparePublicShell() {
   const cache = await caches.open(offlineCache);
   // Commit the entry page last so it is not advertised before its script is ready.
   for (const [req, response] of responses.reverse()) await cache.put(req, response);
+  await cache.delete('/static/cutlist-touch-feedback.js');
 }
 async function publicShellReady() {
   const cache = await caches.open(offlineCache);
