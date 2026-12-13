@@ -11,6 +11,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/cutlist-icon-180.png"/>
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
 <script defer src="/static/cutlist-install.js"></script>
+<script defer src="/static/cutlist-touch-feedback.js"></script>
+<script defer src="/static/cutlist-offline-v1.js"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -806,6 +808,16 @@ textarea{max-width:100%}
 #view-cart .inspector-sticky.profit-ok .sticky-profit-status{color:#086044}
 @media(max-width:700px){#view-cart .cart-inspector .inspector-sticky{border-radius:12px;box-shadow:none}#view-cart .cart-inspector .insp-sticky-sell strong{font-size:1.05rem}}
 
+#workspaceRefreshButton[hidden],#workspacePullStatus[hidden]{display:none!important}
+#workspaceRefreshButton{display:inline-grid;place-items:center;width:34px;min-width:34px;min-height:36px;padding:0}
+#workspaceRefreshButton svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-behavior-y:none}
+#workspacePullStatus{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:.4rem .7rem;border:1px solid #a3c3b7;border-radius:999px;background:#f4fbf7;color:#173f33;font-size:.77rem;text-align:center;pointer-events:none;box-shadow:0 2px 12px #19352b20}
+@media(max-width:700px){
+ body:has(#view-cart:not(.hidden)) .top:has(#workspaceRefreshButton:not([hidden])){grid-template-columns:42px minmax(0,1fr) auto auto auto auto}
+ body:has(#view-cart:not(.hidden)) #workspaceRefreshButton{grid-area:1/6}
+}
+
 /* Mobile quotation workspace: compact status, grouped actions and natural sticky cart. */
 @media(max-width:700px){
  body:has(#view-cart:not(.hidden)) .top{display:grid;grid-template-columns:42px minmax(0,1fr) auto auto;gap:.3rem;align-items:center;padding:.25rem .4rem}
@@ -1041,6 +1053,9 @@ textarea{max-width:100%}
       <button type="button" class="btn ghost sm" id="proposalNoticeButton" aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-controls="proposalNoticeDialog" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span id="proposalNoticeLabel">Notifications</span><span id="proposalNoticeCount" aria-hidden="true" hidden></span>
       </button>
+      <button type="button" class="btn ghost sm" id="workspaceRefreshButton" aria-label="Refresh workspace" title="Refresh workspace without leaving this page" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7V3m0 4h-4m4 0a8 8 0 1 0 1 8"/></svg>
+      </button>
       <span class="pill" id="projPill" hidden></span>
     </div>
 
@@ -1057,10 +1072,17 @@ textarea{max-width:100%}
       <p class="muted" id="proposalNoticeStatus" role="status" aria-live="polite"></p>
       <ul class="proposal-notice-list" id="proposalNoticeList" aria-label="Customer price proposals"></ul>
     </dialog>
+    <div id="workspacePullStatus" role="status" aria-live="polite" hidden></div>
+
     <!-- DASHBOARD -->
     <div id="workspaceStartupNotice" class="panel" role="status" style="margin:.55rem 0">
       <span id="workspaceStartupText">Loading CutList…</span>
       <button id="workspaceStartupRetry" class="btn ghost sm" type="button" hidden>Retry connection</button>
+    </div>
+    <div id="cutlistOfflineTools" class="panel hidden" style="margin:.55rem 0">
+      <span id="cutlistOfflineMessage" role="status"></span>
+      <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v1.html">Open offline editor</a>
+      <button id="cutlistOfflineMerge" class="btn ghost sm hidden" type="button">Bring edits into this cart</button>
     </div>
     <section id="view-dashboard" class="grid">
       <div class="panel" id="dashLocked">
@@ -2722,7 +2744,10 @@ textarea{max-width:100%}
               <strong>Quote lines</strong>
               <div class="muted" id="cartMeta">0 lines</div>
             </div>
-            <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" title="Close">✕</button>
+            <div class="row" style="gap:.25rem;justify-content:flex-end">
+              <button class="btn ghost sm" type="button" id="btnRefreshQuoteLines" title="Refresh workspace and keep Quote lines open">Refresh</button>
+              <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" title="Close">✕</button>
+            </div>
           </div>
           <div class="cart-lines-cards" id="cartLinesCards"></div>
           <div class="cart-lines-table-fold">
@@ -3696,6 +3721,7 @@ const state = {
   allowStarterSeed: false,
 };
 const $ = (id) => document.getElementById(id);
+const workspaceRefreshState = {writes:0,dirty:new Map(),revision:0,navTimer:0,triggered:false,session:''};
 function esc(s){ return String(s??'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const toast = (m) => {
   const t = $('toast');
@@ -3984,6 +4010,8 @@ function isCompanyLoggedIn() {
   return !!(state.workspaceRestored && savedSessionToken() && (state.companyGst || savedCompanyGst()));
 }
 function wipeLoggedOutUi() {
+  window.CutListOffline?.clear();
+  $('cutlistOfflineTools')?.classList.add('hidden');
   if (cancelScrollRestore) cancelScrollRestore();
   try { sessionStorage.removeItem(WEOS_VIEW_KEY); } catch (_) {}
   state.companyGst = null;
@@ -4075,6 +4103,11 @@ function updateWorkspacePill() {
   renderWorkspaceAccess();
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
   if ($('proposalNoticeButton')) syncProposalNotificationScope();
+  if ($('workspaceRefreshButton')) {
+    const loggedIn = isCompanyLoggedIn();
+    $('workspaceRefreshButton').hidden = !loggedIn;
+    if (!loggedIn) workspaceRefreshState.dirty.clear();
+  }
 }
 function syncCompanyAuthButton() {
   const btn = $('btnCoGstAuth');
@@ -4151,13 +4184,19 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
     state._gateSecsLoaded = false;
     state._gateSecFacets = null;
   }
+  const previousOffline = {gst:savedCompanyGst(), token:savedSessionToken()};
+  const verifiedOffline = {gst:ws.gstNo, token:ws.sessionToken || previousOffline.token};
+  const switchingWorkspace = previousOffline.gst && previousOffline.gst !== ws.gstNo;
+  if (switchingWorkspace) wipeLoggedOutUi();
+  const offlineBinding = window.CutListOffline?.bindVerified(switchingWorkspace ? null : previousOffline, verifiedOffline);
   state.workspace = ws;
   persistCompanyGst(ws.gstNo);
   if (ws.sessionToken) persistWorkspaceSession(ws.sessionToken, ws.gstNo);
   state.workspaceRestored = true;
   state.workspaceAccessReason = '';
   state.workspaceRestoreDeferred = false;
-  if (loadCatalogue) loadProducts().catch(() => {});
+  if (offlineBinding) void offlineBinding.then(refreshCutListOfflineTools).catch(() => {});
+  if (loadCatalogue) loadProducts().then(() => refreshCutListOfflineTools()).catch(() => {});
   updateWorkspacePill();
   state.company = ws.company || state.company;
   if ($('coGstLogin') && ws.gstNo) $('coGstLogin').value = ws.gstNo;
@@ -4240,6 +4279,7 @@ async function api(path, opts={}) {
   const timeoutMs = Number(opts.timeoutMs);
   const wait = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20000;
   const { timeoutMs: _ignored, skipWorkspaceAuth, headers: extraHeaders, body, signal, ...rest } = opts;
+  const doneRefreshWrite = workspaceRefreshNetworkStart(path, opts);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), wait);
   if (signal) {
@@ -4267,6 +4307,7 @@ async function api(path, opts={}) {
       e.httpStatus = res.status;
       throw e;
     }
+    doneRefreshWrite(true);
     return data;
   } catch (e) {
     if (e && (e.name === 'AbortError' || e.name === 'TimeoutError')) {
@@ -4277,6 +4318,7 @@ async function api(path, opts={}) {
     throw e;
   } finally {
     clearTimeout(timer);
+    doneRefreshWrite();
   }
 }
 
@@ -4378,6 +4420,7 @@ function saveViewPosition() {
     sessionStorage.setItem(WEOS_VIEW_KEY, JSON.stringify({
       companyGst: savedCompanyGst(), view: state.view,
       scrollY: Math.max(0, window.scrollY || 0),
+      panel: typeof captureWorkspacePanel === 'function' ? captureWorkspacePanel() : undefined,
     }));
   } catch (_) {}
 }
@@ -4386,33 +4429,54 @@ function readViewPosition() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(WEOS_VIEW_KEY) || 'null');
     if (!saved || saved.companyGst !== savedCompanyGst() || !RESUMABLE_VIEWS.includes(saved.view)) return null;
-    return {view: saved.view, scrollY: Math.max(0, Number(saved.scrollY) || 0)};
+    return {view: saved.view, scrollY: Math.max(0, Number(saved.scrollY) || 0), panel: saved.panel || null};
   } catch (_) { return null; }
 }
 function restoreViewScroll(saved) {
   if (!saved) return;
   if (cancelScrollRestore) cancelScrollRestore();
   const view = state.view;
-  let observer, timer;
+  const scope = savedCompanyGst();
+  const panel = saved.panel && typeof saved.panel === 'object' ? saved.panel : null;
+  let observer, mutations, timer, frame;
+  if (panel) restoreWorkspacePanel(panel);
   const stop = () => {
-    if (observer) observer.disconnect();
+    observer?.disconnect();
+    mutations?.disconnect();
+    if (frame) cancelAnimationFrame(frame);
     clearTimeout(timer);
     ['wheel','touchstart','pointerdown','keydown'].forEach(type => window.removeEventListener(type, stop));
     cancelScrollRestore = null;
   };
   cancelScrollRestore = stop;
   const apply = () => {
-    if (state.view !== view) { stop(); return; }
+    if (state.view !== view || scope !== savedCompanyGst() || !isCompanyLoggedIn()) { stop(); return; }
     window.scrollTo(0, saved.scrollY);
+    if (panel) restoreWorkspaceNestedScroll(panel);
   };
   // Lists and previews arrive asynchronously; retry as the document grows.
   observer = new ResizeObserver(apply);
   observer.observe(document.body);
+  const currentView = $('view-' + view);
+  if (currentView) {
+    observer.observe(currentView);
+    // Nested cards can grow without any change to the outer viewport height.
+    mutations = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; apply(); });
+    });
+    mutations.observe(currentView, {childList:true,subtree:true});
+  }
   ['wheel','touchstart','pointerdown','keydown'].forEach(type => window.addEventListener(type, stop, {passive:true}));
   timer = setTimeout(stop, 8000);
   requestAnimationFrame(apply);
 }
 window.addEventListener('scroll', saveViewPosition, {passive:true});
+document.addEventListener('scroll', event => {
+  if (event.target === document) return;
+  for (const selector of Object.values(workspacePanelScrollTargets)) {
+    if (event.target === document.querySelector(selector)) { saveViewPosition(); return; }
+  }
+}, {capture:true,passive:true});
 window.addEventListener('pagehide', () => { saveViewPosition(); persistCartSession(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveViewPosition(); });
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -6275,6 +6339,7 @@ async function loadWorkspaceProducts(workspace, session) {
   if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
   state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
+  if (isCompanyLoggedIn()) void captureCutListOffline().then(() => refreshCutListOfflineTools());
   const sel = $('lineProduct');
   const selLn = state.lines && Number.isInteger(state.selectedLine) ? state.lines[state.selectedLine] : null;
   if (sel) {
@@ -10825,6 +10890,7 @@ function beginQuoteHydrate() {
 }
 function endQuoteHydrate() {
   state.quoteHydrating = false;
+  void captureCutListOffline().then(() => refreshCutListOfflineTools());
 }
 /** Starter windows are opt-in only (explicit New Quote). Empty-list flicker during
  *  quote fetch / print must never seed a default cart line. */
@@ -11419,6 +11485,143 @@ function renderPackageQuotes(){
   renderPkgTotalsOnly();
 }
 
+function cutListOfflineProductSnapshot() {
+  const products = state.products || [];
+  return products.flatMap(product => {
+    if (!product?.id || ['hidden','archived','deleted'].includes(String(product.status || '').toLowerCase())) return [];
+    const family = cartProductFamily(product);
+    if (!['sliding','casement','fixed'].includes(family)) return [];
+    // Only known selectors, not section weights, rates, customer data, or API responses.
+    return [{
+      id:product.id, label:product.displayName || product.name || product.id,
+      system:systemForProduct(product) || family,
+      sectionSeries:product.sectionSeries || product.catalogue?.sectionSeries || '',
+      glassOptions:product.glassOptions || [],
+      colourOptions:product.colourOptions || product.colorOptions || product.colours || product.colors || [],
+    }];
+  });
+}
+async function captureCutListOffline() {
+  if (!window.CutListOffline || !isCompanyLoggedIn() || state.quoteHydrating || state.bootstrappingCart) return false;
+  const base = state._cartContextBaseline;
+  return window.CutListOffline.capture({
+    projectId:state.projectId, revision:base?.projectId === state.projectId ? base.updatedAt : '',
+    lines:state.lines || [], products:cutListOfflineProductSnapshot(), selectedLine:state.selectedLine,
+  });
+}
+let offlineShellReady = false, checkingOfflineShell;
+function prepareCutListOfflineShell() {
+  if (!window.CutListOffline || checkingOfflineShell) return;
+  checkingOfflineShell = window.CutListOffline.ready().then(ready => {
+    offlineShellReady = ready; return refreshCutListOfflineTools();
+  }).finally(() => { checkingOfflineShell = null; });
+}
+const cutListOfflineIntent = new URL(location.href).searchParams.get('offlineDraft') === '1';
+async function refreshCutListOfflineTools() {
+  const panel = $('cutlistOfflineTools'), message = $('cutlistOfflineMessage');
+  if (!panel || !window.CutListOffline || !isCompanyLoggedIn()) return;
+  const tok = savedSessionToken(), draft = await window.CutListOffline.read();
+  if (tok !== savedSessionToken() || !isCompanyLoggedIn()) return;
+  const dirty = !!draft?.dirty;
+  $('cutlistOfflineMerge').classList.toggle('hidden', !dirty || !navigator.onLine);
+  $('cutlistOfflineMerge').disabled = !state.products?.length || state.bootstrappingCart || state.quoteHydrating;
+  $('cutlistOfflineOpen').classList.toggle('hidden', !offlineShellReady || !draft);
+  panel.classList.toggle('hidden', !(dirty || (draft && offlineShellReady)));
+  message.textContent = dirty
+    ? 'Offline edits are saved on this device. Open the same draft to review and bring them into the cart.'
+    : (navigator.onLine ? 'Offline editor ready on this device.' : 'Connection unavailable. Use the offline editor for local changes.');
+}
+async function bringCutListOfflineEdits() {
+  const offline = window.CutListOffline;
+  const draft = await offline?.read();
+  if (!draft?.dirty || !navigator.onLine || !isCompanyLoggedIn()) return;
+  if (state._saving || state.manualQuoteSaving || state.quoteHydrating) {
+    toast('Wait for the current quote action to finish.'); return;
+  }
+  if ((state.projectId || '') !== draft.projectId) {
+    toast('Open the same draft before bringing in these edits. No changes were made.'); return;
+  }
+  const tok = savedSessionToken(), gst = savedCompanyGst(), cartBefore = cartContextDraftKey();
+  if (draft.projectId) {
+    if (!draft.revision) {
+      toast('This quote has no verified version to compare. Keep the edits in the offline editor for reference.'); return;
+    }
+    let remote;
+    try { remote = await api('/api/projects/' + encodeURIComponent(draft.projectId), {timeoutMs:8000}); }
+    catch (_) { toast('Could not verify the current saved quote. Your offline edits are still on this device.'); return; }
+    if (remote?.updatedAt !== draft.revision ||
+        !['draft','active','unused'].includes(String(remote?.status || '').toLowerCase())) {
+      toast('The saved quote changed or is no longer a draft. Your offline edits were kept for manual review.'); return;
+    }
+  }
+  const rows = (draft.lines || []).filter(row => row.isNew || JSON.stringify(row.values) !== JSON.stringify(row.base));
+  if (!rows.length || cartBefore !== cartContextDraftKey() || savedSessionToken() !== tok || savedCompanyGst() !== gst) {
+    toast('The current cart changed. Your offline edits were kept.'); return;
+  }
+  const products = new Map(cutListOfflineProductSnapshot().map(p => [p.id,p]));
+  const planned = new Map(), added = [];
+  const matches = (value, options) => !value || options.some(opt => String(opt?.id || opt?.value || opt) === value);
+  for (const row of rows) {
+    const d = row.values;
+    if (!d || !Number.isFinite(d.width) || d.width < 1 || d.width > 100000 ||
+        !Number.isFinite(d.height) || d.height < 1 || d.height > 100000 ||
+        !Number.isInteger(d.qty) || d.qty < 1 || d.qty > 10000) return;
+    const p = products.get(row.product);
+    const line = (state.lines || []).find(ln => ln.lineId === row.lineId);
+    if (!row.isNew && (!line || (line.product || line.productId) !== row.product ||
+                       JSON.stringify(offline.design(line)) !== JSON.stringify(row.base))) {
+      toast('A cart item also changed online. Nothing was overwritten. Your offline edits were kept.'); return;
+    }
+    if ((row.isNew && (!p || String(p.system) !== row.system)) ||
+        ((row.isNew || d.glass !== row.base.glass) && d.glass && (!p || !matches(d.glass,p.glassOptions))) ||
+        ((row.isNew || d.colour !== row.base.colour) && d.colour && (!p || !matches(d.colour,p.colourOptions)))) {
+      toast('A product or option could not be verified against this workspace’s live catalogue. The draft is still on this device.'); return;
+    }
+    if (row.isNew && line) {
+      toast('An offline item already exists in this cart. No duplicate was added.'); return;
+    }
+    const value = {...(line || {}), ...d, product:row.product, productId:row.product, lineId:row.lineId};
+    if (row.isNew) Object.assign(value,{system:p.system, sectionSeries:p.sectionSeries || null, displayName:p.label, saleUnit:'sqft'});
+    if (row.isNew || d.glass !== row.base.glass) {
+      delete value.glass_snapshot; delete value.glassSnapshot;
+    }
+    for (const key of ['preview','windowUnitWeight','designCost','costBreakdown','sellingRate','saleRate','amount',
+                       'amountManual','totalPrice','derivedAmount','livePrice','quoteMarkupPct','finalAmount',
+                       'commercialTotal','sellingAmount','selling','addonsAmount','cost','totalWeight']) delete value[key];
+    if (line?.options) {
+      value.options = {...line.options};
+      for (const priced of ['railingQuote','showerQuote','ventilatorQuote','pergolaQuote','gateQuote']) {
+        if (!value.options[priced] || typeof value.options[priced] !== 'object') continue;
+        value.options[priced] = {...value.options[priced]};
+        delete value.options[priced].sellingTotal;
+      }
+    }
+    if (!value.glass) delete value.glass;
+    if (!value.colour) delete value.colour;
+    if (row.isNew) { stampQuoteGroup(value,targetQuoteGroupForAdd()); added.push(value); }
+    else planned.set(row.lineId,value);
+  }
+  if (!confirm('Apply ' + rows.length + ' offline item change(s) to this local cart? Rates and previews must be recalculated online. Nothing will be saved to the server until you explicitly save.')) return;
+  state.lines = hydrateCartLines((state.lines || []).map(row => planned.get(row.lineId) || row).concat(added));
+  state._confirmedQuoteSave = null;
+  state.lastResult = null;
+  state.livePrice = null;
+  state._previewLineId = null;
+  state._previewKey = null;
+  if ($("livePreview")) $("livePreview").textContent = "Loading an updated drawing online…";
+  if ($("cartTotal")) $("cartTotal").textContent = "₹ —";
+  invalidatePdfCache();
+  setView('cart');
+  renderCart();
+  // The normal cart autosave here is only browser storage. No server writes/replay.
+  offline.consume();
+  persistCartSession();
+  void refreshCutListOfflineTools();
+  toast('Offline edits are in the cart. Review pricing and use Save Quote when ready.');
+}
+$('cutlistOfflineMerge').onclick = () => { void bringCutListOfflineEdits(); };
+for (const event of ['online','offline']) window.addEventListener(event, () => { void refreshCutListOfflineTools(); });
+
 const WEOS_CART_KEY = 'weos.cart.v1';
 function rememberCartLine(ln) {
   if (!ln || typeof ln !== 'object') return;
@@ -11714,6 +11917,7 @@ function slimCartLines(lines) {
 }
 function persistCartSession() {
   if (!isCompanyLoggedIn()) return;
+  void captureCutListOffline();
   try {
     state.lines = hydrateCartLines(state.lines);
     const pack = {
@@ -12505,6 +12709,7 @@ function commitCartLine(line, opts) {
 }
 function placeCartLine(line, opts) {
   const placed = commitCartLine(line, opts);
+  markWorkspaceRefreshSaved('cart');
   if (placed.updated) toast('Updated ' + (placed.line.serial || 'line') + ' in the same place');
   return placed;
 }
@@ -19937,6 +20142,7 @@ if ($('coGstLogin')) {
   });
 }
 async function logoutCompanyWorkspace() {
+  window.CutListOffline?.clear();
   await disconnectProposalNotifications();
   try {
     await api('/api/company/workspace/logout', {
@@ -21311,6 +21517,218 @@ async function pingEngine(){
   }
 }
 
+const workspacePanelScrollTargets = {
+  inspector:'#view-cart .cart-inspector',
+  pinnedRates:'#inspectorStickyBar',
+  quoteLines:'#cartLinesCards',
+  approved:'#dashApprovedList',
+  customers:'#custList',
+};
+const refreshDraftSetupFields = new Set(['cartName','projCustName','projMobile','projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms','printDescription','printTerms']);
+
+function captureWorkspacePanel() {
+  const view = state.view;
+  const result = {scrolls:{}};
+  const viewEl = $('view-' + view);
+  if (!viewEl) return result;
+  for (const [key, selector] of Object.entries(workspacePanelScrollTargets)) {
+    const target = document.querySelector(selector);
+    if (target && viewEl.contains(target)) result.scrolls[key] = Math.max(0, target.scrollTop || 0);
+  }
+  if (view === 'cart') {
+    result.linesOpen = viewEl.classList.contains('lines-open');
+    result.inspectorCollapsed = viewEl.classList.contains('inspector-collapsed');
+    result.group = state.activeQuoteGroup || 'Main';
+    result.groupFilter = state.quoteGroupFilter || 'All';
+  } else if (view === 'company') {
+    result.hubTab = $('hubTabs')?.querySelector('.tab.active')?.dataset.hubtab;
+  } else if (view === 'library') {
+    result.libraryTab = $('adminTabs')?.querySelector('.tab.active')?.dataset.tab;
+  } else if (view === 'customers') {
+    result.ledgerOpen = !!$('cpOrderAccount')?.open;
+    if (state.selectedCustomer) result.customer = String(state.selectedCustomer).slice(0,200);
+  }
+  return result;
+}
+function restoreWorkspacePanel(panel) {
+  if (state.view === 'cart') {
+    if (typeof panel.inspectorCollapsed === 'boolean') setCartInspectorCollapsed(panel.inspectorCollapsed);
+    if (typeof panel.linesOpen === 'boolean') setCartLinesOpen(panel.linesOpen);
+    const groups = state.cartQuoteGroups || [];
+    if (groups.includes(panel.group)) state.activeQuoteGroup = panel.group;
+    if (panel.groupFilter === 'All' || groups.includes(panel.groupFilter)) state.quoteGroupFilter = panel.groupFilter;
+    renderCart();
+  } else if (state.view === 'company' && ['customers','projects','quotes','accounts'].includes(panel.hubTab)) {
+    const current = $('hubTabs')?.querySelector('.tab.active')?.dataset.hubtab;
+    if (current !== panel.hubTab) $('hubTabs').querySelector('[data-hubtab="' + panel.hubTab + '"]')?.click();
+  } else if (state.view === 'library' && typeof panel.libraryTab === 'string') {
+    [...($('adminTabs')?.querySelectorAll('[data-tab]') || [])].find(t => t.dataset.tab === panel.libraryTab)?.click();
+  } else if (state.view === 'customers') {
+    if (typeof panel.ledgerOpen === 'boolean' && $('cpOrderAccount')) $('cpOrderAccount').open = panel.ledgerOpen;
+    if (typeof panel.customer === 'string' && panel.customer && panel.customer.length <= 200 &&
+        isCompanyLoggedIn() && panel.customer !== state.selectedCustomer)
+      void openCustomer(panel.customer, {focus:false}).catch(() => {});
+  }
+}
+function restoreWorkspaceNestedScroll(panel) {
+  const viewEl = $('view-' + state.view);
+  if (!viewEl || !panel.scrolls) return;
+  for (const [key, selector] of Object.entries(workspacePanelScrollTargets)) {
+    const offset = panel.scrolls[key];
+    if (!Number.isFinite(offset) || offset < 0) continue;
+    const target = document.querySelector(selector);
+    if (target && viewEl.contains(target) && Math.abs(target.scrollTop - offset) > 1) target.scrollTop = offset;
+  }
+}
+function markWorkspaceRefreshSaved(view) {
+  workspaceRefreshState.dirty.delete(view);
+}
+function workspaceRefreshNetworkStart(path, opts) {
+  const method = String(opts?.method || 'GET').toUpperCase();
+  if (!['POST','PUT','PATCH','DELETE'].includes(method)) return () => {};
+  // Catalog/preview cost calculations are non-persisting and can poll while editing.
+  if (method === 'POST' && /^\/api\/(?:preview(?:[/?-]|$)|(?:railing|gate|shower|ventilator)\/quote(?:[?]|$)|notifications\/customer-proposals\/read(?:[?]|$))/.test(path)) return () => {};
+  const r = workspaceRefreshState;
+  r.writes++;
+  const view = state.view, session = savedSessionToken(), revision = r.dirty.get(view);
+  let finished = false;
+  return success => {
+    if (finished) return;
+    finished = true;
+    r.writes = Math.max(0, r.writes - 1);
+    const confirmsEditedForm =
+      (view === 'company' && method === 'PUT' && path === '/api/company') ||
+      (view === 'customers' && method === 'PUT' && /^\/api\/customers\/[^/]+\/profile$/.test(path)) ||
+      (view === 'templates' && method === 'PUT' && /^\/api\/templates\/[^/]+$/.test(path));
+    if (success && confirmsEditedForm && session === savedSessionToken() && revision === r.dirty.get(view))
+      markWorkspaceRefreshSaved(view);
+  };
+}
+function workspaceRefreshBlock() {
+  if (!isCompanyLoggedIn() || !viewPersistenceReady || state.view === 'scan') return 'Wait for your workspace to finish opening.';
+  if (navigator.onLine === false) return 'You’re offline. Your current work stays open.';
+  if (workspaceRefreshState.writes || state._saving || state.manualQuoteSaving || state.quoteHydrating
+      || state._exportBusy || state._materialsExportBusy || state.quoteServiceRatesSaving
+      || state.drag || document.querySelector('[data-writing="yes"],dialog[open],.pdf-machine.active'))
+    return 'Finish the current action, then refresh.';
+  const r = workspaceRefreshState;
+  if (r.session !== savedSessionToken()) { r.session = savedSessionToken(); r.dirty.clear(); }
+  if (r.dirty.size) return r.dirty.has('cart')
+    ? 'Add or update the current design in the cart before refreshing.'
+    : 'Save or finish your current edits before refreshing.';
+  return '';
+}
+function workspaceRefreshStatus(message, hideAfter = 0) {
+  const el = $('workspacePullStatus');
+  clearTimeout(workspaceRefreshState.navTimer);
+  if (el.textContent !== message) el.textContent = message;
+  el.hidden = !message;
+  if (message && hideAfter) workspaceRefreshState.navTimer = setTimeout(() => workspaceRefreshStatus(''), hideAfter);
+}
+function requestWorkspaceRefresh() {
+  const reason = workspaceRefreshBlock();
+  if (reason) { workspaceRefreshStatus(reason, 3800); return false; }
+  if (workspaceRefreshState.triggered) return false;
+  if (cancelScrollRestore) cancelScrollRestore();
+  const refreshGst = savedCompanyGst();
+  try {
+    saveViewPosition();
+    if (JSON.parse(sessionStorage.getItem(WEOS_VIEW_KEY) || 'null')?.companyGst !== refreshGst) throw new Error();
+    persistCartSession();
+    if (state.lines?.length || state.projectId || refreshDraftSetupFields.size &&
+        [...refreshDraftSetupFields].some(id => $(id)?.value.trim())) {
+      const draft = JSON.parse(sessionStorage.getItem(WEOS_CART_KEY) || 'null');
+      if (draft?.companyGst !== refreshGst || (draft.projectId || null) !== (state.projectId || null)
+          || (draft.lines || []).length !== (state.lines || []).length) throw new Error();
+    }
+  } catch (_) {
+    workspaceRefreshStatus('Couldn’t keep this position. Your current work stays open.', 3800);
+    return false;
+  }
+  workspaceRefreshState.triggered = true;
+  workspaceRefreshStatus('Refreshing workspace…');
+  requestAnimationFrame(() => location.reload());
+  return true;
+}
+function bindWorkspacePullRefresh() {
+  const button = $('workspaceRefreshButton');
+  button.onclick = requestWorkspaceRefresh;
+  $('btnRefreshQuoteLines').onclick = requestWorkspaceRefresh;
+  function trackEdit(event) {
+    const field = event.target;
+    if (!event.isTrusted || !(field instanceof Element) || !isCompanyLoggedIn()) return;
+    if (!field.matches('input,select,textarea,[contenteditable="true"]') || field.matches('[readonly], [disabled]') ||
+        refreshDraftSetupFields.has(field.id) || /(?:Search|Filter|Sort|Fy)$/.test(field.id)) return;
+    const view = field.closest('section[id^="view-"]');
+    if (!view || !['cart','setup','company','customers','library','templates','engines'].includes(state.view)
+        || view.id !== 'view-' + state.view) return;
+    if (field.closest('dialog')) return;
+    const r = workspaceRefreshState;
+    const token = savedSessionToken();
+    if (r.session !== token) { r.session = token; r.dirty.clear(); }
+    r.dirty.set(state.view, ++r.revision);
+  }
+  document.addEventListener('input', trackEdit, true);
+  document.addEventListener('change', trackEdit, true);
+  // CAD drags / click-based changes need no form input; conservatively protect
+  // the current design until committed with Add/Update.
+  const markCartCanvas = event => {
+    if (!event.isTrusted || state.view !== 'cart' || !isCompanyLoggedIn() || !event.target?.closest) return;
+    if (!event.target.closest('#livePreview [data-handle],#livePreview [data-hinge],#livePreview [data-drag],#livePreview [data-cad-action],#view-cart .cart-inspector button:not(#btnAddLine):not(#btnAddAsNew):not(#btnAddAllSizes):not(.fold-btn):not([data-fold]):not(#toggleQuoteRatePin):not(#btnEditSetup):not(#btnFabricationReport)')) return;
+    const r = workspaceRefreshState;
+    const token = savedSessionToken();
+    if (r.session !== token) { r.session = token; r.dirty.clear(); }
+    r.dirty.set('cart', ++r.revision);
+  };
+  document.addEventListener('click', markCartCanvas, true);
+  document.addEventListener('pointerdown', event => {
+    if (event.target?.closest?.('#livePreview')) markCartCanvas(event);
+  }, true);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (!standalone) return;
+  document.documentElement.classList.add('cutlist-standalone-refresh');
+  let touch = null;
+  const noPull = 'input,textarea,select,button,a,summary,[contenteditable],canvas,svg,dialog,[role="dialog"],#side,.cart-inspector,.cart-lines-panel,.design-stage,.canvas-wrap,.pdf-machine';
+  const atTop = () => (window.scrollY || document.scrollingElement?.scrollTop || 0) <= 1;
+  const canStart = target => {
+    if (!(target instanceof Element) || target.closest(noPull) || !atTop() || target.closest('.top') === null && target.closest('.main') === null) return false;
+    for (let n = target; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollHeight > n.clientHeight + 2 && /^(auto|scroll)$/.test(getComputedStyle(n).overflowY)) return false;
+    }
+    return !document.querySelector('dialog[open],.pdf-machine.active,#side.open,#view-cart.lines-open');
+  };
+  const end = (event, canceled = false) => {
+    if (!touch) return;
+    const run = !canceled && touch.pull >= 72 && event.changedTouches[0]?.identifier === touch.id;
+    touch = null;
+    document.removeEventListener('touchmove', move, true);
+    if (run) requestWorkspaceRefresh();
+    else workspaceRefreshStatus('');
+  };
+  function move(event) {
+    if (!touch || event.touches.length !== 1 || !atTop()) { end(event,true); return; }
+    const finger = event.touches[0];
+    const dy = finger.clientY - touch.y, dx = Math.abs(finger.clientX - touch.x);
+    if (dy < -6 || dx > Math.max(12,dy * .75)) { end(event,true); return; }
+    if (dy < 9) return;
+    if (!event.cancelable) { end(event,true); return; }
+    event.preventDefault();
+    touch.pull = dy;
+    workspaceRefreshStatus(dy >= 72 ? 'Release to refresh' : 'Pull down to refresh');
+  }
+  document.addEventListener('touchstart', event => {
+    if (touch) { end(event,true); return; }
+    if (event.touches.length !== 1 || !isCompanyLoggedIn() || !canStart(event.target) || workspaceRefreshBlock()) return;
+    const f = event.touches[0];
+    touch = {id:f.identifier,x:f.clientX,y:f.clientY,pull:0};
+    document.addEventListener('touchmove',move,{capture:true,passive:false});
+  },{capture:true,passive:true});
+  document.addEventListener('touchend',event => end(event),{capture:true,passive:true});
+  document.addEventListener('touchcancel',event => end(event,true),{capture:true,passive:true});
+  window.addEventListener('pagehide',event => end(event,true));
+  window.addEventListener('pageshow', event => { if (event.persisted) { workspaceRefreshState.triggered = false; workspaceRefreshStatus(''); } });
+}
+
 const proposalNotificationsPath = '/api/notifications/customer-proposals';
 const proposalNoticeState = {session:'', generation:0, unread:0, rows:[], pending:null, timer:0, writes:new Set(), loaded:false, error:'', logout:false};
 let proposalPushController, proposalPushImport;
@@ -21561,6 +21979,8 @@ navigator.serviceWorker?.addEventListener('message', event => {
 });
 
 (async function init(){
+  prepareCutListOfflineShell();
+  navigator.serviceWorker?.addEventListener('controllerchange', prepareCutListOfflineShell);
   const pill = $('enginePill');
   if (pill) pill.onclick = () => { pingEngine(); };
   pingEngine();
@@ -21572,6 +21992,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
   }
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();
+  bindWorkspacePullRefresh();
   await resumeWorkspaceAndCart();
 })();
 
@@ -21585,11 +22006,12 @@ async function resumeWorkspaceAndCart(){
   updatePdfLinks();
   updateWorkspacePill();
   const resumeView = readViewPosition();
-  const bootView = resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company');
+  const wantsOfflineReview = cutListOfflineIntent && isCompanyLoggedIn() && (await window.CutListOffline?.read())?.dirty;
+  const bootView = wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company'));
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
   setView(bootView);
   viewPersistenceReady = true;
-  if (resumeView) restoreViewScroll(resumeView);
+  if (resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
   if (state.workspaceRestoreDeferred) return;
   const deferredPreview = state.bootstrappingCart;
@@ -21606,7 +22028,10 @@ async function resumeWorkspaceAndCart(){
     }
     console.warn('Product catalog unavailable', e);
     return;
-  } finally { state.bootstrappingCart = false; }
+  } finally {
+    state.bootstrappingCart = false;
+    void refreshCutListOfflineTools();
+  }
   const hasSavedLines = Array.isArray(state.lines) && state.lines.some(ln => ln && typeof ln === 'object' && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
   // Never auto-seed starter/default windows on editor load or empty-list flicker.
   // Starter seed is gated behind explicit New Quote (allowStarterSeed) only.
@@ -21633,6 +22058,9 @@ async function resumeWorkspaceAndCart(){
   state.bootstrappingCartCost = false;
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
   scheduleLivePrice();
+  void captureCutListOffline().then(() => refreshCutListOfflineTools());
+  if (cutListOfflineIntent && $('cutlistOfflineTools') && !(await window.CutListOffline?.read())?.dirty)
+    toast('No offline edits are waiting on this device.');
 }
 </script>
 </body>

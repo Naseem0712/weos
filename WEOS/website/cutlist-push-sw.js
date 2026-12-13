@@ -1,4 +1,74 @@
-/* CutList notification worker. No fetch handler, caches or offline customer data. */
+/* CutList notifications and public offline shell. Private data never enters Cache Storage. */
+const offlineCache = 'cutlist-public-offline-v1';
+const offlineShell = '/static/cutlist-offline-v1.html';
+const offlineScript = '/static/cutlist-offline-v1.js';
+const feedbackScript = '/static/cutlist-touch-feedback.js';
+const publicAssets = new Map([[offlineShell, /text\/html/i], [offlineScript, /(?:java|ecma)script/i],
+  [feedbackScript, /(?:java|ecma)script/i]]);
+const publicAsset = path => new Request(new URL(path, self.location.origin), {
+  credentials: 'omit', redirect: 'error', cache: 'reload',
+});
+async function preparePublicShell() {
+  const responses = await Promise.all([...publicAssets].map(async ([path, mime]) => {
+    const req = publicAsset(path);
+    const response = await fetch(req);
+    const headers = response.headers;
+    if (!response.ok || new URL(response.url).origin !== self.location.origin ||
+        !mime.test(headers.get('Content-Type') || '') ||
+        /private|no-store/i.test(headers.get('Cache-Control') || '') ||
+        /cookie|authorization/i.test(headers.get('Vary') || '')) throw new Error('Offline shell is unavailable');
+    return [req, response];
+  }));
+  const cache = await caches.open(offlineCache);
+  // Commit the entry page last so it is not advertised before its script is ready.
+  for (const [req, response] of responses.reverse()) await cache.put(req, response);
+}
+async function publicShellReady() {
+  const cache = await caches.open(offlineCache);
+  return !!(await cache.match(offlineShell) && await cache.match(offlineScript) && await cache.match(feedbackScript));
+}
+self.addEventListener('install', event => {
+  // If a release is partial, leave the prior worker (and its working shell) active.
+  event.waitUntil(preparePublicShell().then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(self.clients.claim());
+  // Older working shell/cache is retained if this install was only partial.
+});
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'cutlist-offline-ready' || !event.ports?.length) return;
+  event.waitUntil((async () => {
+    let ready = await publicShellReady().catch(() => false);
+    if (!ready) {
+      await preparePublicShell().catch(() => {});
+      ready = await publicShellReady().catch(() => false);
+    }
+    event.ports[0].postMessage({ready});
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request, url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname === '/' && request.mode === 'navigate') {
+    // Network first. An available public fallback also bounds a stuck navigation.
+    event.respondWith((async () => {
+      const cache = await caches.open(offlineCache);
+      const fallback = (await cache.match(offlineScript)) ? await cache.match(offlineShell) : null;
+      if (!fallback) return fetch(request);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5500);
+      try { return await fetch(request,{signal:controller.signal}); }
+      catch (_) { return fallback; }
+      finally { clearTimeout(timer); }
+    })());
+    return;
+  }
+  if (url.search || !publicAssets.has(url.pathname)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(offlineCache);
+    return await cache.match(url.pathname) || fetch(publicAsset(url.pathname));
+  })());
+});
 const target = '/?notifications=1';
 const type = 'cutlist-open-notifications';
 async function updateBadge(count) {
