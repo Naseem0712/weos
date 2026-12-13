@@ -3186,6 +3186,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <div class="weos-ledger-actions" aria-label="Selected quote actions">
             <button class="btn sm" id="btnCpDecision" type="button" disabled>Approve / reject</button>
             <button class="btn ghost sm" id="btnCpAdvanceFocus" type="button" disabled>Record advance</button>
+            <button class="btn ghost sm" id="btnCpCustomerEmail" type="button" disabled>Email customer update</button>
           </div>
           <div id="cpLedgerKpis" class="row" style="gap:.7rem;flex-wrap:wrap;margin-bottom:.6rem">
             <div class="kpi"><label class="l">Taxable (ex-GST)</label><div class="big" style="font-size:1.05rem" id="cpTotTaxable">₹ —</div></div>
@@ -3779,6 +3780,36 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     <div class="row">
       <button type="button" class="btn ghost" onclick="document.getElementById('coPinReset').close()">Close</button>
       <button id="coResetSend" type="submit" class="btn primary">Send reset link</button>
+    </div>
+  </form>
+</dialog>
+
+
+<dialog id="customerUpdateDialog" aria-labelledby="customerUpdateHeading" style="width:min(540px,calc(100% - 24px));max-height:88dvh;overflow:auto;box-sizing:border-box">
+  <h3 id="customerUpdateHeading">Email customer update</h3>
+  <p class="muted">Nothing is sent automatically. Save amount changes first, then review the email below.</p>
+  <form id="customerUpdateForm">
+    <label class="l" for="customerUpdateKind">Update type</label>
+    <select id="customerUpdateKind">
+      <option value="payment">Payment reminder</option>
+      <option value="amount">Amount update</option>
+      <option value="progress">Progress update</option>
+    </select>
+    <div id="customerUpdatePreview" hidden>
+      <p style="margin:.7rem 0 .3rem;overflow-wrap:anywhere"><strong>To:</strong> <span id="customerUpdateTo"></span></p>
+      <p style="margin:.2rem 0 .3rem;overflow-wrap:anywhere"><strong>Subject:</strong> <span id="customerUpdateSubject"></span></p>
+      <div id="customerUpdateText" style="padding:.55rem;border:1px solid var(--line);border-radius:8px;max-height:34dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+    </div>
+    <label class="l" for="customerUpdateNote" style="margin-top:.6rem">Add a personal message (optional)</label>
+    <textarea id="customerUpdateNote" maxlength="1500" rows="3" style="width:100%;box-sizing:border-box"></textarea>
+    <div id="customerUpdateMedia" hidden style="margin-top:.5rem">
+      <label class="l" for="customerUpdateFiles">Photos / video · up to four files, 10 MB total</label>
+      <input id="customerUpdateFiles" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov" multiple style="max-width:100%">
+    </div>
+    <p id="customerUpdateStatus" role="status" aria-live="polite"></p>
+    <div class="row" style="gap:.5rem;flex-wrap:wrap">
+      <button id="customerUpdateClose" class="btn ghost sm" type="button">Close</button>
+      <button id="customerUpdateSend" class="btn sm" type="submit" disabled>Send email</button>
     </div>
   </form>
 </dialog>
@@ -21817,6 +21848,7 @@ function syncCustomerLedgerActions() {
   const ready = !!selectedCustomerLedgerQuote();
   for (const id of ['btnCpDecision','btnCpAdvanceFocus','btnCpAdvAdd','btnCpRefund']) $(id).disabled = !ready;
   $('btnCpAdvAdd').disabled = !ready || !!pendingLedgerAdvance;
+  if ($('btnCpCustomerEmail')) $('btnCpCustomerEmail').disabled = !ready;
 }
 $('btnCpDecision').onclick = () => {
   const t = selectedCustomerLedgerQuote();
@@ -21830,6 +21862,90 @@ $('btnCpDecision').onclick = () => {
     updated:() => openCustomer(t.scope.name, {projectId:t.pid, quoteId:t.qid}),
   });
 };
+let customerUpdateContext = null, customerUpdateRevision = 0;
+function customerEmailSelectionMatches(t) {
+  const now = selectedCustomerLedgerQuote();
+  return !!(now && state.view === 'customers' && t.session === savedSessionToken() &&
+    now.scope === t.scope && now.pid === t.pid && now.qid === t.qid && now.version === t.version);
+}
+async function loadCustomerUpdatePreview() {
+  const t = customerUpdateContext, revision = ++customerUpdateRevision;
+  const status = $('customerUpdateStatus'), send = $('customerUpdateSend');
+  const kind = $('customerUpdateKind').value;
+  $('customerUpdateMedia').hidden = kind !== 'progress';
+  if (kind !== 'progress') $('customerUpdateFiles').value = '';
+  $('customerUpdatePreview').hidden = true;
+  send.disabled = true;
+  if (!t || !customerEmailSelectionMatches(t)) { status.textContent = 'The selected quote changed. Close and reopen the correct quote.'; return; }
+  status.textContent = 'Preparing preview…';
+  try {
+    const preview = await api('/api/projects/'+encodeURIComponent(t.pid)+'/customer-update/preview',
+      {method:'POST',body:{kind,quoteId:t.qid,quoteVersion:t.version || 1}});
+    if (revision !== customerUpdateRevision || !customerEmailSelectionMatches(t) || !$('customerUpdateDialog').open) return;
+    t.review = {kind, revision:preview.revision};
+    $('customerUpdateTo').textContent = preview.recipient;
+    $('customerUpdateSubject').textContent = preview.subject;
+    $('customerUpdateText').textContent = preview.message + '\n\n' + preview.contact;
+    $('customerUpdatePreview').hidden = false;
+    status.textContent = '';
+    send.disabled = false;
+  } catch(err) {
+    if (revision === customerUpdateRevision && customerEmailSelectionMatches(t)) status.textContent = err.message;
+  }
+}
+$('btnCpCustomerEmail')?.addEventListener('click', () => {
+  const t = selectedCustomerLedgerQuote();
+  if (!t) return;
+  const dialog = $('customerUpdateDialog');
+  $('customerUpdateForm').reset();
+  customerUpdateContext = {...t,session:savedSessionToken()};
+  dialog.showModal();
+  void loadCustomerUpdatePreview();
+});
+$('customerUpdateKind')?.addEventListener('change', loadCustomerUpdatePreview);
+$('customerUpdateClose')?.addEventListener('click', () => $('customerUpdateDialog').close());
+$('customerUpdateDialog')?.addEventListener('close', () => {
+  customerUpdateContext = null;
+  customerUpdateRevision++;
+  $('customerUpdateForm').reset();
+});
+$('customerUpdateForm')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const t = customerUpdateContext, send = $('customerUpdateSend'), kindEl = $('customerUpdateKind');
+  const status = $('customerUpdateStatus');
+  if (send.disabled || !t?.review || !customerEmailSelectionMatches(t) || t.review.kind !== kindEl.value) return;
+  const files = [...$('customerUpdateFiles').files];
+  if (files.length > 4 || files.reduce((n,f)=>n+f.size,0) > 10485760) {
+    status.textContent = 'Attach at most four files, up to 10 MB in total.'; return;
+  }
+  const fd = new FormData();
+  fd.append('kind', t.review.kind);
+  fd.append('quoteId', t.qid);
+  fd.append('quoteVersion', String(t.version || 1));
+  fd.append('reviewedRevision', t.review.revision);
+  fd.append('note', $('customerUpdateNote').value.trim());
+  for (const file of files) fd.append('files', file);
+  setButtonBusy(send, true, 'Sending…');
+  kindEl.disabled = true;
+  try {
+    const result = await api('/api/projects/'+encodeURIComponent(t.pid)+'/customer-update/send',
+      {method:'POST',body:fd,timeoutMs:45000});
+    if (customerUpdateContext === t && customerEmailSelectionMatches(t)) {
+      $('customerUpdateDialog').close(); toast(result.message);
+    }
+  } catch(err) {
+    if (customerUpdateContext === t && customerEmailSelectionMatches(t)) {
+      if (/changed.*review/i.test(err.message)) {
+        await loadCustomerUpdatePreview();
+        status.textContent = 'Saved details changed. Review the refreshed email before sending.';
+      } else status.textContent = err.message;
+    }
+  } finally {
+    setButtonBusy(send, false);
+    kindEl.disabled = false;
+    if (customerUpdateContext === t && $('customerUpdatePreview').hidden) send.disabled = true;
+  }
+});
 $('btnCpAdvanceFocus').onclick = () => {
   if (selectedCustomerLedgerQuote()) $('cpAdvAmt').focus();
 };

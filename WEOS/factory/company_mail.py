@@ -126,6 +126,7 @@ def _transport_down() -> None:
 def _send_resend(
     to_email: str, subject: str, body: str, *, purpose: str,
     attachment: tuple[str, bytes] | None = None, vendor: str = "",
+    media: tuple[tuple[str, bytes, str], ...] = (),
 ) -> bool:
     key, sender = _resend_config()
     if label := _vendor_label(vendor):
@@ -148,6 +149,8 @@ def _send_resend(
         filename, raw = attachment
         attachments.append({"filename": filename, "content": b64encode(raw).decode("ascii"),
                             "content_type": "application/pdf"})
+    attachments.extend({"filename": name, "content": b64encode(raw).decode("ascii"), "content_type": mime}
+                       for name, raw, mime in media)
     if attachments:
         payload["attachments"] = attachments
     req = Request(_RESEND_URL, data=json.dumps(payload).encode("utf-8"), method="POST", headers={
@@ -175,13 +178,14 @@ def _send_resend(
 def send_email(
     to_email: str, subject: str, body: str, *, purpose: str = "transactional", identity: str = "",
     attachment: tuple[str, bytes] | None = None, vendor: str = "",
+    media: tuple[tuple[str, bytes, str], ...] = (),
 ) -> bool:
     transport = _transport()
     if not transport or monotonic() < _unavailable_until:
         _log.warning("Email delivery unavailable purpose=%s", purpose)
         return False
     if transport == "resend":
-        return _send_resend(to_email, subject, body, purpose=purpose, attachment=attachment, vendor=vendor)
+        return _send_resend(to_email, subject, body, purpose=purpose, attachment=attachment, vendor=vendor, media=media)
     host, user, password = (smtp_value(name) for name in ("HOST", "USER", "PASS"))
     from_addr = smtp_value("FROM_EMAIL") or smtp_value("FROM") or user
     label = _vendor_label(vendor)
@@ -205,6 +209,9 @@ def send_email(
         if attachment:
             filename, pdf_bytes = attachment
             msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=filename)
+        for filename, raw, mime in media:
+            main, subtype = mime.split("/", 1)
+            msg.add_attachment(raw, maintype=main, subtype=subtype, filename=filename)
         context = ssl.create_default_context()
         implicit_tls = port == 465 or smtp_value("SECURE").lower() in {"true", "1", "yes"}
         connection = (smtplib.SMTP_SSL(host, port, timeout=12, context=context)

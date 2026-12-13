@@ -2898,6 +2898,162 @@ def api_order_account(project_id: str, request: Request, gst: str | None = None)
     return account
 
 
+
+_CUSTOMER_UPDATE_LIMIT = 10 * 1024 * 1024
+
+
+def _customer_update_draft(project_id: str, request: Request, kind: str, quote_id: str,
+                           quote_version: int) -> dict[str, Any]:
+    import re
+    from hashlib import sha256
+    from WEOS.factory.company_store import load_company_by_gst
+    from WEOS.factory.currency import resolve_currency
+    from WEOS.factory.customer_line_view import unpriced_quote_lines
+
+    scope, doc = _require_owned_project(project_id, request)
+    qid = str(doc.get("quotationId") or doc.get("quoteNumber") or "").strip()
+    if (not qid or qid != quote_id.strip() or doc.get("offlineUnissued")
+            or int(doc.get("version") or 1) != quote_version):
+        raise HTTPException(409, detail="Select the current saved quote version before emailing this customer.")
+    status = str(doc.get("status") or "").strip().lower()
+    if status in {"archived", "rejected", "cancelled", "canceled"}:
+        raise HTTPException(409, detail="This quote is closed. No customer email was sent.")
+    email = str(doc.get("customerEmail") or "").strip()
+    if not email and doc.get("customer"):
+        from WEOS.factory.customer_store import load_customer_profile
+        from WEOS.factory.company_workspace import recovery_mobile
+        profile = load_customer_profile(str(doc["customer"]), company_gst=scope) or {}
+        phone = recovery_mobile(doc.get("customerMobile"))
+        if phone and phone == recovery_mobile(profile.get("phone")):
+            email = str(profile.get("email") or "").strip()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(409, detail="Add the email on the quote, or save it on the customer profile with the same mobile as this quote.")
+    vendor = load_company_by_gst(scope) or {}
+    vendor_name = " ".join(str(vendor.get("companyName") or "Your vendor").split())[:90]
+    customer = " ".join(str(doc.get("customer") or "Customer").split())[:90]
+    currency = resolve_currency(doc, vendor)
+    account = _project_order_account(doc, strict_quote=True)
+    total = account["total"]
+    paid = account["paid"]
+    balance = account["balance"]
+    if kind in {"payment", "amount"} and ((not account["approved"] and unpriced_quote_lines(doc.get("lines"))) or total <= 0):
+        raise HTTPException(409, detail="Set and save a valid amount on this quote before sending a financial update.")
+    if kind == "payment":
+        if not account["approved"] or balance <= 0:
+            raise HTTPException(409, detail="Payment reminders need an approved order with an outstanding balance.")
+        title = "Payment reminder"
+        msg = f"Hello {customer},\n\nThis is a reminder about the outstanding balance on quote {qid}."
+        due = account.get("nextPayment") or {}
+        if due.get("status") in {"Due now", "Overdue"} and due.get("due", 0) > 0:
+            msg += f"\nNext payment due: {currency} {due['due']:,.2f}."
+    elif kind == "amount":
+        title = "Quote amount update"
+        msg = f"Hello {customer},\n\nHere are the current amounts for quote {qid}."
+    elif kind == "progress":
+        title = "Order progress update"
+        msg = f"Hello {customer},\n\n{vendor_name} has a progress update for your project ({qid})."
+    else:
+        raise HTTPException(400, detail="Choose Payment reminder, Amount update, or Progress update.")
+    if kind in {"amount", "payment"}:
+        msg += f"\n\nTotal: {currency} {total:,.2f}\nReceived: {currency} {paid:,.2f}\nBalance: {currency} {balance:,.2f}"
+    title += f" · {qid}"
+    contact_parts = [vendor_name]
+    for field, label in (("phone", "Phone"), ("email", "Email")):
+        detail = " ".join(str(vendor.get(field) or "").split())[:240]
+        if detail:
+            contact_parts.append(f"{label}: {detail}")
+    contact = "Vendor contact\n" + "\n".join(contact_parts)
+    contact += "\nThis mailbox does not accept replies. Please contact the vendor directly."
+    revision = sha256(json.dumps(
+        [scope, project_id, qid, doc.get("version"), doc.get("updatedAt"), email, title, msg, contact],
+        ensure_ascii=False, default=str,
+    ).encode()).hexdigest()
+    return {"recipient": email, "subject": title, "message": msg, "revision": revision,
+            "vendor": vendor_name, "workspace": scope, "contact": contact}
+
+
+class QuoteCustomerUpdatePreview(BaseModel):
+    kind: str = Field(max_length=16)
+    quoteId: str = Field(max_length=120)
+    quoteVersion: int = Field(ge=1)
+
+
+@app.post("/api/projects/{project_id}/customer-update/preview")
+def api_quote_customer_update_preview(project_id: str, body: QuoteCustomerUpdatePreview, request: Request) -> dict[str, Any]:
+    draft = _customer_update_draft(project_id, request, body.kind, body.quoteId, body.quoteVersion)
+    return {key: draft[key] for key in ("recipient", "subject", "message", "revision", "contact")}
+
+
+def _sanitize_customer_progress_media(raw: bytes, filename: str, mime: str) -> tuple[str, bytes, str]:
+    import re
+    from io import BytesIO
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    label = re.sub(r"[^A-Za-z0-9._ -]", "", filename.rsplit("/", 1)[-1]).strip()[:60]
+    label = (label.rsplit(".", 1)[0] if "." in label else label) or "progress"
+    if mime in {"image/jpeg", "image/png", "image/webp"}:
+        try:
+            with Image.open(BytesIO(raw)) as source:
+                if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 26_000_000:
+                    raise ValueError
+                img = ImageOps.exif_transpose(source).convert("RGB")
+                img.thumbnail((2048, 2048))
+                buf = BytesIO()
+                img.save(buf, format="JPEG", quality=85, optimize=True)
+                return label + ".jpg", buf.getvalue(), "image/jpeg"
+        except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            raise HTTPException(400, detail="Use a readable JPG, PNG, or WebP photo under 26 megapixels.") from exc
+    if mime in {"video/mp4", "video/quicktime", "application/octet-stream"} and (
+        len(raw) >= 16 and raw[4:8] == b"ftyp" and raw[8:12] in
+        {b"isom", b"iso2", b"mp41", b"mp42", b"M4V ", b"avc1", b"dash", b"qt  ", b"3gp4"}
+    ):
+        is_mov = raw[8:12] == b"qt  "
+        return label + (".mov" if is_mov else ".mp4"), raw, ("video/quicktime" if is_mov else "video/mp4")
+    raise HTTPException(400, detail="Attach only JPG, PNG, WebP, MP4 or MOV files.")
+
+
+@app.post("/api/projects/{project_id}/customer-update/send")
+def api_quote_customer_update_send(
+    project_id: str, request: Request,
+    kind: str = Form(..., max_length=16), quoteId: str = Form(..., max_length=120),
+    quoteVersion: int = Form(..., ge=1), reviewedRevision: str = Form(..., max_length=64), note: str = Form("", max_length=1500),
+    files: list[UploadFile] | None = File(None),
+) -> dict[str, Any]:
+    from WEOS.factory.company_mail import mail_configured, send_email
+
+    draft = _customer_update_draft(project_id, request, kind, quoteId, quoteVersion)
+    if reviewedRevision != draft["revision"]:
+        raise HTTPException(409, detail="The quote, balance, or recipient changed. Review the updated email before sending.")
+    if not mail_configured():
+        raise HTTPException(503, detail="Customer email is temporarily unavailable. Nothing was sent.")
+    files = files or []
+    if files and kind != "progress":
+        raise HTTPException(400, detail="Attachments are available only for progress updates.")
+    if kind == "progress" and not files and not note.strip():
+        raise HTTPException(400, detail="Write an update or attach a photo or video.")
+    if len(files) > 4:
+        raise HTTPException(400, detail="Attach at most four files.")
+    _limit_pin_attempts(request, "customer-update-email", draft["workspace"], limit=10,
+                        message="Too many customer emails. Wait five minutes before sending again.")
+    total = 0
+    media = []
+    for file in files:
+        data = file.file.read(_CUSTOMER_UPDATE_LIMIT + 1)
+        total += len(data)
+        if total > _CUSTOMER_UPDATE_LIMIT:
+            raise HTTPException(413, detail="Keep all files together below 10 MB. Trim the video and try again.")
+        media.append(_sanitize_customer_progress_media(data, file.filename or "progress", file.content_type or ""))
+    if media and _customer_update_draft(project_id, request, kind, quoteId, quoteVersion)["revision"] != reviewedRevision:
+        raise HTTPException(409, detail="Saved details changed while preparing the attachments. Review before sending.")
+    message = draft["message"]
+    if note.strip():
+        message += "\n\nMessage from " + draft["vendor"] + ":\n" + note.strip()
+    message += "\n\n" + draft["contact"]
+    if not send_email(draft["recipient"], draft["subject"], message,
+                      purpose="customer-update-" + kind, media=tuple(media), vendor=draft["vendor"]):
+        raise HTTPException(502, detail="The mail service did not confirm sending. Check before retrying.")
+    return {"ok": True, "message": "Update sent to the saved customer email."}
+
 class CustomerProposalDecisionBody(BaseModel):
     decision: str
     includedGst: str | float | None = None
