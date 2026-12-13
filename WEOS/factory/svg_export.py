@@ -192,6 +192,13 @@ def is_stale_four_shutter_svg(svg: str) -> bool:
     return bool(shutters and len(shutters.group(1).split("|")) == 4)
 
 
+def is_stale_mesh_addon_svg(svg: str) -> bool:
+    from WEOS.factory.mesh_addon import MESH_ADDON_DRAWING_REVISION
+    return ('data-mesh-member="' in svg or 'id="meshPleat"' in svg and 'fill="url(#meshPleat)"' in svg) and (
+        f'data-weos-mesh-style="{MESH_ADDON_DRAWING_REVISION}"' not in svg
+    )
+
+
 def _opening_span(row: Mapping[str, Any], axis: str, extent: float) -> tuple[float, float] | None:
     """Opening edges before sash overlap: never use glass or cutting dimensions."""
     try:
@@ -1189,11 +1196,6 @@ def render_svg_string(
         f'<pattern id="meshWire" patternUnits="userSpaceOnUse" width="{_mesh_cell:.2f}" height="{_mesh_cell:.2f}">'
         f'<path d="M0,0 L{_mesh_cell:.2f},{_mesh_cell:.2f} M{_mesh_cell:.2f},0 L0,{_mesh_cell:.2f}" '
         f'stroke="#2a2a2a" stroke-width="{max(0.28, 0.32 * k):.2f}" stroke-opacity="0.55"/></pattern>'
-        # Pleated / rolling mesh add-on: fine dot grid (lighter than the wire
-        # sash). Filled dots, not a dashed stroke — RIP/svglib stipple-safe.
-        f'<pattern id="meshPleat" patternUnits="userSpaceOnUse" width="{_mesh_cell * 1.6:.2f}" height="{_mesh_cell * 1.6:.2f}">'
-        f'<circle cx="{_mesh_cell * 0.8:.2f}" cy="{_mesh_cell * 0.8:.2f}" r="{max(0.6, 0.7 * k):.2f}" fill="#2b2b2b" fill-opacity="0.7"/>'
-        f'<circle cx="0" cy="0" r="{max(0.6, 0.7 * k):.2f}" fill="#2b2b2b" fill-opacity="0.7"/></pattern>'
         "</defs>",
     ]
 
@@ -1392,75 +1394,40 @@ def render_svg_string(
                 f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>'
             )
 
-    # Rolling / collapsible mesh add-on — bit-of-mesh strips + 38 mm members (inside).
-    _addon = meta.get("mesh_addon") if isinstance(meta.get("mesh_addon"), Mapping) else None
-    if _addon:
-        _rects = _addon.get("rects") if isinstance(_addon.get("rects"), list) else None
-        if not _rects:
-            try:
-                _rects = [{
-                    "x0": float(_addon["x0"]), "y0": float(_addon["y0"]),
-                    "x1": float(_addon["x1"]), "y1": float(_addon["y1"]),
-                    "memberOrient": "vertical",
-                    "memberMm": float(_addon.get("memberMm") or 38),
-                }]
-            except (KeyError, TypeError, ValueError):
-                _rects = []
-        _member_stroke = frame_stroke
-        for _ri, _rr in enumerate(_rects):
-            if not isinstance(_rr, Mapping):
-                continue
-            try:
-                ax0, ay0, ax1, ay1 = (float(_rr["x0"]), float(_rr["y0"]), float(_rr["x1"]), float(_rr["y1"]))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if ax1 <= ax0 or ay1 <= ay0:
-                continue
+    # Add-on: an open grid from the jamb/header edge to a thin, unfilled pull bar.
+    _addon = meta.get("mesh_addon")
+    if isinstance(_addon, Mapping):
+        from WEOS.factory.mesh_addon import (
+            MESH_ADDON_DRAWING_REVISION, mesh_screen_geometry, mesh_screen_wires,
+        )
+
+        parts.append(f'<g data-weos-mesh-style="{MESH_ADDON_DRAWING_REVISION}" fill="none">')
+        for side, orient, fabric, bar in mesh_screen_geometry(_addon):
+            ax0, ay0, ax1, ay1 = fabric
+            path = " ".join(f"M{tx(a):.2f},{ty(b):.2f}L{tx(c):.2f},{ty(d):.2f}"
+                            for a, b, c, d in mesh_screen_wires(fabric, max(model.width, model.height)))
             parts.append(
-                f'<rect x="{tx(ax0):.2f}" y="{ty(ay1):.2f}" width="{tx(ax1) - tx(ax0):.2f}" height="{ty(ay0) - ty(ay1):.2f}" '
-                f'fill="url(#meshPleat)" stroke="#2b2b2b" stroke-dasharray="{6 * k:.1f} {4 * k:.1f}" '
-                f'stroke-width="{max(0.9, sw_inner * 0.6):.2f}" stroke-linecap="square" data-mesh="{escape(str(_addon.get("type") or "addon"))}" '
-                f'data-mesh-inside="1" data-mesh-side="{escape(str(_rr.get("side") or ""))}"/>'
+                f'<g stroke="#586b70" stroke-width="{max(sw_inner, min(6, ref * 0.0015)):.2f}" '
+                f'data-mesh="{escape(str(_addon.get("type") or "addon"))}" '
+                f'data-mesh-inside="1" data-mesh-side="{escape(side)}">'
+                f'<rect x="{tx(ax0):.2f}" y="{ty(ay1):.2f}" width="{ax1-ax0:.2f}" height="{ay1-ay0:.2f}"/>'
+                f'<path d="{path}" data-mesh-fabric="wire"/></g>'
             )
-            try:
-                mem = float(_rr.get("memberMm") or _addon.get("memberMm") or 38.0)
-            except (TypeError, ValueError):
-                mem = 38.0
-            orient = str(_rr.get("memberOrient") or "vertical").lower()
-            if orient == "horizontal":
-                # Horizontal member along the bottom edge of the top mesh band
-                my = ay0
-                parts.append(
-                    f'<rect x="{tx(ax0):.2f}" y="{ty(my + mem):.2f}" width="{tx(ax1) - tx(ax0):.2f}" '
-                    f'height="{abs(ty(my) - ty(my + mem)):.2f}" fill="{_member_stroke}" fill-opacity="0.92" '
-                    f'stroke="none" data-mesh-member="horizontal" data-member-mm="{mem:g}"/>'
-                )
-            else:
-                # Vertical member on the inner edge of the side strip
-                side = str(_rr.get("side") or "").lower()
-                if side == "right" or (side != "left" and _ri > 0):
-                    mx = ax0
-                else:
-                    mx = ax1 - mem
-                parts.append(
-                    f'<rect x="{tx(mx):.2f}" y="{ty(ay1):.2f}" width="{tx(mx + mem) - tx(mx):.2f}" '
-                    f'height="{ty(ay0) - ty(ay1):.2f}" fill="{_member_stroke}" fill-opacity="0.92" '
-                    f'stroke="none" data-mesh-member="vertical" data-member-mm="{mem:g}"/>'
-                )
-        if annotations and _rects:
-            try:
-                ax0 = min(float(r["x0"]) for r in _rects if isinstance(r, Mapping))
-                ax1 = max(float(r["x1"]) for r in _rects if isinstance(r, Mapping))
-                ay1 = max(float(r["y1"]) for r in _rects if isinstance(r, Mapping))
-            except (ValueError, KeyError, TypeError):
-                ax0 = ax1 = ay1 = 0.0
-            if ax1 > ax0:
-                _lab = f"{str(_addon.get('type') or 'MESH').upper()} MESH {mm_n(_addon.get('widthMm') or 0)}×{mm_n(_addon.get('heightMm') or 0)}"
-                parts.append(
-                    f'<text x="{tx((ax0 + ax1) / 2):.2f}" y="{ty(ay1) + 30 * k:.2f}" text-anchor="middle" '
-                    f'font-family="Segoe UI, Arial, sans-serif" font-size="{22 * k:.0f}" font-weight="700" fill="#1f1f1f">'
-                    f"{escape(_lab)}</text>"
-                )
+            mx0, my0, mx1, my1 = bar
+            parts.append(
+                f'<rect x="{tx(mx0):.2f}" y="{ty(my1):.2f}" width="{mx1-mx0:.2f}" height="{my1-my0:.2f}" '
+                f'stroke="{frame_stroke}" stroke-width="{sw_inner:.2f}" fill="none" '
+                f'data-mesh-member="{escape(orient)}" data-member-mm="{max(mx1-mx0 if orient == "vertical" else my1-my0, 0):g}"/>'
+            )
+        if annotations and _addon.get("rects"):
+            _lab = f"{str(_addon.get('type') or 'MESH').upper()} MESH {mm_n(_addon.get('widthMm') or 0)}×{mm_n(_addon.get('heightMm') or 0)}"
+            _label_y = _addon["y0"] if _addon.get("collapseStyle") == "top" else _addon["y1"]
+            parts.append(
+                f'<text x="{tx(float(model.width) / 2):.2f}" y="{ty(float(_label_y)) + 30 * k:.2f}" text-anchor="middle" '
+                f'font-family="Segoe UI, Arial, sans-serif" font-size="{22 * k:.0f}" font-weight="700" fill="#1f1f1f">'
+                f"{escape(_lab)}</text>"
+            )
+        parts.append("</g>")
 
     # Hardware — lever handles + bifold hinges (drawn above glass & frames)
     finish = str(meta.get("handle_finish") or "")
@@ -1696,7 +1663,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

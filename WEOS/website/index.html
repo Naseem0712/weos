@@ -5227,6 +5227,11 @@ function externalFixedParts(ln) {
 function lineIdentityKey(ln) {
   if (!ln || typeof ln !== 'object') return '';
   const world = productWorldOf(null, ln);
+  const meshType = normalizeMeshTypeUi(ln.meshType || ln.options?.meshType);
+  const meshOverlay = (ln.mesh ?? ln.options?.mesh) && isAddonMeshType(meshType) ? JSON.stringify([
+    meshType, ln.meshPlacement || ln.options?.meshPlacement || 'left',
+    ln.meshCollapseStyle || ln.options?.meshCollapseStyle || 'center',
+  ]) : '';
   const parts = externalFixedParts(ln);
   const partSig = parts.map(p => JSON.stringify([p.side || '', Number(p.sizeMm || p.size || 0),
     p.profileSeries || p.sectionSeries || '', p.connector || p.connectorSectionId || null])).join(',');
@@ -5252,7 +5257,8 @@ function lineIdentityKey(ln) {
     String(ln.frameMaterial || (ln.options && ln.options.frameMaterial) || ''),
     String(ln.glass || ''),
     world === 'pergola' ? JSON.stringify([ln.qty, ln.options?.pergola || null, ln.sellingRate, ln.saleUnit]) : '',
-  ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '');
+  ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '')
+    + (meshOverlay ? '|' + meshOverlay : '');
 }
 function stampLinePreviewSvg(ln, svg) {
   if (!ln || typeof ln !== 'object') return;
@@ -5263,6 +5269,7 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="wire-outline-v1"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
@@ -10867,7 +10874,8 @@ async function refreshPreview() {
       handleName: ln.handleName || null,
       meshName: ln.meshName || null,
       meshType: normalizeMeshTypeUi(ln.meshType || (ln.options && ln.options.meshType) || 'standard'),
-      meshPlacement: ln.meshPlacement || (ln.options && ln.options.meshPlacement) || null,
+      meshPlacement: ln.meshPlacement || ln.options?.meshPlacement || null,
+      meshCollapseStyle: ln.meshCollapseStyle || ln.options?.meshCollapseStyle || null,
       meshW: ln.meshW != null ? ln.meshW : ((ln.options && ln.options.meshW) || null),
       meshH: ln.meshH != null ? ln.meshH : ((ln.options && ln.options.meshH) || null),
       meshRate: ln.meshRate != null ? ln.meshRate : ((ln.options && ln.options.meshRate) || null),

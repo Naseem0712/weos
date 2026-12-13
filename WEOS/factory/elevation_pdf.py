@@ -407,44 +407,6 @@ def draw_model_elevation(
         ys = [p.y for p in pl.points]
         mesh_nets.append((min(xs), min(ys), max(xs), max(ys)))
 
-    # Pleated / rolling mesh add-on — dotted overlay + label (not a sash)
-    mesh_addon = meta.get("mesh_addon")
-    if isinstance(mesh_addon, Mapping):
-        try:
-            ax0, ay0 = float(mesh_addon.get("x0") or 0), float(mesh_addon.get("y0") or 0)
-            ax1, ay1 = float(mesh_addon.get("x1") or 0), float(mesh_addon.get("y1") or 0)
-        except (TypeError, ValueError):
-            ax0 = ay0 = ax1 = ay1 = 0.0
-        if ax1 > ax0 and ay1 > ay0:
-            c.saveState()
-            try:
-                c.setStrokeColorRGB(0.12, 0.12, 0.12)
-                c.setLineWidth(0.6)
-                try:
-                    c.setDash(1.2, 1.6)
-                except Exception:
-                    pass
-                c.rect(px(ax0), py(ay0), (ax1 - ax0) * scale, (ay1 - ay0) * scale, fill=0, stroke=1)
-                try:
-                    c.setDash()
-                except Exception:
-                    pass
-                step = max(min((ax1 - ax0), (ay1 - ay0)) * scale / 10.0, 3.0)
-                c.setFillColorRGB(0.18, 0.18, 0.18)
-                gy = py(ay0) + step / 2.0
-                while gy < py(ay1):
-                    gx = px(ax0) + step / 2.0
-                    while gx < px(ax1):
-                        c.circle(gx, gy, 0.35, fill=1, stroke=0)
-                        gx += step
-                    gy += step
-                c.setFont("Helvetica-Bold", 6)
-                lbl = f"{str(mesh_addon.get('typeLabel') or 'MESH').upper()}"
-                sz = f"{mm_n(mesh_addon.get('widthMm') or (ax1 - ax0))}×{mm_n(mesh_addon.get('heightMm') or (ay1 - ay0))}"
-                c.drawCentredString(px((ax0 + ax1) / 2.0), py(ay1) - 9, f"{lbl} {sz}")
-            finally:
-                c.restoreState()
-
     # Closed profile outlines (no fill) — defer mesh sash (redrawn clean on top).
     for pl in model.polylines:
         if len(pl.points) < 2 or pl.layer in ("GLASS", "HARDWARE", "MESH") or not pl.closed:
@@ -529,6 +491,35 @@ def draw_model_elevation(
         c.setStrokeColorRGB(*stroke)
         c.setLineWidth(0.62)
         c.line(px(seg.start.x), py(seg.start.y), px(seg.end.x), py(seg.end.y))
+
+    # Same edge-to-bar grid as the live elevation; vector strokes print cleanly.
+    mesh_addon = meta.get("mesh_addon")
+    if isinstance(mesh_addon, Mapping):
+        from WEOS.factory.mesh_addon import mesh_screen_geometry, mesh_screen_wires
+
+        c.saveState()
+        for _side, _orient, fabric, bar in mesh_screen_geometry(mesh_addon):
+            ax0, ay0, ax1, ay1 = fabric
+            c.setStrokeColorRGB(0.35, 0.42, 0.44)
+            c.setLineWidth(0.30)
+            c.rect(px(ax0), py(ay0), (ax1 - ax0)*scale, (ay1 - ay0)*scale, fill=0, stroke=1)
+            wires = c.beginPath()
+            for a, b, d, e in mesh_screen_wires(fabric, max(W, H)):
+                wires.moveTo(px(a), py(b))
+                wires.lineTo(px(d), py(e))
+            c.drawPath(wires, fill=0, stroke=1)
+            mx0, my0, mx1, my1 = bar
+            c.setStrokeColorRGB(*stroke)
+            c.setLineWidth(0.52)
+            c.rect(px(mx0), py(my0), (mx1 - mx0)*scale, (my1 - my0)*scale, fill=0, stroke=1)
+        if mesh_addon.get("rects"):
+            c.setFillColorRGB(*stroke)
+            c.setFont("Helvetica-Bold", 6)
+            lbl = str(mesh_addon.get("typeLabel") or "MESH").upper()
+            sz = f"{mm_n(mesh_addon.get('widthMm'))}×{mm_n(mesh_addon.get('heightMm'))}"
+            label_y = mesh_addon["y0"] if mesh_addon.get("collapseStyle") == "top" else mesh_addon["y1"]
+            c.drawCentredString(px(W / 2.0), py(float(label_y)) - 9, f"{lbl} {sz}")
+        c.restoreState()
 
     # Hardware — casement hinge capsules + lever handles (outline)
     fc = _handle_finish_rgb(finish)

@@ -7,7 +7,7 @@ In-track (sliding shutters)
 
 Add-ons (no extra track)
   ``rolling`` — charged on full W×H · ₹450/sft.
-    Preview: strip of mesh on one side + 38 mm vertical member.
+    Preview: visible mesh between the frame edge and outlined pull bar.
   ``collapsible`` (alias ``pleated``) — charged on full W×H · ₹480/sft.
     Preview: center opening → strips on both sides + vertical members;
     top style → strip on top + horizontal member. Mesh sits *inside*.
@@ -23,7 +23,7 @@ Line / options keys: ``meshType``, ``meshGrade``, ``meshPlacement``,
 from __future__ import annotations
 
 from typing import Any, Mapping
-from math import isfinite
+from math import ceil, isfinite
 
 MESH_TYPES: dict[str, str] = {
     "regular": "Regular mesh (in-track)",
@@ -485,6 +485,59 @@ def _addon_preview_rects(
     _rect(bx0, by0, bx0 + strip_w, by1, member_orient="vertical", side="left")
     _rect(bx1 - strip_w, by0, bx1, by1, member_orient="vertical", side="right")
     return rects
+
+
+MESH_ADDON_DRAWING_REVISION = "wire-outline-v1"
+
+
+def mesh_screen_geometry(addon: Mapping[str, Any]):
+    """Yield (side, orientation, fabric bounds, pull-bar bounds) in model mm.
+
+    A centre-opening screen has two independent strips, never a hatched
+    bounding box across the unobstructed centre. No pricing uses these bounds.
+    """
+    rects = addon.get("rects")
+    if not isinstance(rects, list) or not rects:
+        side = "top" if addon.get("collapseStyle") == "top" else (
+            "right" if addon.get("placement") == "right" else "left")
+        rects = [{**addon, "side": side,
+                  "memberOrient": "horizontal" if side == "top" else "vertical"}]
+    for r in rects:
+        if not isinstance(r, Mapping):
+            continue
+        try:
+            x0, y0, x1, y1 = (float(r[k]) for k in ("x0", "y0", "x1", "y1"))
+            thickness = float(r.get("memberMm") or addon.get("memberMm") or MESH_MEMBER_MM)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(map(isfinite, (x0, y0, x1, y1, thickness))) or x1 <= x0 or y1 <= y0 or thickness <= 0:
+            continue
+        side = str(r.get("side") or "left")
+        orient = str(r.get("memberOrient") or "vertical")
+        if orient == "horizontal":
+            split = y0 + min(thickness, (y1 - y0) / 2)
+            fabric, bar = (x0, split, x1, y1), (x0, y0, x1, split)
+        elif side == "right":
+            split = x0 + min(thickness, (x1 - x0) / 2)
+            fabric, bar = (split, y0, x1, y1), (x0, y0, split, y1)
+        else:
+            split = x1 - min(thickness, (x1 - x0) / 2)
+            fabric, bar = (x0, y0, split, y1), (split, y0, x1, y1)
+        yield side, orient, fabric, bar
+
+
+def mesh_screen_wires(bounds, span_mm: float):
+    """Bounded square-ish grid of real vectors (no SVG patterns for PDF converters)."""
+    x0, y0, x1, y1 = bounds
+    step = max(10.0, span_mm / 72.0)
+    cols = max(2, min(96, ceil((x1 - x0) / step)))
+    rows = max(2, min(96, ceil((y1 - y0) / step)))
+    for i in range(1, cols):
+        x = x0 + (x1 - x0) * i / cols
+        yield x, y0, x, y1
+    for i in range(1, rows):
+        y = y0 + (y1 - y0) * i / rows
+        yield x0, y, x1, y
 
 
 def attach_mesh_addon_to_drawing(drawing: Any, addon: Mapping[str, Any] | None) -> None:
