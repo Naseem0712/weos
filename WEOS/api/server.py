@@ -132,6 +132,10 @@ async def bind_workspace(request: Request, call_next):
     try:
         if unavailable_edit:
             return JSONResponse({"detail": "Shared catalogue maintenance requires an operator."}, status_code=403)
+        if path.startswith(("/q/", "/scan/", "/api/public/quote/")):
+            gate = await run_in_threadpool(_customer_qr_gate, request)
+            if gate is not None:
+                return gate
         if (private_resource or shared_edit) and not gst:
             return JSONResponse({"detail": "Sign in to your company workspace."}, status_code=401)
         if project_id:
@@ -183,6 +187,14 @@ def api_platform_usage():
         return usage_summary()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Usage data is temporarily unavailable") from exc
+
+
+from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict
+
+
+@app.exception_handler(ApprovedQuoteConflict)
+async def _weos_locked_quote(_request: Request, exc: ApprovedQuoteConflict) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
 @app.exception_handler(Exception)
@@ -2805,6 +2817,32 @@ def api_project_set_status(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class OrderCancelBody(BaseModel):
+    quoteId: str = Field(min_length=1, max_length=120)
+    updatedAt: str = Field(min_length=1, max_length=120)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm: bool = False
+
+
+@app.post("/api/projects/{project_id}/cancel-order")
+def api_cancel_approved_order(project_id: str, body: OrderCancelBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict
+    from WEOS.factory.project_store import cancel_approved_order
+
+    _require_owned_project(project_id, request)
+    if not body.confirm:
+        raise HTTPException(400, "Confirm cancellation for this approved order.")
+    try:
+        doc = cancel_approved_order(project_id, quote_id=body.quoteId,
+                                    expected_updated_at=body.updatedAt, reason=body.reason)
+    except ApprovedQuoteConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok":True,"status":"cancelled","projectId":project_id,"quoteId":body.quoteId,
+            "emailSent": False, "message":"Order cancelled. Use Email customer update if you want to send a notice."}
+
+
 @app.post("/api/projects/{project_id}/approve")
 def api_project_approve(
     project_id: str,
@@ -2927,7 +2965,10 @@ def _customer_update_draft(project_id: str, request: Request, kind: str, quote_i
             or int(doc.get("version") or 1) != quote_version):
         raise HTTPException(409, detail="Select the current saved quote version before emailing this customer.")
     status = str(doc.get("status") or "").strip().lower()
-    if status in {"archived", "rejected", "cancelled", "canceled"}:
+    if kind == "cancellation":
+        if status not in {"cancelled", "canceled"} or not doc.get("cancellation"):
+            raise HTTPException(409, detail="Cancel the approved order before sending its cancellation notice.")
+    elif status in {"archived", "rejected", "cancelled", "canceled"}:
         raise HTTPException(409, detail="This quote is closed. No customer email was sent.")
     email = str(doc.get("customerEmail") or "").strip()
     if not email and doc.get("customer"):
@@ -2960,6 +3001,10 @@ def _customer_update_draft(project_id: str, request: Request, kind: str, quote_i
     elif kind == "amount":
         title = "Quote amount update"
         msg = f"Hello {customer},\n\nHere are the current amounts for quote {qid}."
+    elif kind == "cancellation":
+        title = "Order cancellation"
+        reason = str((doc.get("cancellation") or {}).get("reason") or "")
+        msg = f"Hello {customer},\n\nYour order against quote {qid} has been cancelled.\nReason: {reason}"
     elif kind == "progress":
         title = "Order progress update"
         msg = f"Hello {customer},\n\n{vendor_name} has a progress update for your project ({qid})."
@@ -3204,6 +3249,77 @@ def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Re
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return _project_order_account(doc, strict_quote=True)
+
+
+@app.post("/api/projects/{project_id}/order-quote-attachments")
+async def api_add_supplemental_quote(
+    project_id: str, request: Request, file: UploadFile = File(...), quoteId: str = Form(...),
+    title: str = Form(...), amount: str = Form(...), requestId: str = Form(...),
+) -> dict[str, Any]:
+    import re
+    from datetime import datetime
+    from uuid import UUID
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    from WEOS.factory.order_account import IST, money, prepare_terms, record_addition
+    from WEOS.factory.order_quote_attachment import MAX_FILE, validated_quote_file
+
+    _, doc = _require_owned_project(project_id, request, None)
+    qid = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    if not qid or qid != quoteId or str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        raise HTTPException(409, "Select the exact approved order before adding a supplemental quote.")
+    title = title.strip()
+    try:
+        entry_id = str(UUID(requestId))
+        if not title or len(title) > 120 or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", amount):
+            raise ValueError("Enter a title and the final amount separately.")
+        value = money(amount)
+        if value <= 0:
+            raise ValueError("Enter a positive final amount.")
+        raw = await file.read(MAX_FILE + 1)
+        attachment = validated_quote_file(raw, file.filename or "")
+        row = {"id":entry_id, "adjustmentKind":"charge", "quoteId":qid,"productType":title,
+               "size":"", "qty":1,"rate":float(value),"amount":float(value),"date":datetime.now(IST).date().isoformat(),
+               "note":"Supplemental quote attachment","attachment":attachment}
+        record_addition(project_id,row,approved_total=prepare_terms(doc,doc.get("orderTerms") or {})["approvedAmount"],blob=raw)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+    return _project_order_account(doc,strict_quote=True)
+
+
+def _supplemental_quote_download(doc, adjustment_id: str):
+    from uuid import UUID
+    from WEOS.db.durable_store import get_blob, get_json
+
+    try:
+        aid = str(UUID(adjustment_id))
+    except ValueError as exc:
+        raise HTTPException(404,"Attachment not found.") from exc
+    key = f"order-addition:{doc['projectId']}:{aid}"
+    meta = get_json(key) or {}
+    qid = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    if not isinstance(meta, dict) or meta.get("quoteId") != qid or not meta.get("attachment"):
+        raise HTTPException(404,"Attachment not found.")
+    item = get_blob(key)
+    if not item:
+        raise HTTPException(404,"Attachment not found.")
+    raw, mime, filename = item
+    return Response(content=raw, media_type=mime, headers={
+        **_PUBLIC_QUOTE_HEADERS, "Content-Disposition":_pdf_disposition("attachment", filename or "Quote"),
+        "X-Content-Type-Options":"nosniff", "Content-Security-Policy":"sandbox",
+    })
+
+
+@app.get("/q/{ref}/order-quote-attachments/{adjustment_id}")
+def api_download_customer_supplemental_quote(ref: str, adjustment_id: str, request: Request) -> Response:
+    doc = _panel_quote(ref)
+    _panel_customer(request, doc)
+    return _supplemental_quote_download(doc,adjustment_id)
+
+
+@app.get("/api/projects/{project_id}/order-quote-attachments/{adjustment_id}")
+def api_download_vendor_supplemental_quote(project_id: str, adjustment_id: str, request: Request) -> Response:
+    _, doc = _require_owned_project(project_id, request, None)
+    return _supplemental_quote_download(doc,adjustment_id)
 
 
 @app.post("/api/projects/{project_id}/order-additions")
@@ -3833,10 +3949,8 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
     record = build_public_quote_record(ref)
     if not record:
         raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
-    clean = _public_quote_summary(record)
-    from WEOS.factory.public_quote_access import ORDER_COOKIE_NAME, has_verified_pack_cookie
-    if has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True):
-        clean = _verified_order_record(doc, record)
+    clean = _verified_order_record(doc, record)
+    clean["customerSessionVerified"] = True
     return HTMLResponse(render_scan_html(clean, base_url=_public_base_url(request)),
                         headers=_PUBLIC_QUOTE_HEADERS)
 
@@ -3894,7 +4008,7 @@ def api_customer_proposal_notification_read(
 
 @app.post("/q/{ref}/customer-proposal")
 def public_customer_proposal(
-    ref: str, request: Request, background_tasks: BackgroundTasks, mobile: str = Form(...), action: str = Form("submit"),
+    ref: str, request: Request, background_tasks: BackgroundTasks, mobile: str = Form(""), action: str = Form("submit"),
     quoteId: str = Form(""), quoteUpdatedAt: str = Form(""),
     amount: str = Form(""), note: str = Form(""),
 ) -> Response:
@@ -3909,7 +4023,10 @@ def public_customer_proposal(
     notice = ""
     code = 200
     try:
-        verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+        if _panel_customer(request, doc, required=False):
+            _require_panel_write_origin(request)
+        else:
+            verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
         if action == "view":
             result = latest_proposal(doc)
             if result is None:
@@ -3933,7 +4050,11 @@ def public_customer_proposal(
     record = build_public_quote_record(ref)
     if not record:
         raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
-    record = _public_quote_summary(record)
+    if _panel_customer(request, doc, required=False):
+        record = _verified_order_record(doc, record)
+        record["customerSessionVerified"] = True
+    else:
+        record = _public_quote_summary(record)
     record["customerProposalResult"] = result
     record["customerProposalNotice"] = notice
     return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
@@ -3944,6 +4065,9 @@ def _verified_order_record(doc, record):
     from WEOS.factory.ledger_store import CONFIRMED_STATUSES
 
     clean = _public_quote_summary(record)
+    clean["customerSessionVerified"] = True
+    cancellation = doc.get("cancellation") if isinstance(doc.get("cancellation"), dict) else {}
+    clean["cancellationReason"] = str(cancellation.get("reason") or "")
     status = str(doc.get("status") or "").strip().lower()
     approved = status in CONFIRMED_STATUSES
     clean["verifiedOrderStatus"] = {
@@ -3972,7 +4096,8 @@ def _public_order_context(ref, request, *, mobile=None):
     try:
         if mobile is not None:
             verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
-        elif not has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True):
+        elif not (_panel_customer(request, doc, required=False)
+                  or has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True)):
             raise PermissionError("Verify your mobile number on the order account first.")
     except PermissionError as exc:
         raise HTTPException(403, detail=str(exc), headers=_PUBLIC_QUOTE_HEADERS) from exc
@@ -4038,7 +4163,8 @@ def public_order_account(ref: str, request: Request, mobile: str = Form(...), ac
 
     if action not in {"view", "pdf"}:
         raise HTTPException(400, detail="Unknown account action.", headers=_PUBLIC_QUOTE_HEADERS)
-    doc, record = _public_order_context(ref, request, mobile=mobile)
+    doc, record = _public_order_context(ref, request)
+    record["customerSessionVerified"] = True
     if action == "pdf":
         return _public_order_account_pdf(doc, record, request)
     response = HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
@@ -4165,16 +4291,228 @@ def api_public_quote_approval_code(ref: str, request: Request, body: PublicAppro
     return {"ok": True, "message": "Code sent to the registered customer email. It expires in 10 minutes."}
 
 
+class CustomerPanelCodeBody(PublicApprovalOtpBody):
+    otp: str = Field(min_length=6, max_length=6)
+
+
+def _panel_quote(ref: str):
+    from WEOS.factory.quote_share import resolve_public_ref
+    doc = resolve_public_ref(ref)
+    if not doc or not doc.get("projectId"):
+        raise HTTPException(404, "Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    return doc
+
+
+def _panel_customer(request: Request, doc, *, required: bool = True) -> bool:
+    from WEOS.factory.customer_panel_session import cookie_name, verify_session
+    from WEOS.factory.public_quote_access import _signing_secret
+    from WEOS.factory.quote_share import _customer_phone_for_doc
+    proof = request.cookies.get(cookie_name(doc))
+    verified = bool(proof and verify_session(doc, _customer_phone_for_doc(doc), proof, bytes.fromhex(_signing_secret())))
+    if required and not verified:
+        raise HTTPException(403, "Verify the registered email to open the customer panel.", headers=_PUBLIC_QUOTE_HEADERS)
+    return verified
+
+
+def _customer_qr_gate(request: Request):
+    """All main QR views, JSON, attachments, and decisions share one email proof."""
+    from WEOS.factory.customer_panel_login import render_login
+    from WEOS.factory.quote_share import is_opaque_share_token, resolve_public_ref
+
+    path = request.url.path
+    prefix = next((p for p in ("/api/public/quote/","/scan/","/q/") if path.startswith(p)), None)
+    if not prefix:
+        return None
+    token, _, tail = path[len(prefix):].partition("/")
+    if not is_opaque_share_token(token):
+        return JSONResponse({"detail":"Quote link unavailable."}, status_code=404, headers=_PUBLIC_QUOTE_HEADERS)
+    if request.method == "POST" and prefix.startswith("/api/") and tail in {"session-code","customer-session"}:
+        return None
+    # Previously issued, explicitly scoped read-only monitor links have their own verifier.
+    if prefix in {"/scan/","/q/"} and re.fullmatch(r"access/[A-Za-z0-9_-]{16,100}", tail):
+        return None
+    doc = resolve_public_ref(token)
+    if not doc:
+        return JSONResponse({"detail":"Quote link unavailable."}, status_code=404, headers=_PUBLIC_QUOTE_HEADERS)
+    if _panel_customer(request, doc, required=False):
+        return None
+    if request.method in {"GET","HEAD"} and prefix in {"/q/","/scan/"} and tail in {"","customer-panel"}:
+        return HTMLResponse(render_login(token), headers=_PUBLIC_QUOTE_HEADERS)
+    return JSONResponse({"detail":"Verify the registered email on the quote before continuing."},
+                        status_code=403, headers=_PUBLIC_QUOTE_HEADERS)
+
+
+@app.get("/q/{ref}/customer-panel")
+def public_verified_customer_panel(ref: str, request: Request) -> Response:
+    from WEOS.factory.customer_panel_login import render_login
+    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html
+
+    doc = _panel_quote(ref)
+    if not _panel_customer(request, doc, required=False):
+        return HTMLResponse(render_login(ref), headers=_PUBLIC_QUOTE_HEADERS)
+    record = build_public_quote_record(ref)
+    if not record:
+        raise HTTPException(404,"Quote not found.")
+    panel = _verified_order_record(doc, record)
+    panel["customerSessionVerified"] = True
+    return HTMLResponse(render_scan_html(panel, base_url=_public_base_url(request)), headers=_PUBLIC_QUOTE_HEADERS)
+
+
+@app.post("/api/public/quote/{ref}/session-code")
+def api_public_customer_panel_code(ref: str, request: Request, body: PublicApprovalOtpBody) -> dict[str, Any]:
+    from WEOS.factory.quote_approval_otp import OtpDeliveryUnavailable, OtpLimited, send_approval_code
+    from WEOS.factory.quote_share import _customer_phone_for_doc, _verify_last6
+
+    doc = _panel_quote(ref)
+    _limit_pin_attempts(request, "public-customer-session-ip", "", limit=12)
+    _limit_pin_attempts(request, "public-customer-session-quote", str(doc["projectId"]), limit=8)
+    try:
+        if not body.verifyLast6.isascii() or not body.verifyLast6.isdigit():
+            raise ValueError("Enter the last 6 digits of the saved mobile.")
+        mobile = _verify_last6(_customer_phone_for_doc(doc), body.verifyLast6, who="customer mobile")
+        send_approval_code(doc, mobile, purpose="customer-session")
+    except OtpLimited as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except OtpDeliveryUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "message": "Code sent to the registered customer email."}
+
+
+@app.post("/api/public/quote/{ref}/customer-session")
+def api_public_customer_panel_verify(ref: str, request: Request, response: Response, body: CustomerPanelCodeBody) -> dict[str, Any]:
+    from WEOS.factory.customer_panel_session import SESSION_TTL, cookie_name, issue_verified_session
+    from WEOS.factory.public_quote_access import _signing_secret
+    from WEOS.factory.quote_approval_otp import consume_approval_code
+    from WEOS.factory.quote_share import _customer_phone_for_doc, _verify_last6
+
+    doc = _panel_quote(ref)
+    _limit_pin_attempts(request, "public-customer-session-verify", str(doc["projectId"]), limit=15)
+    try:
+        if not body.verifyLast6.isascii() or not body.verifyLast6.isdigit():
+            raise ValueError("Enter the last 6 digits of the saved mobile.")
+        mobile = _verify_last6(_customer_phone_for_doc(doc), body.verifyLast6, who="customer mobile")
+        consume_approval_code(doc, mobile, body.otp, purpose="customer-session")
+        proof = issue_verified_session(doc, mobile, bytes.fromhex(_signing_secret()))
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    response.set_cookie(cookie_name(doc), proof, path="/", secure=True, httponly=True,
+                        samesite="strict", max_age=SESSION_TTL)
+    return {"ok": True}
+
+
+class VerifiedCustomerRequestBody(BaseModel):
+    kind: Literal["missing-payment", "amount-question", "amount-read"]
+    reviewedRevision: str = Field(max_length=120)
+    reviewedTotal: str = Field("", max_length=40)
+    reviewedAdjustmentCount: int = Field(0, ge=0)
+    amount: str = Field("", max_length=16)
+    paidOn: str = Field("", max_length=10)
+    mode: str = Field("", max_length=12)
+    reference: str = Field("", max_length=96)
+    question: str = Field("", max_length=1200)
+
+
+class VendorCustomerRequestResolution(BaseModel):
+    status: Literal["resolved", "declined"]
+    reply: str = Field("", max_length=1200)
+
+
+def _require_panel_write_origin(request: Request) -> None:
+    from urllib.parse import urlsplit
+
+    origin = urlsplit(_public_base_url(request))
+    expected = f"{origin.scheme}://{origin.netloc}"
+    if request.headers.get("Origin") != expected:
+        raise HTTPException(403, "Open the request from your verified CutList customer panel.")
+
+
+@app.get("/api/public/quote/{ref}/customer-requests")
+def api_verified_customer_requests(ref: str, request: Request) -> dict[str, Any]:
+    from WEOS.factory.customer_panel_requests import list_requests
+
+    doc = _panel_quote(ref)
+    _panel_customer(request, doc)
+    return {"ok": True, "revision": str(doc.get("updatedAt") or ""), "requests": list_requests(doc)}
+
+
+@app.post("/api/public/quote/{ref}/customer-requests")
+def api_verified_customer_request_submit(ref: str, request: Request, body: VerifiedCustomerRequestBody) -> dict[str, Any]:
+    from WEOS.factory.customer_panel_requests import add_pending, clean_request
+
+    _require_panel_write_origin(request)
+    doc = _panel_quote(ref)
+    _panel_customer(request, doc)
+    if not _project_order_account(doc, strict_quote=True).get("approved"):
+        raise HTTPException(409, "These requests are available after the order is approved.")
+    _limit_pin_attempts(request, "verified-customer-order-request", str(doc["projectId"]), limit=8)
+    try:
+        item = clean_request(body.kind, amount=body.amount, paid_on=body.paidOn, mode=body.mode,
+                             reference=body.reference, question=body.question)
+        if body.kind in {"amount-question", "amount-read"}:
+            from WEOS.factory.order_account import money
+            account = _project_order_account(doc, strict_quote=True)
+            current_total = money(account["total"])
+            number_of_adjustments = len(account["additions"])
+            if money(body.reviewedTotal) != current_total or body.reviewedAdjustmentCount != number_of_adjustments:
+                raise ValueError("The order adjustment changed. Refresh and review the new total.")
+            item["seenTotal"] = str(current_total)
+            item["seenAdjustmentCount"] = number_of_adjustments
+        saved = add_pending(doc, item, expected_revision=body.reviewedRevision)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "request": saved, "message": (
+        "Marked as seen. This is not approval of the adjusted amount." if body.kind == "amount-read"
+        else "Sent to the vendor for review. The account was not changed.")}
+
+
+@app.get("/api/projects/{project_id}/customer-requests")
+def api_vendor_customer_requests(project_id: str, request: Request, quote_id: str) -> dict[str, Any]:
+    from WEOS.factory.customer_panel_requests import list_requests
+
+    _, doc = _require_owned_project(project_id, request, None)
+    if str(doc.get("quotationId") or doc.get("quoteNumber") or "") != quote_id:
+        raise HTTPException(409, "Reopen the current saved quote.")
+    return {"ok": True, "requests": list_requests(doc)}
+
+
+@app.post("/api/projects/{project_id}/customer-requests/{request_id}")
+def api_vendor_customer_request_resolution(project_id: str, request_id: str, request: Request,
+                                           body: VendorCustomerRequestResolution, quote_id: str) -> dict[str, Any]:
+    from WEOS.factory.customer_panel_requests import resolve_request
+
+    _, doc = _require_owned_project(project_id, request, None)
+    if str(doc.get("quotationId") or doc.get("quoteNumber") or "") != quote_id:
+        raise HTTPException(409, "Reopen the current saved quote.")
+    try:
+        result = resolve_request(doc, request_id, status=body.status, reply=body.reply)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "request": result, "message": "Request responded to. No ledger entries were changed."}
+
+
 @app.post("/api/public/quote/{ref}/approve")
 def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner approve — only within 15 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
+    doc = _panel_quote(ref)
+    verified = _panel_customer(request, doc, required=False)
+    if verified:
+        _require_panel_write_origin(request)
     try:
         apply_scanner_status(
             ref,
             "approved",
+            verified_customer=verified,
             name=body.name,
             mobile=body.mobile,
             verify_last6=body.verifyLast6,
@@ -4200,11 +4538,16 @@ def api_public_quote_reject(ref: str, request: Request, body: PublicScanDecideBo
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
     body = body or PublicScanDecideBody()
+    doc = _panel_quote(ref)
+    verified = _panel_customer(request, doc, required=False)
+    if verified:
+        _require_panel_write_origin(request)
     try:
         apply_scanner_status(
             ref,
             "rejected",
             confirm_reject=bool(body.confirm),
+            verified_customer=verified,
             name=body.name,
             mobile=body.mobile,
             verify_last6=body.verifyLast6,
@@ -4267,7 +4610,7 @@ def api_public_pack_file(ref: str, item_id: str, request: Request) -> Response:
     doc = resolve_public_ref(ref)
     if not doc:
         raise HTTPException(404, detail="File not found", headers=_PUBLIC_QUOTE_HEADERS)
-    if not has_verified_pack_cookie(doc, request.cookies.get(COOKIE_NAME)):
+    if not (_panel_customer(request, doc, required=False) or has_verified_pack_cookie(doc, request.cookies.get(COOKIE_NAME))):
         raise HTTPException(403, detail="Verify your mobile number on the order account first.",
                             headers=_PUBLIC_QUOTE_HEADERS)
     if not _project_order_account(doc)["approved"]:

@@ -173,6 +173,7 @@ def apply_scanner_status(
     mobile: Any = None,
     verify_last6: Any = None,
     approval_otp: str | None = None,
+    verified_customer: bool = False,
     note: Any = None,
     client: str = "",
 ) -> dict[str, Any]:
@@ -193,14 +194,15 @@ def apply_scanner_status(
             raise PermissionError("This draft changed offline. The vendor must update its prices before approval.")
         if not win.get("canApprove"):
             raise PermissionError("Approve from this scan page is only available for 15 days from the generate date.")
-        by_name = str(name or "").strip()
+        by_name = (str(doc.get("customer") or "").strip() or "Verified customer") if verified_customer else str(name or "").strip()
         if not by_name:
             raise ValueError("Enter your name to approve this quote.")
         expected_mobile = _customer_phone_for_doc(doc)
-        by_mobile = _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
+        by_mobile = expected_mobile if verified_customer else _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
         from WEOS.factory.quote_approval_otp import consume_approval_code
 
-        consume_approval_code(doc, by_mobile, approval_otp)
+        if not verified_customer:
+            consume_approval_code(doc, by_mobile, approval_otp)
         return set_project_status(
             pid,
             "approved",
@@ -215,11 +217,11 @@ def apply_scanner_status(
             raise ValueError("Confirm reject to un-approve this quote.")
         if not win.get("canReject"):
             raise PermissionError("Reject from this scan page is only available for 7 days from the generate date.")
-        by_name = str(name or "").strip()
+        by_name = (str(doc.get("customer") or "").strip() or "Verified customer") if verified_customer else str(name or "").strip()
         if not by_name:
             raise ValueError("Enter your name to reject this quote.")
         expected_mobile = _customer_phone_for_doc(doc)
-        by_mobile = _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
+        by_mobile = expected_mobile if verified_customer else _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
         return set_project_status(
             pid,
             "rejected",
@@ -1132,6 +1134,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
             f'This protected link is read-only for quote, project, advance and balance monitoring.</p></div>'
         )
     token = esc(record.get("shareToken") or "")
+    customer_verified = record.get("customerSessionVerified") is True and not access_restricted
     decide_bits = []
     if not access_restricted and scan.get("canApprove"):
         decide_bits.append('<button class="btn" type="button" id="scanApprove">Approve quote</button>')
@@ -1143,11 +1146,11 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     <h2>Approve / Reject</h2>
     {f'<p><strong>{esc(record["proposedOrderOffer"])}</strong></p>' if record.get("proposedOrderOffer") else ""}
     <p class="muted">From generate date {esc(fmt_dt(scan.get('generatedAt')))}: reject up to {esc(scan.get('rejectDays') or 7)} days, approve up to {esc(scan.get('approveDays') or 15)} days. After that these buttons disappear here — the company panel can still decide any time.</p>
-    <div id="scanIdentity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
+    <div id="scanIdentity" {'hidden' if customer_verified else ''} style="display:{'none' if customer_verified else 'grid'};grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
       <label><span class="muted">Your name</span><input id="scanName" autocomplete="name" value="{esc(cust.get('name') if cust.get('name') != '—' else '')}" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
       <label><span class="muted">Customer mobile last 6 digits</span><input id="scanLast6" autocomplete="off" inputmode="numeric" maxlength="6" placeholder="Last 6 digits" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
     </div>
-    {'<div id="scanEmailConfirm" style="display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin:.65rem 0"><button class="btn ghost" type="button" id="scanSendCode">Send email code</button><label><span class="muted">Approval code from email</span><input id="scanApprovalCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" style="display:block;padding:.55rem;border:1px solid var(--line);border-radius:10px" /></label></div>' if scan.get("canApprove") else ""}
+    {'<div id="scanEmailConfirm" style="display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin:.65rem 0"><button class="btn ghost" type="button" id="scanSendCode">Send email code</button><label><span class="muted">Approval code from email</span><input id="scanApprovalCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" style="display:block;padding:.55rem;border:1px solid var(--line);border-radius:10px" /></label></div>' if scan.get("canApprove") and not customer_verified else ""}
     <div style="margin-top:.45rem">{''.join(decide_bits)}</div>
     <p class="muted" id="scanDecideMsg" style="margin:.45rem 0 0"></p>
   </div>
@@ -1157,6 +1160,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   function go(path, extra){{
     var msg = document.getElementById('scanDecideMsg');
     extra = extra || {{}};
+    if (!{json.dumps(customer_verified)}) {{
     extra.name = (document.getElementById('scanName') || {{value:''}}).value.trim();
     extra.verifyLast6 = (document.getElementById('scanLast6') || {{value:''}}).value.trim();
     if (!extra.name || !extra.verifyLast6) {{
@@ -1169,6 +1173,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         if (msg) msg.textContent = 'Request an email code and enter all 6 digits before approving.';
         return;
       }}
+    }}
     }}
     fetch('/api/public/quote/' + encodeURIComponent(token) + '/' + path, {{
       method: 'POST',
@@ -1314,6 +1319,8 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         account_url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-account"
         if verified_status:
             entries = f'<p><strong>Quote status: {esc(verified_status)}</strong></p>'
+            if record.get("cancellationReason"):
+                entries += f'<p>Cancellation reason: {esc(record["cancellationReason"])}</p>'
             if account:
                 from WEOS.factory.order_account import account_rows
 
@@ -1332,6 +1339,17 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
                     receipts.append(f'<li><a href="{esc(receipt)}">Download receipt {esc(rid)} · {esc(str(row["date"])[:10])}</a></li>')
                 if receipts:
                     entries += '<h3>Recorded payment receipts</h3><ul>' + "".join(receipts) + '</ul>'
+                supplemental = []
+                for addition in account["additions"]:
+                    att = addition.get("attachment") or {}
+                    aid = str(addition.get("id") or "")
+                    if not att or not re.fullmatch(r"[a-f0-9-]{36}", aid):
+                        continue
+                    url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-quote-attachments/{aid}"
+                    supplemental.append(f'<li><a href="{esc(url)}">{esc(addition.get("productType"))} · {esc(att.get("filename"))}</a></li>')
+                if supplemental:
+                    entries += '<h3>Uploaded quotes and documents</h3><ul>' + "".join(supplemental) + '</ul>'
+
             else:
                 entries += "<p>The payment schedule and statement are available once the order is approved.</p>"
             access = f'<a class="btn ghost" href="{esc(account_url)}">Refresh account</a>'
@@ -1349,6 +1367,75 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         </form>"""
         account_html = f'<section class="card section"><h2>Order account</h2>{entries}{access}</section>'
 
+    request_html = ""
+    if customer_verified and approved and record.get("orderAccount"):
+        from urllib.parse import quote as encode_request_ref
+        account = record["orderAccount"]
+        endpoint = "/api/public/quote/" + encode_request_ref(str(record["shareToken"]), safe="") + "/customer-requests"
+        request_html = f"""
+  <section class="card section" id="customerRequests" data-endpoint="{esc(endpoint)}"
+    data-revision="{esc(record.get('updatedAt'))}" data-total="{float(account['total']):.2f}"
+    data-adjustments="{len(account['additions'])}">
+    <h2>Questions about this order</h2>
+    <p class="muted">Requests go to your vendor. Only the vendor can change the ledger.</p>
+    <form id="missingPayment" class="proposal-form">
+      <label>Missing payment amount <input name="amount" type="number" min=".01" step=".01" required></label>
+      <label>Date paid <input name="paidOn" type="date" required></label>
+      <label>Payment mode <select name="mode"><option value="upi">UPI</option><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
+      <label>Reference (optional) <input name="reference" maxlength="96"></label>
+      <button class="btn" type="submit">Report a missing payment</button>
+    </form>
+    <form id="amountQuestion" class="proposal-form">
+      <label>Ask about a charge or deduction <textarea name="question" maxlength="1200" required></textarea></label>
+      <button class="btn" type="submit">Send question to vendor</button>
+    </form>
+    {'<button class="btn ghost" id="amountSeen" type="button">Mark adjustments as seen</button>' if account["additions"] else ""}
+    <p id="customerRequestMsg" role="status"></p><ul id="customerRequestList"></ul>
+  </section>
+<script>
+(function() {{
+  const section = document.getElementById('customerRequests');
+  const msg = document.getElementById('customerRequestMsg');
+  const list = document.getElementById('customerRequestList');
+  const labels = {{'missing-payment':'Missing payment','amount-question':'Amount question','amount-read':'Adjustments seen'}};
+  async function reloadRequests() {{
+    const r = await fetch(section.dataset.endpoint);
+    if (!r.ok) return;
+    const data = await r.json(); list.replaceChildren();
+    for (const item of data.requests) {{
+      const node = document.createElement('li');
+      node.textContent = [labels[item.kind],item.amount ? '₹'+item.amount : null,item.status,
+                          item.question,item.vendorReply].filter(Boolean).join(' · ');
+      list.append(node);
+    }}
+  }}
+  async function send(kind, details, button) {{
+    button.disabled = true;
+    try {{
+      const r = await fetch(section.dataset.endpoint, {{
+        method:'POST', headers:{{'Content-Type':'application/json'}},
+        body:JSON.stringify({{...details,kind,reviewedRevision:section.dataset.revision,
+          reviewedTotal:section.dataset.total,reviewedAdjustmentCount:Number(section.dataset.adjustments)}})
+      }});
+      const result = await r.json();
+      msg.textContent = r.ok ? result.message : (result.detail || 'Request was not sent.');
+      if (r.ok) await reloadRequests();
+      return r.ok;
+    }} catch (_) {{ msg.textContent = 'Connection lost. Check whether your request appears before retrying.'; }}
+    finally {{ button.disabled = false; }}
+  }}
+  for (const [id,kind] of [['missingPayment','missing-payment'],['amountQuestion','amount-question']]) {{
+    const form = document.getElementById(id);
+    form.onsubmit = async e => {{
+      e.preventDefault();
+      if (await send(kind,Object.fromEntries(new FormData(form)),form.querySelector('button'))) form.reset();
+    }};
+  }}
+  const seen = document.getElementById('amountSeen');
+  if (seen) seen.onclick = () => send('amount-read',{{}},seen);
+  reloadRequests().catch(() => {{}});
+}})();
+</script>"""
     products_html = ""
     if show_design:
         products_html = f"""
@@ -1401,9 +1488,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     <form method="post" action="{esc(proposal_url)}#customer-proposal" class="proposal-form">
       <input type="hidden" name="quoteId" value="{esc(record.get('quoteNumber'))}">
       <input type="hidden" name="quoteUpdatedAt" value="{esc(record.get('updatedAt'))}">
-      <label>Mobile number saved on this quote
-        <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required>
-      </label>
+      {"" if customer_verified else '<label>Mobile number saved on this quote<input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required></label>'}
       {proposal_input}
       <button class="btn ghost" type="submit" name="action" value="view" formnovalidate>Check request status</button>
     </form>
@@ -1529,6 +1614,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   </div>
   {access_notice}
   {account_html}
+  {request_html}
   {approval_card}
   {products_html}
   {advances_html}

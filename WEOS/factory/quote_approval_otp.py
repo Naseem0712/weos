@@ -24,9 +24,9 @@ class OtpDeliveryUnavailable(Exception):
     pass
 
 
-def _key(doc: Mapping[str, Any]) -> str:
+def _key(doc: Mapping[str, Any], purpose: str) -> str:
     identity = json.dumps([doc.get("companyGst"), doc.get("projectId")], separators=(",", ":"))
-    return "quote-approval-otp:" + hashlib.sha256(identity.encode()).hexdigest()
+    return "quote-" + purpose + "-otp:" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 def _email(doc: Mapping[str, Any]) -> str:
@@ -48,7 +48,9 @@ def _tag(secret: bytes, binding: str, salt: str, code: str) -> str:
     return hmac.new(secret, f"cutlist-approve-v1|{binding}|{salt}|{code}".encode(), hashlib.sha256).hexdigest()
 
 
-def send_approval_code(doc: Mapping[str, Any], mobile: str) -> None:
+def send_approval_code(doc: Mapping[str, Any], mobile: str, *, purpose: str = "approval") -> None:
+    if purpose not in {"approval", "customer-session"}:
+        raise ValueError("Unsupported verification purpose")
     from WEOS.db.durable_store import mutate_json
     from WEOS.factory.company_mail import send_email
     from WEOS.factory.public_quote_access import _signing_secret
@@ -68,10 +70,12 @@ def send_approval_code(doc: Mapping[str, Any], mobile: str) -> None:
         return {"sends": recent + [now], "binding": bound, "salt": salt, "tries": 0,
                 "tag": _tag(secret, bound, salt, code), "expires": now + TTL_SECONDS}
 
-    key = _key(doc)
+    key = _key(doc, purpose)
     mutate_json(key, _KIND, reserve, create=True)
-    sent = send_email(recipient, "CutList quote approval code",
-                      f"Your one-time quote approval code is {code}. It expires in 10 minutes. "
+    subject = "CutList quote approval code" if purpose == "approval" else "CutList customer quote sign-in code"
+    task = "quote approval" if purpose == "approval" else "quote sign-in"
+    sent = send_email(recipient, subject,
+                      f"Your one-time {task} code is {code}. It expires in 10 minutes. "
                       "Only enter it on the CutList quote page. If you did not request it, ignore this email.",
                       purpose="quote-approval-otp")
     if not sent:
@@ -84,7 +88,9 @@ def send_approval_code(doc: Mapping[str, Any], mobile: str) -> None:
         raise OtpDeliveryUnavailable("Could not send the code. Please try again shortly.")
 
 
-def consume_approval_code(doc: Mapping[str, Any], mobile: str, code: str | None) -> None:
+def consume_approval_code(doc: Mapping[str, Any], mobile: str, code: str | None, *, purpose: str = "approval") -> None:
+    if purpose not in {"approval", "customer-session"}:
+        raise ValueError("Unsupported verification purpose")
     from WEOS.db.durable_store import mutate_json
     from WEOS.factory.public_quote_access import _signing_secret
 
@@ -110,7 +116,7 @@ def consume_approval_code(doc: Mapping[str, Any], mobile: str, code: str | None)
         return row
 
     try:
-        mutate_json(_key(doc), _KIND, consume)
+        mutate_json(_key(doc, purpose), _KIND, consume)
     except FileNotFoundError:
         pass
     if not accepted:

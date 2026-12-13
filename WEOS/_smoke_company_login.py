@@ -156,9 +156,15 @@ def main() -> None:
     _ok(str(live_doc.get("status")) == "approved", "scanner approve still allowed at day 10")
     _ok((live_doc.get("approval") or {}).get("source") == "scanner", "scanner approval source saved")
     _ok((live_doc.get("approval") or {}).get("byMobile") == "9876500010", "scanner mobile saved")
-    set_project_status(doc["projectId"], "draft")
-    set_project_status(doc["projectId"], "rejected")
-    _ok(load_project(doc["projectId"]).get("status") == "rejected", "panel reject unlimited")
+    from WEOS.factory.project_store import cancel_approved_order
+    try:
+        set_project_status(doc["projectId"], "draft")
+        raise SystemExit("FAIL: approved quote became a draft")
+    except ValueError:
+        pass
+    cancel_approved_order(doc["projectId"], quote_id=live_doc["quotationId"],
+                          expected_updated_at=live_doc["updatedAt"], reason="Fixture cancel")
+    _ok(load_project(doc["projectId"]).get("status") == "cancelled", "explicit cancellation preserves approved quote")
 
     pub = public_company_profile({"loginPinHash": "secret", "companyName": "X", "email": "a@b.c"})
     _ok("loginPinHash" not in pub and pub.get("hasLoginPin") and pub.get("hasEmail"), "public profile strips hash")

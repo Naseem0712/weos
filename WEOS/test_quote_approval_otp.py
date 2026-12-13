@@ -16,7 +16,7 @@ def run():
         emails.append(json.loads(req.data))
         return BytesIO(b'{"id":"test-approval-mail"}')
 
-    with patch.dict(os.environ, {"RESEND_API_KEY":"fake", "RESEND_FROM_EMAIL":"CutList <noreply@example.test>"}), \
+    with patch.dict(os.environ, {"WEOS_PUBLIC_BASE_URL":"https://testserver","RESEND_API_KEY":"fake", "RESEND_FROM_EMAIL":"CutList <noreply@example.test>"}), \
          patch("WEOS.factory.company_mail.urlopen", side_effect=mail), TestClient(app, base_url="https://testserver") as c:
         auth = c.post("/api/company/workspace/open", json={"gstNo":"22BBBBB0000B1Z5","create":True,
                     "pin":"8671","companyName":"Test Workshop","email":"vendor@example.test"})
@@ -48,26 +48,27 @@ def run():
         draft = c.post("/api/quote/cart-pdf/customer", headers=headers, json={"lines":doc["lines"]})
         assert draft.is_success and draft.headers.get("X-Quote-Scan-Status")=="unsaved-cart"
         page = c.get("/q/" + doc["shareToken"])
-        assert page.is_success and "scanSendCode" in page.text and "scanApprovalCode" in page.text, page.status_code
-        body = {"name":"Test Buyer","verifyLast6":"500020"}
-        assert c.post(route+"/approve",json=body).status_code == 403
-        assert c.post(route+"/approval-code",json={"verifyLast6":"000000"}).status_code == 403
-        assert c.post("/api/public/quote/"+no_mail["shareToken"]+"/approval-code",json=body).status_code == 400
+        assert page.is_success and "Verify and open quote" in page.text and "Test Buyer" not in page.text
+        body = {"verifyLast6":"500020"}
+        assert c.post(route+"/approve",json={}).status_code == 403
+        assert c.post(route+"/session-code",json={"verifyLast6":"000000"}).status_code == 403
+        assert c.post("/api/public/quote/"+no_mail["shareToken"]+"/session-code",json=body).status_code == 400
         assert not emails
-        issued = c.post(route+"/approval-code",json={**body,"recipient":"override@example.test"})
+        issued = c.post(route+"/session-code",json={**body,"recipient":"override@example.test"})
         assert issued.is_success,issued.text
         assert len(emails)==1 and emails[0]["to"]==["buyer@example.test"],emails
         code = re.search(r"code is ([0-9]{6})",emails[0]["text"]).group(1)
         assert code not in issued.text
-        assert c.post(route+"/approval-code",json=body).status_code == 429
+        assert c.post(route+"/session-code",json=body).status_code == 429
         assert len(emails)==1
         wrong = "000000" if code != "000000" else "000001"
-        assert c.post(route+"/approve",json={**body,"approvalOtp":wrong}).status_code == 403
-        assert c.post("/api/public/quote/"+other["shareToken"]+"/approve",json={**body,"approvalOtp":code}).status_code == 403
-        approved = c.post(route+"/approve",json={**body,"approvalOtp":code})
+        assert c.post(route+"/customer-session",json={**body,"otp":wrong}).status_code == 403
+        assert c.post("/api/public/quote/"+other["shareToken"]+"/customer-session",json={**body,"otp":code}).status_code == 403
+        assert c.post(route+"/customer-session",json={**body,"otp":code}).is_success
+        assert c.post(route+"/customer-session",json={**body,"otp":code}).status_code == 403
+        approved = c.post(route+"/approve",headers={"Origin":"https://testserver"},json={})
         assert approved.is_success,approved.text
         assert approved.json()["status"]=="approved"
-        assert c.post(route+"/approve",json={**body,"approvalOtp":code}).status_code == 403
         assert c.post("/api/projects/"+no_mail["projectId"]+"/approve",headers=headers,
                       json={"orderTerms":{"approvedAmount":11800,"includedGst":1800}}).is_success
         assert len(emails)==1

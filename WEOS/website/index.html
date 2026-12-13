@@ -3185,9 +3185,18 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <p class="muted" style="margin:.2rem 0 .55rem;font-size:.78rem">Choose a project and quote to review approval, record an advance, or see its balance. All projects shows the customer’s combined ledger.</p>
           <div class="weos-ledger-actions" aria-label="Selected quote actions">
             <button class="btn sm" id="btnCpDecision" type="button" disabled>Approve / reject</button>
+            <button class="btn ghost sm" id="btnCpCancelOrder" type="button" disabled>Cancel order</button>
             <button class="btn ghost sm" id="btnCpAdvanceFocus" type="button" disabled>Record advance</button>
             <button class="btn ghost sm" id="btnCpCustomerEmail" type="button" disabled>Email customer update</button>
+            <button class="btn ghost sm" id="btnCpRequests" type="button" disabled>Customer requests</button>
           </div>
+          <dialog id="cpRequestsDialog" aria-labelledby="cpRequestsTitle">
+            <form method="dialog"><button class="btn ghost sm" aria-label="Close customer requests">Close</button></form>
+            <h3 id="cpRequestsTitle">Customer requests</h3>
+            <p id="cpRequestsStatus" role="status"></p>
+            <p class="muted">Reply here. If confirmed, record the payment separately in the ledger.</p>
+            <div id="cpRequestsRows"></div>
+          </dialog>
           <div id="cpLedgerKpis" class="row" style="gap:.7rem;flex-wrap:wrap;margin-bottom:.6rem">
             <div class="kpi"><label class="l">Taxable (ex-GST)</label><div class="big" style="font-size:1.05rem" id="cpTotTaxable">₹ —</div></div>
             <div class="kpi"><label class="l">Grand total</label><div class="big" style="font-size:1.05rem" id="cpTotGrand">₹ —</div></div>
@@ -3277,6 +3286,12 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               <label>Reason <input name="reason" maxlength="120" required/></label>
               <label>Final amount ₹ <input name="amount" inputmode="decimal" type="number" min=".01" step=".01" required/></label>
               <button class="btn sm" type="submit">Save adjustment</button>
+            </form>
+            <form id="cpUploadOrderQuote" class="row" style="gap:.5rem;flex-wrap:wrap;margin:.65rem 0">
+              <label>Uploaded quote title <input name="title" maxlength="120" required/></label>
+              <label>Final amount ₹ <input name="amount" type="number" inputmode="decimal" min=".01" step=".01" required/></label>
+              <label>Quote PDF / Excel <input name="file" type="file" accept=".pdf,.xlsx" required/></label>
+              <button class="btn ghost sm" type="submit">Add uploaded quote to account</button>
             </form>
             <p id="cpSimpleAdjustmentStatus" role="status"></p>
             <div id="cpSimpleAdjustmentRows"></div>
@@ -3807,6 +3822,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <option value="payment">Payment reminder</option>
       <option value="amount">Amount update</option>
       <option value="progress">Progress update</option>
+      <option value="cancellation">Order cancellation</option>
     </select>
     <div id="customerUpdatePreview" hidden>
       <p style="margin:.7rem 0 .3rem;overflow-wrap:anywhere"><strong>To:</strong> <span id="customerUpdateTo"></span></p>
@@ -21742,6 +21758,23 @@ function renderSimpleAdjustmentRows(account) {
     const item = document.createElement('p');
     const direction = row.amount < 0 ? 'Deduction' : 'Charge';
     item.textContent = direction + ' · ' + row.productType + ' · ' + money(row.amount) + ' · ' + row.date;
+    if (row.attachment) {
+      const selected = selectedCustomerLedgerQuote();
+      const file = document.createElement('button');
+      file.className = 'btn ghost sm'; file.type = 'button'; file.textContent = 'Download ' + row.attachment.filename;
+      file.onclick = async () => {
+        const now = selectedCustomerLedgerQuote();
+        if (!selected || !now || now.pid !== selected.pid || now.qid !== selected.qid) return;
+        try {
+          const path = '/api/projects/' + encodeURIComponent(selected.pid) + '/order-quote-attachments/' + encodeURIComponent(row.id);
+          const {blob} = await fetchProjectExport(path, null, row.attachment.contentType, {method:'GET'});
+          const a = document.createElement('a'); a.href=URL.createObjectURL(blob);
+          a.download=row.attachment.filename; a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+        } catch(e) { toast(e.message); }
+      };
+      item.append(' ',file);
+    }
     list.append(item);
   }
   $('cpSimpleAdjustmentStatus').textContent = 'Original ' + money(account.terms.approvedAmount) +
@@ -21789,6 +21822,30 @@ $('cpSimpleAdjustmentForm')?.addEventListener('submit', async event => {
     renderSimpleAdjustmentRows(account);
   } catch(e) { $('cpSimpleAdjustmentStatus').textContent = e.message; }
   finally { button.disabled = false; }
+});
+$('cpUploadOrderQuote')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const selection = selectedCustomerLedgerQuote();
+  if (!selection) {toast('Select the exact saved quote.');return;}
+  const form = event.currentTarget, body = new FormData(form), file=body.get('file');
+  if (!file || !file.size || file.size>8*1024*1024) {toast('Choose one PDF or .xlsx up to 8 MB.');return;}
+  if (!window.confirm('Record this uploaded quote as a separate charge? The approved quote stays unchanged.')) return;
+  const signature=JSON.stringify([selection.pid,selection.qid,body.get('title'),body.get('amount'),file.name,file.size,file.lastModified]);
+  if (form.uploadRequest?.signature !== signature) form.uploadRequest={signature,id:crypto.randomUUID()};
+  body.set('quoteId',selection.qid);
+  body.set('requestId',form.uploadRequest.id);
+  const button=form.querySelector('button'), status=$('cpSimpleAdjustmentStatus');
+  button.disabled=true;
+  try {
+    const response=await fetch(API_BASE+'/api/projects/'+encodeURIComponent(selection.pid)+'/order-quote-attachments',
+      {method:'POST',headers:{'X-WEOS-Session':savedSessionToken()},body});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Quote file could not be saved.');
+    form.reset();form.uploadRequest=null;
+    const current=selectedCustomerLedgerQuote();
+    if (current?.pid===selection.pid && current.qid===selection.qid && current.scope===selection.scope) renderSimpleAdjustmentRows(result);
+  } catch(e) {status.textContent=e.message;}
+  finally {button.disabled=false;}
 });
 $('cpOrderAccount').addEventListener('toggle', refreshOrderAccount);
 $('cpOrderSave').onclick = async () => {
@@ -21936,8 +21993,35 @@ function syncCustomerLedgerActions() {
   for (const id of ['btnCpDecision','btnCpAdvanceFocus','btnCpAdvAdd','btnCpRefund']) $(id).disabled = !ready;
   $('btnCpAdvAdd').disabled = !ready || !!pendingLedgerAdvance;
   if ($('btnCpCustomerEmail')) $('btnCpCustomerEmail').disabled = !ready;
+  if ($('btnCpCancelOrder')) $('btnCpCancelOrder').disabled = !ready;
   if ($('btnCpAdjustment')) $('btnCpAdjustment').disabled = !ready;
+  if ($('btnCpRequests')) $('btnCpRequests').disabled = !ready;
 }
+$('btnCpCancelOrder')?.addEventListener('click', async () => {
+  const target = selectedCustomerLedgerQuote();
+  if (!target) return;
+  const button = $('btnCpCancelOrder');
+  button.disabled = true;
+  const path = '/api/projects/' + encodeURIComponent(target.pid);
+  try {
+    const saved = await api(path);
+    const current = selectedCustomerLedgerQuote();
+    const qid = String(saved.quotationId || saved.quoteNumber || '');
+    if (!current || current.pid !== target.pid || current.qid !== target.qid || qid !== target.qid) return;
+    if (!['approved','confirmed','accepted','finalized','ordered','order','won'].includes(String(saved.status || '').toLowerCase())) {
+      toast('Only an approved order can be cancelled.'); return;
+    }
+    const reason = window.prompt('Why are you cancelling ' + qid + '?');
+    if (!reason || !reason.trim()) return;
+    if (!window.confirm('Cancel ' + qid + '? The original quote and recorded payments will be kept. No email is sent automatically.')) return;
+    const result = await api(path + '/cancel-order', {method:'POST',body:{
+      quoteId:qid, updatedAt:saved.updatedAt, reason:reason.trim().slice(0,500), confirm:true
+    }});
+    toast(result.message);
+    if (customerViewCurrent(target.scope)) await openCustomer(state.selectedCustomer);
+  } catch(e) {toast(e.message);}
+  finally {syncCustomerLedgerActions();}
+});
 $('btnCpDecision').onclick = () => {
   const t = selectedCustomerLedgerQuote();
   if (!t) return;
@@ -21981,6 +22065,60 @@ async function loadCustomerUpdatePreview() {
     if (revision === customerUpdateRevision && customerEmailSelectionMatches(t)) status.textContent = err.message;
   }
 }
+$('btnCpRequests')?.addEventListener('click', async () => {
+  const selected = selectedCustomerLedgerQuote();
+  if (!selected) return;
+  const dialog = $('cpRequestsDialog'), status = $('cpRequestsStatus'), rows = $('cpRequestsRows');
+  const path = '/api/projects/' + encodeURIComponent(selected.pid) + '/customer-requests';
+  const query = '?quote_id=' + encodeURIComponent(selected.qid);
+  function stillCurrent() {
+    const s = selectedCustomerLedgerQuote();
+    return !!s && s.pid === selected.pid && s.qid === selected.qid && s.scope === selected.scope && dialog.open;
+  }
+  async function load() {
+    status.textContent = 'Loading this quote…';
+    rows.replaceChildren();
+    try {
+      const data = await api(path + query);
+      if (!stillCurrent()) return;
+      status.textContent = data.requests.length ? '' : 'No requests on this quote.';
+      for (const entry of data.requests) {
+        const item = document.createElement('section'), title = document.createElement('strong');
+        const labels = {'missing-payment':'Missing payment','amount-question':'Amount question','amount-read':'Adjustment seen'};
+        title.textContent = (labels[entry.kind] || 'Customer request') + ' · ' + entry.status;
+        const desc = document.createElement('p');
+        desc.textContent = [entry.amount && '₹' + entry.amount,entry.paidOn,entry.mode,entry.reference,
+                            entry.seenTotal && 'Total seen ₹' + entry.seenTotal,entry.question,entry.vendorReply].filter(Boolean).join(' · ');
+        item.append(title,desc);
+        if (entry.status === 'pending') {
+          const reply = document.createElement('textarea');
+          reply.maxLength = 1200;
+          reply.placeholder = 'Reply to this customer';
+          reply.setAttribute('aria-label','Reply to this customer');
+          item.append(reply);
+          const buttons=[];
+          for (const [label,stateName] of [['Mark resolved','resolved'],['Decline','declined']]) {
+            const btn = document.createElement('button');buttons.push(btn);
+            btn.type='button';btn.className='btn ghost sm';btn.textContent=label;
+            btn.onclick = async () => {
+              if (!stillCurrent()) return;
+              buttons.forEach(b => b.disabled=true);
+              try {
+                await api(path + '/' + encodeURIComponent(entry.id) + query,{method:'POST',body:{status:stateName,reply:reply.value.trim()}});
+                if (stillCurrent()) await load();
+              } catch(e) {if (stillCurrent()) status.textContent=e.message;}
+              finally {buttons.forEach(b=>b.disabled=false);}
+            };
+            item.append(btn);
+          }
+        }
+        rows.append(item);
+      }
+    } catch(e) {if (stillCurrent()) status.textContent=e.message;}
+  }
+  if (!dialog.open) dialog.showModal();
+  await load();
+});
 $('btnCpCustomerEmail')?.addEventListener('click', () => {
   const t = selectedCustomerLedgerQuote();
   if (!t) return;

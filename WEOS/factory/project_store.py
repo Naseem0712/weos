@@ -37,10 +37,12 @@ class AcceptedProposalConflict(ValueError):
     """A stale write cannot undo an atomically accepted customer proposal."""
 
 
-def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
+def _db_put_project(doc: dict[str, Any], *, archived: bool = False, cancellation: bool = False) -> bool:
     pid = str(doc.get("projectId") or "").strip()
     if not pid:
         return False
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict, enforce_write
+
     try:
         from WEOS.db.durable_store import put_json, db_ready
         from WEOS.db.engine import session_scope
@@ -56,6 +58,9 @@ def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
                 DurableRecord.key == _project_db_key(pid, archived=False),
             ).with_for_update())
             if existing is not None:
+                if cancellation and (existing.payload or {}).get("updatedAt") != doc.get("_expectedOrderCancellationRevision"):
+                    raise ApprovedQuoteConflict("The order changed before cancellation. Reopen it and retry.")
+                enforce_write(existing.payload or {}, clean, cancellation=cancellation)
                 accepted = (existing.payload or {}).get("acceptedCustomerProposalId")
                 if accepted and accepted != clean.get("acceptedCustomerProposalId"):
                     raise AcceptedProposalConflict("This quote was just approved from a customer proposal. Reopen it before editing.")
@@ -71,7 +76,7 @@ def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
                     existing.payload = clean
                     return True
         return put_json(_project_db_key(pid, archived=archived), kind, clean)
-    except AcceptedProposalConflict:
+    except (AcceptedProposalConflict, ApprovedQuoteConflict):
         raise
     except Exception:
         _log.exception("project DB put failed for %s", pid)
@@ -93,13 +98,26 @@ def _db_get_project(project_id: str) -> dict[str, Any] | None:
 
 
 def _db_delete_project(project_id: str) -> None:
-    try:
-        from WEOS.db.durable_store import delete_key
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict, is_frozen
+    from WEOS.db.durable_store import db_ready
+    from WEOS.db.engine import session_scope
+    from WEOS.db.models import DurableRecord
+    from sqlalchemy import select, update
 
-        delete_key(_project_db_key(project_id, archived=False))
-        delete_key(_project_db_key(project_id, archived=True))
-    except Exception:
-        _log.exception("project DB delete failed for %s", project_id)
+    if not db_ready():
+        raise RuntimeError("Project storage is temporarily unavailable.")
+    active = _project_db_key(project_id, archived=False)
+    archive = _project_db_key(project_id, archived=True)
+    with session_scope() as session:
+        if session.get_bind().dialect.name == "sqlite":
+            session.execute(update(DurableRecord).where(DurableRecord.key.in_([active, archive]))
+                            .values(key=DurableRecord.key))
+        rows = list(session.scalars(select(DurableRecord).where(DurableRecord.key.in_([active, archive]))
+                                    .with_for_update()))
+        if any(is_frozen(row.payload) for row in rows):
+            raise ApprovedQuoteConflict("Approved and cancelled quotes must stay in order history.")
+        for row in rows:
+            session.delete(row)
 
 
 def _db_put_counter(data: dict[str, Any]) -> None:
@@ -205,7 +223,17 @@ def _append_history(project_id: str, action: str, version: int) -> None:
 
 
 def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str = "save") -> dict[str, Any]:
+    from WEOS.factory.approved_quote_guard import enforce_write, is_frozen
+
     ensure_projects_dir()
+    initial_pid = str(doc.get("projectId") or "").strip()
+    previous = _db_get_project(initial_pid) if initial_pid else None
+    if previous is None and initial_pid:
+        candidate = project_path(initial_pid)
+        if candidate.is_file():
+            previous = json.loads(candidate.read_text(encoding="utf-8"))
+    cancellation = action == "order_cancel"
+    enforce_write(previous, doc, cancellation=cancellation)
     qid = str(doc.get("quotationId") or "").strip().upper()
     if re.match(r"^OFF-[0-9]{2}/[A-F0-9]{32}/", qid):
         from WEOS.factory.offline_draft_sync import explicit_offline_quote_number
@@ -333,17 +361,20 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
 
     # strip runtime
     out = {k: v for k, v in doc.items() if k != "_path"}
-    try:
-        from WEOS.factory.quote_item_snapshot import freeze_project_lines
+    if not is_frozen(previous):
+        try:
+            from WEOS.factory.quote_item_snapshot import freeze_project_lines
 
-        out["lines"] = freeze_project_lines(out.get("lines") or [], overwrite_identity=False)
-        doc["lines"] = out["lines"]
-    except Exception:
-        _log.exception("quote item snapshot freeze failed for %s", pid)
+            out["lines"] = freeze_project_lines(out.get("lines") or [], overwrite_identity=False)
+            doc["lines"] = out["lines"]
+        except Exception:
+            _log.exception("quote item snapshot freeze failed for %s", pid)
     archived = str(doc.get("status") or "") == "archived"
-    _db_put_project(out, archived=archived)
+    _db_put_project(out, archived=archived, cancellation=cancellation)
     out.pop("_expectedOfflineIssueRevision", None)
     doc.pop("_expectedOfflineIssueRevision", None)
+    out.pop("_expectedOrderCancellationRevision", None)
+    doc.pop("_expectedOrderCancellationRevision", None)
     path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     if archived:
         # Active key must not linger after archive.
@@ -428,6 +459,25 @@ def set_project_status(
     apply_project_status(doc, status, source=source, by_name=by_name, by_mobile=by_mobile,
                          note=note, approved_version=approved_version, order_terms=order_terms)
     return save_project(doc, bump_version=False, action=f"status_{doc['status']}")
+
+
+def cancel_approved_order(project_id: str, *, quote_id: str, expected_updated_at: str, reason: str) -> dict[str, Any]:
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+
+    doc = load_project(project_id)
+    actual = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    if not actual or actual != quote_id or str(doc.get("updatedAt") or "") != expected_updated_at:
+        raise ApprovedQuoteConflict("The order changed. Reopen the exact quote before cancelling.")
+    if str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
+        raise ApprovedQuoteConflict("Only an approved order can be cancelled here.")
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise ValueError("Enter a cancellation reason up to 500 characters.")
+    doc["cancellation"] = {"at": datetime.now(timezone.utc).isoformat(), "reason": reason, "source": "vendor"}
+    doc["status"] = "cancelled"
+    doc["_expectedOrderCancellationRevision"] = expected_updated_at
+    return save_project(doc, bump_version=False, action="order_cancel")
 
 
 def apply_project_status(
@@ -1017,7 +1067,12 @@ def duplicate_project(project_id: str, *, name: str | None = None) -> dict[str, 
     src["status"] = "draft"
     src.pop("quotationId", None)
     src.pop("lastCalculation", None)
-    src.pop("orderTerms", None)
+    for key in ("orderTerms", "approvedQuoteLocked", "approval", "approvalHistory", "approvedAt", "approvedBy",
+                "approvedByMobile", "approvalSource", "approvedVersion", "acceptedCustomerProposalId",
+                "acceptedCustomerProposalKey", "cancellation", "previousApprovals", "rejection",
+                "rejectedAt", "rejectedBy", "rejectedByMobile", "rejectedFrom", "rejectionSource",
+                "shareToken", "quoteShareToken", "packageQuotes", "masterJobId"):
+        src.pop(key, None)
     src["_undoStack"] = []
     src["_redoStack"] = []
     return save_project(src, bump_version=True, action="duplicate")
@@ -1037,7 +1092,12 @@ def archive_project(project_id: str) -> dict[str, Any]:
 
 
 def restore_project(project_id: str) -> dict[str, Any]:
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict, is_frozen
+
     archived = ARCHIVE_DIR / f"{project_id}.json"
+    existing = _db_get_project(project_id)
+    if is_frozen(existing) or (archived.is_file() and is_frozen(json.loads(archived.read_text(encoding="utf-8")))):
+        raise ApprovedQuoteConflict("An approved or cancelled quote cannot be restored as an editable draft.")
     if not archived.is_file():
         # Try DB-only archived project.
         db_doc = _db_get_project(project_id)
@@ -1063,13 +1123,17 @@ def delete_project(project_id: str, *, hard: bool = False) -> dict[str, Any]:
         gst = _norm_company_gst(prev.get("companyGst"))
     except Exception:
         prev = None
+    from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict, is_frozen
+
+    if is_frozen(prev):
+        raise ApprovedQuoteConflict("Approved and cancelled quotes must stay in order history.")
     if hard:
         path = project_path(project_id)
         if path.is_file():
+            _db_delete_project(project_id)
             snap = PROJECTS_DIR / "versions" / f"{project_id}_deleted.json"
             shutil.copy2(path, snap)
             path.unlink()
-            _db_delete_project(project_id)
             _append_history(project_id, "delete", -1)
             if gst:
                 try:

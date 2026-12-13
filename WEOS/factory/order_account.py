@@ -88,7 +88,7 @@ def prepare_terms(doc: Mapping[str, Any], raw: Mapping[str, Any]) -> dict[str, A
     return terms
 
 
-def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any = None) -> None:
+def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any = None, blob: bytes | None = None) -> None:
     from sqlalchemy import select, update
     from WEOS.db.durable_store import insert_json_if_missing
     from WEOS.db.engine import init_db, session_scope
@@ -118,7 +118,13 @@ def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any
                        if not previous.get("quoteId") or previous.get("quoteId") == active_quote), Decimal(0))
             if money(approved_total) + net + money(row["amount"]) < 0:
                 raise ValueError("The deduction cannot make the order total negative.")
-        session.add(DurableRecord(key=key, kind="order_addition", payload=row))
+        attachment = row.get("attachment") or {}
+        entry = DurableRecord(key=key, kind="order_addition", payload=row)
+        if blob is not None:
+            entry.blob = blob
+            entry.blob_content_type = attachment["contentType"]
+            entry.blob_filename = attachment["filename"]
+        session.add(entry)
         session.flush()
 
 
