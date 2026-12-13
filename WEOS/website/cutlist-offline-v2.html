@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0a5a48">
 <meta name="robots" content="noindex,nofollow">
 <title>CutList | Offline draft</title>
-<script defer src="/static/cutlist-offline-v1.js"></script>
+<script defer src="/static/cutlist-offline-v2.js"></script>
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#eeebe3;color:#192720;font:16px/1.5 system-ui,sans-serif}main{width:min(100% - 1.4rem,660px);margin:1.2rem auto 3rem}h1{font-size:1.6rem;margin:.45rem 0}p{margin:.55rem 0}section{margin:1rem 0;padding:1rem;border:1px solid #dedbd0;border-radius:16px;background:#fffdf8}.tag{font-size:.8rem;font-weight:750;letter-spacing:.08em;color:#0a5a48}.muted{font-size:.9rem;color:#515c55}label{display:grid;gap:.25rem;font-size:.9rem;font-weight:650}input,select,button,a.button{font:inherit;min-height:44px;border-radius:8px;padding:.45rem .6rem}input,select{width:100%;min-width:0;color:#15241d;border:1px solid #bcbdb3;background:#fffdf8}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}fieldset{min-width:0;margin:0;padding:0;border:0;display:grid;gap:.65rem}button,a.button{border:1px solid #0a5a48;background:#0a5a48;color:#fff;font-weight:700;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;cursor:pointer}button.secondary,a.secondary{background:transparent;color:#0a5a48}button:disabled{opacity:.55}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ba6328;outline-offset:2px}.actions{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0 0}.stack{display:grid;gap:.7rem}
@@ -15,7 +15,7 @@
 <body>
 <main>
   <header><span class="tag">CUTLIST · OFFLINE</span><h1>Offline draft editor</h1>
-    <p>Basic sizes, quantities and available saved options only. No data is sent to the server.</p>
+    <p>Edit basic sizes, quantities and saved options offline. Edits to an unchanged saved draft sync automatically when connected.</p>
     <p class="muted">Exact drawings, costs, advanced design, saved quotes, exports, approvals and payments need a connection.</p>
   </header>
   <section id="offlineNotice" aria-live="polite">Checking for a draft on this device…</section>
@@ -42,7 +42,7 @@
     </div>
   </section>
   <div class="actions">
-    <a href="/?offlineDraft=1" class="button secondary" id="offlineReview">Review online when connected</a>
+    <a href="/?offlineDraft=1" class="button secondary" id="offlineReview">Return to CutList now</a>
     <button id="offlineClearDevice" class="secondary" type="button">Sign out of this device</button>
   </div>
   <p class="muted">Signing out removes this device’s offline draft. It does not change any saved project.</p>

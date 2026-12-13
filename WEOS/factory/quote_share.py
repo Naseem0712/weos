@@ -66,12 +66,19 @@ def scanner_decision_windows(doc: Mapping[str, Any] | None, *, now: datetime | N
         age_days = max(0.0, (stamp - generated).total_seconds() / 86400.0)
     can_reject = (not already_rejected) and age_days is not None and age_days <= SCANNER_REJECT_DAYS
     can_approve = (not already_approved) and age_days is not None and age_days <= SCANNER_APPROVE_DAYS
+    needs_pricing = False
+    if src.get("lastOfflineSyncId"):
+        from WEOS.factory.offline_draft_sync import offline_pricing_pending
+
+        needs_pricing = offline_pricing_pending(src)
+        can_approve = can_approve and not needs_pricing
     reject_until = (generated + timedelta(days=SCANNER_REJECT_DAYS)).isoformat() if generated else None
     approve_until = (generated + timedelta(days=SCANNER_APPROVE_DAYS)).isoformat() if generated else None
     return {
         "generatedAt": generated.isoformat() if generated else None,
         "ageDays": round(age_days, 2) if age_days is not None else None,
         "canApprove": bool(can_approve),
+        "needsPricing": needs_pricing,
         "canReject": bool(can_reject),
         "approveUntil": approve_until,
         "rejectUntil": reject_until,
@@ -181,6 +188,8 @@ def apply_scanner_status(
     from WEOS.factory.project_store import set_project_status
 
     if want == "approved":
+        if win.get("needsPricing"):
+            raise PermissionError("This draft changed offline. The vendor must update its prices before approval.")
         if not win.get("canApprove"):
             raise PermissionError("Approve from this scan page is only available for 15 days from the generate date.")
         by_name = str(name or "").strip()
@@ -1346,6 +1355,10 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     </form>
   </section>"""
 
+    pricing_notice = ("""<section class="card section"><h2>Pricing update required</h2>
+    <p>This design changed offline. Approval will be available after your supplier updates the price.</p></section>"""
+                      if scan.get("needsPricing") and not approved else "")
+
     co_name = esc(co.get("name") or "CutList")
     try:
         from WEOS.factory.pdf_rich_text import markdown_emphasis_to_html
@@ -1467,6 +1480,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   {advances_html}
   {terms_html}
   {pack_html}
+  {pricing_notice}
   {decide_html}
   {proposal_html}
   {monitor_html}

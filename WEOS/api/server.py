@@ -23,7 +23,7 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from WEOS import TAGLINE, __version__, BUILD_REVISION
 from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
@@ -2131,6 +2131,57 @@ def api_project_follow_up(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class OfflineItemDesign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    width: float = Field(ge=1, le=100000, allow_inf_nan=False)
+    height: float = Field(ge=1, le=100000, allow_inf_nan=False)
+    qty: int = Field(ge=1, le=10000, strict=True)
+    glass: str = Field(default="", pattern=r"^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127})?$")
+    colour: str = Field(default="", pattern=r"^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127})?$")
+
+
+class OfflineItemChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lineId: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    product: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    isNew: bool
+    base: OfflineItemDesign | None
+    values: OfflineItemDesign
+
+
+class OfflineDraftSyncBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operationId: str = Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+    baseRevision: str = Field(min_length=12, max_length=100)
+    changes: list[OfflineItemChange] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/projects/{project_id}/offline-draft-sync")
+def api_sync_offline_draft(project_id: str, body: OfflineDraftSyncBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.finish_catalogue import list_finishes
+    from WEOS.factory.offline_draft_sync import OfflineSyncConflict, sync_offline_draft
+
+    gst = require_company_gst(request)
+    try:
+        if any(row.isNew != (row.base is None) for row in body.changes):
+            raise OfflineSyncConflict("The base item details could not be verified.")
+        items = {row["id"]: row for row in products_catalog() if row.get("id")}
+        finishes = {str(row["id"]) for row in list_finishes() if row.get("id")}
+        result = sync_offline_draft(
+            project_id, gst, body.baseRevision, body.operationId,
+            [row.model_dump() for row in body.changes], products=items, finishes=finishes,
+        )
+        return {"ok": True, **result}
+    except OfflineSyncConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, detail="Project not found.") from exc
+    except Exception as exc:
+        _log.warning("Offline draft sync temporarily unavailable.")
+        raise HTTPException(503, detail="Offline draft sync temporarily unavailable. Your edits stay on this device.") from exc
+
+
 @app.put("/api/projects/{project_id}")
 def api_update_project(
     project_id: str,
@@ -2151,6 +2202,9 @@ def api_update_project(
         doc = empty_project(name=body.name or "CutList Project", customer=body.customer or "")
         doc["status"] = body.status or "draft"
         doc["companyGst"] = g
+    expected_revision = request.headers.get("X-WEOS-Project-Revision")
+    if body.lines is not None and doc.get("lastOfflineSyncId") and expected_revision != doc.get("updatedAt"):
+        raise HTTPException(409, detail="Offline edits changed this saved quote. Open its latest revision before saving.")
     if body.name is not None:
         doc["name"] = body.name
     if body.customer is not None:

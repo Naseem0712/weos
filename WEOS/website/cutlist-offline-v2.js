@@ -144,9 +144,36 @@
     const data = await readFor(ctx);
     return equal(ctx, localContext()) ? data : null;
   }
-  function consume() {
+  async function syncPayload(draft) {
+    if (!draft?.dirty || !draft.projectId || !draft.revision) return null;
+    const changes = draft.lines.filter(row => row.isNew || JSON.stringify(row.values) !== JSON.stringify(row.base))
+      .map(({lineId,product,isNew,base,values}) => ({lineId,product,isNew,base,values}));
+    if (!changes.length) return null;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',
+      new TextEncoder().encode(JSON.stringify([draft.workspace,draft.projectId,draft.revision,changes]))));
+    const hex = Array.from(digest.slice(0,16), n => n.toString(16).padStart(2,'0')).join('');
+    const operationId = hex.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+    return {operationId,baseRevision:draft.revision,changes};
+  }
+  async function consumeOperation(expected) {
+    const ctx = localContext();
+    const before = localStorage.getItem(KEY);
+    const draft = await read();
+    const payload = await syncPayload(draft);
+    if (!equal(localContext(),ctx) || before !== localStorage.getItem(KEY) ||
+        before == null || payload?.operationId !== expected) return false;
     captureRound++;
-    try { localStorage.removeItem(KEY); } catch (_) {}
+    localStorage.removeItem(KEY);
+    return true;
+  }
+  async function serverReachable() {
+    if (!navigator.onLine) return false;
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(),3500);
+    try {
+      const result = await fetch('/health',{credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal});
+      return result.ok && (await result.json()).status === 'ok';
+    } catch (_) { return false; }
+    finally {clearTimeout(timer);}
   }
   async function ready() {
     if (!navigator.serviceWorker || !window.isSecureContext) return false;
@@ -167,7 +194,7 @@
     } catch (_) { return false; }
   }
 
-  window.CutListOffline = {clear, bindVerified, capture, read, consume, ready, design};
+  window.CutListOffline = {clear, bindVerified, capture, read, syncPayload, consumeOperation, serverReachable, ready, design};
   if (!document.documentElement.hasAttribute('data-cutlist-offline')) return;
   const fmt = new Intl.NumberFormat(undefined, {maximumFractionDigits:3});
   function paintArea() {
@@ -181,7 +208,7 @@
   for (const id of ['offlineWidth', 'offlineHeight', 'offlineQty'])
     $(id).addEventListener('input', paintArea);
   const notice = $('offlineNotice'), form = $('offlineForm'), select = $('offlineRows'), productSelect = $('offlineProducts');
-  let opened, openedContext, active, pending = false;
+  let opened, openedContext, active, pending = false, testingConnection = false, launched = false;
   const say = message => { notice.textContent = message; };
   function removeDeviceDraft() {
     clear();
@@ -220,6 +247,22 @@
     if (isUnsaved()) say('Unsaved edits. Choose Keep edits on this device before leaving this item.');
   });
   $('offlineReview').addEventListener('click', event => { if (!leaveOkay()) event.preventDefault(); });
+  async function returnWhenConnected() {
+    if (testingConnection || launched || !navigator.onLine ||
+        new URL(location.href).searchParams.has('offlineHold')) return;
+    testingConnection = true;
+    try {
+      if (!(await serverReachable()) || pending) return;
+      if (isUnsaved()) {
+        say('Connection restored. Keep the edits you are typing to return and sync automatically.'); return;
+      }
+      launched = true;
+      location.replace('/?offlineDraft=1');
+    } finally { testingConnection = false; }
+  }
+  window.addEventListener('online', returnWhenConnected);
+  window.addEventListener('focus', returnWhenConnected);
+  setInterval(returnWhenConnected, 12000);
   window.addEventListener('beforeunload', event => {
     if (isUnsaved() && !pending) { event.preventDefault(); event.returnValue = ''; }
   });
@@ -278,7 +321,8 @@
       return false;
     }
     opened = copy;
-    say('Offline draft saved. Reconnect and review before saving or recalculating online.');
+    say('Offline draft saved on this device. Saved quotes sync automatically when connected.');
+    setTimeout(returnWhenConnected, 0);
     return true;
   }
   form.onsubmit = async event => {
@@ -309,11 +353,13 @@
     opened = await read();
     if (!opened) {
       say('No usable offline draft on this device. Connect, sign in, and open a draft in CutList before going offline.');
+      void returnWhenConnected();
       return;
     }
-    say(opened.dirty ? 'This device has changes to review when you reconnect.' : 'This draft was prepared in your last verified workspace.');
+    say(opened.dirty ? 'Your local edits are safe. A saved draft syncs when the connection returns.' : 'This draft was prepared in your last verified workspace.');
     const previousState = history.state || {};
     render(opened.lines[previousState.cutlistOfflineRow]?.lineId || opened.currentLine);
     requestAnimationFrame(() => window.scrollTo(0, Number(previousState.cutlistOfflineY) || 0));
+    setTimeout(returnWhenConnected, 1500);
   })();
 })();

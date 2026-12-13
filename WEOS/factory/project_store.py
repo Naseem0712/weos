@@ -59,6 +59,9 @@ def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
                 accepted = (existing.payload or {}).get("acceptedCustomerProposalId")
                 if accepted and accepted != clean.get("acceptedCustomerProposalId"):
                     raise AcceptedProposalConflict("This quote was just approved from a customer proposal. Reopen it before editing.")
+                offline_id = (existing.payload or {}).get("lastOfflineSyncId")
+                if offline_id and offline_id != clean.get("lastOfflineSyncId"):
+                    raise AcceptedProposalConflict("Offline edits were saved by another session. Reopen this quote before writing.")
                 if not archived:
                     existing.payload = clean
                     return True
@@ -426,6 +429,11 @@ def apply_project_status(
     if st not in allowed:
         raise ValueError(f"Unknown status {status!r}")
     project_id = str(doc.get("projectId") or "")
+    if doc.get("lastOfflineSyncId") and st in {"approved", "confirmed", "accepted", "finalized", "ordered", "order", "won"}:
+        from WEOS.factory.offline_draft_sync import offline_pricing_pending
+
+        if offline_pricing_pending(doc):
+            raise ValueError("Update prices on the synced draft before approving it.")
     prev = str(doc.get("status") or "draft").strip().lower()
     doc["status"] = st
     now = datetime.now(timezone.utc).isoformat()
@@ -670,7 +678,12 @@ def load_project(project_id: str) -> dict[str, Any]:
     local_doc = json.loads(path.read_text(encoding="utf-8"))
     if str(local_doc.get("status") or "").lower() in {"active", "draft", "unused"}:
         durable = _db_get_project(project_id)
-        if isinstance(durable, dict) and durable.get("acceptedCustomerProposalId"):
+        if isinstance(durable, dict) and (
+            durable.get("acceptedCustomerProposalId") or (
+                durable.get("lastOfflineSyncId")
+                and str(durable.get("updatedAt") or "") > str(local_doc.get("updatedAt") or "")
+            )
+        ):
             local_doc = durable
     doc = local_doc
     doc["_path"] = path.as_posix()

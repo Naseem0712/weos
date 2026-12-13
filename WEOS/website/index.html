@@ -12,7 +12,7 @@
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
 <script defer src="/static/cutlist-install.js"></script>
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
-<script defer src="/static/cutlist-offline-v1.js"></script>
+<script defer src="/static/cutlist-offline-v2.js"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -1018,6 +1018,37 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
  .weos-project-actions .btn,.weos-ledger-actions .btn{min-height:44px}
 }
 
+/* Dashboard-only responsive tables. The global phone table minimum is for
+   horizontally scrolled grids, not dashboard cards and summary amounts. */
+#view-dashboard{grid-template-columns:minmax(0,1fr);max-width:100%;min-width:0}
+#view-dashboard :is(#dashLive,.panel,.card,.two,#platformUsageBody,.dashboard-table-wrap,#dashFollowup){min-width:0;max-width:100%}
+#view-dashboard .two{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
+#view-dashboard :is(.panel,.card,.fu-row,.dashboard-head){overflow-wrap:anywhere}
+#view-dashboard .dashboard-table-wrap{width:100%;overflow:auto;overscroll-behavior-inline:contain}
+#view-dashboard .dashboard-table-wrap :is(th,td){overflow-wrap:anywhere}
+@media(max-width:700px){
+ #view-dashboard .two{grid-template-columns:minmax(0,1fr)!important}
+ #view-dashboard :is(.panel,.card){overflow:visible}
+ #view-dashboard .dashboard-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.4rem}
+ #view-dashboard .dashboard-head > *{max-width:100%;min-width:0}
+ #view-dashboard .dashboard-head .btn,#view-dashboard .fu-row .btn{min-height:40px}
+ #view-dashboard .fu-row .row{gap:.35rem;flex-wrap:wrap}
+ #view-dashboard .fu-row .btn{flex:0 0 auto}
+ #view-dashboard .dashboard-table-wrap table{width:100%;min-width:0}
+ #view-dashboard .dashboard-card-table,#view-dashboard .dashboard-card-table tbody{display:block;width:100%}
+ #view-dashboard .dashboard-card-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #view-dashboard .dashboard-card-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.48rem .65rem;
+   border:1px solid var(--line);border-radius:9px;padding:.55rem .65rem;margin:0 0 .42rem;background:var(--card)}
+ #view-dashboard .dashboard-card-table tbody tr:last-child{margin-bottom:0}
+ #view-dashboard .dashboard-card-table tbody td{display:block;min-width:0;padding:0;border:0}
+ #view-dashboard .dashboard-card-table tbody td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);
+   margin-bottom:.14rem;font-size:.69rem;line-height:1.24;font-weight:650}
+ #view-dashboard .dashboard-card-table tbody td[data-wide],#view-dashboard .dashboard-card-table td[colspan]{grid-column:1/-1}
+ #view-dashboard .dashboard-card-table tbody td[data-wide] .pill{max-width:100%;white-space:normal}
+ #view-dashboard .dashboard-overview td{font-variant-numeric:tabular-nums}
+ #view-dashboard #dashTenureChart svg{display:block;max-width:100%}
+}
+
 </style>
 </head>
 <body>
@@ -1086,7 +1117,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     </div>
     <div id="cutlistOfflineTools" class="panel hidden" style="margin:.55rem 0">
       <span id="cutlistOfflineMessage" role="status"></span>
-      <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v1.html">Open offline editor</a>
+      <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v2.html">Open offline editor</a>
       <button id="cutlistOfflineMerge" class="btn ghost sm hidden" type="button">Bring edits into this cart</button>
     </div>
     <section id="view-dashboard" class="grid">
@@ -1098,7 +1129,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <div id="dashLive" class="hidden">
         <div class="grid cards" id="dashCards"></div>
         <section class="panel" id="platformUsage" hidden aria-labelledby="platformUsageTitle">
-          <div class="row" style="align-items:center;justify-content:space-between;gap:.5rem">
+          <div class="row dashboard-head" style="align-items:center;justify-content:space-between;gap:.5rem">
             <h2 id="platformUsageTitle" style="margin:.2rem 0">CutList daily usage</h2>
             <button id="platformUsageRefresh" class="btn ghost sm" type="button">Refresh usage</button>
           </div>
@@ -1115,23 +1146,23 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <div class="panel">
             <strong>Approved / advance-backed</strong>
             <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem" id="dashApprovedNote">Status approved, or any advance already received.</p>
-            <div id="dashApprovedList" style="max-height:280px;overflow:auto"></div>
+            <div id="dashApprovedList" class="dashboard-table-wrap" role="region" aria-label="Approved and advance-backed quotes" tabindex="0" style="max-height:280px;overflow:auto"></div>
           </div>
         </div>
         <div class="two">
           <div class="panel">
-            <div class="row" style="justify-content:space-between;margin-bottom:.6rem">
+            <div class="row dashboard-head" style="justify-content:space-between;margin-bottom:.6rem">
               <strong>Follow-up</strong>
               <span class="muted" style="font-size:.75rem">High 10–15d · Medium 5–10d · then by date. WhatsApp / Call is recorded.</span>
             </div>
             <div id="dashFollowup"></div>
           </div>
           <div class="panel">
-            <div class="row" style="justify-content:space-between;margin-bottom:.6rem">
+            <div class="row dashboard-head" style="justify-content:space-between;margin-bottom:.6rem">
               <strong>Recent Projects</strong>
               <button class="btn sm" id="btnNewFromDash">New Project</button>
             </div>
-            <div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Customer</th><th>Lines</th><th>Total</th><th>Tenure</th><th>Status</th></tr></thead><tbody id="recentBody"></tbody></table></div>
+            <div class="dashboard-table-wrap" style="overflow:auto"><table class="dashboard-card-table" role="table" aria-label="Recent projects"><thead role="rowgroup"><tr role="row"><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Customer</th><th scope="col">Lines</th><th scope="col">Total</th><th scope="col">Tenure</th><th scope="col">Status</th></tr></thead><tbody id="recentBody" role="rowgroup"></tbody></table></div>
           </div>
         </div>
       </div>
@@ -4257,7 +4288,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   state.workspaceRestored = true;
   state.workspaceAccessReason = '';
   state.workspaceRestoreDeferred = false;
-  if (offlineBinding) void offlineBinding.then(refreshCutListOfflineTools).catch(() => {});
+  if (offlineBinding) void offlineBinding.then(() => { void refreshCutListOfflineTools(); if (loadCatalogue) void scheduleCutListOfflineSync(); }).catch(() => {});
   if (loadCatalogue) loadProducts().then(() => refreshCutListOfflineTools()).catch(() => {});
   updateWorkspacePill();
   state.company = ws.company || state.company;
@@ -4627,25 +4658,41 @@ async function loadPlatformUsage() {
     return o;
   };
   const number = (n) => n == null ? 'Not tracked' : Number(n).toLocaleString('en-IN');
-  function table(title, headings, rows, {compact = false} = {}) {
+  function table(title, headings, rows, {compact = false, overview = false} = {}) {
     body.append(el('h3', title));
     const wrap = el('div');
+    wrap.className = 'dashboard-table-wrap';
     wrap.style.overflowX = 'auto';
     const t = el('table');
+    t.setAttribute('aria-label', title);
+    if (overview) {
+      t.className = 'dashboard-card-table dashboard-overview';
+      t.setAttribute('role','table');
+    }
     const head = el('thead'), row = el('tr');
     headings.forEach(x => { const header=el('th', x); header.scope='col'; row.append(header); });
     head.append(row); t.append(head);
     const tbody = el('tbody');
+    if (overview) {
+      head.setAttribute('role','rowgroup');
+      tbody.setAttribute('role','rowgroup');
+      row.setAttribute('role','row');
+    }
     const dateRows = rows.map(values => {
       const tr = el('tr');
-      values.forEach(x => tr.append(el('td', x)));
+      values.forEach((x, i) => {
+        const cell = el('td', x);
+        if (overview) { cell.dataset.label = headings[i]; cell.setAttribute('role','cell'); }
+        tr.append(cell);
+      });
+      if (overview) tr.setAttribute('role','row');
       tbody.append(tr);
       return tr;
     });
     t.append(tbody); wrap.append(t); body.append(wrap);
     if (!compact) return;
     wrap.id = 'dailyWorkspaceHistory';
-    wrap.className = 'usage-history';
+    wrap.classList.add('usage-history');
     wrap.setAttribute('role','region');
     wrap.setAttribute('aria-label','Daily active workspaces, India time');
     const recent = 5;
@@ -4674,7 +4721,7 @@ async function loadPlatformUsage() {
   $('platformUsageNote').textContent = 'India time · One workspace per day after a quote save or report export. Health checks, logins and customer QR views do not count.';
   table('Overview', ['Registered workspaces', 'Active today', 'Active yesterday', 'Active in 30 days'], [
     [data.registeredWorkspaces, data.activeToday, data.activeYesterday, data.activeLast30Days].map(number),
-  ]);
+  ], {overview:true});
   body.append(el('p', (data.trackingFrom ? 'Tracked from ' + data.trackingFrom + ' (first day may be partial). ' : 'No qualifying activity recorded yet. ') +
     'Daily milestone: ' + number(data.activeToday) + ' / ' + number(data.threshold) + '.'));
   table('Daily active workspaces', ['Date (IST)', 'Workspaces'],
@@ -6095,12 +6142,14 @@ function renderRecentProjectRows(projects) {
   if (!body) return;
   const rows = projects || [];
   body.innerHTML = rows.slice(0, 8).map(p => `
-    <tr>
-      <td><a href="#" data-open="${p.projectId}">${p.projectId}</a></td>
-      <td>${p.name||''}</td><td>${p.customer||''}</td><td>${p.lineCount||0}</td>
-      <td>${projectTotalDisplay(p)}</td>
-      <td>${esc(p.tenure || formatTenure(p.updatedAt || p.createdAt))}</td>
-      <td><span class="pill">${p.status||''}</span></td>
+    <tr role="row">
+      <td role="cell" data-label="ID" data-wide><a href="#" data-open="${esc(p.projectId)}">${esc(p.projectId)}</a></td>
+      <td role="cell" data-label="Name" data-wide>${esc(p.name||'')}</td>
+      <td role="cell" data-label="Customer" data-wide>${esc(p.customer||'')}</td>
+      <td role="cell" data-label="Lines">${p.lineCount||0}</td>
+      <td role="cell" data-label="Total">${projectTotalDisplay(p)}</td>
+      <td role="cell" data-label="Tenure">${esc(p.tenure || formatTenure(p.updatedAt || p.createdAt))}</td>
+      <td role="cell" data-label="Status"><span class="pill">${esc(p.status||'')}</span></td>
     </tr>`).join('') || '<tr><td colspan="7" class="muted">No projects yet</td></tr>';
   body.querySelectorAll('[data-open]').forEach(a => a.onclick = async (e) => {
     e.preventDefault();
@@ -6215,13 +6264,13 @@ function renderApprovedList(approved) {
   const items = (approved && approved.items) || [];
   if ($('dashApprovedNote')) $('dashApprovedNote').textContent = (approved && approved.note) || 'Approved or advance-backed jobs this FY.';
   if (!items.length) { box.innerHTML = '<p class="muted">No approved / advance-backed quotes in this FY yet</p>'; return; }
-  box.innerHTML = `<table><thead><tr><th>Date</th><th>Customer</th><th>Quote</th><th>Amount</th><th>Why</th></tr></thead><tbody>${
-    items.map(r => `<tr>
-      <td>${esc(r.orderDate || '—')}</td>
-      <td>${esc(r.customer||'')}<div class="muted" style="font-size:.7rem">${esc(r.name||'')}</div></td>
-      <td>${esc(r.quotationId||r.projectId||'')}</td>
-      <td>${money(r.amount)}${r.advance?('<div class="muted" style="font-size:.7rem">adv '+money(r.advance)+'</div>'):''}</td>
-      <td><span class="pill">${esc(r.reason||r.effectiveStatus||'')}</span></td>
+  box.innerHTML = `<table class="dashboard-card-table" role="table" aria-label="Approved quotes"><thead role="rowgroup"><tr role="row"><th scope="col">Date</th><th scope="col">Customer</th><th scope="col">Quote</th><th scope="col">Amount</th><th scope="col">Why</th></tr></thead><tbody role="rowgroup">${
+    items.map(r => `<tr role="row">
+      <td role="cell" data-label="Date">${esc(r.orderDate || '—')}</td>
+      <td role="cell" data-label="Customer" data-wide>${esc(r.customer||'')}<div class="muted" style="font-size:.7rem">${esc(r.name||'')}</div></td>
+      <td role="cell" data-label="Quote" data-wide>${esc(r.quotationId||r.projectId||'')}</td>
+      <td role="cell" data-label="Amount">${money(r.amount)}${r.advance?('<div class="muted" style="font-size:.7rem">adv '+money(r.advance)+'</div>'):''}</td>
+      <td role="cell" data-label="Why" data-wide><span class="pill">${esc(r.reason||r.effectiveStatus||'')}</span></td>
     </tr>`).join('')
   }</tbody></table>`;
 }
@@ -11582,110 +11631,124 @@ function prepareCutListOfflineShell() {
   }).finally(() => { checkingOfflineShell = null; });
 }
 const cutListOfflineIntent = new URL(location.href).searchParams.get('offlineDraft') === '1';
+let offlineSyncRunning, offlineSyncTrouble = '', offlineSyncBlocked = '', offlineSyncAgain, offlineSwitching = false, offlineSyncDelay = 5000;
 async function refreshCutListOfflineTools() {
   const panel = $('cutlistOfflineTools'), message = $('cutlistOfflineMessage');
   if (!panel || !window.CutListOffline || !isCompanyLoggedIn()) return;
   const tok = savedSessionToken(), draft = await window.CutListOffline.read();
   if (tok !== savedSessionToken() || !isCompanyLoggedIn()) return;
   const dirty = !!draft?.dirty;
-  $('cutlistOfflineMerge').classList.toggle('hidden', !dirty || !navigator.onLine);
-  $('cutlistOfflineMerge').disabled = !state.products?.length || state.bootstrappingCart || state.quoteHydrating;
-  $('cutlistOfflineOpen').classList.toggle('hidden', !offlineShellReady || !draft);
-  panel.classList.toggle('hidden', !(dirty || (draft && offlineShellReady)));
-  message.textContent = dirty
-    ? 'Offline edits are saved on this device. Open the same draft to review and bring them into the cart.'
-    : (navigator.onLine ? 'Offline editor ready on this device.' : 'Connection unavailable. Use the offline editor for local changes.');
+  $('cutlistOfflineMerge').classList.add('hidden');
+  $('cutlistOfflineOpen').classList.toggle('hidden', !(dirty && offlineSyncBlocked));
+  if ($('cutlistOfflineOpen')) {
+    $('cutlistOfflineOpen').href = '/static/cutlist-offline-v2.html?offlineHold=1';
+    $('cutlistOfflineOpen').textContent = 'Review device edits';
+  }
+  panel.classList.toggle('hidden', !(dirty || offlineSyncTrouble || (!navigator.onLine && draft)));
+  message.textContent = offlineSyncTrouble || (dirty
+    ? (navigator.onLine ? 'Connecting to sync this device’s draft edits…' : 'Offline edits are safe on this device.')
+    : 'Connection unavailable. Opening the offline editor…');
 }
-async function bringCutListOfflineEdits() {
-  const offline = window.CutListOffline;
-  const draft = await offline?.read();
-  if (!draft?.dirty || !navigator.onLine || !isCompanyLoggedIn()) return;
+async function scheduleCutListOfflineSync() {
+  if (offlineSyncRunning || !navigator.onLine || !isCompanyLoggedIn() || !window.CutListOffline) return;
   if (state._saving || state.manualQuoteSaving || state.quoteHydrating) {
-    toast('Wait for the current quote action to finish.'); return;
+    clearTimeout(offlineSyncAgain);
+    offlineSyncAgain = setTimeout(scheduleCutListOfflineSync, 1800);
+    return;
   }
-  if ((state.projectId || '') !== draft.projectId) {
-    toast('Open the same draft before bringing in these edits. No changes were made.'); return;
-  }
-  const tok = savedSessionToken(), gst = savedCompanyGst(), cartBefore = cartContextDraftKey();
-  if (draft.projectId) {
-    if (!draft.revision) {
-      toast('This quote has no verified version to compare. Keep the edits in the offline editor for reference.'); return;
+  const offline = window.CutListOffline, tok = savedSessionToken(), gst = savedCompanyGst();
+  offlineSyncRunning = (async () => {
+    const draft = await offline.read(), sync = await offline.syncPayload(draft);
+    if (!draft?.dirty || tok !== savedSessionToken() || gst !== savedCompanyGst()) return;
+    if (!sync) {
+      offlineSyncBlocked = 'unsaved';
+      offlineSyncTrouble = 'This device draft has no saved quote to update. Its edits were kept; no quote was created. Open an existing saved draft before working offline.';
+      return;
     }
-    let remote;
-    try { remote = await api('/api/projects/' + encodeURIComponent(draft.projectId), {timeoutMs:8000}); }
-    catch (_) { toast('Could not verify the current saved quote. Your offline edits are still on this device.'); return; }
-    if (remote?.updatedAt !== draft.revision ||
-        !['draft','active','unused'].includes(String(remote?.status || '').toLowerCase())) {
-      toast('The saved quote changed or is no longer a draft. Your offline edits were kept for manual review.'); return;
-    }
-  }
-  const rows = (draft.lines || []).filter(row => row.isNew || JSON.stringify(row.values) !== JSON.stringify(row.base));
-  if (!rows.length || cartBefore !== cartContextDraftKey() || savedSessionToken() !== tok || savedCompanyGst() !== gst) {
-    toast('The current cart changed. Your offline edits were kept.'); return;
-  }
-  const products = new Map(cutListOfflineProductSnapshot().map(p => [p.id,p]));
-  const planned = new Map(), added = [];
-  const matches = (value, options) => !value || options.some(opt => String(opt?.id || opt?.value || opt) === value);
-  for (const row of rows) {
-    const d = row.values;
-    if (!d || !Number.isFinite(d.width) || d.width < 1 || d.width > 100000 ||
-        !Number.isFinite(d.height) || d.height < 1 || d.height > 100000 ||
-        !Number.isInteger(d.qty) || d.qty < 1 || d.qty > 10000) return;
-    const p = products.get(row.product);
-    const line = (state.lines || []).find(ln => ln.lineId === row.lineId);
-    if (!row.isNew && (!line || (line.product || line.productId) !== row.product ||
-                       JSON.stringify(offline.design(line)) !== JSON.stringify(row.base))) {
-      toast('A cart item also changed online. Nothing was overwritten. Your offline edits were kept.'); return;
-    }
-    if ((row.isNew && (!p || String(p.system) !== row.system)) ||
-        ((row.isNew || d.glass !== row.base.glass) && d.glass && (!p || !matches(d.glass,p.glassOptions))) ||
-        ((row.isNew || d.colour !== row.base.colour) && d.colour && (!p || !matches(d.colour,p.colourOptions)))) {
-      toast('A product or option could not be verified against this workspace’s live catalogue. The draft is still on this device.'); return;
-    }
-    if (row.isNew && line) {
-      toast('An offline item already exists in this cart. No duplicate was added.'); return;
-    }
-    const value = {...(line || {}), ...d, product:row.product, productId:row.product, lineId:row.lineId};
-    if (row.isNew) Object.assign(value,{system:p.system, sectionSeries:p.sectionSeries || null, displayName:p.label, saleUnit:'sqft'});
-    if (row.isNew || d.glass !== row.base.glass) {
-      delete value.glass_snapshot; delete value.glassSnapshot;
-    }
-    for (const key of ['preview','windowUnitWeight','designCost','costBreakdown','sellingRate','saleRate','amount',
-                       'amountManual','totalPrice','derivedAmount','livePrice','quoteMarkupPct','finalAmount',
-                       'commercialTotal','sellingAmount','selling','addonsAmount','cost','totalWeight']) delete value[key];
-    if (line?.options) {
-      value.options = {...line.options};
-      for (const priced of ['railingQuote','showerQuote','ventilatorQuote','pergolaQuote','gateQuote']) {
-        if (!value.options[priced] || typeof value.options[priced] !== 'object') continue;
-        value.options[priced] = {...value.options[priced]};
-        delete value.options[priced].sellingTotal;
+    if (offlineSyncBlocked === sync.operationId) return;
+    offlineSyncTrouble = 'Saving your offline draft edits…';
+    void refreshCutListOfflineTools();
+    let saved;
+    try {
+      saved = await api('/api/projects/' + encodeURIComponent(draft.projectId) + '/offline-draft-sync',
+                        {method:'POST',body:sync,timeoutMs:12000});
+      if (!saved?.ok || saved.projectId !== draft.projectId || !saved.updatedAt) throw new Error('Save could not be confirmed.');
+    } catch (error) {
+      if (tok !== savedSessionToken() || gst !== savedCompanyGst()) return;
+      if ([400,403,404,409,422].includes(error?.httpStatus)) {
+        offlineSyncBlocked = sync.operationId;
+        offlineSyncTrouble = (error.httpStatus === 409 ? error.message :
+          'The saved draft or its options could not be verified. No changes were applied.') + ' Your device edits were kept for review.';
+      } else {
+        offlineSyncTrouble = 'Could not confirm the save. Your device edits are safe; CutList will retry.';
+        clearTimeout(offlineSyncAgain);
+        offlineSyncAgain = setTimeout(scheduleCutListOfflineSync, offlineSyncDelay);
+        offlineSyncDelay = Math.min(120000, offlineSyncDelay * 2);
       }
+      return;
     }
-    if (!value.glass) delete value.glass;
-    if (!value.colour) delete value.colour;
-    if (row.isNew) { stampQuoteGroup(value,targetQuoteGroupForAdd()); added.push(value); }
-    else planned.set(row.lineId,value);
-  }
-  if (!confirm('Apply ' + rows.length + ' offline item change(s) to this local cart? Rates and previews must be recalculated online. Nothing will be saved to the server until you explicitly save.')) return;
-  state.lines = hydrateCartLines((state.lines || []).map(row => planned.get(row.lineId) || row).concat(added));
-  state._confirmedQuoteSave = null;
-  state.lastResult = null;
-  state.livePrice = null;
-  state._previewLineId = null;
-  state._previewKey = null;
-  if ($("livePreview")) $("livePreview").textContent = "Loading an updated drawing online…";
-  if ($("cartTotal")) $("cartTotal").textContent = "₹ —";
-  invalidatePdfCache();
-  setView('cart');
-  renderCart();
-  // The normal cart autosave here is only browser storage. No server writes/replay.
-  offline.consume();
-  persistCartSession();
-  void refreshCutListOfflineTools();
-  toast('Offline edits are in the cart. Review pricing and use Save Quote when ready.');
+    if (tok !== savedSessionToken() || gst !== savedCompanyGst()) return;
+    offlineSyncDelay = 5000;
+    const consumed = await offline.consumeOperation(sync.operationId);
+    offlineSyncBlocked = '';
+    offlineSyncTrouble = 'Offline edits saved to the server. Recalculate prices and check the drawing before exporting.';
+    if (state.projectId === draft.projectId) {
+      // Refresh only the edited rows, not unrelated local cart inputs or another
+      // open quote. The online save endpoint also checks the saved revision.
+      try {
+        const fresh = await api('/api/projects/' + encodeURIComponent(draft.projectId), {timeoutMs:8000});
+        if (tok === savedSessionToken() && state.projectId === draft.projectId && fresh.updatedAt === saved.updatedAt) {
+          const rows = new Map((fresh.lines || []).map(row => [row.lineId,row]));
+          const current = new Map((state.lines || []).map(row => [row.lineId,row]));
+          const canApply = sync.changes.every(change => change.isNew ? !current.has(change.lineId) :
+            current.has(change.lineId) &&
+            JSON.stringify(offline.design(current.get(change.lineId))) === JSON.stringify(change.base));
+          if (canApply) {
+            const ids = new Set(sync.changes.map(change => change.lineId));
+            state.lines = hydrateCartLines(state.lines.map(row => ids.has(row.lineId) ? rows.get(row.lineId) || row : row)
+              .concat(sync.changes.filter(change => change.isNew).map(change => rows.get(change.lineId)).filter(Boolean)));
+            state._cartContextBaseline = {projectId:fresh.projectId,updatedAt:fresh.updatedAt,version:fresh.version};
+            state._confirmedQuoteSave = null; state.lastResult = null; state.livePrice = null;
+            state._previewLineId = null; state._previewKey = null;
+            if ($('livePreview')) $('livePreview').textContent = 'Offline edits synced. Open the item to refresh its drawing.';
+            if ($('cartTotal')) $('cartTotal').textContent = '₹ —';
+            invalidatePdfCache();
+            if (state.view === 'cart') renderCart();
+            persistCartSession();
+          } else {
+            offlineSyncTrouble += ' The open cart also changed locally; reopen the saved quote before writing over it.';
+          }
+        }
+      } catch (_) { /* Confirmed save remains authoritative; leave the open cart intact. */ }
+    }
+    if (!consumed) setTimeout(scheduleCutListOfflineSync, 1500);
+  })().catch(() => {
+    offlineSyncTrouble = 'Offline sync is temporarily unavailable. Edits are kept on this device.';
+  }).finally(() => {
+    offlineSyncRunning = null;
+    void refreshCutListOfflineTools();
+  });
+  return offlineSyncRunning;
 }
-$('cutlistOfflineMerge').onclick = () => { void bringCutListOfflineEdits(); };
-for (const event of ['online','offline']) window.addEventListener(event, () => { void refreshCutListOfflineTools(); });
+async function enterCutListOffline() {
+  if (offlineSwitching || navigator.onLine || !offlineShellReady || !isCompanyLoggedIn() ||
+      !(await window.CutListOffline?.read())) return;
+  if (state._saving || state.manualQuoteSaving || state.quoteHydrating) return;
+  if (state.view === 'cart' && document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) {
+    offlineSyncTrouble = 'You are typing in the online editor. Finish the field before CutList opens the offline draft.';
+    void refreshCutListOfflineTools();
+    document.activeElement.addEventListener('blur', () => { void enterCutListOffline(); }, {once:true});
+    return;
+  }
+  offlineSwitching = true;
+  location.replace('/static/cutlist-offline-v2.html');
+}
+window.addEventListener('online', () => { offlineSyncDelay = 5000; void scheduleCutListOfflineSync(); });
+window.addEventListener('offline', () => { void enterCutListOffline(); });
+for (const event of ['focus','pageshow']) window.addEventListener(event, () => {
+  if (navigator.onLine) void scheduleCutListOfflineSync();
+  else void enterCutListOffline();
+});
 
 const WEOS_CART_KEY = 'weos.cart.v1';
 function rememberCartLine(ln) {
@@ -12173,14 +12236,14 @@ async function saveProject(silent, {timeoutMs} = {}) {
         const body = quoteSavePayload();
         const session = savedSessionToken();
         try {
-          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs});
+          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}});
         } catch (e) {
           const msg = String((e && e.message) || e || '');
           if (!/not found/i.test(msg)) throw e;
           state.projectId = null;
           persistCartSession();
           await ensureProject();
-          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs});
+          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}});
         }
         adoptSavedProject(doc);
         if (doc && Array.isArray(doc.lines)) {
@@ -22097,6 +22160,7 @@ async function resumeWorkspaceAndCart(){
   if (resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
   if (state.workspaceRestoreDeferred) return;
+  void scheduleCutListOfflineSync();
   const deferredPreview = state.bootstrappingCart;
   let auxiliary;
   state.bootstrappingCartCost = deferredPreview;
@@ -22141,9 +22205,7 @@ async function resumeWorkspaceAndCart(){
   state.bootstrappingCartCost = false;
   if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
   scheduleLivePrice();
-  void captureCutListOffline().then(() => refreshCutListOfflineTools());
-  if (cutListOfflineIntent && $('cutlistOfflineTools') && !(await window.CutListOffline?.read())?.dirty)
-    toast('No offline edits are waiting on this device.');
+  void captureCutListOffline().then(() => { void refreshCutListOfflineTools(); void scheduleCutListOfflineSync(); });
 }
 </script>
 </body>
