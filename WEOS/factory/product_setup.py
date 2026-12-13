@@ -61,6 +61,8 @@ setup.
 
 from __future__ import annotations
 
+from WEOS.factory.tenant_catalogue import memoize_export_normalization, memoize_export_section
+
 from typing import Any, Mapping, MutableMapping, Sequence
 
 # Canonical product types a setup can describe.
@@ -251,6 +253,7 @@ def default_bom_pattern(track_mode: str) -> str:
     return "all_side_4"
 
 
+@memoize_export_section
 def normalize_section(raw: Any) -> dict[str, Any]:
     """A single aluminium section row (dims · weight · stock · rate · coating)."""
     r = raw if isinstance(raw, Mapping) else {}
@@ -497,6 +500,7 @@ def _hardware_weight_rules(raw: Any) -> list[dict[str, Any]]:
 
 # ── normalisation ───────────────────────────────────────────────────────────
 
+@memoize_export_normalization
 def normalize_setup(raw: Any) -> dict[str, Any]:
     """Return a cleaned setup dict keyed by its ``type``.
 
@@ -650,6 +654,7 @@ def track_option_is_defined(opt: Any) -> bool:
     return bool((_num(opt.get("weightKgPerM")) or 0) > 0 and (_num(opt.get("rate")) or 0) > 0)
 
 
+@memoize_export_normalization
 def normalize_track_option(raw: Any) -> dict[str, Any]:
     """One track option (2 / 2.5 / 3 / 4) under the same series — shutters unchanged."""
     r = raw if isinstance(raw, Mapping) else {}

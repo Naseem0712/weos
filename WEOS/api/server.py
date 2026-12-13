@@ -982,6 +982,7 @@ def _render_project_pdf(
             except Exception:
                 _log.exception("pdf-flush save failed for %s; continuing with in-memory lines", project_id)
     src_n = len(doc.get("lines") or [])
+    calc_start = monotonic()
     try:
         # Customer PDF does not need factory cut/glass nesting — that was a multi-second wait.
         result = calculate_project(
@@ -1011,6 +1012,7 @@ def _render_project_pdf(
         # real traceback and still print the live cart lines.
         _log.exception("calculate_project failed for %s during %s PDF export", project_id, kind)
         result = {"lines": list(doc.get("lines") or []), "combined": {}, "price": {}}
+    calc_ms = (monotonic() - calc_start) * 1000
     if not unpublished:
         try:
             from WEOS.factory.quote_line_versions import stamp_change_flags
@@ -1234,6 +1236,7 @@ def _render_project_pdf(
         kind,
         project_name=doc.get("name") or payload.get("name"),
     )
+    render_start = monotonic()
     try:
         if kind == "factory":
             pdf = build_factory_pdf_bytes(payload)
@@ -1263,6 +1266,7 @@ def _render_project_pdf(
             pdf = build_factory_unavailable_pdf(payload)
         else:
             pdf = _minimal_text_pdf(f"CutList {kind.title()} PDF", payload)
+    render_ms = (monotonic() - render_start) * 1000
     if not read_only and overlay and overlay.get("persist"):
         try:
             from datetime import datetime as _dt, timezone as _tz
@@ -1302,7 +1306,8 @@ def _render_project_pdf(
         except Exception:
             _log.exception("PDF export snapshot save failed for %s (%s)", project_id, kind)
     disposition = "inline" if inline else "attachment"
-    headers = {"Content-Disposition": _pdf_disposition(disposition, name)}
+    headers = {"Content-Disposition": _pdf_disposition(disposition, name),
+               "Server-Timing": f"quote_calc;dur={calc_ms:.0f}, pdf_render;dur={render_ms:.0f}"}
     if kind == "customer":
         headers["X-Quote-Profile-Warnings"] = str(payload.get("profileWarningCount") or 0)
     return Response(content=pdf, media_type="application/pdf", headers=headers)

@@ -126,7 +126,12 @@ a{color:inherit}
 .pdf-machine-action:not(:disabled):focus-visible{outline:2px solid #16634f;outline-offset:-2px}
 .pdf-machine-action svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .pdf-machine-status{min-width:0;display:flex;gap:6px;align-items:center;padding:3px 11px 5px;background:#fff;border-bottom:1px solid #d3ddd8;color:#475569;font-size:.74rem;line-height:1.3;overflow-wrap:anywhere}
-.pdf-machine-status [hidden]{display:none}
+.pdf-machine-status [hidden],#pdfMachineRetry[hidden]{display:none!important}
+.pdf-machine.ready .pdf-machine-status{color:#0a5a48}
+.pdf-machine.ready .pdf-machine-status::before{content:'✓';font-weight:800}
+.pdf-machine.failed .pdf-machine-status{color:#922524}
+#pdfMachineRetry{min-height:40px;margin-top:.55rem}
+.pdf-machine-export-detail{margin:.25rem 0 0;color:#475569;font-size:.8rem}
 .pdf-machine-spinner{display:none;flex:none;width:12px;height:12px;border:2px solid #d3ddd8;border-top-color:#0a5a48;border-radius:50%;animation:spin 1s linear infinite}
 .pdf-machine.processing .pdf-machine-spinner{display:inline-block}
 .pdf-machine-view{min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -3748,6 +3753,42 @@ let pdfMachineDispose;
 let pdfMachineReturnFocus;
 let pdfMachinePrintFrame;
 let pdfMachineFactoryURL;
+let pdfMachineWaitTimers = [];
+let pdfPreviewModule;
+function warmPdfMachinePreview() {
+  if (!pdfPreviewModule) {
+    pdfPreviewModule = import('/static/pdf-preview.mjs?v=2');
+    // The download is independent of the preview; a blocked import must not
+    // delay the export or become an unhandled rejection before the PDF is ready.
+    pdfPreviewModule.catch(() => { pdfPreviewModule = undefined; });
+  }
+  return pdfPreviewModule;
+}
+function stopPdfMachineWait() {
+  pdfMachineWaitTimers.forEach(clearTimeout);
+  pdfMachineWaitTimers = [];
+}
+function paintPdfExportProgress(label, detail, retry) {
+  const view = $('pdfMachineView');
+  const card = document.createElement('div');
+  card.className = 'pdf-preview-message';
+  const title = document.createElement('strong');
+  title.textContent = label;
+  const caption = document.createElement('p');
+  caption.className = 'pdf-machine-export-detail';
+  caption.textContent = detail;
+  card.append(title, caption);
+  if (retry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'pdfMachineRetry';
+    btn.className = 'btn';
+    btn.textContent = 'Retry PDF';
+    btn.onclick = retry;
+    card.append(btn);
+  }
+  view.replaceChildren(card);
+}
 const pdfMachineIcons = {
   close: '<path d="M15 18l-6-6 6-6"/>',
   print: '<path d="M6 9V3h12v6m-12 8H4a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/>',
@@ -3794,11 +3835,14 @@ function showPdfMachine(title) {
   const box = ensurePdfMachine();
   if (!box.classList.contains('active')) pdfMachineReturnFocus = document.activeElement;
   pdfMachineRevision++;
+  stopPdfMachineWait();
   pdfMachineDispose?.();
   pdfMachineDispose = undefined;
   pdfMachinePrintFrame?.remove();
   pdfMachinePrintFrame = undefined;
+  box.classList.remove('ready','failed');
   box.classList.add('active', 'processing');
+  warmPdfMachinePreview();
   $('pdfMachineTitle').textContent = title || 'PDF preview';
   const view = $('pdfMachineView');
   view.replaceChildren();
@@ -3812,6 +3856,17 @@ function showPdfMachine(title) {
   dl.removeAttribute('href');
   dl.setAttribute('aria-disabled', 'true');
   updatePdfMachineStep('project', 'Preparing PDF…');
+  paintPdfExportProgress('Preparing PDF…', 'Building the PDF from this cart. Nothing is being saved.');
+  const revision = pdfMachineRevision;
+  const wait = (ms, status, detail) => setTimeout(() => {
+    if (revision !== pdfMachineRevision || !box.classList.contains('processing')) return;
+    updatePdfMachineStep('project', status);
+    paintPdfExportProgress(status, detail);
+  }, ms);
+  pdfMachineWaitTimers = [
+    wait(4500, 'Still preparing…', 'Quotes with many drawings can take longer. Tap Back to keep working.'),
+    wait(18000, 'Taking longer than usual…', 'This request is still running. A retry will be available if it can’t finish.'),
+  ];
   $('pdfMachineClose').focus({preventScroll:true});
   return pdfMachineRevision;
 }
@@ -3819,7 +3874,8 @@ function hidePdfMachine() {
   const box = $('pdfMachine');
   if (!box?.classList.contains('active')) return;
   pdfMachineRevision++;
-  box.classList.remove('active', 'processing');
+  stopPdfMachineWait();
+  box.classList.remove('active', 'processing', 'ready', 'failed');
   pdfMachineDispose?.();
   pdfMachineDispose = undefined;
   pdfMachinePrintFrame?.remove();
@@ -3858,7 +3914,9 @@ function serverDownloadFilename(headers, fallback) {
 function finishPdfMachine(url, label, printNow, filename, revision) {
   if (revision == null) revision = showPdfMachine(label);
   if (revision !== pdfMachineRevision || !$('pdfMachine')?.classList.contains('active')) return;
-  updatePdfMachineStep('ready', 'PDF ready');
+  stopPdfMachineWait();
+  $('pdfMachine').classList.add('ready');
+  updatePdfMachineStep('ready', 'PDF ready to download');
   const direct = $('pdfMachineOpen');
   direct.href = url;
   direct.hidden = false;
@@ -3906,7 +3964,7 @@ function finishPdfMachine(url, label, printNow, filename, revision) {
     clearTimeout(timer);
     dispose?.();
   };
-  import('/static/pdf-preview.mjs?v=2').then(({mountPdfPreview}) => {
+  warmPdfMachinePreview().then(({mountPdfPreview}) => {
     if (finished || revision !== pdfMachineRevision) return;
     dispose = mountPdfPreview(view, url, setStatus);
   }).catch(() => setStatus('Preview unavailable. Open or download the original PDF.', true));
@@ -17937,7 +17995,7 @@ function _liveExportBody(brand, opts) {
 }
 function showQuoteProfileWarnings(count) {
   if (!count || !$('pdfMachineNote')) return;
-  $('pdfMachineNote').textContent = `${count} design(s) have incomplete profile specifications. Review the saved product details before downloading or printing.`;
+  $('pdfMachineNote').textContent = `PDF ready · ${count} design(s) have incomplete profile specifications. Review the saved product details before downloading or printing.`;
 }
 async function fetchProjectExport(path, body, mime, { method = 'POST' } = {}) {
   const token = savedSessionToken();
@@ -17972,7 +18030,7 @@ async function exportFactoryPdf(button) {
   state._exportBusy = true;
   setButtonBusy(button, true, 'Generating...');
   try {
-    await openProjectPdf('factory', {label:'Factory PDF · no rates'});
+    await openProjectPdf('factory', {label:'Factory PDF · no rates', retry:() => exportFactoryPdf(button)});
   } catch (error) {
     showPdfExportError(error);
   } finally {
@@ -17980,12 +18038,21 @@ async function exportFactoryPdf(button) {
     state._exportBusy = false;
   }
 }
-function showPdfExportError(error) {
+function showPdfExportError(error, revision, retry) {
   const reason = String(error?.message || error);
-  const network = /failed to fetch|networkerror|load failed|timed out/i.test(reason);
-  const message = network ? 'Connection interrupted during export. Your cart was not changed. Retry the export when connected.' : reason;
-  updatePdfMachineStep(null, message);
-  toast(message);
+  const timeout = /timed out/i.test(reason);
+  const network = /failed to fetch|networkerror|load failed/i.test(reason);
+  const message = timeout ? 'The PDF request timed out. Your cart was not changed.'
+    : network ? 'Connection lost during export. Your cart was not changed.' : reason;
+  if (revision == null) { toast(message); return; }
+  if (revision !== pdfMachineRevision || !$('pdfMachine')?.classList.contains('active')) return;
+  stopPdfMachineWait();
+  $('pdfMachine').classList.add('failed');
+  updatePdfMachineStep(null, 'PDF not generated');
+  paintPdfExportProgress('PDF not generated', message, retry && (() => {
+    if (state._exportBusy || revision !== pdfMachineRevision) return;
+    retry();
+  }));
 }
 async function openProjectPdf(kind, opts = {}) {
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
@@ -18012,8 +18079,16 @@ async function openProjectPdf(kind, opts = {}) {
     return state._custPdfCache.url;
   }
   const revision = showPdfMachine(label);
-  updatePdfMachineStep('design', 'Preparing PDF from the current cart…');
-  const {headers, blob} = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
+  const session = savedSessionToken();
+  let result;
+  try {
+    result = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
+  } catch (error) {
+    if (session === savedSessionToken()) showPdfExportError(error, revision, opts.retry);
+    return;
+  }
+  if (session !== savedSessionToken()) return;
+  const {headers, blob} = result;
   downloadName = serverDownloadFilename(headers, downloadName);
   const warnings = Number(headers.get('X-Quote-Profile-Warnings') || 0);
   if (kind === 'customer' && state._custPdfCache.url) {
@@ -18027,7 +18102,6 @@ async function openProjectPdf(kind, opts = {}) {
   if (kind === 'factory') pdfMachineFactoryURL = url;
   finishPdfMachine(url, label, !!opts.print && !warnings, downloadName, revision);
   if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings);
-  toast(kind === 'factory' ? 'Factory PDF ready' : 'Quote PDF ready');
   return url;
 }
 ['linkCust','linkCustPrint','linkFact'].forEach(id => {
@@ -18041,7 +18115,7 @@ async function openProjectPdf(kind, opts = {}) {
     const label = id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF';
     setButtonBusy(a, true, 'Generating...');
     try {
-      await openProjectPdf(kind, { label, print: id === 'linkCustPrint' });
+      await openProjectPdf(kind, { label, print: id === 'linkCustPrint', retry:() => a.click() });
     } catch(err) {
       showPdfExportError(err);
     } finally {

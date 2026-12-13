@@ -6,7 +6,7 @@ const slice=(x,y)=>code.slice(code.indexOf(x),code.indexOf(y,code.indexOf(x)));
 let healthy=true, pending=null, calls=0;
 const pill={style:{},setAttribute(){}};
 const ctx=vm.createContext({$:()=>pill,api:async()=>{calls++; if(pending) return pending;if(!healthy)throw Error('miss');return {status:'ok'};}});
-vm.runInContext(slice('let engineHealthPending', '(async function init(){'),ctx);
+vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTargets'),ctx);
 (async()=>{
  await ctx.pingEngine();assert.equal(pill.style.background,'#166534');
  let resolve;

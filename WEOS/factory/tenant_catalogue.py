@@ -24,7 +24,7 @@ _product_read_batch: ContextVar[tuple[str, dict[str, dict[str, Any]]] | None] = 
 
 
 
-_export_reads: ContextVar[dict[tuple[str, str, str], Any] | None] = ContextVar(
+_export_reads: ContextVar[dict[tuple[Any, ...], Any] | None] = ContextVar(
     "vendor_export_reads", default=None
 )
 
@@ -39,6 +39,56 @@ def memoize_export_catalogue_reads(func):
         finally:
             _export_reads.reset(token)
     return wrapped
+
+def memoize_export_normalization(func):
+    """Reuse exact JSON profile normalization during this export only.
+
+    These calculators return mutable dictionaries. Never share a result with
+    another line, workspace or export, and don't cache non-JSON caller inputs.
+    """
+    @wraps(func)
+    def wrapped(raw):
+        memo = _export_reads.get()
+        if memo is None or type(raw) is not dict:
+            return func(raw)
+        # Prefix this namespace away from the existing catalogue row keys.
+        try:
+            encoded = json.dumps(raw, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError, RecursionError):
+            return func(raw)
+        if len(encoded) > 131072:
+            return func(raw)
+        key = (vendor_gst.get(), func, encoded)
+        hit = memo.get(key)
+        if hit is not None and hit[0] == raw:
+            return copy.deepcopy(hit[1])
+        result = func(raw)
+        if len(memo) < 512:
+            memo[key] = (copy.deepcopy(raw), copy.deepcopy(result))
+        return result
+    return wrapped
+
+
+def memoize_export_section(func):
+    """Fast path for repeated flat section rows; a fresh dict per caller."""
+    @wraps(func)
+    def wrapped(raw):
+        memo = _export_reads.get()
+        scalar_types = (str, int, float, bool, type(None))
+        if memo is None or type(raw) is not dict or len(raw) > 50:
+            return func(raw)
+        if any(type(k) is not str or type(v) not in scalar_types or
+               isinstance(v, str) and len(v) > 2048 for k, v in raw.items()):
+            return func(raw)
+        key = (vendor_gst.get(), func, repr(raw))
+        if key in memo:
+            return dict(memo[key])
+        result = func(raw)
+        if len(memo) < 512:
+            memo[key] = dict(result)
+        return result
+    return wrapped
+
 
 def _current_product_batch(kind: str) -> dict[str, dict[str, Any]] | None:
     batch = _product_read_batch.get()
