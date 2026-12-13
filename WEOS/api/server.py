@@ -19,7 +19,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -2814,6 +2814,67 @@ def api_customer_proposal_decision(
     return result
 
 
+class CutListPushKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class CutListPushSubscription(BaseModel):
+    endpoint: str
+    keys: CutListPushKeys
+
+
+class CutListPushRemove(BaseModel):
+    endpoint: str
+
+
+@app.get("/api/push/vapid-key")
+def api_cutlist_push_key(request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.cutlist_push import vapid_public_key
+
+    require_company_gst(request)
+    try:
+        return {"publicKey": vapid_public_key()}
+    except Exception as exc:
+        raise HTTPException(503, detail="Device notifications are temporarily unavailable.") from exc
+
+
+@app.post("/api/push/subscription")
+def api_cutlist_push_register(body: CutListPushSubscription, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.cutlist_push import DeviceAlreadyRegistered, register_subscription
+
+    gst = require_company_gst(request)
+    token = str(request.headers.get("X-WEOS-Session") or "").strip()
+    if not token:
+        raise HTTPException(401, detail="Sign in to your company workspace.")
+    try:
+        register_subscription(gst, token, body.endpoint, body.keys.p256dh, body.keys.auth)
+    except DeviceAlreadyRegistered as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, detail="Invalid browser notification subscription.") from exc
+    except Exception as exc:
+        raise HTTPException(503, detail="Could not enable device notifications. Try again.") from exc
+    return {"ok": True}
+
+
+@app.delete("/api/push/subscription")
+def api_cutlist_push_remove(body: CutListPushRemove, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.cutlist_push import remove_subscription
+
+    gst = require_company_gst(request)
+    try:
+        remove_subscription(gst, body.endpoint)
+    except ValueError as exc:
+        raise HTTPException(400, detail="Invalid browser notification subscription.") from exc
+    except Exception as exc:
+        raise HTTPException(503, detail="Could not disable device notifications. Try again.") from exc
+    return {"ok": True}
+
+
 @app.put("/api/projects/{project_id}/order-account")
 def api_order_terms(project_id: str, body: OrderTermsBody, request: Request, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.order_account import prepare_terms
@@ -3399,9 +3460,53 @@ def public_quote_ledger(ref: str, request: Request) -> Response:
     return _public_scan_response(ref, request, fmt="ledger")
 
 
+def _enqueue_customer_proposal_push(company_gst: str, notification_id: str) -> None:
+    """Optional post-response delivery. The in-app inbox always commits first."""
+    try:
+        from WEOS.factory.cutlist_push import enqueue_proposal_push
+    except ImportError:
+        return
+    try:
+        enqueue_proposal_push(company_gst, notification_id)
+    except Exception:
+        _log.warning("Could not enqueue a CutList proposal push.")
+
+
+@app.get("/api/notifications/customer-proposals")
+def api_customer_proposal_notifications(request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.proposal_notifications import list_notices
+
+    gst = require_company_gst(request)
+    try:
+        return list_notices(gst)
+    except Exception as exc:
+        raise HTTPException(503, detail="Proposal notifications are temporarily unavailable.") from exc
+
+
+class ProposalNotificationReadBody(BaseModel):
+    id: str | None = None
+
+
+@app.post("/api/notifications/customer-proposals/read")
+def api_customer_proposal_notification_read(
+    request: Request, body: ProposalNotificationReadBody | None = None,
+) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.proposal_notifications import mark_read
+
+    gst = require_company_gst(request)
+    try:
+        return {"ok": True, **mark_read(gst, body.id if body is not None else None)}
+    except FileNotFoundError as exc:
+        raise HTTPException(404, detail="Proposal notification not found.") from exc
+    except Exception as exc:
+        raise HTTPException(503, detail="Proposal notifications are temporarily unavailable.") from exc
+
+
 @app.post("/q/{ref}/customer-proposal")
 def public_customer_proposal(
-    ref: str, request: Request, mobile: str = Form(...), action: str = Form("submit"),
+    ref: str, request: Request, background_tasks: BackgroundTasks, mobile: str = Form(...), action: str = Form("submit"),
     quoteId: str = Form(""), quoteUpdatedAt: str = Form(""),
     amount: str = Form(""), note: str = Form(""),
 ) -> Response:
@@ -3422,7 +3527,10 @@ def public_customer_proposal(
             if result is None:
                 notice = "No special price request has been sent on this quote."
         elif action == "submit":
-            result = submit_proposal(doc, quote_id=quoteId, quote_updated_at=quoteUpdatedAt, amount=amount, note=note)
+            result = submit_proposal(
+                doc, quote_id=quoteId, quote_updated_at=quoteUpdatedAt, amount=amount, note=note,
+                after_commit=lambda gst, item_id: background_tasks.add_task(_enqueue_customer_proposal_push, gst, item_id),
+            )
         else:
             raise ValueError("Unknown proposal action.")
     except PermissionError as exc:
@@ -3441,7 +3549,7 @@ def public_customer_proposal(
     record["customerProposalResult"] = result
     record["customerProposalNotice"] = notice
     return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
-                        status_code=code, headers=_PUBLIC_QUOTE_HEADERS)
+                        status_code=code, headers=_PUBLIC_QUOTE_HEADERS, background=background_tasks)
 
 
 @app.post("/q/{ref}/order-account")
@@ -6220,6 +6328,13 @@ def website_index(request: Request) -> Response:
     from WEOS.api.web_shell import serve_index
 
     return serve_index(WEBSITE_DIR / "index.html", request)
+
+
+@app.get("/cutlist-push-sw.js", include_in_schema=False)
+def cutlist_push_service_worker() -> FileResponse:
+    return FileResponse(WEBSITE_DIR / "cutlist-push-sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/",
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/weos-app/{revision}.js", include_in_schema=False)

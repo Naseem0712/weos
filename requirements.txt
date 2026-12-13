@@ -18,3 +18,5 @@ psycopg2-binary>=2.9,<3
 # Optional (tables / page renders) — Learning Engine degrades gracefully if missing:
 # pdfplumber>=0.11
 # pypdfium2>=4.0
+# Opt-in Web Push for installed CutList web apps.
+pywebpush>=2.0,<3

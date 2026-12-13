@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from uuid import uuid4
 
 from WEOS.factory.order_account import money
@@ -105,7 +105,8 @@ def latest_proposal(doc: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def submit_proposal(doc: Mapping[str, Any], *, quote_id: str, quote_updated_at: str,
-                    amount: Any, note: str | None = None) -> dict[str, Any]:
+                    amount: Any, note: str | None = None,
+                    after_commit: Callable[[str, str], None] | None = None) -> dict[str, Any]:
     from sqlalchemy import select
     from sqlalchemy.exc import IntegrityError
     from WEOS.db.engine import session_scope
@@ -140,8 +141,10 @@ def submit_proposal(doc: Mapping[str, Any], *, quote_id: str, quote_updated_at: 
             existing = read_existing(session)
             if existing is not None:
                 return existing
+            from WEOS.factory.proposal_notifications import add_notice
+
             session.add(DurableRecord(key=key, kind=_KIND, payload=proposal))
-        return proposal
+            add_notice(session, doc, proposal)
     except IntegrityError:
         with session_scope() as session:
             _require_live_draft(session, doc)
@@ -149,6 +152,14 @@ def submit_proposal(doc: Mapping[str, Any], *, quote_id: str, quote_updated_at: 
             if existing is None:
                 raise ProposalConflict("Could not save the proposal. Reopen the quote and try again.")
             return existing
+    if after_commit is not None:
+        try:
+            after_commit(_identity(doc)[1], proposal["id"])
+        except Exception:
+            import logging
+
+            logging.getLogger("weos.customer_proposal").warning("Could not schedule proposal push.")
+    return proposal
 
 
 def decide_proposal(doc: Mapping[str, Any], *, proposal_id: str, decision: str,
