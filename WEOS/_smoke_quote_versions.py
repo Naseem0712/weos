@@ -46,6 +46,7 @@ def main() -> int:
 
     doc = {
         "projectId": "PRJ-VER-1",
+        "companyGst": "36AAAAA0000A1Z5",
         "name": "30NF Arch. Dhiraj Reddy ji",
         "customer": "INDIVISUM ARCHITECTS",
         "customerMobile": "918050967162",
@@ -136,7 +137,7 @@ def main() -> int:
     if not shell_quotes:
         fails.append("quotation id with no lines is hidden from the ledger")
 
-    pub = build_public_quote_record("AK-26/00025/A1")
+    pub = build_public_quote_record(recovered["shareToken"])
     products = (pub or {}).get("products") or []
     locs = [p.get("location") for p in products]
     if "F01" not in locs and "W01" not in locs:

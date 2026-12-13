@@ -1,9 +1,11 @@
 """Vendor catalogue overrides keyed by the authenticated workspace."""
+import copy
 import hashlib
 import json
 import tempfile
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,23 @@ _product_read_batch: ContextVar[tuple[str, dict[str, dict[str, Any]]] | None] = 
     "vendor_product_read_batch", default=None
 )
 
+
+
+_export_reads: ContextVar[dict[tuple[str, str, str], Any] | None] = ContextVar(
+    "vendor_export_reads", default=None
+)
+
+
+def memoize_export_catalogue_reads(func):
+    """Reuse tenant catalogue lookups only within one synchronous export."""
+    @wraps(func)
+    def wrapped(*args, **kwargs):
+        token = _export_reads.set({})
+        try:
+            return func(*args, **kwargs)
+        finally:
+            _export_reads.reset(token)
+    return wrapped
 
 def _current_product_batch(kind: str) -> dict[str, dict[str, Any]] | None:
     batch = _product_read_batch.get()
@@ -50,9 +69,21 @@ def _prefix(kind: str) -> str:
 
 
 def read(kind: str, item_id: str) -> dict[str, Any] | None:
-    if vendor_gst.get():
+    gst = vendor_gst.get()
+    if gst:
         batch = _current_product_batch(kind)
-        row = batch.get(item_id) if batch is not None else get_json(_prefix(kind) + item_id)
+        if batch is not None:
+            row = batch.get(item_id)
+        else:
+            memo = _export_reads.get()
+            if memo is None:
+                row = get_json(_prefix(kind) + item_id)
+            else:
+                key = (gst, kind, item_id)
+                if key not in memo:
+                    memo[key] = get_json(_prefix(kind) + item_id)
+                # Callers can modify nested values; don't let one line change another.
+                row = copy.deepcopy(memo[key])
         if isinstance(row, dict):
             return row
     return None
@@ -61,6 +92,9 @@ def read(kind: str, item_id: str) -> dict[str, Any] | None:
 def write(kind: str, item_id: str, row: dict[str, Any]) -> None:
     if not vendor_gst.get() or not put_json(_prefix(kind) + item_id, "vendor_catalogue", row):
         raise RuntimeError("Could not persist vendor catalogue change")
+    memo = _export_reads.get()
+    if memo is not None:
+        memo.pop((vendor_gst.get(), kind, item_id), None)
 
 
 def merge(kind: str, shared: list[dict[str, Any]]) -> list[dict[str, Any]]:

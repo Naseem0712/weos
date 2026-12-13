@@ -196,3 +196,42 @@ def list_payloads(kind: str | None = None, *, prefix: str | None = None) -> list
     except Exception:
         _log.exception("durable list_payloads failed")
         return []
+
+
+def insert_json_if_missing(session, key: str, kind: str, payload) -> None:
+    """Concurrent-safe insert, also acquiring the SQLite write lock."""
+    from WEOS.db.models import DurableRecord
+
+    if session.bind.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    elif session.bind.dialect.name == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        raise RuntimeError("Unsupported workspace database")
+    session.execute(insert(DurableRecord).values(key=key, kind=kind, payload=payload)
+                    .on_conflict_do_nothing(index_elements=[DurableRecord.key]))
+
+
+def mutate_json(key: str, kind: str, edit, *, create: bool = False):
+    """Apply a transactional edit to the latest JSON, not a caller's snapshot."""
+    from sqlalchemy import select
+    from WEOS.db.models import DurableRecord
+
+    if not init_db().get("ok"):
+        raise RuntimeError("Workspace database is unavailable")
+    with session_scope() as session:
+        # On SQLite, SELECT FOR UPDATE is not supported. Inserting (including on
+        # conflict) before selecting starts a write transaction and serializes edits.
+        if create or session.bind.dialect.name == "sqlite":
+            if create:
+                insert_json_if_missing(session, key, kind, None)
+            else:
+                from sqlalchemy import update
+                session.execute(update(DurableRecord).where(DurableRecord.key == key)
+                                .values(key=DurableRecord.key))
+        row = session.execute(select(DurableRecord).where(DurableRecord.key == key)
+                              .with_for_update()).scalar_one_or_none()
+        if row is None:
+            raise FileNotFoundError("No company workspace")
+        row.payload = edit(row.payload, session)
+        return row.payload

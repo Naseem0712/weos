@@ -306,27 +306,14 @@ def delete_company_quote(
         pass
 
     result = delete_project(pid, hard=hard)
-    # Drop share index if present
-    token = str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip()
-    if token:
-        try:
-            from WEOS.db.durable_store import delete_key
-            from WEOS.factory.quote_share import share_index_key
-
-            delete_key(share_index_key(token))
-        except Exception:
-            pass
-    # Best-effort quote_store row
+    # Retain the opaque URL reservation as a tombstone; never reassign it.
+    # Best-effort quote mirror removal, scoped to the same seller + project.
     try:
-        from WEOS.db.quote_store import delete_quote, get_quote_by_ref
+        from WEOS.db.quote_store import delete_quote, get_project_quote
 
-        qid = str(doc.get("quotationId") or doc.get("quoteId") or "").strip()
-        if qid:
-            q = get_quote_by_ref(qid)
-            if q and q.get("quoteId"):
-                qgst = _norm_gst(q.get("companyGst") or (q.get("customer") or {}).get("gstNo") if isinstance(q.get("customer"), dict) else "")
-                if not qgst or qgst == gst:
-                    delete_quote(str(q["quoteId"]))
+        q = get_project_quote(pid, gst)
+        if q and q.get("quoteId"):
+            delete_quote(str(q["quoteId"]))
     except Exception:
         _log.debug("quote_store delete skipped for %s", pid, exc_info=True)
     return {"ok": True, "deleted": pid, "hard": hard, **(result if isinstance(result, dict) else {})}

@@ -21,19 +21,7 @@ import os
 from typing import Any, Mapping
 from urllib.parse import quote as _urlquote
 
-# Human-readable quote numbers must win over opaque share tokens so the QR
-# matches the "Quote No." printed on the PDF (scan still resolves via
-# resolve_public_ref for tokens / project ids when needed).
-_REF_KEYS = (
-    "quotationId",
-    "quoteNumber",
-    "quoteId",
-    "quoteRef",
-    "shareToken",
-    "quoteShareToken",
-    "projectId",
-)
-
+_REF_KEYS = ("shareToken", "quoteShareToken")
 
 def public_base_url(payload: Mapping[str, Any] | None = None) -> str:
     """Absolute base URL (no trailing slash) for public quote links, or ''."""
@@ -53,11 +41,13 @@ def public_base_url(payload: Mapping[str, Any] | None = None) -> str:
 
 
 def quote_ref(payload: Mapping[str, Any]) -> str:
+    from WEOS.factory.quote_share import is_opaque_share_token
+
     for k in _REF_KEYS:
         v = payload.get(k)
-        if v:
+        if is_opaque_share_token(v):
             return str(v)
-    return "WEOS"
+    return ""
 
 
 def quote_url(payload: Mapping[str, Any]) -> str:
@@ -66,7 +56,10 @@ def quote_url(payload: Mapping[str, Any]) -> str:
     Optional ``qrSuffix`` on the payload appends a path (e.g. ``ledger`` →
     ``/q/{ref}/ledger``) so an advance slip can open the customer account.
     """
-    ref = _urlquote(quote_ref(payload), safe="")
+    token = quote_ref(payload)
+    if not token:
+        return ""
+    ref = _urlquote(token, safe="")
     extra = str(payload.get("qrSuffix") or "").strip().strip("/")
     path = f"/q/{ref}" + (f"/{extra}" if extra else "")
     base = public_base_url(payload)
@@ -100,7 +93,8 @@ def draw_quote_qr(
     try:
         from reportlab.lib.utils import ImageReader
 
-        png = qr_png(quote_url(payload))
+        url = quote_url(payload)
+        png = qr_png(url) if url else None
         if not png:
             return False
         img = ImageReader(io.BytesIO(png))

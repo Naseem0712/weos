@@ -214,17 +214,6 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
             pass
     elif doc.get("companyGst"):
         doc["companyGst"] = _norm_company_gst(doc.get("companyGst"))
-    if not str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip():
-        try:
-            from WEOS.factory.quote_share import new_share_token
-
-            tok = new_share_token()
-            doc["shareToken"] = tok
-            doc["quoteShareToken"] = tok
-        except Exception:
-            pass
-    elif doc.get("shareToken") and not doc.get("quoteShareToken"):
-        doc["quoteShareToken"] = doc["shareToken"]
     prev_doc: dict[str, Any] | None = None
     path = project_path(pid)
     if path.is_file():
@@ -235,6 +224,18 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
     elif pid:
         prev_doc = _db_get_project(str(pid))
     _assert_customer_owner_stable(prev_doc, doc)
+    from WEOS.factory.quote_share import is_opaque_share_token, new_share_token
+
+    previous_token = str((prev_doc or {}).get("shareToken") or (prev_doc or {}).get("quoteShareToken") or "")
+    # Ignore client/import-supplied tokens. Existing quotes keep their own URL.
+    prior_gst = _norm_company_gst((prev_doc or {}).get("companyGst"))
+    updated_gst = _norm_company_gst(doc.get("companyGst"))
+    if prior_gst and updated_gst != prior_gst:
+        raise ValueError("A saved quote cannot move to a different company workspace.")
+    preserve = is_opaque_share_token(previous_token) and prior_gst == updated_gst
+    tok = previous_token if preserve else new_share_token()
+    doc["shareToken"] = tok
+    doc["quoteShareToken"] = tok
     _stamp_quote_identity(doc)
     now = datetime.now(timezone.utc).isoformat()
     # Generate date sticks on first create; every later save only moves updatedAt.
@@ -597,6 +598,18 @@ def apply_quote_number_versioning(doc: dict[str, Any]) -> tuple[dict[str, Any], 
     """
     return doc, False
 
+
+def read_project_for_public_share(project_id: str) -> dict[str, Any]:
+    """Read a bound quote without rehydrating, rewriting or pruning its snapshots."""
+    stored = _db_get_project(project_id)
+    if isinstance(stored, dict):
+        return stored
+    for path in (project_path(project_id), ARCHIVE_DIR / f"{project_id}.json"):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+    raise FileNotFoundError("Quote not found")
 
 def load_project(project_id: str) -> dict[str, Any]:
     path = project_path(project_id)

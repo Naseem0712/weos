@@ -103,30 +103,28 @@ a{color:inherit}
 .rail-tools .rt-steps button:active{transform:scale(.96)}
 .rail-tools .rt-steps button.active{background:var(--green);color:#fff;border-color:var(--green)}
 .rail-tools .rt-steps button.done{border-color:var(--green);color:var(--green)}
-.pdf-machine{position:fixed;inset:0;z-index:10000;display:none;align-items:stretch;justify-content:center;background:rgba(15,23,42,.72);backdrop-filter:blur(8px);padding:14px}
+.pdf-machine{position:fixed;inset:0;z-index:10000;display:none;justify-content:center;align-items:center;background:rgba(15,23,42,.65);padding:12px}
 .pdf-machine.active{display:flex}
-.pdf-machine-card{width:min(1040px,100%);height:min(92vh,100%);background:#f8fafc;border:1px solid rgba(255,255,255,.38);border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.35);display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
-.pdf-machine-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:12px 16px 8px;background:linear-gradient(135deg,#e6f7ee,#fff8e8)}
-.pdf-machine-title{margin:0;font-size:1rem;font-weight:800;color:#0f172a}
-.pdf-machine-sub{margin:.18rem 0 0;color:#475569;font-size:.78rem}
-.pdf-machine-close{border:1px solid var(--line);background:#fff;color:#0f172a;border-radius:10px;padding:.42rem .7rem;cursor:pointer}
-.pdf-machine-stage{padding:8px 14px;border-top:1px solid rgba(15,23,42,.08);border-bottom:1px solid rgba(15,23,42,.08);background:#fff}
-.machine-scene{height:42px;position:relative;border:1px solid #d8e2df;border-radius:10px;background:linear-gradient(180deg,#f8fafc,#eef7f2);overflow:hidden}
-.machine-wheel{position:absolute;left:18px;top:10px;width:22px;height:22px;border:4px solid #0a5a48;border-top-color:#b45324;border-radius:50%;animation:spin 1s linear infinite}
-.machine-wheel.small{left:50px;top:15px;width:14px;height:14px;border-width:3px;animation-duration:.72s;animation-direction:reverse}
-.machine-beam{position:absolute;left:86px;right:12px;top:18px;height:6px;border-radius:999px;background:repeating-linear-gradient(90deg,#0a5a48 0 22px,#147a62 22px 44px);animation:belt .9s linear infinite}
-.machine-doc{position:absolute;left:104px;top:7px;width:26px;height:30px;border-radius:5px;background:#fff;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,.12);animation:docmove 2.4s ease-in-out infinite}
-.pdf-machine:not(.processing) .machine-scene *{animation-play-state:paused}
-.machine-doc:before,.machine-doc:after{content:"";position:absolute;left:6px;right:6px;height:2px;background:#94a3b8;border-radius:3px}
-.machine-doc:before{top:10px}.machine-doc:after{top:17px}
-.pdf-machine-status{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:6px}
-.pdf-machine-status span{border:1px solid #d8e2df;background:#f8fafc;border-radius:999px;padding:.22rem .6rem;font-size:.76rem;color:#475569}
-.pdf-machine-status span.active{background:#0a5a48;color:#fff;border-color:#0a5a48}
-.pdf-machine-body{display:grid;grid-template-rows:auto 1fr;min-height:0;background:#e2e8f0}
-.pdf-machine-actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;padding:7px 12px;background:#fff;border-bottom:1px solid #d6dedb}
-.pdf-machine-frame{width:100%;height:100%;border:0;background:#fff;display:none}
-.pdf-machine-frame.ready{display:block}
-#pdfMachineOpen[hidden]{display:none}
+.pdf-machine-card{width:min(1040px,100%);height:100%;max-height:95dvh;background:#e6ebe9;border:1px solid #d3ddd8;border-radius:14px;box-shadow:0 16px 48px #0f172a55;display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+.pdf-machine-head{display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:2px 8px;background:#fff}
+.pdf-machine-title{min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(.75rem,3.4vw,1rem);font-weight:750;color:#152822}
+.pdf-machine-actions{display:flex;align-items:center;gap:2px;flex:none}
+.pdf-machine-action{width:44px;height:44px;display:inline-grid;place-items:center;border:0;background:transparent;color:#214039;border-radius:8px;cursor:pointer}
+.pdf-machine-action.primary{background:#0a5a48;color:#fff}
+.pdf-machine-action[hidden]{display:none}
+.pdf-machine-action:disabled,.pdf-machine-action[aria-disabled=true]{opacity:.32;cursor:default}
+.pdf-machine-action:not(:disabled):focus-visible{outline:2px solid #16634f;outline-offset:-2px}
+.pdf-machine-action svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pdf-machine-status{min-width:0;display:flex;gap:6px;align-items:center;padding:3px 11px 5px;background:#fff;border-bottom:1px solid #d3ddd8;color:#475569;font-size:.74rem;line-height:1.3;overflow-wrap:anywhere}
+.pdf-machine-status [hidden]{display:none}
+.pdf-machine-spinner{display:none;flex:none;width:12px;height:12px;border:2px solid #d3ddd8;border-top-color:#0a5a48;border-radius:50%;animation:spin 1s linear infinite}
+.pdf-machine.processing .pdf-machine-spinner{display:inline-block}
+.pdf-machine-view{min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.pdf-preview-pages{width:min(900px,100%);margin:auto;display:grid;gap:7px;padding:7px}
+.pdf-preview-page{width:100%;position:relative;background:white;box-shadow:0 1px 4px #0f172a29;font-size:.86rem;color:#334155;overflow:hidden}
+.pdf-preview-page canvas{width:100%;height:100%;display:block}
+@media(max-width:650px){.pdf-machine{padding:0;align-items:stretch}.pdf-machine-card{max-height:100dvh;border:0;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}.pdf-preview-pages{padding:3px;gap:5px}}
+@media(prefers-reduced-motion:reduce){.pdf-machine-spinner{animation:none}}
 #windowCartTools.special-product-tools > .row:nth-of-type(n+2),
 #windowCartTools.special-product-tools #customGlassBox,
 #windowCartTools.special-product-tools #casementPanelBox{display:none!important}
@@ -3611,93 +3609,94 @@ function setButtonBusy(el, busy, label) {
     el.removeAttribute('aria-busy');
   }
 }
+let pdfMachineRevision = 0;
+let pdfMachineDispose;
+let pdfMachineReturnFocus;
+let pdfMachinePrintFrame;
+let pdfMachineFactoryURL;
+const pdfMachineIcons = {
+  close: '<path d="M15 18l-6-6 6-6"/>',
+  print: '<path d="M6 9V3h12v6m-12 8H4a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  open: '<path d="M13 5h6v6m0-6-8 8m5 0v6H5V8h6"/>'
+};
 function ensurePdfMachine() {
   let box = $('pdfMachine');
   if (box) return box;
   box = document.createElement('div');
   box.id = 'pdfMachine';
   box.className = 'pdf-machine';
+  const icon = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + pdfMachineIcons[name] + '</svg>';
   box.innerHTML = `
     <div class="pdf-machine-card" role="dialog" aria-modal="true" aria-labelledby="pdfMachineTitle">
       <div class="pdf-machine-head">
-        <div>
-          <h2 class="pdf-machine-title" id="pdfMachineTitle">CutList Engine</h2>
-          <p class="pdf-machine-sub" id="pdfMachineSub">Collecting drawings, specs, rates and terms.</p>
-        </div>
-        <button class="pdf-machine-close" type="button" id="pdfMachineClose">Back to app</button>
-      </div>
-      <div class="pdf-machine-stage">
-        <div class="machine-scene" aria-hidden="true">
-          <span class="machine-wheel"></span><span class="machine-wheel small"></span>
-          <span class="machine-doc"></span><span class="machine-beam"></span>
-        </div>
-        <div class="pdf-machine-status" id="pdfMachineSteps">
-          <span data-step="project">Project data</span>
-          <span data-step="design">Design drawings</span>
-          <span data-step="specs">Specs and totals</span>
-          <span data-step="pdf">PDF pages</span>
-          <span data-step="ready">Ready</span>
-        </div>
-      </div>
-      <div class="pdf-machine-body">
+        <button class="pdf-machine-action" type="button" id="pdfMachineClose" aria-label="Back to app" title="Back to app">${icon('close')}</button>
+        <h2 class="pdf-machine-title" id="pdfMachineTitle">PDF preview</h2>
         <div class="pdf-machine-actions">
-          <a class="btn ghost sm" id="pdfMachineOpen" target="_blank" rel="noopener" hidden>Open PDF in new tab</a>
-          <button class="btn ghost sm" type="button" id="pdfMachinePrint">Print</button>
-          <a class="btn sm" id="pdfMachineDownload" href="#" download="quote.pdf">Download PDF</a>
-          <span class="muted" id="pdfMachineNote" style="font-size:.8rem">Engine is preparing the file...</span>
+          <a class="pdf-machine-action" id="pdfMachineOpen" target="_blank" rel="noopener" aria-label="Open PDF in new tab" title="Open PDF in new tab" hidden>${icon('open')}</a>
+          <button class="pdf-machine-action" type="button" id="pdfMachinePrint" aria-label="Print PDF" title="Print PDF" disabled>${icon('print')}</button>
+          <a class="pdf-machine-action primary" id="pdfMachineDownload" download="quote.pdf" aria-label="Download PDF" title="Download PDF" aria-disabled="true">${icon('download')}</a>
         </div>
-        <iframe class="pdf-machine-frame" id="pdfMachineFrame" title="Generated PDF preview"></iframe>
       </div>
+      <div class="pdf-machine-status" role="status"><span class="pdf-machine-spinner" aria-hidden="true"></span><span id="pdfMachineNote"></span><span id="pdfMachinePages" hidden></span></div>
+      <div class="pdf-machine-view" id="pdfMachineView" tabindex="0" aria-label="Scrollable PDF preview"></div>
     </div>`;
   document.body.appendChild(box);
-  const close = $('pdfMachineClose');
-  if (close) close.onclick = () => hidePdfMachine();
-  const download = $('pdfMachineDownload');
-  if (download) download.onclick = event => {
-    if (download.getAttribute('aria-disabled') === 'true') event.preventDefault();
-  };
-  const print = $('pdfMachinePrint');
-  if (print) print.onclick = () => printPdfMachine();
+  $('pdfMachineClose').onclick = hidePdfMachine;
+  $('pdfMachinePrint').onclick = printPdfMachine;
+  box.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); hidePdfMachine(); }
+    if (event.key !== 'Tab') return;
+    const controls = [...box.querySelectorAll('button:not(:disabled), a[href]:not([hidden]), [tabindex="0"]')];
+    if (event.shiftKey && document.activeElement === controls[0]) {
+      event.preventDefault(); controls.at(-1)?.focus();
+    } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
+      event.preventDefault(); controls[0]?.focus();
+    }
+  });
   return box;
 }
 function showPdfMachine(title) {
   const box = ensurePdfMachine();
+  if (!box.classList.contains('active')) pdfMachineReturnFocus = document.activeElement;
+  pdfMachineRevision++;
+  pdfMachineDispose?.();
+  pdfMachineDispose = undefined;
+  pdfMachinePrintFrame?.remove();
+  pdfMachinePrintFrame = undefined;
   box.classList.add('active', 'processing');
-  const titleEl = $('pdfMachineTitle');
-  if (titleEl) titleEl.textContent = title || 'CutList Engine';
-  const sub = $('pdfMachineSub');
-  if (sub) sub.textContent = 'Customer data, saved design, 2D drawings and terms are being compiled in one place.';
-  const frame = $('pdfMachineFrame');
-  if (frame) {
-    frame.classList.remove('ready');
-    frame.onload = null;
-    frame.removeAttribute('src');
-  }
+  $('pdfMachineTitle').textContent = title || 'PDF preview';
+  const view = $('pdfMachineView');
+  view.replaceChildren();
+  view.scrollTop = 0;
+  $('pdfMachinePages').hidden = true;
   const direct = $('pdfMachineOpen');
-  if (direct) { direct.hidden = true; direct.removeAttribute('href'); }
-  if ($('pdfMachinePrint')) $('pdfMachinePrint').disabled = true;
+  direct.hidden = true;
+  direct.removeAttribute('href');
+  $('pdfMachinePrint').disabled = true;
   const dl = $('pdfMachineDownload');
-  if (dl) {
-    dl.href = '#';
-    dl.setAttribute('aria-disabled', 'true');
-  }
-  const note = $('pdfMachineNote');
-  if (note) note.textContent = 'CutList engine is gathering the latest project details...';
-  updatePdfMachineStep('project');
+  dl.removeAttribute('href');
+  dl.setAttribute('aria-disabled', 'true');
+  updatePdfMachineStep('project', 'Preparing PDF…');
+  $('pdfMachineClose').focus({preventScroll:true});
+  return pdfMachineRevision;
 }
 function hidePdfMachine() {
   const box = $('pdfMachine');
-  if (box) box.classList.remove('active');
+  if (!box?.classList.contains('active')) return;
+  pdfMachineRevision++;
+  box.classList.remove('active', 'processing');
+  pdfMachineDispose?.();
+  pdfMachineDispose = undefined;
+  pdfMachinePrintFrame?.remove();
+  pdfMachinePrintFrame = undefined;
+  const focus = pdfMachineReturnFocus;
+  pdfMachineReturnFocus = undefined;
+  focus?.focus({preventScroll:true});
 }
 function updatePdfMachineStep(step, note) {
   const box = $('pdfMachine');
   if (box) box.classList.toggle('processing', !!step && step !== 'ready');
-  const steps = $('pdfMachineSteps');
-  if (steps) {
-    steps.querySelectorAll('[data-step]').forEach(el => {
-      el.classList.toggle('active', el.getAttribute('data-step') === step);
-    });
-  }
   if (note && $('pdfMachineNote')) $('pdfMachineNote').textContent = note;
 }
 function safeExportNamePart(value) {
@@ -3722,36 +3721,57 @@ function serverDownloadFilename(headers, fallback) {
   }
   return value.match(/filename="([^"]+)"/i)?.[1] || fallback;
 }
-function finishPdfMachine(url, label, printNow, filename) {
-  const box = ensurePdfMachine();
-  box.classList.add('active');
-  updatePdfMachineStep('ready', 'PDF ready. Review, print, download, or go back to the app.');
-  const frame = $('pdfMachineFrame');
-  if (frame) {
-    frame.onload = printNow ? () => setTimeout(() => printPdfMachine(), 450) : null;
-    frame.classList.add('ready');
-    frame.src = url;
-  }
+function finishPdfMachine(url, label, printNow, filename, revision) {
+  if (revision == null) revision = showPdfMachine(label);
+  if (revision !== pdfMachineRevision || !$('pdfMachine')?.classList.contains('active')) return;
+  updatePdfMachineStep('ready', 'PDF ready');
   const direct = $('pdfMachineOpen');
-  if (direct) { direct.href = url; direct.hidden = false; }
-  if ($('pdfMachinePrint')) $('pdfMachinePrint').disabled = false;
+  direct.href = url;
+  direct.hidden = false;
+  $('pdfMachinePrint').disabled = false;
   const dl = $('pdfMachineDownload');
-  if (dl) {
-    dl.href = url;
-    dl.download = filename || pdfDownloadFilename(label === 'Factory PDF' ? 'factory' : 'customer');
-    dl.removeAttribute('aria-disabled');
-  }
+  dl.href = url;
+  dl.download = filename || pdfDownloadFilename('customer');
+  dl.removeAttribute('aria-disabled');
+  const setStatus = (message, error) => {
+    if (revision !== pdfMachineRevision) return;
+    const status = $('pdfMachinePages');
+    status.textContent = ' · ' + message;
+    status.hidden = false;
+  };
+  import('/static/pdf-preview.mjs').then(({mountPdfPreview}) => {
+    if (revision !== pdfMachineRevision) return;
+    pdfMachineDispose = mountPdfPreview($('pdfMachineView'), url, setStatus);
+  }).catch(() => setStatus('Preview unavailable. Open or download the original PDF.', true));
+  if (printNow && !pdfMachineUsesNativeTab()) printPdfMachine();
+}
+function pdfMachineUsesNativeTab() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 function printPdfMachine() {
-  const frame = $('pdfMachineFrame');
-  try {
-    if (frame && frame.contentWindow) {
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
-      return;
-    }
-  } catch (_) {}
-  toast('PDF ready — use the Download PDF button, then print');
+  const url = $('pdfMachineOpen')?.getAttribute('href');
+  if (!url) return;
+  if (pdfMachineUsesNativeTab()) {
+    $('pdfMachineOpen').click();
+    return;
+  }
+  const revision = pdfMachineRevision;
+  pdfMachinePrintFrame?.remove();
+  const frame = document.createElement('iframe');
+  frame.title = 'Print original PDF';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.style.cssText = 'position:fixed;width:1px;height:1px;left:-100px;bottom:0;border:0';
+  frame.onload = () => {
+    setTimeout(() => {
+      if (revision !== pdfMachineRevision || frame !== pdfMachinePrintFrame) return;
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+      catch (_) { toast('Use Open PDF or Download PDF to print.'); }
+    }, 450);
+  };
+  frame.src = url;
+  pdfMachinePrintFrame = frame;
+  document.body.appendChild(frame);
 }
 function goCompanyLogin(ev) {
   if (ev && ev.preventDefault) ev.preventDefault();
@@ -17371,7 +17391,6 @@ function showPdfExportError(error) {
   const network = /failed to fetch|networkerror|load failed|timed out/i.test(reason);
   const message = network ? 'Connection interrupted during export. Your cart was not changed. Retry the export when connected.' : reason;
   updatePdfMachineStep(null, message);
-  if ($('pdfMachineSub')) $('pdfMachineSub').textContent = 'PDF generation stopped. ' + message;
   toast(message);
 }
 async function openProjectPdf(kind, opts = {}) {
@@ -17398,8 +17417,8 @@ async function openProjectPdf(kind, opts = {}) {
     showQuoteProfileWarnings(state._custPdfCache.warnings);
     return state._custPdfCache.url;
   }
-  showPdfMachine(label);
-  updatePdfMachineStep('design', 'Generating from the current cart. No quote will be saved.');
+  const revision = showPdfMachine(label);
+  updatePdfMachineStep('design', 'Preparing PDF from the current cart…');
   const {headers, blob} = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
   downloadName = serverDownloadFilename(headers, downloadName);
   const warnings = Number(headers.get('X-Quote-Profile-Warnings') || 0);
@@ -17408,8 +17427,12 @@ async function openProjectPdf(kind, opts = {}) {
   }
   const url = URL.createObjectURL(blob);
   if (kind === 'customer') state._custPdfCache = {key:cacheKey, url, blob, filename:downloadName, warnings};
-  finishPdfMachine(url, label, !!opts.print && !warnings, downloadName);
-  showQuoteProfileWarnings(warnings);
+  if (kind === 'factory' && typeof pdfMachineFactoryURL !== 'undefined') {
+    if (pdfMachineFactoryURL) URL.revokeObjectURL(pdfMachineFactoryURL);
+  }
+  if (kind === 'factory') pdfMachineFactoryURL = url;
+  finishPdfMachine(url, label, !!opts.print && !warnings, downloadName, revision);
+  if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings);
   toast(kind === 'factory' ? 'Factory PDF ready' : 'Quote PDF ready');
   return url;
 }

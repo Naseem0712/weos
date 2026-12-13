@@ -229,7 +229,8 @@ def _render_reportlab(template: Mapping[str, Any], payload: Mapping[str, Any]) -
             # Absolute public URL → opens the quote from the database when scanned.
             from WEOS.factory.pdf_qr import quote_url
 
-            png = _qr_png(quote_url(payload))
+            url = quote_url(payload)
+            png = _qr_png(url) if url else None
             if png:
                 img = ImageReader(io.BytesIO(png))
                 c.drawImage(img, x, y - h, width=w, height=h, mask="auto")

@@ -176,39 +176,24 @@ def collect_snapshots(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def _quote_store_lines(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
     try:
-        from WEOS.db.quote_store import get_quote_by_ref, list_versions
-    except Exception:
-        return []
-    refs = [
-        str(doc.get("quotationId") or "").strip(),
-        str(doc.get("projectId") or "").strip(),
-        str(doc.get("quoteId") or "").strip(),
-    ]
-    for ref in refs:
-        if not ref:
-            continue
-        try:
-            quote = get_quote_by_ref(ref)
-        except Exception:
-            quote = None
+        from WEOS.db.quote_store import get_project_quote, list_versions
+
+        quote = get_project_quote(doc.get("projectId"), doc.get("companyGst"))
         if not isinstance(quote, dict):
-            continue
+            return []
         lines = _usable(quote.get("lines"))
         if lines:
             return lines
         qid = str(quote.get("quoteId") or "").strip()
-        if not qid:
-            continue
-        try:
-            versions = list_versions(qid)
-        except Exception:
-            versions = []
-        for row in versions or []:
-            snap = row.get("snapshot") if isinstance(row, dict) else None
-            if isinstance(snap, dict):
-                lines = _usable(snap.get("lines"))
-                if lines:
-                    return lines
+        if qid:
+            for row in list_versions(qid) or []:
+                snap = row.get("snapshot") if isinstance(row, dict) else None
+                if isinstance(snap, dict):
+                    lines = _usable(snap.get("lines"))
+                    if lines:
+                        return lines
+    except Exception:
+        _log.debug("Scoped quote mirror unavailable", exc_info=True)
     return []
 
 

@@ -25,6 +25,7 @@ from WEOS.paths import data_dir, website_dir
 
 _log = logging.getLogger("weos.company_store")
 
+_COMPANY_GST_PREFIX = "company:gst:"
 _COMPANY_KEY = "company:profile"
 _ACTIVE_GST_KEY = "company:active_gst"
 _LOGO_KEY = "company:logo"
@@ -40,7 +41,7 @@ def company_gst_key(gst: str) -> str:
     g = normalise_gstin(gst)
     if not g:
         raise ValueError("GSTIN required")
-    return f"company:gst:{g}"
+    return _COMPANY_GST_PREFIX + g
 
 
 def hash_delete_pin(pin: str, gst: str | None = None) -> str:
@@ -300,49 +301,65 @@ def load_company_by_gst(gst: str) -> dict[str, Any] | None:
     return None
 
 
-def save_company_by_gst(gst: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bool = False, _reset_hash: str | None = None) -> dict[str, Any]:
     g = normalise_gstin(gst) or normalise_gstin(payload.get("gstNo"))
     if not g:
         raise ValueError("GSTIN required to save company workspace")
-    doc = load_company_by_gst(g) or _empty()
-    for key in _FIELDS:
-        if key in payload and payload[key] is not None:
-            doc[key] = str(payload[key])
-    if "currency" in doc:
-        try:
-            from WEOS.factory.currency import normalize_currency_code
+    from WEOS.db.durable_store import mutate_json
 
-            doc["currency"] = normalize_currency_code(doc.get("currency"))
-        except Exception:
-            doc["currency"] = str(doc.get("currency") or "INR").strip().upper() or "INR"
-    doc["gstNo"] = g
-    if payload.get("logoPath") is not None:
-        doc["logoPath"] = str(payload["logoPath"]) or None
-    if payload.get("logoUrl") is not None:
-        doc["logoUrl"] = str(payload["logoUrl"]) or None
-    _apply_delete_pin(doc, payload, gst=g)
-    _apply_login_pin(doc, payload, gst=g)
-    for key in ("loginSessions", "pinResetHash", "pinResetExpiresAt", "pinResetSentTo"):
-        if key in payload:
-            doc[key] = payload[key]
-    doc["updatedAt"] = datetime.now(timezone.utc).isoformat()
-    clean = {
-        k: v
-        for k, v in doc.items()
-        if k not in ("persisted", "storage", "hasDeletePin", "hasLoginPin", "hasEmail", "deletePin", "loginPin", "pin")
-    }
-    ok = _db_put(clean, key=company_gst_key(g))
-    # Mirror to active profile + filesystem for branding.
-    _write_file(clean)
-    _db_put(clean, key=_COMPANY_KEY)
+    def edit(current, session):
+        if create_only and isinstance(current, dict):
+            raise PermissionError("Workspace already exists; log in with its PIN.")
+        doc = {**_empty(), **(current or {})}
+        if _reset_hash is not None and (
+                not secrets.compare_digest(str(doc.get("pinResetHash") or ""), _reset_hash)
+                or str(doc.get("pinResetExpiresAt") or "") <= datetime.now(timezone.utc).isoformat()):
+            raise ValueError("This PIN reset link is invalid or has expired")
+        for key in _FIELDS:
+            if key in payload and payload[key] is not None:
+                doc[key] = str(payload[key])
+        if "currency" in doc:
+            try:
+                from WEOS.factory.currency import normalize_currency_code
+
+                doc["currency"] = normalize_currency_code(doc.get("currency"))
+            except Exception:
+                doc["currency"] = str(doc.get("currency") or "INR").strip().upper() or "INR"
+        doc["gstNo"] = g
+        if payload.get("logoPath") is not None:
+            doc["logoPath"] = str(payload["logoPath"]) or None
+        if payload.get("logoUrl") is not None:
+            doc["logoUrl"] = str(payload["logoUrl"]) or None
+        _apply_delete_pin(doc, payload, gst=g)
+        _apply_login_pin(doc, payload, gst=g)
+        if payload.get("loginSessions") == [] or "loginPin" in payload or "pin" in payload or payload.get("clearLoginPin"):
+            _replace_sessions(doc, [], session)
+        for key in ("pinResetHash", "pinResetExpiresAt", "pinResetSentTo"):
+            if key in payload:
+                doc[key] = payload[key]
+        doc["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        clean = {
+            k: v
+            for k, v in doc.items()
+            if k not in ("persisted", "storage", "hasDeletePin", "hasLoginPin", "hasEmail", "deletePin", "loginPin", "pin")
+        }
+        return clean
+
+    clean = mutate_json(company_gst_key(g), "company", edit, create=True)
+    doc = dict(clean)
+    # Auth state belongs only to the GST-scoped authoritative record.
+    mirror = {k: v for k, v in clean.items() if k not in
+              ("loginSessions", "pinResetHash", "pinResetExpiresAt", "pinResetSentTo")}
+    _write_file(mirror)
+    _db_put(mirror, key=_COMPANY_KEY)
     try:
         from WEOS.db.durable_store import put_json
 
         put_json(_ACTIVE_GST_KEY, "company_active", {"gstNo": g})
     except Exception:
         pass
-    doc["persisted"] = ok
-    doc["storage"] = "db" if ok else "file"
+    doc["persisted"] = True
+    doc["storage"] = "db"
     return public_company_profile(doc)
 
 
@@ -699,37 +716,121 @@ def iter_company_docs() -> list[dict[str, Any]]:
     return out
 
 
-def mint_workspace_session(gst: str) -> str:
-    """Create a session token for this GST workspace and persist its hash."""
+_SESSION_INDEX_PREFIX = "weos:workspace-session:"
+_SESSION_INDEX_KIND = "workspace_session"
+
+
+def _session_key(raw: str) -> str:
+    return _SESSION_INDEX_PREFIX + hashlib.sha256(("weos-workspace-index|" + raw).encode()).hexdigest()
+
+
+def _session_matches(sessions, gst: str, raw: str) -> bool:
+    digest = hash_session_token(raw, gst)
+    now = datetime.now(timezone.utc).isoformat()
+    return any(isinstance(item, dict)
+               and secrets.compare_digest(str(item.get("hash") or ""), digest)
+               and str(item.get("expiresAt") or "") > now
+               for item in sessions or [])
+
+
+def _replace_sessions(doc, sessions, session):
+    # Delete locators for evicted sessions in the same transaction. Old unindexed
+    # rows lack indexKey; an old backfilled locator may be stale but never authorizes.
+    from sqlalchemy import delete
+    from WEOS.db.models import DurableRecord
+
+    keep = {item.get("indexKey") for item in sessions}
+    stale = [item["indexKey"] for item in (doc.get("loginSessions") or [])
+             if isinstance(item, dict) and isinstance(item.get("indexKey"), str)
+             and item["indexKey"].startswith(_SESSION_INDEX_PREFIX)
+             and item["indexKey"] not in keep]
+    if stale:
+        session.execute(delete(DurableRecord).where(DurableRecord.kind == _SESSION_INDEX_KIND,
+                                                    DurableRecord.key.in_(stale)))
+    doc["loginSessions"] = sessions
+
+
+def mint_workspace_session(gst: str, *, login_pin: str | None = None,
+                           previous_token: str | None = None) -> str:
+    """Persist indexed opaque credentials and the scoped authority atomically."""
+    from WEOS.db.durable_store import insert_json_if_missing, mutate_json
+
     g = normalise_gstin(gst)
     if not g:
         raise ValueError("GSTIN required")
-    token = secrets.token_urlsafe(24)
-    digest = hash_session_token(token, g)
-    now = datetime.now(timezone.utc)
-    exp = now + timedelta(days=SESSION_DAYS)
-    doc = load_company_by_gst(g) or _empty()
-    sessions = [s for s in (doc.get("loginSessions") or []) if isinstance(s, dict)]
-    sessions = [
-        s
-        for s in sessions
-        if str(s.get("expiresAt") or "") > now.isoformat()
-    ]
-    sessions.append({"hash": digest, "createdAt": now.isoformat(), "expiresAt": exp.isoformat()})
-    sessions = sessions[-8:]
-    save_company_by_gst(g, {**doc, "loginSessions": sessions})
+    token = "w2_" + secrets.token_urlsafe(32)
+    key = _session_key(token)
+
+    def edit(current, session):
+        doc = dict(current or {})
+        if login_pin is not None and not secrets.compare_digest(
+                str(doc.get("loginPinHash") or ""), hash_login_pin(login_pin, g)):
+            raise PermissionError("Incorrect company PIN.")
+        if previous_token and not _session_matches(doc.get("loginSessions"), g, previous_token.strip()):
+            raise PermissionError("Workspace session expired. Log in with its PIN.")
+        now = datetime.now(timezone.utc)
+        sessions = [item for item in (doc.get("loginSessions") or []) if isinstance(item, dict)
+                    and str(item.get("expiresAt") or "") > now.isoformat()]
+        sessions.append({"hash": hash_session_token(token, g), "indexKey": key,
+                         "createdAt": now.isoformat(), "expiresAt": (now + timedelta(days=SESSION_DAYS)).isoformat()})
+        _replace_sessions(doc, sessions[-8:], session)
+        insert_json_if_missing(session, key, _SESSION_INDEX_KIND, {"gstNo": g})
+        return doc
+
+    mutate_json(company_gst_key(g), "company", edit)
     return token
 
 
 def gst_for_session_token(token: str | None) -> str | None:
-    """Resolve which GST workspace a session token belongs to."""
+    """One indexed query for new credentials; transparently backfill old ones."""
+    import re
+    from sqlalchemy import literal, select
+    from sqlalchemy.orm import aliased
+    from WEOS.db.durable_store import insert_json_if_missing, mutate_json
+    from WEOS.db.engine import init_db, session_scope
+    from WEOS.db.models import DurableRecord
+
     raw = str(token or "").strip()
-    if not raw:
+    legacy = re.fullmatch(r"[A-Za-z0-9_-]{32}", raw)
+    if not legacy and not re.fullmatch(r"w2_[A-Za-z0-9_-]{43}", raw):
         return None
-    for doc in iter_company_docs():
-        g = normalise_gstin(doc.get("gstNo"))
-        if g and verify_workspace_session(g, raw):
-            return g
+    if not init_db().get("ok"):
+        return None
+    key = _session_key(raw)
+    company = aliased(DurableRecord)
+    locator_gst = DurableRecord.payload["gstNo"].as_string()
+    try:
+        with session_scope() as session:
+            hit = session.execute(select(locator_gst, company.payload["loginSessions"])
+                .outerjoin(company, company.key == literal(_COMPANY_GST_PREFIX) + locator_gst)
+                .where(DurableRecord.key == key, DurableRecord.kind == _SESSION_INDEX_KIND)).first()
+            if hit is not None:
+                gst = normalise_gstin(hit[0])
+                return gst if gst and _session_matches(hit[1], gst, raw) else None
+            if not legacy:
+                return None
+            rows = session.execute(select(DurableRecord.payload["gstNo"].as_string(),
+                                          DurableRecord.payload["loginSessions"])
+                .where(DurableRecord.kind == "company", DurableRecord.key.like(_COMPANY_GST_PREFIX + "%")))
+            found = next((g for g, items in rows if normalise_gstin(g) and _session_matches(items, g, raw)), None)
+        if found:
+            def backfill(current, session):
+                doc = dict(current or {})
+                items = doc.get("loginSessions")
+                if not _session_matches(items, found, raw):
+                    raise PermissionError("Session has ended")
+                digest = hash_session_token(raw, found)
+                doc["loginSessions"] = [{**item, "indexKey": key} if isinstance(item, dict)
+                                        and item.get("hash") == digest else item for item in items]
+                insert_json_if_missing(session, key, _SESSION_INDEX_KIND, {"gstNo": found})
+                return doc
+
+            mutate_json(company_gst_key(found), "company", backfill)
+            return found
+    except (PermissionError, FileNotFoundError):
+        return None
+    except Exception:
+        _log.exception("Workspace session lookup failed")
     return None
 
 
@@ -738,28 +839,28 @@ def verify_workspace_session(gst: str, token: str | None) -> bool:
     raw = str(token or "").strip()
     if not g or not raw:
         return False
-    doc = load_company_by_gst(g) or {}
-    digest = hash_session_token(raw, g)
-    now = datetime.now(timezone.utc).isoformat()
-    for s in doc.get("loginSessions") or []:
-        if not isinstance(s, dict):
-            continue
-        if str(s.get("hash") or "") == digest and str(s.get("expiresAt") or "") >= now:
-            return True
-    return False
+    return _session_matches((load_company_by_gst(g) or {}).get("loginSessions"), g, raw)
 
 
 def revoke_workspace_session(gst: str, token: str | None = None, *, all_sessions: bool = False) -> None:
+    from WEOS.db.durable_store import mutate_json
+
     g = normalise_gstin(gst)
     if not g:
         return
-    doc = load_company_by_gst(g) or {}
-    if all_sessions or not token:
-        save_company_by_gst(g, {**doc, "loginSessions": []})
+    digest = hash_session_token(str(token or "").strip(), g)
+
+    def edit(current, session):
+        doc = dict(current or {})
+        items = [] if all_sessions or not token else [
+            item for item in (doc.get("loginSessions") or []) if isinstance(item, dict) and item.get("hash") != digest]
+        _replace_sessions(doc, items, session)
+        return doc
+
+    try:
+        mutate_json(company_gst_key(g), "company", edit)
+    except FileNotFoundError:
         return
-    digest = hash_session_token(str(token).strip(), g)
-    sessions = [s for s in (doc.get("loginSessions") or []) if isinstance(s, dict) and str(s.get("hash") or "") != digest]
-    save_company_by_gst(g, {**doc, "loginSessions": sessions})
 
 
 def mint_pin_reset_token(gst: str) -> str:
@@ -769,11 +870,9 @@ def mint_pin_reset_token(gst: str) -> str:
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(f"weos-pin-reset|{g}|{token}".encode("utf-8")).hexdigest()
     exp = datetime.now(timezone.utc) + timedelta(hours=PIN_RESET_HOURS)
-    doc = load_company_by_gst(g) or _empty()
     save_company_by_gst(
         g,
         {
-            **doc,
             "pinResetHash": digest,
             "pinResetExpiresAt": exp.isoformat(),
         },
@@ -800,12 +899,12 @@ def consume_pin_reset_token(token: str, new_pin: str) -> dict[str, Any]:
         save_company_by_gst(
             g,
             {
-                **doc,
                 "loginPin": pin,
                 "pinResetHash": None,
                 "pinResetExpiresAt": None,
                 "loginSessions": [],
             },
+            _reset_hash=digest,
         )
         return {"ok": True, "gstNo": g, "companyName": doc.get("companyName")}
     raise ValueError("This PIN reset link is invalid or has expired")

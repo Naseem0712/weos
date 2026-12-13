@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from WEOS import TAGLINE, __version__, BUILD_REVISION
+from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 from WEOS.api.calculate import build_api_response, get_product_detail, products_catalog
 from WEOS.api.domain_access import BlockRailwayDomainsMiddleware
 from WEOS.factory.formula import (
@@ -143,6 +144,8 @@ async def bind_workspace(request: Request, call_next):
             if not project or not _belongs_to_company(project, gst, include_unscoped=False):
                 return JSONResponse({"detail": "Project not found"}, status_code=404)
         response = await call_next(request)
+        if path.startswith(("/q/", "/scan/", "/api/public/quote/")):
+            response.headers.update(_PUBLIC_QUOTE_HEADERS)
         if gst and path.startswith("/api/"):
             response.headers["Cache-Control"] = "private, no-store"
             if 200 <= response.status_code < 300:
@@ -914,6 +917,7 @@ def _pdf_response(project_id: str, kind: str, *args: Any, **kwargs: Any) -> Resp
         vendor_gst.reset(scope)
 
 
+@memoize_export_catalogue_reads
 def _render_project_pdf(
     doc: dict[str, Any],
     project_id: str,
@@ -3300,68 +3304,48 @@ def _public_quote_summary(record: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
+_PUBLIC_QUOTE_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+}
+
+
+def _public_scoped_quote_pdf(doc: dict[str, Any], request: Request) -> Response:
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    from WEOS.factory.company_store import normalise_gstin
+
+    scope = vendor_gst.set(normalise_gstin(doc.get("companyGst")) or None)
+    try:
+        return _render_project_pdf(doc, str(doc["projectId"]), "customer", request=request,
+                                   inline=True, scanner=True, read_only=True)
+    finally:
+        vendor_gst.reset(scope)
+
+
 def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None) -> Response:
-    """Live public quote page (HTML) or optional PDF download."""
-    from WEOS.factory.quote_share import build_public_quote_record, clean_public_ref, render_scan_html
+    """Accept only the saved opaque token, never a printable quote/project ID."""
+    from WEOS.factory.quote_share import build_public_quote_record, resolve_public_ref, render_scan_html
 
-    ref = clean_public_ref(ref)
-
-    base = _public_base_url(request)
+    doc = resolve_public_ref(ref)
+    if not doc:
+        return HTMLResponse(
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
+            'content="width=device-width, initial-scale=1"><title>Quote unavailable</title>'
+            '<h1>Quote link unavailable</h1>'
+            '<p>Please ask your supplier to resend the latest secure link or reissue the quote PDF.</p></html>',
+            status_code=404, headers=_PUBLIC_QUOTE_HEADERS,
+        )
     kind = (fmt or "").strip().lower()
-    want_pdf = kind in ("pdf", "download", "file")
-    want_all = kind in ("all", "pack", "allpdf")
+    if kind in {"pdf", "download", "file", "all", "pack", "allpdf"}:
+        response = _public_scoped_quote_pdf(doc, request)
+        response.headers.update(_PUBLIC_QUOTE_HEADERS)
+        return response
     record = build_public_quote_record(ref)
-    if record and (want_pdf or want_all):
-        pid = str(record.get("projectId") or "").strip()
-        if pid:
-            try:
-                return _pdf_response(pid, "customer", request=request, inline=True, scanner=True)
-            except FileNotFoundError:
-                pass
-    elif record:
-        return HTMLResponse(render_scan_html(_public_quote_summary(record), base_url=base))
-    # Legacy: quote_store / project id PDF fallback when live HTML cannot build.
-    try:
-        from WEOS.db.quote_store import get_quote_by_ref
-
-        q = get_quote_by_ref(ref)
-    except Exception:
-        q = None
-    if q:
-        cust = q.get("customer")
-        cust_name = cust.get("name") if isinstance(cust, dict) else cust
-        payload: dict[str, Any] = {
-            "lines": q.get("lines") or [],
-            "price": {"currency": "INR", "total": q.get("grandTotal"), "categoryTotals": {}},
-            "combined": {"grandTotal": q.get("grandTotal")},
-            "projectId": q.get("projectId"),
-            "quotationId": q.get("quoteNumber") or q.get("quoteId"),
-            "quoteRef": q.get("shareToken") or q.get("quoteNumber") or q.get("quoteId") or ref,
-            "shareToken": q.get("shareToken"),
-            "customer": cust_name,
-            "name": "",
-            "brand": q.get("brand") or "marqt",
-            "templateId": q.get("templateId") or "marqt_customer",
-            "publicBaseUrl": base,
-        }
-        if isinstance(cust, dict):
-            payload["customerProfile"] = cust
-        try:
-            pdf = build_customer_pdf_bytes(payload)
-            return Response(
-                content=pdf,
-                media_type="application/pdf",
-                headers={"Content-Disposition": _pdf_disposition(
-                    "inline", _pdf_filename(payload.get("quotationId") or payload.get("quoteNumber"),
-                                            payload.get("customer"), str(payload.get("projectId") or ref), "customer")
-                )},
-            )
-        except Exception:
-            _log.exception("public quote PDF build failed for %s", ref)
-    try:
-        return _pdf_response(ref, "customer", request=request, inline=True, scanner=True)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=f"Quote not found: {ref}") from exc
+    if not record:
+        raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    return HTMLResponse(render_scan_html(_public_quote_summary(record), base_url=_public_base_url(request)),
+                        headers=_PUBLIC_QUOTE_HEADERS)
 
 
 @app.get("/q/{ref}/ledger")
@@ -3374,6 +3358,7 @@ def public_quote_ledger(ref: str, request: Request) -> Response:
 @app.post("/q/{ref}/order-account")
 def public_order_account(ref: str, request: Request, mobile: str = Form(...), action: str = Form("view")) -> Response:
     from WEOS.factory.order_account import append_account_pdf, verify_customer_mobile
+    from WEOS.factory.public_quote_access import COOKIE_NAME, COOKIE_TTL, verified_pack_cookie
     from WEOS.factory.quote_share import build_public_quote_record, render_scan_html, resolve_public_ref
 
     doc = resolve_public_ref(ref)
@@ -3390,50 +3375,46 @@ def public_order_account(ref: str, request: Request, mobile: str = Form(...), ac
     if not record:
         raise HTTPException(404, detail="Quote not found.")
     if action == "pdf":
-        response = _pdf_response(str(doc["projectId"]), "customer", request=request, inline=True, scanner=True)
+        response = _public_scoped_quote_pdf(doc, request)
         pdf = append_account_pdf(response.body, account, record["quoteNumber"], (record.get("company") or {}).get("name") or "CutList")
         return Response(content=pdf, media_type="application/pdf", headers={
-            "Cache-Control": "no-store", "Content-Disposition": response.headers["Content-Disposition"],
+            **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": response.headers["Content-Disposition"],
         })
     pack = record.get("pack") or {}
     record = _public_quote_summary(record)
     record["pack"] = pack
     record["orderAccount"] = account
-    return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
-                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response = HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
+                            headers=_PUBLIC_QUOTE_HEADERS)
+    response.set_cookie(COOKIE_NAME, verified_pack_cookie(doc), httponly=True, secure=True,
+                        samesite="strict", max_age=COOKIE_TTL,
+                        path=f"/api/public/quote/{record['shareToken']}/pack/")
+    return response
 
 
 @app.get("/q/{ref}/access/{access_token}")
 @app.get("/scan/{ref}/access/{access_token}")
-def public_quote_access(ref: str, access_token: str, request: Request, last6: str | None = Query(None)) -> Response:
-    """Protected read-only monitor link for architects/site/accounts."""
-    from WEOS.factory.quote_share import (
-        build_public_quote_record,
-        public_monitor_access_meta,
-        render_access_verify_html,
-        render_scan_html,
-        verify_monitor_access,
-    )
+def public_quote_access(ref: str, access_token: str) -> Response:
+    """Display a verification form without disclosing customer or grant data."""
+    from WEOS.factory.quote_share import render_access_verify_html
 
-    if not last6:
-        rec = build_public_quote_record(ref)
-        grant = public_monitor_access_meta(ref, access_token)
-        return HTMLResponse(render_access_verify_html(rec, ref=ref, access_token=access_token, grant=grant))
+    return HTMLResponse(render_access_verify_html(None, ref=ref, access_token=access_token),
+                        headers=_PUBLIC_QUOTE_HEADERS)
+
+
+@app.post("/q/{ref}/access/{access_token}")
+def public_quote_access_verify(ref: str, access_token: str, request: Request, last6: str = Form(...)) -> Response:
+    from WEOS.factory.quote_share import render_access_verify_html, render_scan_html, verify_monitor_access
+
     try:
-        rec = verify_monitor_access(ref, access_token, last6=last6)
-    except FileNotFoundError as exc:
-        rec = build_public_quote_record(ref)
-        grant = public_monitor_access_meta(ref, access_token)
-        return HTMLResponse(render_access_verify_html(rec, ref=ref, access_token=access_token, grant=grant, message=str(exc)), status_code=404)
-    except PermissionError as exc:
-        rec = build_public_quote_record(ref)
-        grant = public_monitor_access_meta(ref, access_token)
-        return HTMLResponse(render_access_verify_html(rec, ref=ref, access_token=access_token, grant=grant, message=str(exc)), status_code=403)
-    except ValueError as exc:
-        rec = build_public_quote_record(ref)
-        grant = public_monitor_access_meta(ref, access_token)
-        return HTMLResponse(render_access_verify_html(rec, ref=ref, access_token=access_token, grant=grant, message=str(exc)), status_code=400)
-    return HTMLResponse(render_scan_html(rec, base_url=_public_base_url(request)))
+        record = verify_monitor_access(ref, access_token, last6=last6,
+                                       client=request.client.host if request.client else "")
+    except (FileNotFoundError, PermissionError, ValueError):
+        return HTMLResponse(render_access_verify_html(
+            None, ref=ref, access_token=access_token, message="Could not verify this monitor link.",
+        ), status_code=403, headers=_PUBLIC_QUOTE_HEADERS)
+    return HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
+                        headers=_PUBLIC_QUOTE_HEADERS)
 
 
 @app.get("/q/{ref}/all.pdf")
@@ -3489,7 +3470,7 @@ class PublicMonitorAccessBody(BaseModel):
 
 
 @app.post("/api/public/quote/{ref}/approve")
-def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
+def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner approve — only within 15 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
@@ -3502,6 +3483,7 @@ def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None)
             mobile=body.mobile,
             verify_last6=body.verifyLast6,
             note=body.note,
+            client=request.client.host if request.client else "",
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -3516,7 +3498,7 @@ def api_public_quote_approve(ref: str, body: PublicScanDecideBody | None = None)
 
 
 @app.post("/api/public/quote/{ref}/reject")
-def api_public_quote_reject(ref: str, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
+def api_public_quote_reject(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner reject — only within 7 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
@@ -3530,6 +3512,7 @@ def api_public_quote_reject(ref: str, body: PublicScanDecideBody | None = None) 
             mobile=body.mobile,
             verify_last6=body.verifyLast6,
             note=body.note,
+            client=request.client.host if request.client else "",
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -3556,6 +3539,7 @@ def api_public_quote_access(ref: str, body: PublicMonitorAccessBody, request: Re
             mobile=body.mobile,
             granted_by_name=body.grantedByName,
             customer_last6=body.customerLast6,
+            client=request.client.host if request.client else "",
             permissions={
                 "design": body.showDesign,
                 "rate": body.showRate,
@@ -3577,26 +3561,28 @@ def api_public_quote_access(ref: str, body: PublicMonitorAccessBody, request: Re
 
 
 @app.get("/api/public/quote/{ref}/pack/files/{item_id}")
-def api_public_pack_file(ref: str, item_id: str) -> Response:
-    """Public download of an approved project-pack file (bill / warranty / photo)."""
+def api_public_pack_file(ref: str, item_id: str, request: Request) -> Response:
+    """Approved document downloads require recent mobile proof for this quote."""
     from WEOS.factory.project_pack import get_file
-    from WEOS.factory.quote_share import build_public_quote_record
+    from WEOS.factory.public_quote_access import COOKIE_NAME, has_verified_pack_cookie
+    from WEOS.factory.quote_share import resolve_public_ref
 
-    rec = build_public_quote_record(ref)
-    if not rec:
-        raise HTTPException(status_code=404, detail="Quote not found")
-    pid = str(rec.get("projectId") or "").strip()
-    if not pid:
-        raise HTTPException(status_code=404, detail="No project on this quote")
-    raw, ct, fname, item = get_file(pid, item_id)
+    doc = resolve_public_ref(ref)
+    if not doc:
+        raise HTTPException(404, detail="File not found", headers=_PUBLIC_QUOTE_HEADERS)
+    if not has_verified_pack_cookie(doc, request.cookies.get(COOKIE_NAME)):
+        raise HTTPException(403, detail="Verify your mobile number on the order account first.",
+                            headers=_PUBLIC_QUOTE_HEADERS)
+    if not _project_order_account(doc)["approved"]:
+        raise HTTPException(404, detail="File not found", headers=_PUBLIC_QUOTE_HEADERS)
+    raw, ct, fname, item = get_file(str(doc["projectId"]), item_id)
     if not raw:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(404, detail="File not found", headers=_PUBLIC_QUOTE_HEADERS)
     name = fname or (item or {}).get("filename") or "file"
-    return Response(
-        content=raw,
-        media_type=ct or "application/octet-stream",
-        headers={"Content-Disposition": f'inline; filename="{name}"'},
-    )
+    return Response(content=raw, media_type=ct or "application/octet-stream", headers={
+        **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": _pdf_disposition("inline", name),
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
+    })
 
 
 def _slashed_public_ref(ref: str) -> tuple[str, str | None]:
@@ -4274,7 +4260,7 @@ def api_save_company(body: CompanyBody, request: Request, response: Response, gs
     payload["gstNo"] = g
     saved = save_company_by_gst(g, payload)
     if new_pin is not None:
-        saved["sessionToken"] = mint_workspace_session(g)
+        saved["sessionToken"] = mint_workspace_session(g, login_pin=new_pin)
         _set_workspace_cookie(response, saved["sessionToken"])
     return saved
 
@@ -5029,13 +5015,6 @@ def _advance_share_payload(adv: dict[str, Any], ledger: Mapping[str, Any], reque
     out = dict(adv or {})
     linked = out.get("linkedQuote") if isinstance(out.get("linkedQuote"), Mapping) else {}
     pid = str(out.get("projectId") or linked.get("projectId") or "").strip()
-    if not pid:
-        for p in ledger.get("projects") or []:
-            if isinstance(p, Mapping) and str(p.get("projectId") or "").strip():
-                pid = str(p.get("projectId")).strip()
-                out.setdefault("projectName", p.get("name"))
-                out.setdefault("linkedQuote", p)
-                break
     if pid:
         try:
             doc = load_project(pid)

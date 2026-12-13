@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
@@ -165,11 +166,15 @@ def apply_scanner_status(
     mobile: Any = None,
     verify_last6: Any = None,
     note: Any = None,
+    client: str = "",
 ) -> dict[str, Any]:
     """Approve/reject from the public QR page only — time-windowed."""
     doc = resolve_public_ref(ref)
     if not isinstance(doc, Mapping) or not doc.get("projectId"):
         raise FileNotFoundError("Quote not found")
+    from WEOS.factory.order_account import _check_verification_rate
+
+    _check_verification_rate(f"scanner:{doc['projectId']}", client)
     win = scanner_decision_windows(doc)
     want = str(status or "").strip().lower()
     pid = str(doc.get("projectId"))
@@ -242,6 +247,7 @@ def add_monitor_access(
     granted_by_name: Any = None,
     customer_last6: Any = None,
     permissions: Mapping[str, Any] | None = None,
+    client: str = "",
 ) -> dict[str, Any]:
     """Customer-scanner grants a protected monitor link to another stakeholder."""
     doc = resolve_public_ref(ref)
@@ -250,6 +256,9 @@ def add_monitor_access(
     if not _customer_scanner_approved(doc):
         raise PermissionError("Monitor access can be given only after the customer approves this quote from the scanner.")
     expected_mobile = _customer_phone_for_doc(doc)
+    from WEOS.factory.order_account import _check_verification_rate
+
+    _check_verification_rate(f"scanner:{doc['projectId']}", client)
     _verify_last6(expected_mobile, customer_last6, who="customer mobile")
     role_s = str(role or "").strip()
     name_s = str(name or "").strip()
@@ -287,7 +296,12 @@ def add_monitor_access(
     except Exception:
         _log.exception("public access grant save failed for %s", doc.get("projectId"))
         raise
-    share = ensure_project_share_token(doc, persist=True)
+    if not _bind_public_index(f"quote_monitor:{token}", "quote_monitor", {
+        "token": token,
+        "projectId": doc.get("projectId"),
+        "companyGst": _norm_gst(doc.get("companyGst")),
+    }):
+        raise RuntimeError("Could not reserve monitor link")
     return {
         "ok": True,
         "role": grant["role"],
@@ -295,13 +309,31 @@ def add_monitor_access(
         "phoneMasked": grant["mobileMasked"],
         "permissions": perms,
         "accessToken": token,
-        "accessPath": f"/q/{share}/access/{token}",
+        "accessPath": f"/q/monitor/access/{token}",
         "createdAt": grant["createdAt"],
     }
 
 
-def verify_monitor_access(ref: str, access_token: str, *, last6: Any) -> dict[str, Any]:
-    doc = resolve_public_ref(ref)
+def _monitor_project(ref: str, access_token: str) -> dict[str, Any] | None:
+    if ref != "monitor":
+        return resolve_public_ref(ref)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16}", access_token):
+        return None
+    from WEOS.db.durable_store import get_json
+    from WEOS.factory.project_store import read_project_for_public_share
+
+    binding = get_json(f"quote_monitor:{access_token}")
+    if not isinstance(binding, dict) or binding.get("token") != access_token:
+        return None
+    try:
+        doc = read_project_for_public_share(str(binding.get("projectId") or ""))
+    except FileNotFoundError:
+        return None
+    return doc if _norm_gst(doc.get("companyGst")) == _norm_gst(binding.get("companyGst")) else None
+
+
+def verify_monitor_access(ref: str, access_token: str, *, last6: Any, client: str = "") -> dict[str, Any]:
+    doc = _monitor_project(ref, access_token)
     if not isinstance(doc, Mapping):
         raise FileNotFoundError("Quote not found")
     tok = str(access_token or "").strip()
@@ -312,11 +344,16 @@ def verify_monitor_access(ref: str, access_token: str, *, last6: Any) -> dict[st
             continue
         if str(row.get("status") or "active").lower() not in {"active", "approved"}:
             raise PermissionError("This access link is not active.")
+        from WEOS.factory.order_account import _check_verification_rate
+
+        _check_verification_rate(f"monitor:{doc.get('projectId')}", client)
         _verify_last6(row.get("mobile"), last6, who="access mobile")
-        rec = build_public_quote_record(ref)
+        rec = build_public_quote_record(str(doc.get("shareToken") or doc.get("quoteShareToken") or ""))
         if not rec:
             raise FileNotFoundError("Quote not found")
-        rec["accessVerified"] = True
+        rec.update(pack={}, accessGrants=[], shareToken=None, scanPath=None,
+                   scanAltPath=None, allPdfUrl=None, customerPdfUrl=None,
+                   ledgerPdfUrl=None, ledgerHtmlUrl=None, accessVerified=True)
         rec["accessRole"] = row.get("role") or ""
         rec["accessName"] = row.get("name") or ""
         rec["accessPermissions"] = _access_permissions(
@@ -327,7 +364,7 @@ def verify_monitor_access(ref: str, access_token: str, *, last6: Any) -> dict[st
 
 
 def public_monitor_access_meta(ref: str, access_token: str) -> dict[str, Any] | None:
-    doc = resolve_public_ref(ref)
+    doc = _monitor_project(ref, access_token)
     if not isinstance(doc, Mapping):
         return None
     tok = str(access_token or "").strip()
@@ -374,7 +411,7 @@ def _norm_gst(value: Any) -> str:
 def ensure_project_share_token(doc: dict[str, Any], *, persist: bool = False) -> str:
     """Guarantee ``shareToken`` on a project dict. Optionally write-through."""
     token = str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip()
-    if not token:
+    if not is_opaque_share_token(token):
         token = new_share_token()
         doc["shareToken"] = token
         doc["quoteShareToken"] = token
@@ -393,23 +430,41 @@ def ensure_project_share_token(doc: dict[str, Any], *, persist: bool = False) ->
 
 
 def _index_share_token(token: str, doc: Mapping[str, Any]) -> None:
-    token = (token or "").strip()
-    if not token:
+    """A share URL is permanently reserved for one project/workspace."""
+    pid = str(doc.get("projectId") or "").strip()
+    if not pid or not is_opaque_share_token(token):
         return
     payload = {
-        "token": token,
-        "projectId": doc.get("projectId"),
-        "quotationId": doc.get("quotationId") or doc.get("quoteNumber") or doc.get("quoteId"),
-        "companyGst": _norm_gst(doc.get("companyGst")),
-        "customer": doc.get("customer"),
+        "token": token, "projectId": pid, "companyGst": _norm_gst(doc.get("companyGst")),
         "updatedAt": _now_iso(),
     }
     try:
-        from WEOS.db.durable_store import put_json
-
-        put_json(share_index_key(token), "quote_share", payload)
+        _bind_public_index(share_index_key(token), "quote_share", payload)
     except Exception:
         _log.debug("share token index write skipped", exc_info=True)
+
+
+def _bind_public_index(key: str, kind: str, payload: dict[str, Any]) -> bool:
+    """Atomic insert only; never overwrite a previous public URL assignment."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+    from WEOS.db.engine import init_db, session_scope
+    from WEOS.db.models import DurableRecord
+
+    init_db()
+    try:
+        with session_scope() as session:
+            existing = session.scalar(select(DurableRecord).where(DurableRecord.key == key))
+            if existing is None:
+                session.add(DurableRecord(key=key, kind=kind, payload=payload))
+                return True
+            return all(existing.payload.get(field) == payload[field]
+                       for field in ("token", "projectId", "companyGst"))
+    except IntegrityError:
+        with session_scope() as session:
+            existing = session.scalar(select(DurableRecord).where(DurableRecord.key == key))
+            return bool(existing and all(existing.payload.get(field) == payload[field]
+                        for field in ("token", "projectId", "companyGst")))
 
 
 def lookup_share_index(token: str) -> dict[str, Any] | None:
@@ -431,39 +486,24 @@ def find_project_by_share_token(token: str) -> dict[str, Any] | None:
     if not token:
         return None
     idx = lookup_share_index(token)
-    pid = str((idx or {}).get("projectId") or "").strip()
-    if pid:
-        try:
-            from WEOS.factory.project_store import load_project
-
-            doc = load_project(pid)
-            if str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip() == token:
-                return doc
-            # Token index can outlive a regenerated token — still return live doc
-            # if the project id matches (scan must never die after quote update).
-            if not str(doc.get("shareToken") or "").strip():
-                doc["shareToken"] = token
-            return doc
-        except FileNotFoundError:
-            pass
-        except Exception:
-            _log.exception("load project by share token id failed: %s", pid)
-
-    # Scan durable + filesystem projects (dev / missing index).
+    if not idx:
+        # Legacy documents without an index must be reissued by the workspace.
+        # Do not scan all projects, or resolve an invalid token to another quote.
+        return None
+    pid = str(idx.get("projectId") or "").strip()
+    if not pid or not _norm_gst(idx.get("companyGst")) or str(idx.get("token") or "") != token:
+        return None
     try:
-        from WEOS.factory.project_store import list_projects, load_project
+        from WEOS.factory.project_store import read_project_for_public_share
 
-        for row in list_projects(include_archived=True, company_gst=None, include_unscoped=True):
-            try:
-                doc = load_project(str(row.get("projectId") or ""))
-            except Exception:
-                continue
-            if str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip() == token:
-                _index_share_token(token, doc)
-                return doc
-    except Exception:
-        _log.exception("share token project scan failed")
-    return None
+        doc = read_project_for_public_share(pid)
+        if str(doc.get("shareToken") or doc.get("quoteShareToken") or "") != token:
+            return None
+        if _norm_gst(doc.get("companyGst")) != _norm_gst(idx.get("companyGst")):
+            return None
+        return doc
+    except FileNotFoundError:
+        return None
 
 
 def clean_public_ref(ref: str) -> str:
@@ -485,43 +525,17 @@ def clean_public_ref(ref: str) -> str:
     return text.strip().strip("/")
 
 
+def is_opaque_share_token(value: Any) -> bool:
+    """Recognise server-generated 144-bit tokens (and historical UUID tokens)."""
+    import re
+
+    return bool(re.fullmatch(r"(?:[A-Za-z0-9_-]{24}|[0-9a-f]{32})", str(value or "")))
+
+
 def resolve_public_ref(ref: str) -> dict[str, Any] | None:
-    """Resolve ``/q/{ref}`` — token, quote number, quote id, or project id."""
-    ref = clean_public_ref(ref)
-    if not ref:
-        return None
-    doc = find_project_by_share_token(ref)
-    if doc:
-        return doc
-    try:
-        from WEOS.factory.project_store import find_project_by_quotation_id, load_project
-
-        hit = find_project_by_quotation_id(ref)
-        if isinstance(hit, dict) and hit.get("projectId"):
-            return load_project(str(hit["projectId"]))
-        try:
-            return load_project(ref)
-        except FileNotFoundError:
-            pass
-    except Exception:
-        pass
-    try:
-        from WEOS.db.quote_store import get_quote_by_ref
-
-        q = get_quote_by_ref(ref)
-        if isinstance(q, dict):
-            pid = q.get("projectId")
-            if pid:
-                try:
-                    from WEOS.factory.project_store import load_project
-
-                    return load_project(str(pid))
-                except Exception:
-                    pass
-            return {"_quoteRow": q, "projectId": q.get("projectId"), "quotationId": q.get("quoteNumber") or q.get("quoteId")}
-    except Exception:
-        pass
-    return None
+    """Resolve only a verified token-to-project binding, never a display identifier."""
+    token = clean_public_ref(ref)
+    return find_project_by_share_token(token) if is_opaque_share_token(token) else None
 
 
 def _money(n: Any) -> float:
@@ -550,33 +564,24 @@ def _customer_safe_products(lines: list[Any] | None, *, doc: Mapping[str, Any] |
 
 
 def _advances_for_project(customer: str, project_id: str | None, quote_id: str | None, *, company_gst: str | None = None) -> list[dict[str, Any]]:
-    if not customer:
-        return []
-    try:
-        from WEOS.factory.ledger_store import list_advances
-
-        rows = list_advances(customer)
-    except Exception:
-        return []
     pid = str(project_id or "").strip()
     qid = str(quote_id or "").strip().upper()
-    matched: list[dict[str, Any]] = []
     gst = _norm_gst(company_gst)
-    for a in rows:
-        payment_gst = _norm_gst(a.get("companyGst"))
-        if gst and payment_gst and gst != payment_gst:
-            continue
-        ap = str(a.get("projectId") or "").strip()
-        aq = str(a.get("quoteId") or "").strip().upper()
-        if pid and ap == pid and (not qid or not aq or aq == qid or aq == pid.upper()):
-            matched.append(a)
-        elif not ap and qid and aq == qid and (not gst or payment_gst == gst):
-            matched.append(a)
-        elif not pid and not qid:
-            matched.append(a)
-    # If none linked to this quote, still show customer advances that name this quote.
-    if not matched and (pid or qid):
+    if not customer or not pid or not gst:
         return []
+    try:
+        from WEOS.factory.ledger_store import list_advances_for_projects
+
+        rows = list_advances_for_projects([pid])
+    except Exception:
+        return []
+    matched: list[dict[str, Any]] = []
+    for advance in rows:
+        if _norm_gst(advance.get("companyGst")) != gst:
+            continue
+        aq = str(advance.get("quoteId") or "").strip().upper()
+        if not qid or not aq or aq in {qid, pid.upper()}:
+            matched.append(advance)
     # Chronological for running total
     matched.sort(key=lambda r: str(r.get("paidAt") or r.get("createdAt") or ""))
     running = 0.0
@@ -627,7 +632,7 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
     except Exception:
         _log.exception("public quote version view skipped")
 
-    token = ensure_project_share_token(doc, persist=bool(doc.get("projectId")))
+    token = str(doc.get("shareToken") or doc.get("quoteShareToken") or "")
     gst = _norm_gst(doc.get("companyGst"))
     company: dict[str, Any] = {}
     try:
@@ -635,7 +640,7 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
 
         if gst:
             company = dict(load_company_by_gst(gst) or {})
-        if not company:
+        if not gst and not company:
             company = dict(load_company() or {})
     except Exception:
         company = {}
@@ -688,7 +693,7 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
 
     approved = status in CONFIRMED_STATUSES or bool(advances)
     type_totals = totals_by_type(list(doc.get("lines") or []))
-    pack = public_pack_payload(doc, share_token=token, approved=True)
+    pack = public_pack_payload(doc, share_token=token, approved=approved)
     from WEOS.factory.order_account import offered_terms_text, payment_terms_text
     proposed_offer = offered_terms_text(doc)
     saved_schedule = payment_terms_text(doc.get("orderTerms") or {})
@@ -788,21 +793,12 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
 
 
 def public_quote_url(payload: Mapping[str, Any], *, base: str = "") -> str:
-    token = str(
-        payload.get("shareToken")
-        or payload.get("quoteShareToken")
-        or payload.get("quoteRef")
-        or payload.get("quoteId")
-        or payload.get("quoteNumber")
-        or payload.get("quotationId")
-        or payload.get("projectId")
-        or ""
-    ).strip()
+    from WEOS.factory.pdf_qr import quote_ref
     from urllib.parse import quote as _urlquote
 
-    ref = _urlquote(token or "WEOS", safe="")
+    token = quote_ref(payload)
     b = (base or "").rstrip("/")
-    return f"{b}/q/{ref}" if b else f"/q/{ref}"
+    return f"{b}/q/{_urlquote(token, safe='')}" if token else ""
 
 
 def render_access_verify_html(
@@ -845,7 +841,7 @@ input{{font:inherit;width:100%;padding:.7rem;border:1px solid rgba(20,20,16,.16)
     <h1>{esc(co.get('name') if isinstance(co, Mapping) else '') or 'CutList'} · Quote {esc(quote_no)}</h1>
     <p class="muted">Customer: {esc(cust.get('name') if isinstance(cust, Mapping) else '')} {(' · ' + esc(cust.get('phoneMasked') or cust.get('phone'))) if isinstance(cust, Mapping) and (cust.get('phoneMasked') or cust.get('phone')) else ''}</p>
     {f"<p class='muted'>Access for: <strong>{esc(grant.get('name'))}</strong> · {esc(grant.get('role'))} · {esc(grant.get('phoneMasked'))}</p>" if isinstance(grant, Mapping) else ""}
-    <form method="get" action="/q/{esc(ref)}/access/{esc(access_token)}">
+    <form method="post" action="/q/{esc(ref)}/access/{esc(access_token)}">
       <label><span class="muted">Assigned mobile ke last 6 digits</span><input name="last6" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Last 6 digits" autofocus/></label>
       <button class="btn" type="submit">Open monitor page</button>
     </form>
@@ -1032,7 +1028,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     <h2>Process photos</h2>
     {photo_html}
   </div>"""
-    if access_restricted and not show_design:
+    if not pack.get("available") or access_restricted:
         pack_html = ""
 
     date_line = record.get("dateLine") or ""
@@ -1063,6 +1059,8 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
             led_html = b + led_html
 
     links = []
+    if access_restricted and show_pdf_links:
+        links.append('<button class="btn ghost" type="button" onclick="window.print()">Print this view</button>')
     if show_pdf_links and all_url:
         links.append(f'<a class="btn" href="{esc(all_url)}" target="_blank" rel="noopener">Download quote PDF</a>')
         links.append(f'<a class="btn ghost" href="{esc(all_url)}" target="_blank" rel="noopener">🖨 Print quote</a>')

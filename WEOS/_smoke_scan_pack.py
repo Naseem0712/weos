@@ -111,7 +111,7 @@ def main() -> int:
     _ok("stub" not in customer_type_label(cas).lower(), "no stub id", fails)
 
     gst = "27AAAAA0000A1Z5"
-    open_workspace(gst, profile={"companyName": "ALLUKRAFT", "phone": "9000000001"})
+    open_workspace(gst, create=True, pin="1234", profile={"companyName": "ALLUKRAFT", "phone": "9000000001"})
     save_customer_profile("Scan Cust", {"name": "Scan Cust", "phone": "9876500099", "companyGst": gst})
 
     doc = empty_project(name="Scan quote", customer="Scan Cust")
@@ -123,10 +123,9 @@ def main() -> int:
     doc = save_project(doc, action="smoke")
     rec = build_public_quote_record(str(doc.get("shareToken") or doc["projectId"])) or {}
     _ok(not rec.get("approved"), "unapproved", fails)
-    _ok((rec.get("pack") or {}).get("available"), "pack visible on scan even while draft", fails)
+    _ok(not (rec.get("pack") or {}).get("available"), "pack is unavailable while draft", fails)
     html = render_scan_html(rec).lower()
-    _ok("process updates" in html, "draft shows process section", fails)
-    _ok("available after approval" not in html, "no pending-only copy", fails)
+    _ok("process updates" not in html, "draft hides process section", fails)
     _ok("approve quote" in html, "scanner approve in 15-day window", fails)
     _ok("reject quote" in html, "scanner reject in 7-day window", fails)
     _ok("approval status" in html, "approval status card visible", fails)
@@ -161,7 +160,7 @@ def main() -> int:
     html2 = render_scan_html(rec2).lower()
     _ok("source" in html2 and "admin" in html2, "admin approval source visible", fails)
     _ok("glass fixed" in html2 and "process updates" in html2, "scan shows timeline", fails)
-    _ok("download all" in html2, "download all button", fails)
+    _ok("download quote pdf" in html2, "download quote button", fails)
     _ok("available after approval" not in html2, "no pending copy after approve", fails)
     _ok("approve quote" not in html2, "no scanner approve after already approved", fails)
     _ok(render_scan_all_pdf(rec2).startswith(b"%PDF"), "all.pdf", fails)

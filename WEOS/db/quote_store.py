@@ -511,6 +511,23 @@ def get_quote_by_ref(ref: str) -> dict[str, Any] | None:
         return None
 
 
+def get_project_quote(project_id: str, company_gst: str | None) -> dict[str, Any] | None:
+    """Live quote mirror for an exact project and seller, never a quote number."""
+    from sqlalchemy import select, func
+    from WEOS.db.models import Quote
+
+    pid = str(project_id or "").strip()
+    gst = str(company_gst or "").strip().upper()
+    if not pid or not gst:
+        return None
+    _ensure_ready()
+    with session_scope() as session:
+        row = session.scalars(select(Quote).where(
+            Quote.project_id == pid, func.upper(Quote.company_gst) == gst
+        ).order_by(Quote.id.desc())).first()
+        return row.to_dict(include_children=True) if row else None
+
+
 def list_quotes(
     *,
     customer_id: int | None = None,

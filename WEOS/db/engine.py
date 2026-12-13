@@ -40,6 +40,7 @@ _lock = threading.RLock()
 _engine: Any = None
 _SessionFactory: Any = None
 _initialised = False
+_schema_engine: Any = None
 _last_error: str | None = _SA_IMPORT_ERROR
 _resolved_url: str | None = None
 _backend: str = "unavailable"
@@ -186,22 +187,28 @@ class session_scope:  # noqa: N801 - used as a context manager
 
 
 def init_db() -> dict[str, Any]:
-    """Create all tables (idempotent). Safe to call on every startup."""
-    global _initialised, _last_error
+    """Ensure the schema once per engine, retrying failed initialization."""
+    global _initialised, _schema_engine, _last_error
     if _sa is None:
         return {"ok": False, "error": _SA_IMPORT_ERROR, "backend": "unavailable"}
-    try:
-        from WEOS.db.models import Base
+    # Many durable-store reads call this method. Without a single-flight guard,
+    # all of them perform schema introspection and contend for pooled connections.
+    with _lock:
+        try:
+            engine = get_engine()
+            if _schema_engine is not engine or not _initialised:
+                from WEOS.db.models import Base
 
-        engine = get_engine()
-        Base.metadata.create_all(engine)
-        _initialised = True
-        _last_error = None
-        return {"ok": True, "backend": _backend, "url": _safe_url(), "initialised": True}
-    except Exception as exc:
-        _last_error = str(exc)
-        _log.exception("WEOS init_db failed")
-        return {"ok": False, "error": str(exc), "backend": _backend}
+                _initialised = False
+                Base.metadata.create_all(engine)
+                _schema_engine = engine
+                _initialised = True
+                _last_error = None
+            return {"ok": True, "backend": _backend, "url": _safe_url(), "initialised": True}
+        except Exception as exc:
+            _last_error = str(exc)
+            _log.exception("WEOS init_db failed")
+            return {"ok": False, "error": str(exc), "backend": _backend}
 
 
 def _safe_url() -> str | None:

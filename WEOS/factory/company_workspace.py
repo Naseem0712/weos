@@ -169,7 +169,7 @@ def open_workspace(
         if not (payload.get("companyName") or "").strip():
             payload.setdefault("companyName", f"Company {gst[-4:]}")
         payload["loginPin"] = pin_digits
-        company = save_company_by_gst(gst, payload)
+        company = save_company_by_gst(gst, payload, create_only=True)
         created = True
     else:
         has_pin = company_has_login_pin(gst, existing)
@@ -186,11 +186,12 @@ def open_workspace(
             patch = {k: prof[k] for k in _FIELDS if k in prof and prof[k] is not None}
             # Never let profile PATCH rewrite login credentials through this path.
             if patch:
-                existing = save_company_by_gst(gst, {**existing, **patch})
+                existing = save_company_by_gst(gst, patch)
         company = existing
 
     set_active_gst(gst)
-    token = mint_workspace_session(gst)
+    token = mint_workspace_session(gst, login_pin=pin_digits,
+                                   previous_token=None if pin_provided else session_token)
     summary = build_workspace_summary(gst) if include_summary else {}
     return {
         "ok": True,
@@ -216,7 +217,10 @@ def require_company_gst(request: Any, gst: str | None = None) -> str:
                 token = str(request.cookies.get("weos_workspace") or "").strip()
         except Exception:
             token = ""
-    session_gst = gst_for_session_token(token) if token else None
+    # The HTTP middleware has already verified this request's credential.
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
+    session_gst = (vendor_gst.get() if http_request.get() else gst_for_session_token(token)) if token else None
     if not session_gst:
         raise HTTPException(status_code=401, detail="Log in to a company workspace first.")
     q = normalise_gstin(gst) if gst else ""
@@ -275,7 +279,7 @@ def request_pin_reset(query: str, *, phone: str, email_address: str, base_url: s
 def confirm_pin_reset(token: str, new_pin: str) -> dict[str, Any]:
     row = consume_pin_reset_token(token, new_pin)
     gst = row.get("gstNo")
-    session = mint_workspace_session(str(gst)) if gst else None
+    session = mint_workspace_session(str(gst), login_pin=validate_login_pin(new_pin)) if gst else None
     if gst:
         set_active_gst(str(gst))
     return {"ok": True, "gstNo": gst, "sessionToken": session, "companyName": row.get("companyName")}
