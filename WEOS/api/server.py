@@ -82,7 +82,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition", "X-Quote-Profile-Warnings"],
+    expose_headers=["Content-Disposition", "X-Quote-Profile-Warnings", "X-Quote-Scan-Status"],
 )
 app.add_middleware(BlockRailwayDomainsMiddleware)
 
@@ -401,6 +401,7 @@ class CartPdfExportBody(PdfExportBody):
     """Render current cart contents without creating or updating a quote."""
 
     sourceProjectId: str | None = None
+    sourceProjectRevision: str | None = None
     pdfPriceDisplay: str = "rate"
     quoteDiscount: dict[str, Any] | None = None
     cartQuoteGroups: list[Any] | None = None
@@ -549,6 +550,8 @@ class OrderTermsBody(BaseModel):
     includedGst: float | None = None
     percentages: list[float] | None = None
     deliveryDays: list[int] | None = None
+    deliveryPaymentTiming: str | None = None
+    deliveryAnchor: str | None = None
     installationDays: list[int] | None = None
     manufacturingAt: str | None = None
     deliveredAt: str | None = None
@@ -2853,13 +2856,13 @@ def api_project_approve(
     return result
 
 
-def _project_order_account(doc: Mapping[str, Any]) -> dict[str, Any]:
+def _project_order_account(doc: Mapping[str, Any], *, strict_quote: bool = False) -> dict[str, Any]:
     from WEOS.factory.order_account import build_account
     from WEOS.factory.quote_share import _advances_for_project
 
     return build_account(doc, _advances_for_project(
         str(doc.get("customer") or ""), str(doc.get("projectId") or ""),
-        str(doc.get("quotationId") or doc.get("quoteNumber") or ""), company_gst=doc.get("companyGst"),
+        str(doc.get("quotationId") or doc.get("quoteNumber") or ""), company_gst=doc.get("companyGst"), strict_quote=strict_quote,
     ))
 
 
@@ -3303,6 +3306,24 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         if existing.get("offlineUnissued"):
             raise HTTPException(409, detail="Add a real bill-to and use Save Quote before exporting this draft.")
 
+    if existing and kind == "customer":
+        # A QR identifies only the committed quote. Never attach it to unsaved
+        # cart lines, a changed bill-to, or terms sent by the caller.
+        if body.sourceProjectRevision and str(existing.get("updatedAt") or "") != body.sourceProjectRevision:
+            raise HTTPException(409, detail="The saved quote changed. Reopen it before exporting with its QR.")
+        from WEOS.factory.quote_share import find_project_by_share_token, is_opaque_share_token
+        token = str(existing.get("shareToken") or existing.get("quoteShareToken") or "")
+        bound = find_project_by_share_token(token) if is_opaque_share_token(token) else None
+        qr_ready = bool(bound and bound.get("projectId") == existing.get("projectId")
+                        and _belongs_to_company(bound, gst, include_unscoped=False))
+        doc = deepcopy(existing)
+        doc["pdfPriceDisplay"] = body.pdfPriceDisplay
+        response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
+                                       request=request, read_only=True, unpublished=not qr_ready)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Quote-Scan-Status"] = "ready" if qr_ready else "save-required"
+        return response
+
     stamp = datetime.now(timezone.utc).isoformat()
     doc = deepcopy(existing) if existing else {
         "projectId": "draft",
@@ -3324,6 +3345,8 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
                                    request=request, read_only=True, unpublished=not existing)
     response.headers["Cache-Control"] = "private, no-store"
+    if kind == "customer":
+        response.headers["X-Quote-Scan-Status"] = "unsaved-cart"
     return response
 
 
@@ -3555,7 +3578,11 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
     record = build_public_quote_record(ref)
     if not record:
         raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
-    return HTMLResponse(render_scan_html(_public_quote_summary(record), base_url=_public_base_url(request)),
+    clean = _public_quote_summary(record)
+    from WEOS.factory.public_quote_access import ORDER_COOKIE_NAME, has_verified_pack_cookie
+    if has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True):
+        clean = _verified_order_record(doc, record)
+    return HTMLResponse(render_scan_html(clean, base_url=_public_base_url(request)),
                         headers=_PUBLIC_QUOTE_HEADERS)
 
 
@@ -3658,40 +3685,115 @@ def public_customer_proposal(
                         status_code=code, headers=_PUBLIC_QUOTE_HEADERS, background=background_tasks)
 
 
-@app.post("/q/{ref}/order-account")
-def public_order_account(ref: str, request: Request, mobile: str = Form(...), action: str = Form("view")) -> Response:
-    from WEOS.factory.order_account import append_account_pdf, verify_customer_mobile
-    from WEOS.factory.public_quote_access import COOKIE_NAME, COOKIE_TTL, verified_pack_cookie
-    from WEOS.factory.quote_share import build_public_quote_record, render_scan_html, resolve_public_ref
+def _verified_order_record(doc, record):
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+
+    clean = _public_quote_summary(record)
+    status = str(doc.get("status") or "").strip().lower()
+    approved = status in CONFIRMED_STATUSES
+    clean["verifiedOrderStatus"] = {
+        "rejected": "Rejected", "cancelled": "Cancelled", "canceled": "Cancelled",
+        "superseded": "Superseded",
+    }.get(status, "Approved" if approved else "Awaiting approval")
+    if approved:
+        try:
+            clean["orderAccount"] = _project_order_account(doc, strict_quote=True)
+        except Exception:
+            # An unavailable statement is not a zero-payment statement.
+            raise HTTPException(503, detail="The account is temporarily unavailable. Refresh to try again.",
+                                headers=_PUBLIC_QUOTE_HEADERS) from None
+        clean["pack"] = record.get("pack") or {}
+    return clean
+
+
+def _public_order_context(ref, request, *, mobile=None):
+    from WEOS.factory.order_account import verify_customer_mobile
+    from WEOS.factory.public_quote_access import ORDER_COOKIE_NAME, has_verified_pack_cookie
+    from WEOS.factory.quote_share import build_public_quote_record, resolve_public_ref
 
     doc = resolve_public_ref(ref)
     if not doc or not doc.get("projectId"):
-        raise HTTPException(404, detail="Quote not found.")
+        raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
     try:
-        verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+        if mobile is not None:
+            verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
+        elif not has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True):
+            raise PermissionError("Verify your mobile number on the order account first.")
     except PermissionError as exc:
-        raise HTTPException(403, detail=str(exc)) from exc
-    account = _project_order_account(doc)
-    if not account["approved"]:
-        raise HTTPException(409, detail="The order account becomes available after approval.")
+        raise HTTPException(403, detail=str(exc), headers=_PUBLIC_QUOTE_HEADERS) from exc
     record = build_public_quote_record(ref)
     if not record:
-        raise HTTPException(404, detail="Quote not found.")
+        raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    return doc, _verified_order_record(doc, record)
+
+
+def _public_order_account_pdf(doc, record, request):
+    from WEOS.factory.order_account import append_account_pdf
+
+    account = record.get("orderAccount")
+    if not account:
+        raise HTTPException(409, detail="The order account becomes available after approval.",
+                            headers=_PUBLIC_QUOTE_HEADERS)
+    response = _public_scoped_quote_pdf(doc, request)
+    pdf = append_account_pdf(response.body, account, record["quoteNumber"], (record.get("company") or {}).get("name") or "CutList")
+    return Response(content=pdf, media_type="application/pdf", headers={
+        **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": response.headers["Content-Disposition"],
+    })
+
+
+@app.get("/q/{ref}/order-account")
+def public_order_account_refresh(ref: str, request: Request) -> Response:
+    return _public_scan_response(ref, request)
+
+
+@app.get("/q/{ref}/order-account/account.pdf")
+def public_order_account_download(ref: str, request: Request) -> Response:
+    doc, record = _public_order_context(ref, request)
+    return _public_order_account_pdf(doc, record, request)
+
+
+@app.get("/q/{ref}/order-account/receipts/{advance_id}.pdf")
+def public_order_receipt(ref: str, advance_id: int, request: Request) -> Response:
+    from WEOS.factory.advance_slip_pdf import render_advance_slip_pdf
+
+    doc, record = _public_order_context(ref, request)
+    account = record.get("orderAccount") or {}
+    receipt = next((r for r in account.get("payments", ()) if str(r.get("id")) == str(advance_id)
+                    and r.get("date") and float(r.get("amount") or 0) > 0), None)
+    if not receipt:
+        raise HTTPException(404, detail="Receipt not found on this quote.", headers=_PUBLIC_QUOTE_HEADERS)
+    customer = str(doc.get("customer") or "")
+    company = record.get("company") or {}
+    details = {**receipt, "quoteId": record["quoteNumber"], "slipNo": str(advance_id),
+               "projectName": doc.get("name"), "shareToken": record.get("shareToken"),
+               "publicBaseUrl": _public_base_url(request)}
+    ledger = {"totals": {"totalGrand": account["total"], "totalAdvances": account["paid"],
+                         "balanceWithGst": account["balance"]}}
+    pdf = render_advance_slip_pdf(details, company={**company, "companyName": company.get("name")},
+                                 ledger=ledger, customer=customer)
+    return Response(content=pdf, media_type="application/pdf", headers={
+        **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": f'inline; filename="payment-receipt-{advance_id}.pdf"',
+    })
+
+
+@app.post("/q/{ref}/order-account")
+def public_order_account(ref: str, request: Request, mobile: str = Form(...), action: str = Form("view")) -> Response:
+    from WEOS.factory.public_quote_access import COOKIE_NAME, COOKIE_TTL, ORDER_COOKIE_NAME, verified_order_cookie, verified_pack_cookie
+    from WEOS.factory.quote_share import render_scan_html
+
+    if action not in {"view", "pdf"}:
+        raise HTTPException(400, detail="Unknown account action.", headers=_PUBLIC_QUOTE_HEADERS)
+    doc, record = _public_order_context(ref, request, mobile=mobile)
     if action == "pdf":
-        response = _public_scoped_quote_pdf(doc, request)
-        pdf = append_account_pdf(response.body, account, record["quoteNumber"], (record.get("company") or {}).get("name") or "CutList")
-        return Response(content=pdf, media_type="application/pdf", headers={
-            **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": response.headers["Content-Disposition"],
-        })
-    pack = record.get("pack") or {}
-    record = _public_quote_summary(record)
-    record["pack"] = pack
-    record["orderAccount"] = account
+        return _public_order_account_pdf(doc, record, request)
     response = HTMLResponse(render_scan_html(record, base_url=_public_base_url(request)),
                             headers=_PUBLIC_QUOTE_HEADERS)
-    response.set_cookie(COOKIE_NAME, verified_pack_cookie(doc), httponly=True, secure=True,
-                        samesite="strict", max_age=COOKIE_TTL,
-                        path=f"/api/public/quote/{record['shareToken']}/pack/")
+    response.set_cookie(ORDER_COOKIE_NAME, verified_order_cookie(doc), httponly=True, secure=True,
+                        samesite="strict", max_age=COOKIE_TTL, path=f"/q/{record['shareToken']}")
+    if record.get("orderAccount"):
+        response.set_cookie(COOKIE_NAME, verified_pack_cookie(doc), httponly=True, secure=True,
+                            samesite="strict", max_age=COOKIE_TTL,
+                            path=f"/api/public/quote/{record['shareToken']}/pack/")
     return response
 
 

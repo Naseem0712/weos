@@ -99,6 +99,8 @@ def draw_quote_qr(
             return False
         img = ImageReader(io.BytesIO(png))
         c.drawImage(img, x, y, width=size, height=size, mask="auto")
+        if url.startswith(("https://", "http://")):
+            c.linkURL(url, (x, y, x + size, y + size), relative=0, thickness=0)
         if label:
             c.setFont("Helvetica", 7)
             c.setFillColorRGB(0.35, 0.35, 0.35)

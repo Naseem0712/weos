@@ -68,6 +68,14 @@ def prepare_terms(doc: Mapping[str, Any], raw: Mapping[str, Any]) -> dict[str, A
             if len(values) != 2 or not 0 <= values[0] <= values[1] <= 3650:
                 raise ValueError("Enter a valid minimum and maximum number of days.")
             terms[name] = list(values)
+        delivery_timing = raw.get("deliveryPaymentTiming", saved.get("deliveryPaymentTiming", "on_delivery"))
+        if delivery_timing not in {"on_delivery", "before_delivery"}:
+            raise ValueError("Choose on delivery or before delivery for the delivery payment.")
+        anchor = raw.get("deliveryAnchor", saved.get("deliveryAnchor", "manufacturing"))
+        if anchor not in {"approval", "manufacturing"}:
+            raise ValueError("Choose approval or manufacturing as the delivery timeline start.")
+        terms["deliveryPaymentTiming"] = delivery_timing
+        terms["deliveryAnchor"] = anchor
     for name in ("manufacturingAt", "deliveredAt", "installedAt"):
         value = order_date(raw.get(name, saved.get(name)))
         if value is not None:
@@ -127,13 +135,14 @@ def build_account(doc: Mapping[str, Any], payments: list[dict[str, Any]], *, tod
     schedule = []
     delivery = installation = None
     if approved_on and terms.get("percentages"):
-        delivery = [start + timedelta(days=days) for days in terms["deliveryDays"]]
+        delivery_start = approved_on if terms.get("deliveryAnchor") == "approval" else start
+        delivery = [delivery_start + timedelta(days=days) for days in terms["deliveryDays"]]
         installation = [anchor + timedelta(days=days) for anchor, days in
                         zip([delivered] * 2 if delivered else delivery, terms["installationDays"])]
         p1, p2, _ = (Decimal(str(pct)) for pct in terms["percentages"])
         first, cumulative = money(base * p1 / 100), money(base * (p1 + p2) / 100)
         portions = [first, cumulative - first, base - cumulative]
-        schedule = list(zip(STAGES, terms["percentages"], portions,
+        schedule = list(zip(payment_stages(terms), terms["percentages"], portions,
                             [approved_on, delivered or delivery[0], installed or installation[0]],
                             [True, bool(delivered), bool(installed)]))
     elif approved:
@@ -284,14 +293,21 @@ def _check_verification_rate(project_id: str, client: str) -> None:
         _verification_attempts[key] = (expires, count + 1)
 
 
+def payment_stages(terms: Mapping[str, Any]) -> tuple[str, str, str]:
+    if terms.get("deliveryPaymentTiming") == "before_delivery":
+        return (STAGES[0], "Before material delivery", STAGES[2])
+    return STAGES
+
+
 def payment_terms_text(terms: Mapping[str, Any]) -> str:
     if not terms.get("percentages"):
         return ""
-    percentages = " · ".join(f"{p:g}% {label.lower()}" for label, p in zip(STAGES, terms["percentages"]))
+    percentages = " · ".join(f"{p:g}% {label.lower()}" for label, p in zip(payment_stages(terms), terms["percentages"]))
     delivery = terms["deliveryDays"]
     installation = terms["installationDays"]
+    anchor = "quote approval" if terms.get("deliveryAnchor") == "approval" else "manufacturing start"
     return (f"{percentages}.\n"
-            f"Estimated delivery: {delivery[0]}–{delivery[1]} days from manufacturing start. "
+            f"Estimated delivery: {delivery[0]}–{delivery[1]} days from {anchor}. "
             f"Estimated installation: {installation[0]}–{installation[1]} days from delivery.")
 
 

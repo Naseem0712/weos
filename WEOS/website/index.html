@@ -970,6 +970,10 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 #coLoginFold .co-login-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
 #coLoginFold .co-login-actions{grid-column:1/-1;display:flex;gap:.4rem;justify-content:flex-end}
 #coLoginFold .co-login-help{margin:.15rem 0 .5rem;font-size:.76rem}
+#coLoginFold[data-mode=create] .co-login-primary{grid-template-columns:minmax(0,1fr) minmax(74px,100px)}
+#coLoginFold[data-mode=create] .co-login-actions{justify-content:flex-start;align-items:center;flex-wrap:wrap}
+#coCreateSubmit>.btn{min-height:44px}
+#coLoginFold input[aria-invalid=true]{border-color:#a11}
 .top #enginePill{width:30px;height:30px;min-width:30px;padding:0!important;margin:0!important;border:0;border-radius:50%;font-size:0!important;cursor:pointer;box-shadow:inset 0 0 0 8px var(--bg)}
 .top #wsPill{width:32px;height:32px;min-width:32px;padding:0!important;margin:0!important;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;font-size:16px!important;cursor:pointer}
 .top #wsPill[data-status="logged-in"]{background:#dcfce7;color:#166534}
@@ -3157,7 +3161,9 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </div>
               <div class="row" style="flex-wrap:wrap;gap:.5rem;margin:.5rem 0">
                 <label>After PO / approval % <input id="cpOrderAdvance" type="number" min="0" max="100" step=".01" value="50"/></label>
-                <label>On delivery % <input id="cpOrderDelivery" type="number" min="0" max="100" step=".01" value="40"/></label>
+                <label>Delivery payment % <input id="cpOrderDelivery" type="number" min="0" max="100" step=".01" value="40"/></label>
+                <label>Delivery payment timing <select id="cpOrderDeliveryTiming"><option value="on_delivery">On delivery</option><option value="before_delivery">Before delivery</option></select></label>
+                <label>Count delivery days from <select id="cpOrderDeliveryAnchor"><option value="manufacturing">Manufacturing start</option><option value="approval">Quote approval</option></select></label>
                 <label>After installation % <input id="cpOrderInstall" type="number" min="0" max="100" step=".01" value="10"/></label>
               </div>
               <div class="row" style="flex-wrap:wrap;gap:.5rem;margin:.5rem 0">
@@ -3213,7 +3219,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         </div>
         <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your 4-digit PIN.</p>
         <div class="co-login-layout">
-        <div class="co-login-primary">
+        <div class="co-login-primary" id="coLoginPrimary">
           <div>
             <label class="l" for="coGstLogin" id="coGstLoginLabel">GSTIN / name / mobile</label>
             <input id="coGstLogin" placeholder="15-char GSTIN, company name, or mobile" autocomplete="username" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em"/>
@@ -3226,9 +3232,10 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
         <div class="co-login-secondary">
-          <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="new company only" autocomplete="organization"/></div>
-          <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email</label><input id="coGstLoginEmail" type="email" placeholder="company email" autocomplete="email"/></div>
+          <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name (required)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="Enter company name" autocomplete="organization" aria-describedby="coGstErr"/></div>
+          <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email (required)</label><input id="coGstLoginEmail" type="email" placeholder="Enter company email" autocomplete="email" aria-describedby="coGstErr"/></div>
           <div class="co-login-actions">
+          <div id="coCreateSubmit" hidden></div>
           <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
           <button class="btn ghost sm" id="btnCoGstRefresh" type="button">Refresh hub</button>
         </div>
@@ -4084,6 +4091,11 @@ function renderWorkspaceAccess({area = '', focus = false} = {}) {
 function setCompanyAuthMode(mode, focus = false) {
   state.workspaceAuthMode = mode === 'create' ? 'create' : 'login';
   const creating = state.workspaceAuthMode === 'create';
+  if ($('coLoginFold')) $('coLoginFold').dataset.mode = state.workspaceAuthMode;
+  const submit = $('btnCoGstAuth'), createSlot = $('coCreateSubmit');
+  if (createSlot) createSlot.hidden = !creating;
+  if (submit) (creating ? createSlot : $('coLoginPrimary'))?.append?.(submit);
+  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail']) $(id)?.removeAttribute('aria-invalid');
   for (const id of ['coGuestName','coGuestEmail']) if ($(id)) $(id).hidden = !creating;
   if ($('coModeLogin')) $('coModeLogin').setAttribute('aria-pressed', String(!creating));
   if ($('coModeCreate')) $('coModeCreate').setAttribute('aria-pressed', String(creating));
@@ -11150,7 +11162,7 @@ async function applyCartProjectPick(raw, confirmReplace = window.confirm.bind(wi
   });
   if (!doc) return false;
   if (choice) applyLoadedQuoteChoice(choice);
-  state._cartContextBaseline = {projectId: state.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt};
+  state._cartContextBaseline = {projectId: state.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt, session: savedSessionToken()};
   setView('cart');
   return true;
 }
@@ -12389,10 +12401,16 @@ function quoteSavePayload() {
 }
 
 function confirmedQuoteSaveForExport() {
-  const saved = state._confirmedQuoteSave;
-  if (!saved || state._saving || saved.projectId !== state.projectId ||
-      !saved.session || saved.session !== savedSessionToken()) return null;
-  return saved.payload === JSON.stringify(quoteSavePayload()) ? saved : null;
+  if (!state.projectId || state._saving || state.quoteHydrating ||
+      (state.loadedQuoteVersion || 'current') !== 'current') return null;
+  const session = savedSessionToken();
+  if (!session) return null;
+  // The baseline is established only by an acknowledged Save or a fresh
+  // server load. A restored local draft has no payload baseline until opened.
+  const baseline = state._cartContextBaseline;
+  if (baseline?.projectId !== state.projectId || baseline.session !== session || !baseline.updatedAt || !baseline.payload ||
+      baseline.payload !== cartContextDraftKey()) return null;
+  return {projectId:baseline.projectId, updatedAt:baseline.updatedAt};
 }
 
 async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) {
@@ -12442,7 +12460,7 @@ async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) 
           state._confirmedQuoteSave = {projectId: doc.projectId, session, payload: JSON.stringify(body)};
         }
         if (doc?.projectId && session === savedSessionToken())
-          state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(body), version: doc.version, updatedAt: doc.updatedAt};
+          state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(body), version: doc.version, updatedAt: doc.updatedAt, session};
         persistCartSession();
       } while (state._saveAgain);
       return doc;
@@ -12844,7 +12862,7 @@ async function openProject(id, beforeAdopt) {
     syncProjectHeader();
     refreshDesignPhotoUi();
     syncAddButton();
-    state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt};
+    state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt, session: savedSessionToken()};
     persistCartSession();
     if ($('cartContextDialog')?.open && typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
     const nLines = (state.lines || []).length;
@@ -18240,9 +18258,13 @@ function _liveExportBody(brand, opts) {
     activeQuoteGroup: state.activeQuoteGroup || 'Main',
   };
 }
-function showQuoteProfileWarnings(count) {
-  if (!count || !$('pdfMachineNote')) return;
-  $('pdfMachineNote').textContent = `PDF ready · ${count} design(s) have incomplete profile specifications. Review the saved product details before downloading or printing.`;
+function showQuoteProfileWarnings(count, scanStatus) {
+  if (!$('pdfMachineNote')) return;
+  const notes = [];
+  if (scanStatus === 'unsaved-cart') notes.push('No QR on this draft. Save Quote before exporting a scannable copy.');
+  else if (scanStatus === 'save-required') notes.push('No QR on this saved copy. Save Quote again to reissue its scan link.');
+  if (count) notes.push(`${count} design(s) have incomplete profile specifications.`);
+  if (notes.length) $('pdfMachineNote').textContent = 'PDF ready · ' + notes.join(' ');
 }
 async function fetchProjectExport(path, body, mime, { method = 'POST' } = {}) {
   const token = savedSessionToken();
@@ -18317,12 +18339,15 @@ async function openProjectPdf(kind, opts = {}) {
   if (kind === 'customer') body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
   // A confirmed and unchanged saved quote can use its online acceptance link.
   // Otherwise print the current cart without creating a quote or a QR target.
-  if (source?.projectId) body.sourceProjectId = source.projectId;
+  if (source?.projectId) {
+    body.sourceProjectId = source.projectId;
+    if (kind === 'customer') body.sourceProjectRevision = source.updatedAt;
+  }
   const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
   let downloadName = pdfDownloadFilename(kind);
   if (kind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
     finishPdfMachine(state._custPdfCache.url, label, !!opts.print && !state._custPdfCache.warnings, state._custPdfCache.filename);
-    showQuoteProfileWarnings(state._custPdfCache.warnings);
+    showQuoteProfileWarnings(state._custPdfCache.warnings, state._custPdfCache.scanStatus);
     return state._custPdfCache.url;
   }
   const revision = showPdfMachine(label);
@@ -18338,17 +18363,18 @@ async function openProjectPdf(kind, opts = {}) {
   const {headers, blob} = result;
   downloadName = serverDownloadFilename(headers, downloadName);
   const warnings = Number(headers.get('X-Quote-Profile-Warnings') || 0);
+  const scanStatus = headers.get('X-Quote-Scan-Status') || '';
   if (kind === 'customer' && state._custPdfCache.url) {
     try { URL.revokeObjectURL(state._custPdfCache.url); } catch (_) {}
   }
   const url = URL.createObjectURL(blob);
-  if (kind === 'customer') state._custPdfCache = {key:cacheKey, url, blob, filename:downloadName, warnings};
+  if (kind === 'customer') state._custPdfCache = {key:cacheKey, url, blob, filename:downloadName, warnings, scanStatus};
   if (kind === 'factory' && typeof pdfMachineFactoryURL !== 'undefined') {
     if (pdfMachineFactoryURL) URL.revokeObjectURL(pdfMachineFactoryURL);
   }
   if (kind === 'factory') pdfMachineFactoryURL = url;
   finishPdfMachine(url, label, !!opts.print && !warnings, downloadName, revision);
-  if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings);
+  if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings, scanStatus);
   return url;
 }
 ['linkCust','linkCustPrint','linkFact'].forEach(id => {
@@ -20388,16 +20414,32 @@ async function hubNewQuoteForCustomer(name) {
   await ensureProject();
   toast('New quote for ' + (name||'customer'));
 }
+function companySignupMissingField({looksGst, compact, regName, regEmail, emailValid}) {
+  if (!looksGst || compact.length !== 15) return ['coGstLogin','Enter the full 15-character GSTIN for this company.'];
+  if (!regName) return ['coGstLoginName','Enter the company name.'];
+  if (!regEmail) return ['coGstLoginEmail','Enter the company email address.'];
+  if (!emailValid) return ['coGstLoginEmail','Enter a valid company email address.'];
+  return null;
+}
+function showCompanyAuthFieldError(id, message) {
+  if ($('coGstErr')) $('coGstErr').textContent = message;
+  const field = $(id);
+  field?.setAttribute('aria-invalid','true');
+  field?.focus();
+}
 if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   if ($('btnCoGstAuth').dataset.mode === 'logout') {
     logoutCompanyWorkspace();
     return;
   }
+  if (state._companyAuthBusy) return;
   if ($('coGstErr')) $('coGstErr').textContent = '';
+  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail']) $(id)?.removeAttribute('aria-invalid');
+  const wantCreate = state.workspaceAuthMode === 'create';
   const rawIdent = (($('coGstLogin') && $('coGstLogin').value) || ($('coGst') && $('coGst').value) || '').trim();
   const pin = (($('coGstPin') && $('coGstPin').value) || '').trim();
-  if (!rawIdent) { if ($('coGstErr')) $('coGstErr').textContent = 'Enter GSTIN, company name, or mobile'; return; }
-  if (!/^\d{4}$/.test(pin)) { if ($('coGstErr')) $('coGstErr').textContent = 'Enter the 4-digit PIN'; return; }
+  if (!rawIdent) { showCompanyAuthFieldError('coGstLogin', wantCreate ? 'Enter the company GSTIN.' : 'Enter GSTIN, company name, or mobile.'); return; }
+  if (!/^\d{4}$/.test(pin)) { showCompanyAuthFieldError('coGstPin','Enter the 4-digit PIN.'); return; }
   // Keep full typed GSTIN — never drop the check digit. Compact only when it looks like a GSTIN.
   const compact = rawIdent.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   const looksGst = /^\d{2}[A-Z0-9]{10,}$/i.test(compact);
@@ -20411,14 +20453,16 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   }
   const ident = looksGst ? compact : rawIdent;
   if ($('coGstLogin') && looksGst) $('coGstLogin').value = ident;
+  const regName = wantCreate ? ($('coGstLoginName')?.value || '').trim() : '';
+  const regEmail = wantCreate ? ($('coGstLoginEmail')?.value || '').trim() : '';
+  if (wantCreate) {
+    const error = companySignupMissingField({looksGst, compact, regName, regEmail,
+      emailValid:$('coGstLoginEmail')?.validity.valid});
+    if (error) { showCompanyAuthFieldError(...error); return; }
+  }
+  state._companyAuthBusy = true;
+  setButtonBusy($('btnCoGstAuth'), true, wantCreate ? 'Creating…' : 'Logging in…');
   try {
-    const wantCreate = state.workspaceAuthMode === 'create';
-    const regName = wantCreate ? ($('coGstLoginName')?.value || '').trim() : '';
-    const regEmail = wantCreate ? ($('coGstLoginEmail')?.value || '').trim() : '';
-    if (wantCreate && (!looksGst || !regName || !$('coGstLoginEmail')?.validity.valid || !regEmail)) {
-      if ($('coGstErr')) $('coGstErr').textContent = 'Enter a valid GSTIN, company name and email to create an account.';
-      return;
-    }
     // PIN login must never ride a leftover session token (wrong PIN must fail).
     try {
       localStorage.removeItem(WEOS_SESSION_KEY);
@@ -20449,6 +20493,10 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     if ($('coGstLogin') && ident) $('coGstLogin').value = ident;
     if ($('coGstErr')) $('coGstErr').textContent = e.message;
     toast(e.message);
+  } finally {
+    state._companyAuthBusy = false;
+    setButtonBusy($('btnCoGstAuth'), false);
+    syncCompanyAuthButton();
   }
 };
 function refreshCoGstLoginHint(){
@@ -21129,6 +21177,7 @@ function fillOrderAccount(account) {
     cpOrderTotal:terms.approvedAmount, cpOrderTax:terms.includedGst,
     cpOrderAdvance:percentages[0], cpOrderDelivery:percentages[1], cpOrderInstall:percentages[2],
     cpDeliveryMin:delivery[0], cpDeliveryMax:delivery[1], cpInstallMin:install[0], cpInstallMax:install[1],
+    cpOrderDeliveryTiming:terms.deliveryPaymentTiming || "on_delivery", cpOrderDeliveryAnchor:terms.deliveryAnchor || "approval",
     cpManufacturingAt:terms.manufacturingAt, cpDeliveredAt:terms.deliveredAt, cpInstalledAt:terms.installedAt,
   };
   for (const [id, value] of Object.entries(values)) $(id).value = value ?? '';
@@ -21170,6 +21219,7 @@ function orderTermsFromForm() {
     approvedAmount:n('cpOrderTotal'), includedGst:n('cpOrderTax'),
     percentages:[n('cpOrderAdvance'), n('cpOrderDelivery'), n('cpOrderInstall')],
     deliveryDays:[n('cpDeliveryMin'), n('cpDeliveryMax')],
+    deliveryPaymentTiming:$('cpOrderDeliveryTiming').value, deliveryAnchor:$('cpOrderDeliveryAnchor').value,
     installationDays:[n('cpInstallMin'), n('cpInstallMax')],
     manufacturingAt:$('cpManufacturingAt').value, deliveredAt:$('cpDeliveredAt').value, installedAt:$('cpInstalledAt').value,
   };

@@ -58,7 +58,7 @@ def main():
     response = client.post(scan + "/order-account", data={"mobile": "+91 9123456789", "action": "view"})
     assert response.status_code == 200, response.text
     assert "Extra window" in response.text and "Next payment" in response.text and "6,350.00" in response.text
-    assert response.headers["cache-control"] == "no-store"
+    assert "no-store" in response.headers["cache-control"]
     scan_pdf = client.get(scan + "/all.pdf")
     editor_pdf = client.get(project + "/customer-pdf", headers=headers)
     verified = client.post(scan + "/order-account", data={"mobile": "9123456789", "action": "pdf"})

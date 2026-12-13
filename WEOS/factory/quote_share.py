@@ -576,24 +576,26 @@ def _customer_safe_products(lines: list[Any] | None, *, doc: Mapping[str, Any] |
     return out
 
 
-def _advances_for_project(customer: str, project_id: str | None, quote_id: str | None, *, company_gst: str | None = None) -> list[dict[str, Any]]:
+def _advances_for_project(customer: str, project_id: str | None, quote_id: str | None, *, company_gst: str | None = None, strict_quote: bool = False) -> list[dict[str, Any]]:
     pid = str(project_id or "").strip()
     qid = str(quote_id or "").strip().upper()
     gst = _norm_gst(company_gst)
-    if not customer or not pid or not gst:
+    if not customer or not pid or not gst or (strict_quote and not qid):
         return []
     try:
         from WEOS.factory.ledger_store import list_advances_for_projects
 
         rows = list_advances_for_projects([pid])
     except Exception:
+        if strict_quote:
+            raise
         return []
     matched: list[dict[str, Any]] = []
     for advance in rows:
         if _norm_gst(advance.get("companyGst")) != gst:
             continue
         aq = str(advance.get("quoteId") or "").strip().upper()
-        if not qid or not aq or aq in {qid, pid.upper()}:
+        if (aq == qid if strict_quote else not qid or not aq or aq in {qid, pid.upper()}):
             matched.append(advance)
     # Chronological for running total
     matched.sort(key=lambda r: str(r.get("paidAt") or r.get("createdAt") or ""))
@@ -1274,30 +1276,47 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   </div>"""
 
     account_html = ""
-    if record.get("customerAccountLocked") and approved:
+    if record.get("customerAccountLocked") and not access_restricted:
         from urllib.parse import quote
         account = record.get("orderAccount")
-        entries = ""
-        if account:
-            from WEOS.factory.order_account import account_rows
-
-            entries = "<dl>" + "".join(
-                f'<div style="margin:.4rem 0;{"background:#fff2ce;padding:.45rem" if label == "Next payment" else ""}">'
-                f'<dt><strong>{esc(label)}</strong></dt><dd style="margin:0">{esc(value)}</dd></div>'
-                for label, value in account_rows(account)
-            ) + "</dl>"
+        verified_status = record.get("verifiedOrderStatus")
         account_url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-account"
-        account_html = f"""
-        <section class="card section"><h2>Order account</h2>
-        {entries}
+        if verified_status:
+            entries = f'<p><strong>Quote status: {esc(verified_status)}</strong></p>'
+            if account:
+                from WEOS.factory.order_account import account_rows
+
+                entries += '<p class="muted">Only payments recorded against this quote are included. Ask your supplier if a payment is missing.</p>'
+                entries += "<dl>" + "".join(
+                    f'<div style="margin:.4rem 0;{"background:#fff2ce;padding:.45rem" if label == "Next payment" else ""}">'
+                    f'<dt><strong>{esc(label)}</strong></dt><dd style="margin:0">{esc(value)}</dd></div>'
+                    for label, value in account_rows(account)
+                ) + "</dl>"
+                receipts = []
+                for row in account["payments"]:
+                    rid = str(row.get("id") or "")
+                    if not rid.isascii() or not rid.isdecimal() or float(row.get("amount") or 0) <= 0 or not row.get("date"):
+                        continue
+                    receipt = account_url + "/receipts/" + rid + ".pdf"
+                    receipts.append(f'<li><a href="{esc(receipt)}">Download receipt {esc(rid)} · {esc(str(row["date"])[:10])}</a></li>')
+                if receipts:
+                    entries += '<h3>Recorded payment receipts</h3><ul>' + "".join(receipts) + '</ul>'
+            else:
+                entries += "<p>The payment schedule and statement are available once the order is approved.</p>"
+            access = f'<a class="btn ghost" href="{esc(account_url)}">Refresh account</a>'
+            if account:
+                access += f' <a class="btn ghost" href="{esc(account_url)}/account.pdf">Download quote with account</a>'
+        else:
+            entries = ""
+            access = f"""
         <form method="post" action="{esc(account_url)}">
           <label>Saved customer mobile number
             <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" required maxlength="24"/>
           </label>
           <button type="submit" class="btn" name="action" value="view">Verify and view account</button>
-          <button type="submit" class="btn ghost" name="action" value="pdf">Download quote with account</button>
-        </form>
-        </section>"""
+          {('<button type="submit" class="btn ghost" name="action" value="pdf">Download quote with account</button>' if approved else '')}
+        </form>"""
+        account_html = f'<section class="card section"><h2>Order account</h2>{entries}{access}</section>'
 
     products_html = ""
     if show_design:

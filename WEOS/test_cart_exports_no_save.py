@@ -41,19 +41,35 @@ class CartExportsNoSaveTest(TestCase):
                 forbidden.assert_not_called()
 
     def test_saved_reference_owned_by_session_and_not_updated(self):
-        project = {"companyGst": self.gst, "projectId": "fixture-saved", "shareToken": "fixture-qr",
-                   "quotationId": "FIX-201", "customer": "Saved buyer"}
-        body = {"sourceProjectId": "fixture-saved", "quotationId": "fake", "lines": [self.line], "persist": True}
+        token = "ABCDEFGHIJKLMNOPQRSTUVWX"
+        project = {"companyGst": self.gst, "projectId": "fixture-saved", "shareToken": token,
+                   "quotationId": "FIX-201", "customer": "Saved buyer", "updatedAt": "rev-1", "lines": [self.line]}
+        body = {"sourceProjectId": "fixture-saved", "sourceProjectRevision": "rev-1", "quotationId": "fake",
+                "customer": "Wrong buyer", "lines": [dict(self.line, qty=20)], "persist": True}
         client = TestClient(server.app)
-        with patch("WEOS.factory.company_store.gst_for_session_token", return_value=self.gst),                 patch.object(server, "load_project", return_value=project),                 patch.object(server, "save_project") as save,                 patch("WEOS.factory.quote_share.ensure_project_share_token") as mint,                 patch.object(server, "build_customer_pdf_bytes", return_value=b"%PDF-fixture") as pdf:
+        with patch("WEOS.factory.company_store.gst_for_session_token", return_value=self.gst), \
+             patch.object(server, "load_project", return_value=project), \
+             patch.object(server, "save_project") as save, \
+             patch("WEOS.factory.quote_share.ensure_project_share_token") as mint, \
+             patch("WEOS.factory.quote_share.find_project_by_share_token", return_value=project) as lookup, \
+             patch.object(server, "build_customer_pdf_bytes", return_value=b"%PDF-fixture") as pdf:
             reply = client.post("/api/quote/cart-pdf/customer", json=body, headers=self.headers)
             self.assertEqual(reply.status_code, 200)
+            self.assertEqual(reply.headers["X-Quote-Scan-Status"], "ready")
             payload = pdf.call_args.args[0]
             self.assertEqual(payload["quotationId"], "FIX-201")
-            self.assertEqual(payload["shareToken"], "fixture-qr")
+            self.assertEqual(payload["shareToken"], token)
+            self.assertEqual(payload["customer"], "Saved buyer")
+            self.assertEqual(payload["lines"][0]["qty"], 1)
             self.assertFalse(payload["unpublishedQuote"])
             save.assert_not_called()
             mint.assert_not_called()
+            self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=dict(body, sourceProjectRevision="old"),
+                                         headers=self.headers).status_code, 409)
+            lookup.return_value = None
+            reply = client.post("/api/quote/cart-pdf/customer", json=body, headers=self.headers)
+            self.assertEqual(reply.headers["X-Quote-Scan-Status"], "save-required")
+            self.assertTrue(pdf.call_args.args[0]["unpublishedQuote"])
             project["companyGst"] = "27ABCDE1234F1Z9"
             self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=body,
                                          headers=self.headers).status_code, 404)
