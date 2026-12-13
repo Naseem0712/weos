@@ -126,6 +126,7 @@ def main() -> None:
     doc = empty_project(name="Scan win", customer="Pin Cust")
     doc["companyGst"] = gst
     doc["customerMobile"] = "9876500010"
+    doc["customerEmail"] = "buyer@example.test"
     doc["createdAt"] = (now - timedelta(days=10)).isoformat()
     doc = save_project(doc, action="smoke")
     token_ref = str(doc.get("shareToken") or doc["projectId"])
@@ -139,7 +140,18 @@ def main() -> None:
         raise SystemExit("FAIL: scanner approve without identity must fail")
     except ValueError:
         print("OK: scanner approve requires name/mobile")
-    apply_scanner_status(token_ref, "approved", name="Pin Cust", mobile="9876500010")
+    try:
+        apply_scanner_status(token_ref, "approved", name="Pin Cust", mobile="9876500010")
+        raise SystemExit("FAIL: scanner approve without the email code must fail")
+    except PermissionError:
+        print("OK: scanner approval requires the email code")
+    from WEOS.factory.quote_approval_otp import send_approval_code
+
+    with patch("WEOS.factory.company_mail.send_email", return_value=True), \
+         patch("WEOS.factory.quote_approval_otp.secrets.randbelow", return_value=381024):
+        send_approval_code(doc, "9876500010")
+    apply_scanner_status(token_ref, "approved", name="Pin Cust", mobile="9876500010",
+                         approval_otp="381024")
     live_doc = load_project(doc["projectId"])
     _ok(str(live_doc.get("status")) == "approved", "scanner approve still allowed at day 10")
     _ok((live_doc.get("approval") or {}).get("source") == "scanner", "scanner approval source saved")
