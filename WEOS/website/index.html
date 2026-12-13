@@ -22544,6 +22544,11 @@ navigator.serviceWorker?.addEventListener('message', event => {
   await resumeWorkspaceAndCart();
 })();
 
+function wantsCreateAccountLink(search) {
+  const params = new URLSearchParams(search);
+  return params.get('signup') === '1' && !params.get('scan') && params.get('notifications') !== '1';
+}
+
 async function resumeWorkspaceAndCart(){
   // Retry the connection in place rather than reloading the entire page.
   showWorkspaceStartup(savedSessionToken() ? 'Restoring your workspace…' : '');
@@ -22555,11 +22560,14 @@ async function resumeWorkspaceAndCart(){
   updateWorkspacePill();
   const resumeView = readViewPosition();
   const wantsOfflineReview = cutListOfflineIntent && isCompanyLoggedIn() && (await window.CutListOffline?.read())?.dirty;
-  const bootView = wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company'));
+  const openSignup = !isCompanyLoggedIn() && !state.workspaceRestoreDeferred &&
+    !window.WEOS_SCAN_TOKEN && wantsCreateAccountLink(location.search);
+  const bootView = openSignup ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company')));
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
+  if (openSignup) setCompanyAuthMode('create');
   setView(bootView);
   viewPersistenceReady = true;
-  if (resumeView?.view === bootView) restoreViewScroll(resumeView);
+  if (!openSignup && resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
   if (state.workspaceRestoreDeferred) return;
   void scheduleCutListOfflineSync();

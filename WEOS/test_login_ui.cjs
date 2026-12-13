@@ -17,8 +17,8 @@ const $ = id => {
 function storage(){const data=new Map();return {getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};}
 let loggedIn=false, offlineCleared=0;
 const state={workspaceRestored:false,projectId:null,lines:[]};
-const ctx=vm.createContext({window:{CutListOffline:{clear(){offlineCleared++;}}},state,$,isCompanyLoggedIn:()=>loggedIn,savedCompanyGst:()=> 'COMPANY_A',sessionStorage:storage(),localStorage:storage(),WEOS_CART_KEY:'weos.cart.v1',cancelScrollRestore:null,WEOS_VIEW_KEY:'view',WEOS_GST_KEY:'gst',WEOS_SESSION_KEY:'session',clearTimeout,hydrateCartLines:x=>x,clearDraftSellingPrice(){},adoptCartQuoteGroups(){},isPlaceholderProjectName:x=>!x,console});
-for(const name of ['restoreCartSession','persistCartSession','projectDisplayName','refreshSetupSummary','updatePdfLinks','wipeLoggedOutUi','pingEngine','renderWorkspaceAccess','setCompanyAuthMode','syncCompanyAuthButton','companySignupMissingField'])vm.runInContext(source(name),ctx);
+const ctx=vm.createContext({window:{CutListOffline:{clear(){offlineCleared++;}}},URLSearchParams,state,$,isCompanyLoggedIn:()=>loggedIn,savedCompanyGst:()=> 'COMPANY_A',sessionStorage:storage(),localStorage:storage(),WEOS_CART_KEY:'weos.cart.v1',cancelScrollRestore:null,WEOS_VIEW_KEY:'view',WEOS_GST_KEY:'gst',WEOS_SESSION_KEY:'session',clearTimeout,hydrateCartLines:x=>x,clearDraftSellingPrice(){},adoptCartQuoteGroups(){},isPlaceholderProjectName:x=>!x,console});
+for(const name of ['restoreCartSession','persistCartSession','projectDisplayName','refreshSetupSummary','updatePdfLinks','wipeLoggedOutUi','pingEngine','renderWorkspaceAccess','setCompanyAuthMode','syncCompanyAuthButton','companySignupMissingField','wantsCreateAccountLink'])vm.runInContext(source(name),ctx);
 const pack={companyGst:'COMPANY_A',projectId:'P1',name:'Private project',customer:'Private customer',lines:[{lineId:'1'}]};
 ctx.sessionStorage.setItem('weos.cart.v1',JSON.stringify(pack));
 assert.equal(ctx.restoreCartSession(),false);
@@ -41,6 +41,11 @@ assert.match($('coGuestNoticeText').textContent,/Window Cart/);
 assert.equal($('coCompanySettings').hidden,true);
 state.workspaceAccessReason='expired';ctx.renderWorkspaceAccess();
 assert.equal($('coGuestNoticeTitle').textContent,'Your session ended');
+assert.equal(ctx.wantsCreateAccountLink('?signup=1&utm_source=instagram'),true);
+assert.equal(ctx.wantsCreateAccountLink('?signup=0'),false);
+assert.equal(ctx.wantsCreateAccountLink('?signup=1&scan=quote'),false);
+assert.equal(ctx.wantsCreateAccountLink('?signup=1&notifications=1'),false);
+assert.match(source('resumeWorkspaceAndCart'),/!isCompanyLoggedIn\(\).*?!state\.workspaceRestoreDeferred/s);
 ctx.setCompanyAuthMode('create');
 assert.equal($('btnCoGstAuth').textContent,'Create account');
 assert.equal($('coGuestEmail').hidden,false);
