@@ -997,6 +997,14 @@ textarea{max-width:100%}
       </div>
       <div id="dashLive" class="hidden">
         <div class="grid cards" id="dashCards"></div>
+        <section class="panel" id="platformUsage" hidden aria-labelledby="platformUsageTitle">
+          <div class="row" style="align-items:center;justify-content:space-between;gap:.5rem">
+            <h2 id="platformUsageTitle" style="margin:.2rem 0">CutList daily usage</h2>
+            <button id="platformUsageRefresh" class="btn ghost sm" type="button">Refresh usage</button>
+          </div>
+          <p class="muted" id="platformUsageNote"></p>
+          <div id="platformUsageBody"></div>
+        </section>
         <div class="panel" id="dashGrowth" style="margin-top:.2rem"></div>
         <div class="two" style="margin-top:.7rem">
           <div class="panel">
@@ -3833,6 +3841,7 @@ function wipeLoggedOutUi() {
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
 }
 function clearWorkspaceSession() {
+  clearPlatformUsage();
   wipeLoggedOutUi();
 }
 function updateWorkspacePill() {
@@ -4224,7 +4233,8 @@ function setView(v, options = {}) {
   $('title').textContent = titles[v][0];
   $('subtitle').textContent = titles[v][1];
   closeSideNav();
-  if (v==='dashboard') loadDashboard();
+  if (v==='dashboard') { loadDashboard(); loadPlatformUsage(); }
+  else clearPlatformUsage();
   if (v==='setup') { refreshSetupSummary(); loadSetupList(); renderPackageQuotes(); renderSetupDiscount(); lookupSetupClient(); refreshQuoteCopySuggestions(); }
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
@@ -4239,6 +4249,64 @@ function setView(v, options = {}) {
   saveViewPosition();
 }
 window.setView = setView;
+
+let platformUsageRequest = 0;
+function clearPlatformUsage() {
+  platformUsageRequest++;
+  $('platformUsage').hidden = true;
+  $('platformUsageBody').replaceChildren();
+  $('platformUsageNote').textContent = '';
+}
+async function loadPlatformUsage() {
+  clearPlatformUsage();
+  if (!isCompanyLoggedIn() || state.view !== 'dashboard') return;
+  const seq = platformUsageRequest;
+  const token = savedSessionToken();
+  let data;
+  try {
+    data = await api('/api/platform/usage', {timeoutMs: 8000});
+  } catch (_) {
+    return;
+  }
+  if (seq !== platformUsageRequest || token !== savedSessionToken() || state.view !== 'dashboard') return;
+  const body = $('platformUsageBody');
+  const el = (tag, value) => {
+    const o = document.createElement(tag);
+    if (value != null) o.textContent = String(value);
+    return o;
+  };
+  const number = (n) => n == null ? 'Not tracked' : Number(n).toLocaleString('en-IN');
+  function table(title, headings, rows) {
+    body.append(el('h3', title));
+    const wrap = el('div');
+    wrap.style.overflowX = 'auto';
+    const t = el('table');
+    const head = el('thead'), row = el('tr');
+    headings.forEach(x => row.append(el('th', x)));
+    head.append(row); t.append(head);
+    const tbody = el('tbody');
+    rows.forEach(values => {
+      const tr = el('tr');
+      values.forEach(x => tr.append(el('td', x)));
+      tbody.append(tr);
+    });
+    t.append(tbody); wrap.append(t); body.append(wrap);
+  }
+  $('platformUsageNote').textContent = 'India time · One workspace per day after a quote save or report export. Health checks, logins and customer QR views do not count.';
+  table('Overview', ['Registered workspaces', 'Active today', 'Active yesterday', 'Active in 30 days'], [
+    [data.registeredWorkspaces, data.activeToday, data.activeYesterday, data.activeLast30Days].map(number),
+  ]);
+  body.append(el('p', (data.trackingFrom ? 'Tracked from ' + data.trackingFrom + ' (first day may be partial). ' : 'No qualifying activity recorded yet. ') +
+    'Daily milestone: ' + number(data.activeToday) + ' / ' + number(data.threshold) + '.'));
+  table('Daily active workspaces', ['Date (IST)', 'Workspaces'],
+    [...data.history].reverse().map(d => [d.date, number(d.active)]));
+  if (data.workspaces.length) table('Active workspaces · last 30 days (up to 250)',
+    ['Workspace', 'Active days', 'Last active'],
+    data.workspaces.map(w => [w.name + ' ' + w.ref, number(w.activeDays), w.lastActiveDate]));
+  $('platformUsageRefresh').onclick = loadPlatformUsage;
+  $('platformUsage').hidden = false;
+}
+
 
 document.querySelectorAll('.navbtn').forEach(b => b.onclick = () => setView(b.dataset.view));
 if ($('burger')) $('burger').onclick = toggleSideNav;

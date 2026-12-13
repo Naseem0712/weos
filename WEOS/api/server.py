@@ -145,10 +145,41 @@ async def bind_workspace(request: Request, call_next):
         response = await call_next(request)
         if gst and path.startswith("/api/"):
             response.headers["Cache-Control"] = "private, no-store"
+            if 200 <= response.status_code < 300:
+                from WEOS.factory.platform_usage import is_meaningful_use, owner_gst, record_workspace_day
+                if owner_gst() and is_meaningful_use(request.method, path):
+                    from starlette.background import BackgroundTasks
+
+                    def log_usage() -> None:
+                        try:
+                            record_workspace_day(gst)
+                        except Exception:
+                            _log.warning("CutList daily activity could not be written.")
+
+                    tasks = BackgroundTasks()
+                    if response.background is not None:
+                        tasks.add_task(response.background)
+                    tasks.add_task(log_usage)
+                    response.background = tasks
         return response
     finally:
         vendor_gst.reset(scope)
         http_request.reset(request_scope)
+
+
+@app.get("/api/platform/usage")
+def api_platform_usage():
+    """Platform-owner session only. A company header or query never grants access."""
+    from WEOS.factory.platform_usage import owner_gst, usage_summary
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    owner = owner_gst()
+    if not owner or vendor_gst.get() != owner:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        return usage_summary()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Usage data is temporarily unavailable") from exc
 
 
 @app.exception_handler(Exception)
