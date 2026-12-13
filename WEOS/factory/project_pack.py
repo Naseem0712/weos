@@ -17,7 +17,7 @@ from WEOS.factory.ledger_store import CONFIRMED_STATUSES
 
 _log = logging.getLogger("weos.project_pack")
 
-PACK_FILE_KINDS = ("bill", "warranty", "challan", "photo")
+PACK_FILE_KINDS = ("bill", "warranty", "challan", "photo", "video")
 PACK_KINDS = ("update",) + PACK_FILE_KINDS
 MAX_BYTES = 15 * 1024 * 1024
 
@@ -38,6 +38,8 @@ _KIND_ALIASES = {
     "photos": "photo",
     "process_photo": "photo",
     "image": "photo",
+    "video": "video",
+    "process_video": "video",
 }
 
 
@@ -172,8 +174,9 @@ def list_pack(project_id: str, *, company_gst: str | None = None) -> dict[str, A
         "approved": approved,
         "status": str(doc.get("status") or "draft"),
         "updates": [it for it in items if it.get("kind") == "update"],
-        "documents": [it for it in items if it.get("kind") in PACK_FILE_KINDS and it.get("kind") != "photo"],
+        "documents": [it for it in items if it.get("kind") in PACK_FILE_KINDS and it.get("kind") not in {"photo","video"}],
         "photos": [it for it in items if it.get("kind") == "photo"],
+        "videos": [it for it in items if it.get("kind") == "video"],
         "items": items,
         "updatedAt": meta.get("updatedAt"),
     }
@@ -222,7 +225,7 @@ def add_file(
 ) -> dict[str, Any]:
     k = normalise_kind(kind)
     if k not in PACK_FILE_KINDS:
-        raise ValueError("kind must be bill, warranty, challan, or photo")
+        raise ValueError("kind must be bill, warranty, challan, photo or video")
     if not raw:
         raise ValueError("Empty upload")
     if len(raw) > MAX_BYTES:
@@ -233,7 +236,9 @@ def add_file(
     ct = (content_type or "").split(";")[0].strip().lower() or "application/octet-stream"
     if k == "photo" and not ct.startswith("image/"):
         raise ValueError("Process photos must be images")
-    if k != "photo" and not (ct.startswith("image/") or ct == "application/pdf"):
+    if k == "video" and (ct not in {"video/mp4","video/quicktime"} or raw[4:8] != b"ftyp"):
+        raise ValueError("Process videos must be readable MP4 or MOV files")
+    if k not in {"photo","video"} and not (ct.startswith("image/") or ct == "application/pdf"):
         raise ValueError("Bills / warranty / challan must be PDF or image")
     item_id = secrets.token_urlsafe(10)
     meta = _load_meta(project_id)
@@ -330,10 +335,11 @@ def public_pack_payload(
             "updates": [],
             "documents": [],
             "photos": [],
+            "videos": [],
         }
     meta = _load_meta(pid)
     token = (share_token or "").strip()
-    updates, documents, photos = [], [], []
+    updates, documents, photos, videos = [], [], [], []
     for it in meta.get("items") or []:
         if not isinstance(it, dict):
             continue
@@ -356,16 +362,20 @@ def public_pack_payload(
             updates.append(pub)
         elif kind == "photo":
             photos.append(pub)
+        elif kind == "video":
+            videos.append(pub)
         elif kind in PACK_FILE_KINDS:
             documents.append(pub)
     updates.sort(key=lambda r: str(r.get("date") or r.get("createdAt") or ""))
     documents.sort(key=lambda r: str(r.get("createdAt") or ""))
     photos.sort(key=lambda r: str(r.get("createdAt") or ""))
+    videos.sort(key=lambda r: str(r.get("createdAt") or ""))
     return {
         "available": True,
         "updates": updates,
         "documents": documents,
         "photos": photos,
+        "videos": videos,
         "updateCount": len(updates),
         "documentCount": len(documents),
         "photoCount": len(photos),

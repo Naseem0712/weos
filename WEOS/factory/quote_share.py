@@ -1037,8 +1037,14 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
             f'<img src="{href}" alt="{cap}" style="max-height:140px;max-width:180px;border-radius:10px;border:1px solid var(--line);object-fit:cover"/>'
             f'<div class="muted" style="font-size:.72rem">{fmt_dt(ph.get("date") or ph.get("createdAt"))} · {cap}</div></a>'
         )
+    for video in pack.get("videos") or []:
+        href = esc(video.get("url") or "#")
+        cap = esc(video.get("note") or video.get("filename") or "Process video")
+        photo_html += (f'<div class="item"><video controls playsinline preload="none" src="{href}" '
+                       f'style="max-width:100%;max-height:280px"></video><p>{cap} · '
+                       f'<a href="{href}" download>Download video</a></p></div>')
     if not photo_html:
-        photo_html = '<p class="muted">No process photos yet</p>'
+        photo_html = '<p class="muted">No process photos or videos yet</p>'
     pack_html = f"""
   <div class="card">
     <h2>Process updates</h2>
@@ -1049,7 +1055,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     {doc_html}
   </div>
   <div class="card">
-    <h2>Process photos</h2>
+    <h2>Process photos and videos</h2>
     {photo_html}
   </div>"""
     if not pack.get("available") or access_restricted:

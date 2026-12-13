@@ -3425,16 +3425,24 @@ async def api_project_pack_file(
     date: str | None = Query(None),
     gst: str | None = Query(None),
 ) -> dict[str, Any]:
-    from WEOS.factory.project_pack import add_file
+    from WEOS.factory.project_pack import MAX_BYTES, add_file, normalise_kind
 
-    raw = await file.read()
+    raw = await file.read(MAX_BYTES + 1)
+    filename, content_type = file.filename, file.content_type
     try:
+        if normalise_kind(kind) == "video":
+            if len(raw) > MAX_BYTES:
+                raise ValueError("File too large (max 15 MB)")
+            filename, raw, content_type = _sanitize_customer_progress_media(
+                raw, file.filename or "progress.mp4", file.content_type or "application/octet-stream")
+            if not content_type.startswith("video/"):
+                raise ValueError("Choose a readable MP4 or MOV video.")
         item = add_file(
             project_id,
             kind=kind,
             raw=raw,
-            filename=file.filename,
-            content_type=file.content_type,
+            filename=filename,
+            content_type=content_type,
             note=note,
             date=date,
             company_gst=gst,

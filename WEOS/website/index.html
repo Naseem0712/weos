@@ -22248,17 +22248,19 @@ function isQuoteApprovedStatus(st) {
 }
 function renderQuotePackBlock(q, pack) {
   if (!isQuoteApprovedStatus(q.status)) {
-    return `<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">Process updates, bills, warranty, challan &amp; photos unlock after approval.</p>`;
+    return `<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">Process updates, bills, warranty, challan, photos &amp; videos unlock after approval.</p>`;
   }
   const gst = state.companyGst || savedCompanyGst() || '';
   const upd = (pack && pack.updates) || [];
   const docs = (pack && pack.documents) || [];
   const photos = (pack && pack.photos) || [];
+  const videos = (pack && pack.videos) || [];
   const labels = {bill:'Bill', warranty:'Warranty', challan:'Challan'};
   const list = []
     .concat(upd.map(u => `<div class="muted" style="font-size:.75rem">• ${esc(fmtDate(u.date||u.createdAt))} — ${esc(u.text||'')}</div>`))
     .concat(docs.map(d => `<div class="muted" style="font-size:.75rem">• ${esc(labels[d.kind]||d.kind)} — <a href="${API_BASE}${d.url||''}" target="_blank">${esc(d.filename||d.note||d.kind)}</a> <button class="btn ghost sm" data-del-pack="${esc(q.projectId)}" data-del-item="${esc(d.id)}" type="button">✕</button></div>`))
     .concat(photos.map(p => `<div class="muted" style="font-size:.75rem">• Photo — <a href="${API_BASE}${p.url||''}" target="_blank">${esc(p.filename||p.note||'photo')}</a> <button class="btn ghost sm" data-del-pack="${esc(q.projectId)}" data-del-item="${esc(p.id)}" type="button">✕</button></div>`))
+    .concat(videos.map(p => `<div class="muted" style="font-size:.75rem">• Video — <a href="${API_BASE}${p.url||''}" target="_blank" rel="noopener">${esc(p.filename||p.note||'video')}</a> <button class="btn ghost sm" data-del-pack="${esc(q.projectId)}" data-del-item="${esc(p.id)}" type="button">✕</button></div>`))
     .join('') || '<div class="muted" style="font-size:.75rem">Nothing uploaded yet</div>';
   return `<div style="margin-top:.55rem;padding-top:.5rem;border-top:1px solid var(--line)">
     <strong style="font-size:.8rem">Process pack (after approval)</strong>
@@ -22273,6 +22275,7 @@ function renderQuotePackBlock(q, pack) {
       <label class="btn ghost sm" style="margin:0">Warranty<input type="file" accept="application/pdf,image/*" hidden data-pack-file="${esc(q.projectId)}" data-pack-kind="warranty"/></label>
       <label class="btn ghost sm" style="margin:0">Challan<input type="file" accept="application/pdf,image/*" hidden data-pack-file="${esc(q.projectId)}" data-pack-kind="challan"/></label>
       <label class="btn ghost sm" style="margin:0">Photo<input type="file" accept="image/*" hidden data-pack-file="${esc(q.projectId)}" data-pack-kind="photo"/></label>
+      <label class="btn ghost sm" style="margin:0">Video<input type="file" accept=".mp4,.mov,video/mp4,video/quicktime" hidden data-pack-file="${esc(q.projectId)}" data-pack-kind="video"/></label>
     </div>
   </div>`;
 }
