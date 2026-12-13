@@ -6170,8 +6170,14 @@ def api_hardware_categories() -> dict[str, Any]:
 @app.get("/api/hardware/library")
 def api_hardware_library() -> dict[str, Any]:
     from WEOS.factory.hardware_catalogue import list_hardware
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    from WEOS.factory.workshop_hardware_rates import ID_PREFIX
 
     items = list_hardware()
+    if not vendor_gst.get():
+        # Guest calculators can load existing wheel options, but not private
+        # workshop cost defaults added to the authenticated rate editor.
+        items = [row for row in items if not str(row.get("id") or "").startswith(ID_PREFIX)]
     return {"hardware": items, "count": len(items)}
 
 

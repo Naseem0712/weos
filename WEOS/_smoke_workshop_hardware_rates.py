@@ -14,6 +14,8 @@ class WorkshopHardwareRates(unittest.TestCase):
         self.assertEqual(get_json(DB_PREFIX+ID_PREFIX+"sliding_cleat")["rate"], 20)
         row = ID_PREFIX+"casement_cleat"
         with TestClient(app) as client:
+            self.assertFalse(any(r["id"].startswith(ID_PREFIX)
+                                 for r in client.get("/api/hardware/library").json()["hardware"]))
             def register(gst):
                 response=client.post("/api/company/workspace/open", json={
                     "gstNo":gst, "name":"Synthetic Fabricator", "companyName":"Synthetic Fabricator",
