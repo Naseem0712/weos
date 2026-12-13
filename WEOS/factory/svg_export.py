@@ -742,12 +742,24 @@ def _draw_plan(
     band = plan_h * 0.30
     sw = 1.15 * stroke_scale
 
-    # Outer frame / track box
-    parts.append(
-        f'<rect x="{tx(0):.2f}" y="{ty(plan_y0 + plan_h):.2f}" width="{tx(W) - tx(0):.2f}" '
-        f'height="{ty(plan_y0) - ty(plan_y0 + plan_h):.2f}" fill="none" stroke="#111" '
-        f'stroke-width="{1.55 * stroke_scale:.2f}"/>'
-    )
+    # The plan section cuts the main module. External left/right fixed bays
+    # have their own frame and no sliding track guides or rollers.
+    bounds = meta.get("mainModule") or {}
+    main_left, main_right = float(bounds.get("x0", 0.0)), float(bounds.get("x1", W))
+    def plan_frame(x0: float, x1: float, name: str) -> None:
+        parts.append(
+            f'<rect data-plan-module="{name}" x="{tx(x0):.2f}" y="{ty(plan_y0 + plan_h):.2f}" '
+            f'width="{tx(x1) - tx(x0):.2f}" height="{ty(plan_y0) - ty(plan_y0 + plan_h):.2f}" '
+            f'fill="none" stroke="#111" stroke-width="{1.55 * stroke_scale:.2f}"/>'
+        )
+    plan_frame(main_left, main_right, "main")
+    if bounds:
+        for fixed in meta.get("partitions") or []:
+            if fixed.get("side") in ("left", "right"):
+                fx0, fx1 = float(fixed["x0"]), float(fixed["x1"])
+                plan_frame(fx0, fx1, "fixed")
+                _hollow_plan_band(parts, tx=tx, ty=ty, x0=fx0, x1=fx1, y_bot=y_mid-band*0.33,
+                                  y_top=y_mid+band*0.33, stroke="#173a63", stroke_width=sw)
     parts.append(
         f'<text x="{tx(W / 2):.2f}" y="{ty(plan_y0 - 16 * stroke_scale):.2f}" text-anchor="middle" '
         f'font-family="Segoe UI, Arial, sans-serif" font-size="{28 * stroke_scale:.0f}" '
@@ -771,7 +783,16 @@ def _draw_plan(
         # line to the centre of the sash — that reads as a false mid rail.
         operable_glass = [s for s in glass if bool(s.get("operable", True))]
         single = len(operable_glass) == 1
+        nested = {r["index"]:r for r in meta.get("nestedSlidingBays") or []}
         for s in glass:
+            child = nested.get(s.get("index"))
+            if child:
+                n = max(1, min(int(child["trackCount"]), 4))
+                for i in range(n):
+                    yy = y_mid + band*(i-(n-1)/2)/max(n-1,1)
+                    parts.append(f'<line x1="{tx(child["x0"]):.2f}" y1="{ty(yy):.2f}" '
+                                 f'x2="{tx(child["x1"]):.2f}" y2="{ty(yy):.2f}" stroke="#173a63" {_solid_sw(sw)}/>')
+                continue
             x0, x1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
             _hollow_plan_band(parts, tx=tx, ty=ty, x0=x0, x1=x1, y_bot=y_mid - band * 0.5, y_top=y_mid + band * 0.5, stroke="#173a63", stroke_width=sw)
             # Fixed panels are glazing only — no hinge, no door swing in plan.
@@ -824,12 +845,13 @@ def _draw_plan(
         return int_y + (ext_y - int_y) * (rank / float(n_levels - 1))
 
     left_x = min(float(s.get("x0") or 0) for s in glass)
+    right_x = max(float(s.get("x1") or 0) for s in glass) if bounds else W - left_x
     if n_levels > 2:
         # faint guide line for every track so empty tracks still read
         for lv in range(n_levels):
             yy = int_y + (ext_y - int_y) * (lv / float(n_levels - 1))
             parts.append(
-                f'<line x1="{tx(left_x):.2f}" y1="{ty(yy):.2f}" x2="{tx(W - left_x):.2f}" y2="{ty(yy):.2f}" '
+                f'<line x1="{tx(left_x):.2f}" y1="{ty(yy):.2f}" x2="{tx(right_x):.2f}" y2="{ty(yy):.2f}" '
                 f'stroke="#94a3b8" {_solid_sw(0.95 * stroke_scale)}/>'
             )
 
@@ -1149,10 +1171,11 @@ def render_svg_string(
     # Wider checks + slimmer stroke so wire mesh reads light, not a dark block.
     _mesh_cell = 24.0 * k
     lap_revision = 'data-weos-four-lap="v1" ' if "fourShutterLaps" in _meta0 else ""
+    module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" '
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
-        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}'
+        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}{module_revision}'
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
         f'data-visual-profile-mm="{escape(str((model.metadata or {}).get("visualProfileMm") or ""))}" '
         f'data-visual-series="{escape(str((model.metadata or {}).get("visualSeries") or ""))}" '
@@ -1479,7 +1502,16 @@ def render_svg_string(
             _m = _re.search(r"(\d+)", lname)
             sp_meta = shutters_by_idx.get(int(_m.group(1))) if _m else None
             is_sliding = False
-            if "fix" in lname:
+            if lname.startswith("nested_slider_"):
+                nm = _re.search(r"shutter_(\d+)_glass$", lname)
+                child_index = int(nm.group(1)) if nm else 0
+                panel_id, role, role_color = f"S{child_index + 1}", "SLIDING", "#0b3d7a"
+                slide_idx += 1
+                is_sliding = True
+                sp_meta = None
+            elif sp_meta and sp_meta.get("pack") == "sliding":
+                panel_id, role, role_color = "SL", "SLIDING BAY", "#0b3d7a"
+            elif "fix" in lname:
                 fix_idx += 1
                 panel_id = f"F{fix_idx}"
                 role = "FIX"

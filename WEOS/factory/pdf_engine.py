@@ -416,7 +416,21 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         verified_minimul = not minimul or design.get("geometryVerified") is True
         from WEOS.factory.c50_workshop import build_casement_workshop_plan
 
-        c50 = build_casement_workshop_plan(line)
+        from WEOS.factory.layout_options import normalize_partitions
+        line_opts = obj(line.get("options"))
+        external_fixed = any(p["role"] in {"fix", "fixed"} for p in
+                             normalize_partitions(line.get("partitions") or line_opts.get("partitions")))
+        raw_layout = line.get("casementLayout") or line_opts.get("casementLayout")
+        from WEOS.factory.mixed_casement_slider import has_sliding_bay
+        mixed_bay = bool(design.get("mixedCasementBay") or has_sliding_bay(raw_layout))
+        c50 = None if external_fixed or mixed_bay else build_casement_workshop_plan(line)
+        if (external_fixed and not design.get("externalFixedModules")) or (mixed_bay and not design.get("mixedCasementBay")):
+            # Do not print an older full-opening mixed job's manufacturing cuts.
+            from WEOS.factory.design_cost import compute_design_cost
+            try:
+                design = obj(compute_design_cost(line))
+            except Exception:
+                design = {}
         if c50:
             paragraph(f"Workshop profile set: {c50['profileSet']}. Verify profiles against the job.")
             for check in c50["checks"]:
@@ -433,7 +447,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             section_rows.append(join(side, profile, f"{n} pcs x {cut} mm" if n and cut else f"{n} pcs · {span} mm clear span (not saw length)" if span else "",
                                      desc(shape.get("ends") or shape.get("joint")),
                                      f"Stock: {stock}" if stock else ""))
-        if not section_rows and verified_minimul and not c50:
+        if not section_rows and verified_minimul and not c50 and not (external_fixed or mixed_bay):
             for cut in rows(line.get("cutList")):
                 n = number(cut.get("quantity", cut.get("qty")))
                 length = number(cut.get("length_mm", cut.get("lengthMm")))
@@ -444,6 +458,10 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                          f"Angle: {angle} deg" if angle else ""))
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
+        if (external_fixed or mixed_bay) and not design.get("geometryVerified"):
+            paragraph("DO NOT CUT - confirm the mixed modules, profiles and joining tube.")
+            for issue in design.get("costIssues") or []:
+                paragraph(str(issue))
         section("Section / side / cut size (per item)", section_rows or ["No verified section cuts available."])
 
         from WEOS.factory.workshop_export import pane_areas

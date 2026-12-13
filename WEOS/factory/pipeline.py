@@ -258,6 +258,52 @@ def generate_job(
             default_glass=int(float(geom.get("shutterCount") or 2)),
         )
 
+    mixed_workshop = None
+    if is_casement and isinstance(casement_layout, Mapping):
+        from WEOS.factory.mixed_casement_slider import has_sliding_bay
+        if has_sliding_bay(casement_layout):
+            from WEOS.factory.c50_workshop import RULE_FILES, _rules, build_casement_workshop_plan
+            from WEOS.factory.layout_options import external_fixed_modules
+            mixed_series = section_series or product.get("sectionSeries") or str(product_id)
+            if mixed_series in RULE_FILES:
+                host = external_fixed_modules(width, height, partitions)["main"]
+                mixed_workshop = build_casement_workshop_plan({
+                    "product": str(product_id), "sectionSeries": mixed_series, "system": "casement",
+                    "width": host["widthMm"], "height": host["heightMm"],
+                    "glass": glass, "casementLayout": casement_layout,
+                }, mixed_host=True)
+                if (mixed_workshop or {}).get("slidingBays"):
+                    rules = _rules(mixed_series)
+                    geom["trackWidth"] = float(rules["frame"]["faceMm"])
+                    sash_overlap_mm = float(rules["leaf"]["additionPerEdgeMm"])
+                    geom["overlap"] = min(float(geom.get("overlap") or 0), geom["trackWidth"] - 0.1)
+                    section_sizes = {**(section_sizes or {}), "workshopMullionFace":float(rules["mullion"]["faceMm"])}
+
+    fixed_faces: dict[str, dict[str, float]] = {}
+    if partitions:
+        from WEOS.factory.layout_options import normalize_partitions
+        from WEOS.factory.product_setup import derive_section_sizes, normalize_setup
+
+        for part in normalize_partitions(partitions):
+            fixed_series_id = part.get("profileSeries")
+            if not fixed_series_id or fixed_series_id in fixed_faces:
+                continue
+            fixed_faces[fixed_series_id] = {}
+            try:
+                from WEOS.factory.c50_workshop import RULE_FILES, _rules
+                if fixed_series_id in RULE_FILES:
+                    face = float(_rules(fixed_series_id)["frame"]["faceMm"])
+                    fixed_faces[fixed_series_id] = dict.fromkeys(
+                        ("leftJamb", "rightJamb", "topRail", "bottomRail"), face)
+                    continue
+                fixed_product = load_product(fixed_series_id)
+                fixed_setup = fixed_product.get("setup")
+                if isinstance(fixed_setup, Mapping):
+                    fixed_faces[fixed_series_id] = derive_section_sizes(normalize_setup(fixed_setup))
+            except (KeyError, ValueError, FileNotFoundError):
+                # Show a schematic bay. Costing will report the missing series.
+                pass
+
     layout = compute_two_track_layout(
         width,
         height,
@@ -282,12 +328,15 @@ def generate_job(
         casement_layout=casement_layout,
         casement_panels=casement_panels,
         hinges_per_door=hinges_per_door,
+        fixed_profile_faces=fixed_faces,
     )
     params = geometry_as_engine_dict(product)
     params["track_count"] = float(mesh_res["trackCount"])
     params["shutter_count"] = float(layout.glass_count)
     style = dim_style_from_profile(product.get("dimensioning") or {})
     visual_geom, visual_mm = _visual_geom(geom, sys_kind, width, height)
+    if (mixed_workshop or {}).get("slidingBays"):
+        visual_geom = dict(geom)
     if product.get("minimulRules"):
         # Keep the documented slim sightlines; the generic large-window visual
         # scaling otherwise makes this series look like a heavy sash.
@@ -318,6 +367,7 @@ def generate_job(
             casement_layout=casement_layout,
             casement_panels=casement_panels,
             hinges_per_door=hinges_per_door,
+            fixed_profile_faces=fixed_faces,
         )
     except Exception:
         visual_layout = layout
@@ -326,7 +376,7 @@ def generate_job(
     if product.get("minimulRules") and layout.system == "sliding":
         from WEOS.factory.minimul import drawing_interlock_cards
         interlock_cards = drawing_interlock_cards(
-            product, height=height, glass_count=layout.glass_count,
+            product, height=layout.module_outer.height, glass_count=layout.glass_count,
             track_count=mesh_res["trackCount"], opening=layout.opening,
         )
     elif not public_quote and layout.system in ("sliding", "telescopic", "synchron"):
@@ -337,7 +387,7 @@ def generate_job(
             {"sectionSeries": section_series, "trackCount": mesh_res["trackCount"]}, product=product
         )
         resolved = derive_sliding_interlock_cuts(
-            selected_setup, width_mm=width, height_mm=height, glass_count=layout.glass_count,
+            selected_setup, width_mm=layout.module_outer.width, height_mm=layout.module_outer.height, glass_count=layout.glass_count,
             mesh_count=layout.mesh_count, opening=layout.opening, track_count=mesh_res["trackCount"],
         )
         interlock_cards = {
@@ -352,6 +402,9 @@ def generate_job(
         interlock_cards=interlock_cards,
         square_joinery=str(product.get("id") or section_series) == "minimul" or section_series == "minimul",
     )
+    if (mixed_workshop or {}).get("slidingBays"):
+        from WEOS.factory.mixed_bay_drawing import attach_nested_sliding_bays
+        attach_nested_sliding_bays(drawing, mixed_workshop["slidingBays"], layout.module_outer, style)
     # Stash mesh/track resolution on drawing metadata for PDF/preview consumers
     meta = dict(drawing.metadata or {})
     if product.get("id") == "minimul":

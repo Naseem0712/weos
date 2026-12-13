@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any, Mapping, Sequence
 
 
@@ -21,10 +22,19 @@ def normalize_partitions(raw: Any) -> list[dict[str, Any]]:
             size = float(item.get("sizeMm") or item.get("size_mm") or item.get("size") or 0)
         except (TypeError, ValueError):
             size = 0.0
-        if size <= 0:
+        if not isfinite(size) or size <= 0:
             continue
         role = str(item.get("role") or "fix").strip().lower() or "fix"
-        out.append({"side": side, "sizeMm": round(size, 1), "role": role})
+        part = {"side": side, "sizeMm": round(size, 1), "role": role}
+        series = str(item.get("profileSeries") or item.get("sectionSeries") or item.get("fixedSeries") or "").strip()
+        if series:
+            part["profileSeries"] = series
+        connector = item.get("connector")
+        if isinstance(connector, Mapping):
+            part["connector"] = {k: connector[k] for k in ("sectionId", "id", "faceMm", "depthMm", "ratePerM", "weightKgPerM", "stockLengthMm") if k in connector}
+        if item.get("connectorSectionId"):
+            part.setdefault("connector", {})["sectionId"] = str(item["connectorSectionId"])
+        out.append(part)
     return out
 
 
@@ -33,6 +43,54 @@ def partition_sizes(partitions: Sequence[Mapping[str, Any]] | None) -> dict[str,
     for p in normalize_partitions(partitions):
         sizes[str(p["side"])] = float(sizes.get(str(p["side"]), 0.0)) + float(p["sizeMm"])
     return sizes
+
+
+def external_fixed_modules(width_mm: float, height_mm: float, partitions: Any) -> dict[str, Any]:
+    """Independent modules; coordinates measured from opening bottom-left.
+
+    Top/bottom span the full opening. Sides span the height left between them.
+    A selected connector's slim face is taken only from the fixed module.
+    """
+    W, H = float(width_mm), float(height_mm)
+    fixed = [p for p in normalize_partitions(partitions) if p["role"] in {"fix", "fixed"}]
+    if len({p["side"] for p in fixed}) < len(fixed):
+        raise ValueError("Choose only one external fixed panel per side.")
+    sizes = partition_sizes(fixed)
+    L, R, B, T = (sizes[k] for k in ("left", "right", "bottom", "top"))
+    if not (isfinite(W) and isfinite(H) and W > L + R and H > B + T):
+        raise ValueError("External fixed panels leave no room for the main module.")
+
+    def rect(x0, y0, x1, y1):
+        return {"x0": x0, "y0": y0, "x1": x1, "y1": y1, "xMm": x0, "yMm": y0,
+                "widthMm": round(x1 - x0, 6), "heightMm": round(y1 - y0, 6)}
+
+    boxes = {"top": (0, H-T, W, H), "bottom": (0, 0, W, B),
+             "left": (0, B, L, H-T), "right": (W-R, B, W, H-T)}
+    out = []
+    for p in fixed:
+        side = p["side"]
+        x0, y0, x1, y1 = boxes[side]
+        box = rect(x0, y0, x1, y1)
+        connector = p.get("connector") or {}
+        if connector.get("faceMm") is not None:
+            try:
+                face = float(connector["faceMm"])
+            except (TypeError, ValueError):
+                raise ValueError("Invalid interface connector face.") from None
+            if not (isfinite(face) and 0 < face < p["sizeMm"]):
+                raise ValueError("Interface connector face must fit within the fixed panel.")
+            if side == "top":
+                band, box = rect(x0, y0, x1, y0+face), rect(x0, y0+face, x1, y1)
+            elif side == "bottom":
+                band, box = rect(x0, y1-face, x1, y1), rect(x0, y0, x1, y1-face)
+            elif side == "left":
+                band, box = rect(x1-face, y0, x1, y1), rect(x0, y0, x1-face, y1)
+            else:
+                band, box = rect(x0, y0, x0+face, y1), rect(x0+face, y0, x1, y1)
+            p = {**p, "connector": {**connector, **band, "lengthMm": max(
+                band["widthMm"] if side in ("top", "bottom") else band["heightMm"], 0)}}
+        out.append({**p, **box, "nominal": rect(*boxes[side])})
+    return {"main": rect(L, B, W-R, H-T), "fixed": out}
 
 
 def _casement_role(raw: Any) -> str:

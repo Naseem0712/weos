@@ -953,7 +953,12 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
   #windowCartTools > .row:has(#lineW) select { min-height:38px!important; }
 }
 
-#windowCartTools :is(#wrapPartSize,#wrapFixSeries,#btnAddPart,#wrapSeries)[hidden]{display:none!important}
+#windowCartTools :is(#wrapPartSize,#wrapFixSeries,#btnAddPart,#wrapSeries,#wrapPartConnector,#partConnectorFields)[hidden]{display:none!important}
+#view-cart .cart-inspector .row > #wrapPartConnector{grid-column:1 / -1;min-width:0}
+#partConnectorFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem .55rem;margin-top:.4rem}
+#partConnectorFields > label {min-width:0}
+#wrapPartConnector summary{cursor:pointer;font-size:.78rem;color:var(--muted)}
+#wrapPartConnector small{display:block;margin:.3rem 0}
 
 /* Compact company login; registration fields use the right side. */
 #coLoginFold{padding:.7rem .85rem}
@@ -1677,6 +1682,22 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </select>
             </div>
             <button class="btn ghost sm" id="btnAddPart" type="button" hidden>Add fix</button>
+            <details id="wrapPartConnector" hidden>
+              <summary>Joining tube for external fixed panel</summary>
+              <small class="muted">For sliding-to-casement joints, enter actual aluminium tube details. The tube face comes out of the fixed bay, not the sliding bay.</small>
+              <label class="l" for="partConnectorSize">Tube face × depth (mm)</label>
+              <select id="partConnectorSize">
+                <option value="">Not selected</option>
+                <option value="12x75">12 × 75</option><option value="12x100">12 × 100</option>
+                <option value="25x75">25 × 75</option><option value="25x100">25 × 100</option>
+                <option value="38x75">38 × 75</option><option value="38x100">38 × 100</option>
+              </select>
+              <div id="partConnectorFields" hidden>
+                <label><span class="l">Finished tube ₹/m</span><input type="number" id="partConnectorRate" min="0" step="any" inputmode="decimal"/></label>
+                <label><span class="l">Weight (kg/m)</span><input type="number" id="partConnectorWeight" min="0" step="any" inputmode="decimal"/></label>
+                <label><span class="l">Stock length (mm)</span><input type="number" id="partConnectorStock" min="1" step="any" inputmode="decimal"/></label>
+              </div>
+            </details>
             <div class="grow" id="partChips" style="display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;min-height:1.5rem"></div>
           </div>
           <div class="row" style="margin-top:.45rem;align-items:end;gap:.5rem">
@@ -1757,7 +1778,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             </div>
             <div id="casementBandList" style="margin:.2rem 0 .35rem"></div>
             <div id="casementPanelList"></div>
-            <div id="casementSlidingNote" class="muted" style="display:none;font-size:.72rem;margin-top:.35rem;color:#9a3412">Sliding panel: pick the <strong>profile series</strong> for that fixed/sliding lite below (not anonymous). Full track geometry still uses a Sliding product.</div>
+            <div id="casementSlidingNote" class="muted" style="display:none;font-size:.72rem;margin-top:.35rem;color:#9a3412">Sliding bay: pick its own series, track and joining tube. The calculator separates the host frame and mullions from the complete sliding unit.</div>
             <div class="row" style="gap:.5rem;margin-top:.4rem;flex-wrap:wrap;align-items:flex-end">
               <div><label class="l">Sash overlap mm</label>
                 <input id="lineSashOverlap" type="number" min="10" max="30" value="20" style="width:64px" title="Door overlap onto outer / mullion wings (default 20 mm)"/>
@@ -5176,11 +5197,16 @@ function initPreviewZoom() {
   }
 
 }
+function externalFixedParts(ln) {
+  const rows = ln?.partitions ?? ln?.options?.partitions;
+  return Array.isArray(rows) ? rows.filter(p => p && ['fix','fixed'].includes(String(p.role || 'fix').toLowerCase())) : [];
+}
 function lineIdentityKey(ln) {
   if (!ln || typeof ln !== 'object') return '';
   const world = productWorldOf(null, ln);
-  const parts = Array.isArray(ln.partitions) ? ln.partitions : [];
-  const partSig = parts.map(p => `${p.side || ''}:${Math.round(Number(p.sizeMm || p.size || 0) || 0)}`).join(',');
+  const parts = externalFixedParts(ln);
+  const partSig = parts.map(p => JSON.stringify([p.side || '', Number(p.sizeMm || p.size || 0),
+    p.profileSeries || p.sectionSeries || '', p.connector || p.connectorSectionId || null])).join(',');
   const topShape = String(ln.topShape || (ln.options && ln.options.topShape) || 'flat').toLowerCase();
   const rise = topShape === 'curved'
     ? String(Math.round(Number(ln.curveRiseMm || (ln.options && ln.options.curveRiseMm) || 0) || 0))
@@ -5214,6 +5240,8 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
+      externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
       p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
   if (/^(casement|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
@@ -6780,9 +6808,35 @@ function defaultCasementPanel(i, n, widthMm, old) {
     handleSide: ['left','right'].includes(old?.handleSide) ? old.handleSide : (i === 0 ? 'right' : 'left'),
     widthMm: widthMm,
     profileSeries: (old && old.profileSeries) || '',
+    sliding: copyCasementSlider(old?.sliding),
     doorSize: (old && old.doorSize) || (state.draftCasementDoorSize || 'slim'),
     subdivision: casementPanelSubdivision(old),
   };
+}
+function copyCasementSlider(cfg) {
+  if (!cfg || typeof cfg !== 'object') return undefined;
+  return {trackCount: cfg.trackCount, glassShutters: cfg.glassShutters,
+          connector: cfg.connector ? {...cfg.connector} : undefined};
+}
+function casementSlidingBayInputs(panel, i) {
+  const options = cartProductChoices().filter(p => cartProductFamily(p) === 'sliding' && seriesDefinedTrackOptions(p).length && p.id !== 'minimul');
+  const chosen = options.find(p => p.id === panel.profileSeries || p.sectionSeries === panel.profileSeries);
+  const tracks = seriesDefinedTrackOptions(chosen);
+  const cfg = panel.sliding || {};
+  const tube = cfg.connector || {};
+  const track = cfg.trackCount ?? (tracks.length === 1 ? tracks[0].id : '');
+  const numberFields = [['faceMm','Face (12 / 25 / 38 mm)'],['depthMm','Depth (75 / 100 mm)'],
+    ['weightKgPerM','Weight kg/m'],['ratePerM','Aluminium ₹/m'],['stockLengthMm','Stock length mm'],['coatingPerM','Coating ₹/m']];
+  return `<div class="row" style="width:100%;gap:.4rem;flex-wrap:wrap">
+    <label>Sliding series <select data-cp-slider="${i}:series"><option value="">Select sliding series</option>
+      ${options.map(p => `<option value="${esc(p.id)}"${p === chosen ? ' selected' : ''}>${esc(p.displayName || p.id)}</option>`).join('')}</select></label>
+    <label>Track <select data-cp-slider="${i}:trackCount"><option value="">Select track</option>
+      ${tracks.map(t => `<option value="${esc(t.id)}"${String(track) === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
+    <label>Glass shutters <select data-cp-slider="${i}:glassShutters">
+      ${[2,3,4].map(n => `<option value="${n}"${+(cfg.glassShutters || 2) === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <details style="width:100%"><summary>Joining tube · confirmed profile and rates</summary>
+      <div class="row" style="gap:.4rem;flex-wrap:wrap">${numberFields.map(([key,label]) => `<label>${label} <input type="number" min="0" step="any" style="width:90px" data-cp-tube="${i}:${key}" value="${esc(tube[key] ?? '')}"></label>`).join('')}</div>
+    </details></div>`;
 }
 function seriesSelectOptions(selected) {
   const opts = [];
@@ -7036,6 +7090,7 @@ function ensureCasementPanels({ render = true } = {}) {
       handleSide: (p && p.handleSide) === 'left' ? 'left' : 'right',
       widthMm: widths[i],
       profileSeries: (p && p.profileSeries) || '',
+      sliding: copyCasementSlider(p?.sliding),
       doorSize: (p && p.doorSize) || (state.draftCasementDoorSize || 'slim'),
       subdivision: casementPanelSubdivision(p),
     }));
@@ -7176,7 +7231,7 @@ function renderCasementPanelList() {
     const active = sel === i ? ' style="outline:2px solid var(--accent,#b33)"' : '';
     const split = casementPanelSubdivision(p);
     const needHandle = !split && (p.role === 'openable' || p.role === 'door');
-    const needSeries = !split && (p.role === 'fix' || p.role === 'sliding');
+    const needSeries = !split && p.role === 'fix';
     const needDoor = !split && (p.role === 'openable' || p.role === 'door' || p.role === 'top_hung');
     const selectedDivider = sel === i ? `<label>Divide this panel
       <select data-cp-division="${i}" aria-label="Divide selected panel">
@@ -7211,7 +7266,7 @@ function renderCasementPanelList() {
       ${p.role === 'top_hung' ? '<span class="muted" style="font-size:.68rem">Stay only · pick size in Hardware</span>' : ''}
       ${p.role === 'openable' || p.role === 'door' ? '<span class="muted" style="font-size:.68rem">Side swing · stay or hinge</span>' : ''}
       ${p.role === 'door' ? '<span class="muted" style="font-size:.68rem">Door leaf · door sections only</span>' : ''}
-      ${p.role === 'sliding' ? '<span class="muted" style="font-size:.68rem">Pick series for this lite</span>' : ''}
+      ${!split && p.role === 'sliding' ? casementSlidingBayInputs(p, i) : ''}
       ${selectedDivider}
     </div>`;
   }).join('');
@@ -7269,6 +7324,34 @@ function renderCasementPanelList() {
       scheduleLivePrice();
     };
   });
+  host.querySelectorAll('[data-cp-slider]').forEach(el => {
+    el.onchange = () => {
+      const [index,key] = el.dataset.cpSlider.split(':');
+      const panel = state.draftCasementLayout.bands[bi].panels[+index];
+      const cfg = panel.sliding ||= {};
+      if (key === 'series') {
+        panel.profileSeries = el.value;
+        delete cfg.trackCount;
+        const options = seriesDefinedTrackOptions(cartProductChoices().find(p => p.id === el.value));
+        if (options.length === 1) cfg.trackCount = +options[0].id;
+        keepCasementToolPosition(host, () => ensureCasementPanels());
+      } else {
+        cfg[key] = el.value === '' ? undefined : +el.value;
+      }
+      refreshPreview();
+      scheduleLivePrice();
+    };
+  });
+  host.querySelectorAll('[data-cp-tube]').forEach(el => {
+    el.onchange = () => {
+      const [index,key] = el.dataset.cpTube.split(':');
+      const panel = state.draftCasementLayout.bands[bi].panels[+index];
+      const cfg = panel.sliding ||= {};
+      (cfg.connector ||= {})[key] = el.value === '' ? undefined : +el.value;
+      refreshPreview();
+      scheduleLivePrice();
+    };
+  });
   host.querySelectorAll('[data-cp-series]').forEach(selEl => {
     selEl.onchange = () => {
       const i = +selEl.dataset.cpSeries;
@@ -7304,9 +7387,37 @@ function selectCasementPanel(i) {
 
 function syncPartEntryVisibility() {
   const editingFix = Boolean($('partSide')?.value);
-  for (const id of ['wrapPartSize','wrapFixSeries','btnAddPart']) {
+  for (const id of ['wrapPartSize','wrapFixSeries','btnAddPart','wrapPartConnector']) {
     if ($(id)) $(id).hidden = !editingFix;
   }
+}
+function syncPartConnectorFields() {
+  if ($('partConnectorFields')) $('partConnectorFields').hidden = !$('partConnectorSize')?.value;
+}
+function restorePartEntry() {
+  const part = (state.draftPartitions || []).find(p => p.side === $('partSide')?.value);
+  const conn = part?.connector || {};
+  if ($('partSize')) $('partSize').value = part?.sizeMm ?? '';
+  if ($('partProfileSeries')) $('partProfileSeries').value = part?.profileSeries || '';
+  if ($('partConnectorSize')) $('partConnectorSize').value = conn.faceMm && conn.depthMm ? conn.faceMm+'x'+conn.depthMm : '';
+  for (const [field,key] of [['partConnectorRate','ratePerM'],['partConnectorWeight','weightKgPerM'],
+                            ['partConnectorStock','stockLengthMm']]) {
+    if ($(field)) $(field).value = conn[key] ?? '';
+  }
+  if ($('wrapPartConnector')) $('wrapPartConnector').open = !!$('partConnectorSize')?.value;
+  syncPartConnectorFields();
+}
+function partEntryConnector() {
+  const selected = $('partConnectorSize')?.value;
+  if (!selected) return null;
+  const [faceMm,depthMm]=selected.split('x').map(Number);
+  const out={faceMm,depthMm};
+  for (const [field,key] of [['partConnectorRate','ratePerM'],['partConnectorWeight','weightKgPerM'],
+                            ['partConnectorStock','stockLengthMm']]) {
+    const v=$(field)?.valueAsNumber;
+    if (Number.isFinite(v) && v>=0) out[key]=v;
+  }
+  return out;
 }
 function renderPartChips() {
   const box = $('partChips');
@@ -7320,8 +7431,9 @@ function renderPartChips() {
   }
   box.innerHTML = parts.map((p, i) => {
     const series = p.profileSeries || p.sectionSeries || p.fixedSeries || '';
-    const seriesBit = series ? ` · ${series}` : ' · <em>no series</em>';
-    return `<span class="chip">${String(p.side||'').toUpperCase()} fix ${p.sizeMm} mm${seriesBit} <button type="button" data-rm-part="${i}" title="Remove">×</button></span>`;
+    const seriesBit = series ? ` · ${esc(series)}` : ' · <em>no series</em>';
+    const tube = p.connector?.faceMm && p.connector?.depthMm ? ` · tube ${Number(p.connector.faceMm)}×${Number(p.connector.depthMm)}` : '';
+    return `<span class="chip">${esc(String(p.side||'').toUpperCase())} fix ${Number(p.sizeMm)} mm${seriesBit}${tube} <button type="button" data-rm-part="${i}" title="Remove">×</button></span>`;
   }).join('');
   box.querySelectorAll('[data-rm-part]').forEach(btn => {
     btn.onclick = () => {
@@ -8749,6 +8861,8 @@ function syncDraftFromLine(ln) {
   if (!ln) return;
   if (productWorldOf(null, ln) === 'pergola' && $('pergolaTools')) restorePergolaConfig(ln.options?.pergola);
   state.draftPartitions = Array.isArray(ln.partitions) ? ln.partitions.map(p => ({...p})) : [];
+  if ($('partSide')) $('partSide').value = '';
+  restorePartEntry();
   const lnSys = String(ln.system || (ln.options && ln.options.system) || systemForProduct(selectedProductMeta()) || 'sliding').toLowerCase();
   const lnOv = (ln.handleOverrides && typeof ln.handleOverrides === 'object') ? ln.handleOverrides : {};
   // Per-system handle state: casement keeps free x/y positions (roles come from
@@ -8896,6 +9010,7 @@ function syncDraftFromLine(ln) {
             handleSide: (p && (p.handleSide || p.side) === 'left') ? 'left' : 'right',
             widthMm: (p && +p.widthMm > 0) ? +p.widthMm : null,
             profileSeries: (p && p.profileSeries) || '',
+            sliding: copyCasementSlider(p?.sliding),
             subdivision: casementPanelSubdivision(p),
             doorSize: (p && p.doorSize) || state.draftCasementDoorSize,
           })),
@@ -9362,6 +9477,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
             handleSide: casementHandleSide(p),
             widthMm: (p.widthMm != null && +p.widthMm > 0) ? +p.widthMm : undefined,
             profileSeries: p.profileSeries || undefined,
+            sliding: p.role === 'sliding' ? copyCasementSlider(p.sliding) : undefined,
             doorSize: p.doorSize || undefined,
             subdivision: casementPanelSubdivision(p),
           })),
@@ -17206,7 +17322,8 @@ if ($('btnResetHandles')) {
 applySystemUiRules();
 updateHandleLevelLabel();
 initHandleDrag();
-$('partSide')?.addEventListener('change', syncPartEntryVisibility);
+$('partSide')?.addEventListener('change', () => { syncPartEntryVisibility(); restorePartEntry(); });
+$('partConnectorSize')?.addEventListener('change', syncPartConnectorFields);
 if ($('btnAddPart')) {
   $('btnAddPart').onclick = () => {
     const side = ($('partSide') && $('partSide').value) || '';
@@ -17222,7 +17339,9 @@ if ($('btnAddPart')) {
     }
     // Replace existing partition on same side
     state.draftPartitions = (state.draftPartitions || []).filter(p => p.side !== side);
-    state.draftPartitions.push({ side, sizeMm: size, role: 'fix', profileSeries: series || null });
+    const connector = partEntryConnector();
+    state.draftPartitions.push({ side, sizeMm: size, role: 'fix', profileSeries: series || null,
+      ...(connector ? {connector} : {}) });
     renderPartChips();
     refreshPreview();
     scheduleLivePrice();

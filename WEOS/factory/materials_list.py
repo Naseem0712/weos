@@ -424,7 +424,13 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
 
     from WEOS.factory.c50_workshop import build_casement_workshop_plan
 
-    fabrication = build_casement_workshop_plan(line)
+    # Never replace a mixed job's (or an invalid mixed layout's empty) module
+    # cuts with the legacy full-opening C40/C50 factory plan.
+    from WEOS.factory.layout_options import normalize_partitions
+    line_opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
+    external_fixed = any(p["role"] in {"fix", "fixed"} for p in
+                         normalize_partitions(line.get("partitions") or line_opts.get("partitions")))
+    fabrication = None if external_fixed or design.get("externalFixedModules") or design.get("mixedCasementBay") else build_casement_workshop_plan(line)
     if fabrication:
         materials = [m for m in materials if m.get("kind") != "profile"]
         materials.extend(dict(cut, kind="profile", colour=colour_raw, cutLengthM=cut.get("lengthM")) for cut in fabrication["cuts"])

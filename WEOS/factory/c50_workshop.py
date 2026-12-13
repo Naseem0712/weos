@@ -62,7 +62,7 @@ def build_c50_workshop_plan(line):
     return build_casement_workshop_plan(line) if workshop_series(line) == SERIES else None
 
 
-def build_casement_workshop_plan(line):
+def build_casement_workshop_plan(line, *, mixed_host=False):
     """Return None for other series, or a versioned plan for the workshop.
 
     Quote W/H are finished, outside-of-frame sizes. Nothing is deducted for
@@ -80,6 +80,7 @@ def build_casement_workshop_plan(line):
     model = cfg.get("label") or "C50"
     profiles = " / ".join(cfg[k]["section"] for k in ("frame", "leaf", "mullion", "bead"))
     result = {"profileSet": f"{model}: {profiles}", "seriesId": series, "cuts": [], "panes": [], "checks": [], "state": "hold"}
+    sliding_bays = []
     cuts, panes, checks = result["cuts"], result["panes"], result["checks"]
     face = _num(cfg["mullion"]["faceMm"])
     edge = _num(cfg["frame"]["faceMm"])
@@ -185,7 +186,11 @@ def build_casement_workshop_plan(line):
                         f"90° / 90°; −{2 * bead_end:.2f} mm")
             panes.append(dict(position=f"{label} ({role})", widthMm=_out(gw, "1"), heightMm=_out(gh, "1"), qty=1))
 
+        top = H - edge
         for i, (band, h) in enumerate(zip(bands, band_heights), 1):
+            y = top - h
+            top = y - face
+            left = edge
             if i > 1:
                 divider(f"Transom before row {i}", widths)
             panels = band.get("panels") or [{"role": default_role}]
@@ -195,8 +200,16 @@ def build_casement_workshop_plan(line):
                     p["role"] = "fix"
                 flat_index += 1
                 label = f"R{i}P{j}"
+                x = left
+                left += w + face
                 if j > 1:
                     divider(f"{label} left mullion", h)
+                if mixed_host and str(p.get("role") or "").lower().strip() in {"sliding", "slider", "slide"}:
+                    if casement_panel_subdivision(p):
+                        raise ValueError(f"{label}: configure sliding in a whole host bay.")
+                    sliding_bays.append({**p, "position": label, "xMm": _out(x), "yMm": _out(y),
+                                         "widthMm": _out(w), "heightMm": _out(h)})
+                    continue
                 other = str(p.get("profileSeries") or p.get("fixedSeries") or series).lower()
                 if other != series:
                     raise ValueError(f"{label}: mixed profile series needs its own cut rules.")
@@ -212,6 +225,8 @@ def build_casement_workshop_plan(line):
                     bay(p, w, h, label)
         if values or any(p.get("doorSize") or p.get("mullionSize") for band in bands for p in (band.get("panels") or []) if isinstance(p, Mapping)):
             checks.append(f"Sizes are for the printed {model} profile set only, not for a generic Slim/Big substitute. Confirm section IDs against the job.")
+        if sliding_bays:
+            result["slidingBays"] = sliding_bays
         result.update(state="review" if checks else "sized", glassClearancePerEdgeMm=float(clearance),
                       openingWidthMm=_out(widths), openingHeightMm=_out(heights),
                       glassKgPerWindow=_window_unit_weight([], panes, glass, estimated=False).get("glassKg"))

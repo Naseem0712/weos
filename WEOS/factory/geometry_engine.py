@@ -36,8 +36,7 @@ from WEOS.factory.layout_options import (
     casement_cell_count,
     normalize_casement_bands,
     casement_panel_subdivision,
-    normalize_partitions,
-    partition_sizes,
+    external_fixed_modules,
 )
 from WEOS.factory.types import DrawingModel, Point, Rect, Segment
 
@@ -175,6 +174,7 @@ class FixPanel:
     role: str
     outer: Rect
     glass: Rect
+    profile_series: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1052,6 +1052,12 @@ class SlidingLayout:
     mullion_gap_mm: float = 0.0  # full catalogue face (wings + body)
     mullion_body_mm: float = 0.0  # visible face between closed doors
     mullion_wing_mm: float = 0.0  # wing seat each side (= sash overlap)
+    main_outer: Rect | None = None
+    external_connectors: tuple[Rect, ...] = ()
+
+    @property
+    def module_outer(self) -> Rect:
+        return self.main_outer or Rect(0.0, 0.0, self.W, self.H)
 
     @property
     def left_shutter_width(self) -> float:
@@ -1154,11 +1160,19 @@ class SlidingLayout:
                 }
                 for sp in self.shutters
             ],
+            **({"mainModule": {
+                "x0": self.main_outer.x0, "x1": self.main_outer.x1,
+                "y0": self.main_outer.y0, "y1": self.main_outer.y1,
+                "widthMm": self.main_outer.width, "heightMm": self.main_outer.height,
+            }} if self.main_outer else {}),
             "partitions": [
                 {
                     "side": fp.side,
                     "sizeMm": fp.size_mm,
                     "role": fp.role,
+                    "profileSeries": fp.profile_series,
+                    "x0": fp.outer.x0, "x1": fp.outer.x1,
+                    "y0": fp.outer.y0, "y1": fp.outer.y1,
                     "widthMm": round(fp.outer.width, 1),
                     "heightMm": round(fp.outer.height, 1),
                     "glassWidthMm": round(fp.glass.width, 1),
@@ -1211,6 +1225,7 @@ def compute_two_track_layout(
     casement_layout: Mapping[str, Any] | None = None,
     casement_panels: Sequence[Mapping[str, Any]] | None = None,
     hinges_per_door: int | None = None,
+    fixed_profile_faces: Mapping[str, Mapping[str, float]] | None = None,
 ) -> SlidingLayout:
     """Core sliding formulas from profile geometry + optional fix partitions / mesh.
 
@@ -1249,27 +1264,19 @@ def compute_two_track_layout(
     if gc < 0:
         raise ValueError("glassClip must be >= 0")
 
-    W, H = float(width), float(height)
+    overall_W, overall_H = float(width), float(height)
+    modules = external_fixed_modules(overall_W, overall_H, partitions)
+    main = modules["main"]
+    W, H = main["widthMm"], main["heightMm"]
+    dx, dy = main["x0"], main["y0"]
     shutter_inset = tw - ov
+    # Solve sash and hinge geometry in the independently framed main opening.
+    # Origin is translated back into the assembly after sizing.
     track = Rect(tw, tw, W - tw, H - tw)
-
-    parts = normalize_partitions(partitions)
-    sizes = partition_sizes(parts)
-    top_fix = sizes["top"]
-    bot_fix = sizes["bottom"]
-    left_fix = sizes["left"]
-    right_fix = sizes["right"]
-
-    # Sliding band inside outer track, after carving fix panels + mullions
-    mullion = fw
-    slide_x0 = track.x0 + (left_fix + mullion if left_fix > 0 else 0.0)
-    slide_x1 = track.x1 - (right_fix + mullion if right_fix > 0 else 0.0)
-    slide_y0 = track.y0 + (bot_fix + mullion if bot_fix > 0 else 0.0)
-    slide_y1 = track.y1 - (top_fix + mullion if top_fix > 0 else 0.0)
-    if slide_x1 - slide_x0 < fw * 2 or slide_y1 - slide_y0 < fw * 2:
-        raise ValueError("partition sizes leave too little room for sliding sashes")
-
-    sliding_area = Rect(slide_x0, slide_y0, slide_x1, slide_y1)
+    if track.width < fw * 2 or track.height < fw * 2:
+        raise ValueError("partition sizes leave too little room for the main module")
+    sliding_area = track
+    slide_x0, slide_x1 = track.x0, track.x1
     cx = (slide_x0 + slide_x1) / 2.0
     il = cx - iw / 2.0
     ir = cx + iw / 2.0
@@ -1296,8 +1303,13 @@ def compute_two_track_layout(
             sash_overlap_mm,
             section_sizes=section_sizes,
         )
-        mull_gap = mull_face  # layout gap = full face (wings + body)
+        # A verified mixed host uses the exact clear-bay geometry shared with
+        # its workshop plan, rather than the ordinary schematic wing expansion.
+        workshop_face = (section_sizes or {}).get("workshopMullionFace")
+        mull_gap = float(workshop_face) if workshop_face else mull_face
         mull_wing = sash_ov
+        if workshop_face:
+            mull_body = max(mull_gap - 2 * mull_wing, 1.0)
     else:
         sash_ov = 0.0
         mull_gap = 0.0
@@ -1384,73 +1396,73 @@ def compute_two_track_layout(
     )
 
     fix_panels: list[FixPanel] = []
-    mullions: list[Rect] = []
+    connectors: list[Rect] = []
+    for fixed in modules["fixed"]:
+        outer = Rect(fixed["x0"], fixed["y0"], fixed["x1"], fixed["y1"])
+        profile = fixed.get("profileSeries")
+        faces = (fixed_profile_faces or {}).get(profile or "", {})
+        fallback = min(fw * 0.55, min(outer.width, outer.height) * 0.18)
+        left, right, bottom, top = (float(faces.get(k) or fallback) for k in
+                                    ("leftJamb", "rightJamb", "bottomRail", "topRail"))
+        if left + right >= outer.width or bottom + top >= outer.height:
+            raise ValueError("External fixed panel is too small for its selected frame.")
+        glass = Rect(outer.x0 + left, outer.y0 + bottom, outer.x1 - right, outer.y1 - top)
+        fix_panels.append(FixPanel(fixed["side"], fixed["sizeMm"], "fix", outer, glass, profile))
+        connector = fixed.get("connector") or {}
+        if connector.get("lengthMm"):
+            connectors.append(Rect(connector["x0"], connector["y0"], connector["x1"], connector["y1"]))
 
-    # Fix partitions apply to sliding AND casement: the fix lite takes its size at
-    # the chosen side, a mullion follows, and the sashes/doors get the remainder.
-    if top_fix > 0:
-        outer = Rect(track.x0, track.y1 - top_fix, track.x1, track.y1)
-        glass = outer.inset_uniform(fw * 0.55)
-        fix_panels.append(FixPanel("top", top_fix, "fix", outer, glass))
-        mullions.append(Rect(track.x0, slide_y1, track.x1, track.y1 - top_fix))
-    if bot_fix > 0:
-        outer = Rect(track.x0, track.y0, track.x1, track.y0 + bot_fix)
-        glass = outer.inset_uniform(fw * 0.55)
-        fix_panels.append(FixPanel("bottom", bot_fix, "fix", outer, glass))
-        mullions.append(Rect(track.x0, track.y0 + bot_fix, track.x1, slide_y0))
-    if left_fix > 0:
-        # Left fix spans sliding height (between top/bottom mullions)
-        outer = Rect(track.x0, slide_y0, track.x0 + left_fix, slide_y1)
-        glass = outer.inset_uniform(fw * 0.55)
-        fix_panels.append(FixPanel("left", left_fix, "fix", outer, glass))
-        mullions.append(Rect(track.x0 + left_fix, slide_y0, slide_x0, slide_y1))
-    if right_fix > 0:
-        outer = Rect(track.x1 - right_fix, slide_y0, track.x1, slide_y1)
-        glass = outer.inset_uniform(fw * 0.55)
-        fix_panels.append(FixPanel("right", right_fix, "fix", outer, glass))
-        mullions.append(Rect(slide_x1, slide_y0, track.x1 - right_fix, slide_y1))
+    def shifted(rect: Rect) -> Rect:
+        return Rect(rect.x0 + dx, rect.y0 + dy, rect.x1 + dx, rect.y1 + dy)
 
-    if is_casement:
-        mullions.extend(casement_mullions)
+    if dx or dy:
+        shutters = [
+            replace(sp, outer=shifted(sp.outer), glass=shifted(sp.glass),
+                    handle=shifted(sp.handle) if sp.handle else None,
+                    nom_x0=sp.nom_x0+dx, nom_x1=sp.nom_x1+dx, nom_y0=sp.nom_y0+dy, nom_y1=sp.nom_y1+dy)
+            for sp in shutters
+        ]
 
     tc = float(track_count) if track_count is not None else float(geometry.get("trackCount") or 2)
     if mesh and tc < 2.5:
         tc = 3.0
 
     return SlidingLayout(
-        W=W,
-        H=H,
+        W=overall_W,
+        H=overall_H,
         track_width=tw,
         frame_width=fw,
         interlock_width=iw,
         overlap=ov,
         glass_clip=gc,
-        track=track,
-        interlock_left=il,
-        interlock_right=ir,
+        track=shifted(track),
+        interlock_left=il+dx,
+        interlock_right=ir+dx,
         shutter_inset=shutter_inset,
-        left_shutter=left_shutter,
-        right_shutter=right_shutter,
-        left_glass=left_glass,
-        right_glass=right_glass,
-        left_clip=left_clip,
-        right_clip=right_clip,
+        left_shutter=shifted(left_shutter),
+        right_shutter=shifted(right_shutter),
+        left_glass=shifted(left_glass),
+        right_glass=shifted(right_glass),
+        left_clip=shifted(left_clip),
+        right_clip=shifted(right_clip),
         fix_panels=tuple(fix_panels),
-        mullions=tuple(mullions),
+        mullions=tuple(shifted(m) for m in casement_mullions),
         mesh=bool(mesh) or m_count > 0,
         track_count=tc,
-        sliding_area=sliding_area,
+        sliding_area=shifted(sliding_area),
         shutters=tuple(shutters),
         glass_count=g_count,
         mesh_count=m_count,
         opening=mode,
         system="casement" if is_casement else "sliding",
-        hinges=tuple(hinges),
+        hinges=tuple(shifted(h) for h in hinges),
         sash_overlap_mm=sash_ov,
         mullion_gap_mm=mull_gap,
         mullion_body_mm=mull_body if is_casement else 0.0,
         mullion_wing_mm=mull_wing if is_casement else 0.0,
         section_sizes=dict(section_sizes) if section_sizes else None,
+        main_outer=Rect(main["x0"], main["y0"], main["x1"], main["y1"]) if fix_panels else None,
+        external_connectors=tuple(connectors),
     )
 
 
@@ -1904,7 +1916,7 @@ def build_drawing(
 
 def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
     """Outer frame 45° miters, mullions 90° T-joints, sashes overlap + hide back edges."""
-    outer = Rect(0.0, 0.0, L.W, L.H)
+    outer = L.module_outer
     inner = L.track
     ov = float(L.sash_overlap_mm or 0.0)
     model.add_polyline(rect_polyline(outer, closed=True, layer="PROFILES", name="outer_frame"))
@@ -2046,7 +2058,7 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
     if L.system in ("casement", "openable", "opening"):
         _build_casement_profiles(model, L)
         return
-    outer = Rect(0.0, 0.0, L.W, L.H)
+    outer = L.module_outer
     model.add_polyline(rect_polyline(outer, closed=True, layer="PROFILES", name="outer_frame"))
     model.add_polyline(rect_polyline(L.track, closed=True, layer="Defpoints", name="track_inner"))
 
@@ -2082,6 +2094,8 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
 
 def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout) -> None:
     """Framed fixed lites for top / bottom / left / right partitions."""
+    for index, coupling in enumerate(L.external_connectors, 1):
+        model.add_polyline(rect_polyline(coupling, closed=True, layer="PROFILES", name=f"fixed_interface_{index}"))
     for fp in L.fix_panels:
         model.add_polyline(rect_polyline(fp.outer, closed=True, layer="PROFILES", name=f"fix_{fp.side}_outer"))
         model.add_polyline(rect_polyline(fp.glass, closed=True, layer="GLASS", name=f"fix_{fp.side}_glass"))
@@ -2418,7 +2432,8 @@ def _build_dimensions(model: DrawingModel, L: SlidingLayout, style: DimStylePara
         )
     )
     detail_y = dim_offset_below(0.0, style, 1)
-    model.add_dimension(horizontal_dim(0.0, L.track_width, 0.0, text_y=detail_y, name="track_width", layer="DIMS"))
+    outer = L.module_outer
+    model.add_dimension(horizontal_dim(outer.x0, L.track.x0, outer.y0, text_y=detail_y, name="track_width", layer="DIMS"))
     model.add_dimension(
         horizontal_dim(L.left_shutter.x0, L.track.x0, 0.0, text_y=dim_offset_below(0.0, style, 2), name="overlap", layer="DIMS")
     )
@@ -2431,4 +2446,4 @@ def _build_dimensions(model: DrawingModel, L: SlidingLayout, style: DimStylePara
             text_y=L.left_glass.y0 - style.offset_detail, name="shutter_frame_width", layer="DIMS",
         )
     )
-    model.add_dimension(horizontal_dim(L.track.x1, W, 0.0, text_y=detail_y, name="outer_frame_width", layer="DIMS"))
+    model.add_dimension(horizontal_dim(L.track.x1, outer.x1, outer.y0, text_y=detail_y, name="outer_frame_width", layer="DIMS"))

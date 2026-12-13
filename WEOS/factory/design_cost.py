@@ -1714,10 +1714,40 @@ def compute_casement_design_cost(
     )
     glass_kind = _str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
 
+    from WEOS.factory.mixed_casement_slider import has_sliding_bay, build_sliding_bay_materials
+
+    mixed = has_sliding_bay(layout)
+    mixed_issues = []
+    mixed_parts = None
     workshop = None
+    if mixed:
+        cm = norm["casement"]
+        active_frame = (cm.get("outerFrame") or {}).get("activeVariant")
+        active_mull = mull_ov or (cm.get("mullions") or {}).get("active")
+        active_door = door_ov or (cm.get("doors") or {}).get("active")
+        if (active_frame not in (None, "", "plain") or active_mull not in (None, "", "slim") or
+                active_door not in (None, "", "slim")):
+            return {"ok":True, "costEngine":"live", "blockedFinalCost":True, "reason":"unverified_mixed_host_variant", "total":0.0,
+                    "mixedCasementBay":True, "costComplete":False, "geometryVerified":False,
+                    "costIssues":["The selected host frame, mullion or sash variant has no verified mixed bay sizing."]}
+        from WEOS.factory.c50_workshop import build_casement_workshop_plan
+        candidate = build_casement_workshop_plan(
+            {**line, "sectionSeries": series_id, "glass": glass_kind, "casementLayout": layout},
+            mixed_host=True,
+        )
+        if not candidate or not candidate.get("slidingBays") or not all(c["lengthM"] for c in candidate["cuts"]):
+            return {"ok": True, "costEngine": "live", "blockedFinalCost":True, "reason": "unverified_mixed_host", "total": 0.0,
+                    "mixedCasementBay": True, "costComplete": False, "geometryVerified": False,
+                    "costIssues": (candidate or {}).get("checks") or [
+                        "This casement host has no verified clear-bay fabrication rule; no sliding cuts issued."
+                    ]}
+        workshop = candidate
+        mixed_parts = build_sliding_bay_materials(workshop["slidingBays"], line, colour=colour, glass=glass_kind)
+        mixed_issues = list(candidate.get("checks") or ()) + mixed_parts["issues"]
     # Match only the supplied standard C50 profile set. Alternate profile/track
     # sets keep their existing estimator and are not certified by this rule.
-    if series_id == "50mm_casement_prestige" and mull_ov in ("", "slim") and door_ov in ("", "slim"):
+    if not mixed and (series_id == "50mm_casement_prestige"
+            or (series_id == "40mm_casement_standard" and line.get("_externalFixedModule"))) and mull_ov in ("", "slim") and door_ov in ("", "slim"):
         cm = norm["casement"]
         frame = cm.get("outerFrame") or {}
         cells = [p for b in ((layout or {}).get("bands") or [{"panels": (layout or {}).get("panels")}])
@@ -1727,20 +1757,20 @@ def compute_casement_design_cost(
             (door_ov or (cm.get("doors") or {}).get("active")) in (None, "", "slim") and
             all(p.get("doorSize") in (None, "", "slim") and p.get("mullionSize") in (None, "", "slim")
                 for p in cells)):
-            from WEOS.factory.c50_workshop import build_c50_workshop_plan
+            from WEOS.factory.c50_workshop import build_casement_workshop_plan
 
-            candidate = build_c50_workshop_plan({**line, "sectionSeries": series_id,
+            candidate = build_casement_workshop_plan({**line, "sectionSeries": series_id,
                 "glass": glass_kind, "casementLayout": layout})
             if candidate and candidate["panes"] and all(c["lengthM"] for c in candidate["cuts"]):
                 workshop = candidate
     if workshop:
         panes = workshop["panes"]
         order = dict(leafSizes=[], subdivisionMullions=None, localDivision=False,
-                     panes=panes, paneCount=len(panes), paneWidthMm=panes[0]["widthMm"],
-                     paneHeightMm=panes[0]["heightMm"],
+                     panes=panes, paneCount=len(panes), paneWidthMm=panes[0]["widthMm"] if panes else 0,
+                     paneHeightMm=panes[0]["heightMm"] if panes else 0,
                      areaSft=sum(p["widthMm"] * p["heightMm"] for p in panes) / 92903.04,
                      perimeterM=sum(2 * (p["widthMm"] + p["heightMm"]) for p in panes) / 1000,
-                     basis="verified C50 cut geometry")
+                     basis="verified C50 cut geometry" if series_id == "50mm_casement_prestige" else "verified C40 cut geometry")
         glass_kind = workshop["glazingUnit"]
     else:
         order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm, layout=layout)
@@ -1776,6 +1806,9 @@ def compute_casement_design_cost(
         coat_full = False
     case_cuts = list(cuts.get("cutSpecs") or [])
     case_profiles = list(cuts.get("lines") or [])
+    if mixed_parts:
+        case_cuts.extend(mixed_parts["cuts"])
+        case_profiles.extend(mixed_parts["profiles"])
     nest = nest_cuts_by_section(
         case_cuts,
         remnant_pool=remnant_pool,
@@ -1842,8 +1875,21 @@ def compute_casement_design_cost(
             "remarks": _str(h.get("remarks")),
             "source": _str(h.get("source")),
         })
+    if mixed_parts:
+        hw_lines.extend(mixed_parts["hardware"])
+        hw_amt += sum(_f(h.get("amount")) for h in mixed_parts["hardware"])
     epdm_amt, brush_amt, hw_other = _split_seal_hw_amounts(hw_lines)
 
+    # Count only the host glazing in the host EPDM calculation. The child
+    # glazing and seals have been independently sized by its sliding series.
+    if mixed_parts:
+        combined_panes = order["panes"] + mixed_parts["panes"]
+        order = dict(order, panes=combined_panes, paneCount=len(combined_panes),
+                     paneWidthMm=combined_panes[0]["widthMm"] if combined_panes else 0,
+                     paneHeightMm=combined_panes[0]["heightMm"] if combined_panes else 0,
+                     areaSft=sum(_f(p["widthMm"]) * _f(p["heightMm"]) * _f(p.get("qty"), 1)
+                                 for p in combined_panes) / 92903.04,
+                     basis="mixed casement and sliding bay dimensions")
     glass = _glass_cost(line, width_mm=W, height_mm=H, qty=1.0, order=order)
     glass_amt = _f(glass.get("amount"))
     mesh_pack = _mesh_fabric_pack(line)
@@ -1873,7 +1919,11 @@ def compute_casement_design_cost(
     elif area_sft > 0:
         suggested_rate = round(unit_total / area_sft, 1)
 
-    if order["localDivision"]:
+    if mixed and any(not _f(p.get("aluminiumPerM")) for p in case_profiles):
+        mixed_issues.append("One or more host or sliding profile rates are missing.")
+    if mixed and order["panes"] and not _f(glass.get("unitRate")):
+        mixed_issues.append("Glass rate is missing.")
+    if order["localDivision"] or mixed_issues:
         suggested_rate = None  # concept layout only, not a verified factory configuration
     engine = "live" if (profile_net > 0 or hw_amt > 0 or glass_amt > 0 or mesh_amt > 0 or labour_amt > 0 or install_amt > 0) else "stub"
     try:
@@ -1890,12 +1940,17 @@ def compute_casement_design_cost(
         "costEngine": engine,
         **({"costComplete": False, "costIssues": ["Local casement subdivision is an estimate; verify profiles, clearances and hardware before making."],
             "geometryVerified": False} if order["localDivision"] else {}),
+        **({"mixedCasementBay": True, "mixedModules": mixed_parts["modules"],
+            "costComplete": not mixed_issues, "costIssues": mixed_issues,
+            "blockedFinalCost": bool(mixed_issues), "budgetEstimateTotal": round(total,2) if mixed_issues else None,
+            "geometryVerified": not mixed_issues, "separateRailCuts": mixed_parts["rail_cuts"]}
+           if mixed_parts else {}),
         "missingClip": cuts["missingClip"],
         "missingMaterialRates": [p["name"] for p in case_profiles if not _f(p.get("aluminiumPerM"))],
         "system": "casement",
         "windowUnitWeight": _window_unit_weight(
             case_cuts, order["panes"], line.get("glass"),
-            estimated=order.get("basis") != "verified C50 cut geometry" or cuts["missingClip"],
+            estimated=(bool(mixed_issues) if mixed else order.get("basis") not in {"verified C50 cut geometry", "verified C40 cut geometry"}) or cuts["missingClip"],
         ),
         "currency": "INR",
         "qty": qty,
@@ -2828,6 +2883,200 @@ def compute_sliding_design_cost(
     }
 
 
+def _connector_cut_for_fixed(part, colour):
+    """Price a configured aluminium rectangular adapter, never a guessed tube."""
+    from WEOS.factory.structural_catalogue import get_structural_section
+
+    connector = part.get("connector") or {}
+    sid = _str(connector.get("sectionId") or connector.get("id"))
+    face, depth = _f(connector.get("faceMm")), _f(connector.get("depthMm"))
+    length = _f(connector.get("lengthMm")) / 1000
+    if not (length > 0 and face in (12, 25, 38) and depth in (75, 100)):
+        return None
+    if sid:
+        sec = get_structural_section(sid)
+        if not sec or sec.get("materialFamily") != "aluminium" or sec.get("shapeFamily") not in {"hollow_rect", "rectangular_tube"}:
+            return None
+        if sorted((_f(sec.get("widthMm")), _f(sec.get("heightMm")))) != sorted((face, depth)):
+            return None
+        kg_m = _f(sec.get("resolvedWeightKgPerM") or sec.get("weightKgPerM"))
+        stock_m = _f(sec.get("stockLengthMm")) / 1000
+        purchase = _f(sec.get("purchaseRate"))
+        unit = _str(sec.get("purchaseRateUnit")).lower()
+        rates = {"kg": purchase * kg_m, "rft": purchase / .3048, "m": purchase, "rmt": purchase,
+                 "full_length": purchase / stock_m if stock_m > 0 else 0}
+        rate = rates.get(unit, 0)
+        name = _str(sec.get("name") or sid)
+    else:
+        # Explicit supplier quote inclusive of finish, never a hard-coded rate,
+        # weight or purchase length. Keep separate stock pools when vendors differ.
+        kg_m = _f(connector.get("weightKgPerM"))
+        stock_m = _f(connector.get("stockLengthMm")) / 1000
+        rate = _f(connector.get("ratePerM"))
+        name = f"Aluminium rectangular joining tube {face:g} × {depth:g} mm"
+        sid = f"vendor_tube_{face:g}x{depth:g}_{kg_m:g}kgm_{stock_m:g}m_{rate:g}r"
+    if not all(math.isfinite(v) and v > 0 for v in (rate, kg_m, stock_m)):
+        return None
+    key = remnant_key(series="External fixed interface", section=sid, colour=colour)
+    cut = {"key": key, "series": "External fixed interface", "sectionName": name, "sectionId": sid,
+           "use": "fixed_connector", "lengthM": length, "stdM": stock_m, "colour": colour,
+           "aluminiumPerM": rate, "coatingPerM": 0, "weightKgPerM": kg_m, "startAngle": 90, "endAngle": 90}
+    row = {"name": name, "catalogueName": name, "seriesId": "External fixed interface",
+           "sectionId": sid, "sides": "Connector at fixed interface", "use": "fixed_connector",
+           "lengthM": length, "metres": length, "qty": 1, "pcs": 1, "unit": "RM", "ends": "90° / 90°",
+           "colour": colour, "weightKgPerM": kg_m, "aluminiumPerM": rate, "coatingPerM": 0,
+           "aluminiumAmount": round(length * rate, 2), "coatingAmount": 0, "amount": round(length * rate, 2)}
+    return cut, row
+
+
+def _compute_external_fixed_cost(line, product, parts, *, remnant_pool, public_quote):
+    """Use one geometry plan, then run the matching real engine on each module."""
+    from WEOS.factory.c50_workshop import build_casement_workshop_plan
+    from WEOS.factory.layout_options import external_fixed_modules
+    from WEOS.factory.product_loader import load_product
+
+    try:
+        plan = external_fixed_modules(_f(line.get("width")), _f(line.get("height")), parts)
+    except (TypeError, ValueError) as exc:
+        return {"ok": False, "costEngine": "stub", "reason": "invalid_external_layout", "total": 0.,
+                "costComplete": False, "costIssues": [str(exc)], "geometryVerified": False}
+    if not plan["fixed"]:
+        return None
+    opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
+    qty = max(_f(line.get("qty") or line.get("quantity"), 1), 1)
+    main_dims = plan["main"]
+    main_line = dict(line, width=main_dims["widthMm"], height=main_dims["heightMm"], qty=1,
+                     partitions=[], _externalFixedModule=True, options={**opts, "partitions": []})
+    primary = compute_design_cost(main_line, product=product, public_quote=public_quote)
+    main_series = _str(line.get("sectionSeries") or opts.get("sectionSeries") or product.get("id"))
+    modules = [{"label": "Main module", "series": main_series, "bounds": main_dims, "cost": primary}]
+    colour = _str(line.get("colour") or opts.get("colour") or "white")
+    issues, connector_cuts, connector_profiles, unknown_joins = [], [], [], []
+    for fixed in plan["fixed"]:
+        label = f"{fixed['side'].title()} fixed panel"
+        series = _str(fixed.get("profileSeries"))
+        if not series and primary.get("system") == "casement":
+            series = main_series
+        if not series:
+            issues.append(f"{label}: choose its own fixed profile series.")
+            continue
+        try:
+            fixed_product = load_product(series, strict=False)
+        except (ValueError, FileNotFoundError, KeyError):
+            fixed_product = {}
+        setup = fixed_product.get("setup")
+        if not isinstance(setup, Mapping) or _str(setup.get("type")).lower() != "casement":
+            issues.append(f"{label}: {series} does not have a verified casement/fixed assembly. Configure its fixed-frame rules.")
+            continue
+        fixed_line = {"product": series, "productId": series, "sectionSeries": series,
+                      "width": fixed["widthMm"], "height": fixed["heightMm"], "qty": 1, "system": "casement",
+                      "casementLayout": {"bands": [{"panels": [{"role": "fix"}]}]}, "_externalFixedModule": True,
+                      "glass": line.get("glass") or opts.get("glass"), "colour": colour}
+        for key in ("windowServiceRates", "supplyOnly", "quoteBaseInstallRate"):
+            if key in line or key in opts:
+                fixed_line[key] = line.get(key, opts.get(key))
+        fixed_cost = compute_design_cost(fixed_line, product=fixed_product, public_quote=public_quote)
+        verified = build_casement_workshop_plan(fixed_line)
+        if verified and verified.get("state") not in ("sized", "review") and not verified.get("panes"):
+            fixed_cost = {"ok": False, "costEngine": "stub", "reason": "fixed_geometry_unverified",
+                          "costIssues": ["Fixed-panel geometry is not valid for this profile."], "total": 0.}
+        elif verified and verified.get("state") == "sized":
+            fixed_cost["geometryVerified"] = True
+        modules.append({"label": label, "series": series, "bounds": fixed, "cost": fixed_cost})
+        connector_needed = primary.get("system") == "sliding" or series != main_series or bool(fixed.get("connector"))
+        if connector_needed:
+            join = _connector_cut_for_fixed(fixed, colour)
+            if join:
+                a, b = join
+                connector_cuts.append(dict(a, module=label, profileFamily=fixed_cost.get("profileFamily") or "casement"))
+                connector_profiles.append(dict(b, module=label, sides=f"{label} · connector"))
+            else:
+                issues.append(f"{label}: confirm the rectangular joining tube size and catalogue rate before ordering or cutting.")
+                unknown_joins.append({"sectionName": f"{label} joining tube"})
+    cost = dict(primary)
+    panes, profiles, hardware, cuts, mesh_lines, rail_cuts = [], [], [], [], [], []
+    breakdown = {}
+    totals = {k: 0. for k in ("aluminiumCost", "glassClipCost", "coatingCost", "hardwareCost", "glassCost",
+                               "meshCost", "epdmCost", "brushCost", "labourAmount", "installationAmount", "perWindowCost")}
+    area_glass = 0.
+    for module in modules:
+        d, label, series = module["cost"], module["label"], module["series"]
+        issues.extend(f"{label}: {x}" for x in d.get("costIssues") or [])
+        if not d.get("ok") or d.get("missingClip") or d.get("missingMaterialRates"):
+            issues.append(f"{label}: verify profile, glass and material setup before cutting.")
+        if label == "Main module" and d.get("system") == "casement" and not d.get("geometryVerified"):
+            certified = build_casement_workshop_plan(main_line)
+            if certified and certified.get("state") == "sized":
+                d["geometryVerified"] = True
+        for key in totals:
+            totals[key] += _f(d.get(key))
+        for key, value in (d.get("breakdown") or {}).items():
+            breakdown[key] = breakdown.get(key, 0.) + _f(value)
+        for i, pane in enumerate((d.get("glass") or {}).get("panes") or [], 1):
+            panes.append({**pane, "module": label, "seriesId": series,
+                          "position": f"{label} · {pane.get('position') or 'Pane '+str(i)}"})
+        area_glass += _f((d.get("glass") or {}).get("areaSft"))
+        profiles.extend({**r, "seriesId": series, "module": label,
+                         "sides": f"{label} · {r.get('sides') or r.get('remarks') or r.get('use') or 'profile'}"}
+                        for r in d.get("profiles") or [])
+        hardware.extend({**r, "module": label, "remarks": f"{label} · {r.get('remarks') or r.get('source') or ''}"}
+                        for r in d.get("hardware") or [])
+        cuts.extend({**r, "module": label, "profileFamily": d.get("profileFamily") or "casement"}
+                    for r in d.get("cutSpecs") or [])
+        mesh_lines.extend(d.get("meshLines") or [])
+        rail_cuts.extend({**r, "module": label} for r in d.get("separateRailCuts") or [])
+
+    cuts.extend(connector_cuts)
+    profiles.extend(connector_profiles)
+    extra = sum(_f(c["lengthM"]) * _f(c["aluminiumPerM"]) for c in connector_cuts)
+    totals["aluminiumCost"] += extra
+    totals["perWindowCost"] += extra
+    breakdown["aluminium"] = _f(breakdown.get("aluminium")) + extra
+    breakdown["profiles"] = _f(breakdown.get("profiles")) + extra
+    nest = nest_cuts_by_section(cuts, remnant_pool=remnant_pool, reuse=True, default_std_m=5.85)
+    glass = {**(primary.get("glass") or {}), "panes": panes, "paneCount": len(panes),
+             "areaSft": round(area_glass, 3), "amount": round(totals["glassCost"], 2),
+             "areaBasis": "Separate workshop modules",
+             "widthMm": panes[0]["widthMm"] if panes else None,
+             "heightMm": panes[0]["heightMm"] if panes else None,
+             "sizeLabel": " + ".join(f"{p['widthMm']:g}×{p['heightMm']:g} mm" for p in panes)}
+    area = _f(line.get("width")) * _f(line.get("height")) / 1_000_000 * 10.7639
+    geometry = len(modules) == 1 + len(plan["fixed"]) and all(m["cost"].get("geometryVerified") is True for m in modules)
+    if not geometry:
+        issues.append("Verify the cut geometry for each module before fabrication.")
+    ok = all(bool(m["cost"].get("ok")) for m in modules) and len(modules) == 1 + len(plan["fixed"])
+    ready = bool(ok and geometry and not issues)
+    profit_pct = _f(primary.get("profitPercent"))
+    unit_profit = totals["perWindowCost"] * profit_pct / 100
+    unit_total = totals["perWindowCost"] + unit_profit
+    rate = round(unit_total / area, 1) if ready and area else None
+    breakdown["profit"] = unit_profit
+    breakdown["balance"] = _f(nest.get("balanceCost"))
+    module_details = [{**{k: m[k] for k in ("label", "series", "bounds")},
+                       "geometryVerified": bool(m["cost"].get("geometryVerified")),
+                       "cost": m["cost"].get("perWindowCost")} for m in modules]
+    cost.update({k: round(v * qty, 2) for k, v in totals.items() if k != "perWindowCost"})
+    cost.update(ok=ok, qty=qty, areaSft=round(area, 3), saleUnit="sqft", costComplete=ready,
+                costIssues=list(dict.fromkeys(issues)), geometryVerified=bool(geometry and not unknown_joins),
+                perWindowCost=round(totals["perWindowCost"], 2),
+                unitTotal=round(unit_total, 2), total=round(unit_total * qty, 2),
+                profitAmount=round(unit_profit * qty, 2), suggestedSellRate=rate, costPerUnit=rate,
+                profiles=profiles, hardware=hardware, cutSpecs=cuts, glass=glass,
+                windowUnitWeight=_window_unit_weight(cuts + unknown_joins, panes,
+                                                    line.get("glass") or opts.get("glass"),
+                                                    estimated=not ready),
+                separateRailCuts=rail_cuts, meshLines=mesh_lines,
+                profileCost=round((totals["aluminiumCost"] + totals["coatingCost"]) * qty, 2),
+                materialCost=round(sum(totals[k] for k in ("aluminiumCost", "coatingCost", "glassCost",
+                                                           "meshCost", "hardwareCost")) * qty, 2),
+                breakdown={k: round(v, 2) for k, v in breakdown.items()},
+                externalFixedModules=module_details,
+                nestGroups=nest.get("groups") or [], purchasedMetres=nest.get("purchasedMetres"),
+                balanceMetres=nest.get("balanceMetres"), balanceCost=nest.get("balanceCost"),
+                wastage=nest.get("wastage") or {}, remnants=nest.get("remnantsCreated") or [],
+                remnantPool=nest.get("remnantPool") or {})
+    return cost
+
 def compute_design_cost(
     line: Mapping[str, Any],
     *,
@@ -2846,6 +3095,16 @@ def compute_design_cost(
         except Exception:
             product = {}
     opts = line.get("options") or {}
+    parts = line.get("partitions") or opts.get("partitions")
+    if parts:
+        from WEOS.factory.layout_options import line_layout_options
+
+        system = _str(line_layout_options(line).get("system") or product.get("setupType")).lower()
+        if system in {"sliding", "casement", "openable", "fix", "fixed"}:
+            mixed = _compute_external_fixed_cost(line, product, parts, remnant_pool=remnant_pool,
+                                                 public_quote=public_quote)
+            if mixed is not None:
+                return mixed
     if "minimul" in {product.get("id"), line.get("product"), line.get("productId"),
                      line.get("sectionSeries"), opts.get("sectionSeries")}:
         from WEOS.factory.minimul import compute_minimul_cost
@@ -2925,7 +3184,7 @@ def _expand_cut_specs_for_qty(
         for copy_i in range(q):
             row = dict(spec)
             row["lineId"] = line_id
-            row["profileFamily"] = family
+            row["profileFamily"] = _str(spec.get("profileFamily")) or family
             row["qtyCopy"] = copy_i
             out.append(row)
     return out
@@ -3074,10 +3333,17 @@ def compute_quote_design_costs(
             # Prefer cut-only coating flag from nest if present
             if (cost.get("wastage") or {}).get("coatFullBars") is False:
                 coat_full = False
-        cuts_by_family.setdefault(family, []).extend(specs)
+        family_usage = {}
+        for spec in specs:
+            cut_family = spec["profileFamily"]
+            cuts_by_family.setdefault(cut_family, []).append(spec)
+            family_usage[cut_family] = family_usage.get(cut_family, 0.) + _f(spec["lengthM"]) * _f(spec.get("aluminiumPerM"))
+        if not family_usage:
+            family_usage[family] = 0.
         line_meta.append({
             "lineId": line_id,
             "family": family,
+            "familyUsage": family_usage,
             "qty": qty,
             "raw": raw,
             "cost": cost,
@@ -3156,11 +3422,11 @@ def compute_quote_design_costs(
     alloc = allocate_family_wastage(
         [
             {
-                "lineId": m["lineId"],
-                "family": m["family"],
-                "usedAluminium": m["usedAluminium"],
+                "lineId": (_str(m["lineId"]) + "|" + fam),
+                "family": fam,
+                "usedAluminium": used,
             }
-            for m in line_meta
+            for m in line_meta for fam, used in m["familyUsage"].items()
         ],
         family_wastage,
     )
@@ -3182,9 +3448,11 @@ def compute_quote_design_costs(
     for m in line_meta:
         cost = dict(m["cost"]) if isinstance(m["cost"], Mapping) else {"ok": False}
         lid = _str(m["lineId"])
-        share = by_line_waste.get(lid) if isinstance(by_line_waste.get(lid), Mapping) else {}
-        waste_al = _f((share or {}).get("aluminium"))
-        waste_coat = _f((share or {}).get("coating"))
+        fractions = {fam: by_line_waste.get(lid + "|" + fam) or {} for fam in m["familyUsage"]}
+        waste_al = sum(_f(v.get("aluminium")) for v in fractions.values())
+        waste_coat = sum(_f(v.get("coating")) for v in fractions.values())
+        share = next(iter(fractions.values())) if len(fractions) == 1 else {
+            "aluminium": round(waste_al, 2), "coating": round(waste_coat, 2), "families": fractions}
         used_al = _f(m["usedAluminium"])
         used_coat = _f(m["usedCoating"])
         # Commercial Al/coat = used + allocated closing balance (purchase breakup).
@@ -3250,17 +3518,18 @@ def compute_quote_design_costs(
         cost["breakdown"] = br
         cost["quoteNestFamily"] = m["family"]
         cost["wastageShare"] = share
-        cost["balanceMetres"] = family_wastage.get(m["family"], {}).get("balanceMetres")
+        nests = [family_nests[fam] for fam in m["familyUsage"] if fam in family_nests]
+        cost["balanceMetres"] = round(sum(_f(n.get("balanceMetres")) for n in nests), 4) if nests else None
         cost["balanceCost"] = round(waste_al, 2)
-        fam_nest = family_nests.get(m["family"]) or {}
-        cost["purchasedMetres"] = fam_nest.get("purchasedMetres")
-        cost["nestGroups"] = fam_nest.get("groups") or []
-        cost["wastage"] = fam_nest.get("wastage") or cost.get("wastage")
+        cost["purchasedMetres"] = round(sum(_f(n.get("purchasedMetres")) for n in nests), 4) if nests else None
+        cost["nestGroups"] = [g for n in nests for g in n.get("groups") or []]
+        if len(nests) == 1:
+            cost["wastage"] = nests[0].get("wastage") or cost.get("wastage")
         cost["remnants"] = [
             r for r in all_remnants
-            if isinstance(r, Mapping) and _str(r.get("profileFamily")) == m["family"]
+            if isinstance(r, Mapping) and _str(r.get("profileFamily")) in m["familyUsage"]
         ]
-        cost["remnantPool"] = fam_nest.get("remnantPool") or {}
+        cost["remnantPool"] = {k: v for n in nests for k, v in (n.get("remnantPool") or {}).items()}
 
         results.append({"lineId": m["lineId"], "cost": cost, "family": m["family"]})
         if cost.get("ok"):
