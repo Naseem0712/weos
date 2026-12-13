@@ -773,6 +773,23 @@ def _draw_plan(
         f'font-weight="700" fill="#222">PLAN</text>'
     )
 
+    # The retrofit screen is on the room side of the existing tracks, not an extra glass track.
+    addon = meta.get("mesh_addon")
+    if isinstance(addon, Mapping):
+        from WEOS.factory.mesh_addon import mesh_screen_plan_spans
+
+        mesh_y = plan_y0 + plan_h * 0.13
+        parts.append('<g data-plan-mesh="inside" fill="none" stroke="#456965">')
+        for side, x0, x1, b0, b1 in mesh_screen_plan_spans(addon):
+            yy = ty(mesh_y)
+            parts.append(f'<line data-mesh-plan-side="{escape(side)}" x1="{tx(x0):.2f}" x2="{tx(x1):.2f}" '
+                         f'y1="{yy:.2f}" y2="{yy:.2f}" stroke-width="{max(1.6, sw):.2f}" '
+                         f'stroke-dasharray="{5*stroke_scale:.2f} {3*stroke_scale:.2f}"/>')
+            if b1 > b0:
+                parts.append(f'<rect x="{tx(b0):.2f}" y="{yy-2.4*stroke_scale:.2f}" '
+                             f'width="{b1-b0:.2f}" height="{4.8*stroke_scale:.2f}" stroke-width="{sw:.2f}"/>')
+        parts.append('</g>')
+
     if not shutters:
         return
 
@@ -1420,10 +1437,10 @@ def render_svg_string(
                 f'data-mesh-member="{escape(orient)}" data-member-mm="{max(mx1-mx0 if orient == "vertical" else my1-my0, 0):g}"/>'
             )
         if annotations and _addon.get("rects"):
-            _lab = f"{str(_addon.get('type') or 'MESH').upper()} MESH {mm_n(_addon.get('widthMm') or 0)}×{mm_n(_addon.get('heightMm') or 0)}"
-            _label_y = _addon["y0"] if _addon.get("collapseStyle") == "top" else _addon["y1"]
+            _lab = f"{str(_addon.get('type') or '').upper()} MESH".strip()
+            _label_y = max(ys) + 15 * k
             parts.append(
-                f'<text x="{tx(float(model.width) / 2):.2f}" y="{ty(float(_label_y)) + 30 * k:.2f}" text-anchor="middle" '
+                f'<text x="{tx(float(model.width) / 2):.2f}" y="{ty(float(_label_y)):.2f}" text-anchor="middle" '
                 f'font-family="Segoe UI, Arial, sans-serif" font-size="{22 * k:.0f}" font-weight="700" fill="#1f1f1f">'
                 f"{escape(_lab)}</text>"
             )

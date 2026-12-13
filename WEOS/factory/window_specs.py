@@ -761,6 +761,30 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
             base = _dim_wall(track_lbl, track_wall)
             printed = f"{base}{extra}" if base else extra.lstrip(" ·")
         add("TRACK", printed)
+    if system == "sliding" and mat != "upvc":
+        from WEOS.factory.sliding_wheel_rates import DOMAL_SERIES, wheel_tier_label
+
+        series = str(line.get("sectionSeries") or opts.get("sectionSeries") or line.get("product") or line.get("productId") or "")
+        if series == "minimul":
+            add("TRACK RAIL", "Stainless steel (SS)")
+        elif series not in DOMAL_SERIES:
+            actual = line.get("designCost")
+            if not isinstance(actual, Mapping) or "trackRailRequiresSs" not in actual:
+                try:
+                    from WEOS.factory.design_cost import compute_design_cost
+                    actual = compute_design_cost(line)
+                except Exception:
+                    actual = {}
+            material = actual.get("trackRailMaterial")
+            add("TRACK RAIL", {"ss": "Stainless steel (SS)", "aluminium": "Aluminium"}.get(material, ""))
+            labels = []
+            for wheel in actual.get("wheelOptions") or []:
+                name = str(wheel.get("name") or "")
+                for model in ("2×2", "4×4"):
+                    if model in name:
+                        labels.append(wheel_tier_label(model))
+            if labels:
+                add("WHEELS", " · ".join(dict.fromkeys(labels)))
     add("SASH", _dim_wall(sash_lbl, section.get("sashWallMm") or wall))
 
     gtxt = human_glass_label(line)

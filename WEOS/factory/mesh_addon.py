@@ -487,7 +487,7 @@ def _addon_preview_rects(
     return rects
 
 
-MESH_ADDON_DRAWING_REVISION = "wire-outline-v1"
+MESH_ADDON_DRAWING_REVISION = "inside-plan-v2"
 
 
 def mesh_screen_geometry(addon: Mapping[str, Any]):
@@ -524,6 +524,12 @@ def mesh_screen_geometry(addon: Mapping[str, Any]):
             split = x1 - min(thickness, (x1 - x0) / 2)
             fabric, bar = (x0, y0, split, y1), (split, y0, x1, y1)
         yield side, orient, fabric, bar
+
+
+def mesh_screen_plan_spans(addon: Mapping[str, Any]):
+    """Project the visible fabric and its bar onto the room-side plan line."""
+    for side, orient, fabric, bar in mesh_screen_geometry(addon):
+        yield side, fabric[0], fabric[2], bar[0], bar[2] if orient == "vertical" else bar[0]
 
 
 def mesh_screen_wires(bounds, span_mm: float):

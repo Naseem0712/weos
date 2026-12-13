@@ -2567,30 +2567,6 @@ def compute_sliding_design_cost(
                 "pcsHorizontal": s.get("pcsHorizontal"),
             })
 
-    # Separate track rail (rules: keep rail apart from outer aluminium track)
-    rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
-    rail_cuts = []
-    if rail_pack.get("incompatibleMaterial"):
-        fabrication_issues.append("Selected track rail material is not configured for this series. Choose a compatible rail.")
-    for rail in rail_pack.get("lines") or []:
-        if verified_cuts:
-            run = verified_cuts["railMm"] / 1000
-            rail = dict(rail, lengthM=run, metres=run*_f(rail["qty"]),
-                        remarks=f"{rail['qty']:g} rail run(s) × {run:g} m clear seat")
-            if gulf_workshop:
-                rail_cuts.append({"name": rail["name"], "pcs": rail["qty"], "lengthMm": run * 1000})
-        section = rail.get("section") or {}
-        unit = _str(section.get("rateUnit")).lower()
-        if unit in ("rft", "ft", "m", "rm", "rmt"):
-            metres = _f(rail.get("metres"))
-            bom["hardware"].append({
-                "name": rail["name"], "unit": unit.upper(), "unitRate": _f(section.get("rate")),
-                "qty": metres / 0.3048 if unit in ("rft", "ft") else metres,
-                "remarks": rail.get("remarks"), "source": "track_rail",
-            })
-        else:
-            _append_bom_profile_lines([rail], default_use="track_rail")
-
     # Shutter frames from Excel V/H / V2 H2 (glass sash only — never mesh section)
     shutter_pack = bom.get("shutterFrames") if isinstance(bom.get("shutterFrames"), Mapping) else {}
     _append_bom_profile_lines(shutter_pack.get("lines") or [], default_use="shutter")
@@ -2707,6 +2683,42 @@ def compute_sliding_design_cost(
     loads, load_assignment_verified = sash_loads(cut_specs, pane_kg[:glass_count], order["leafSizes"], glass_count)
     rollers, wheel_issues = quote_wheels(domal=is_domal, moving=moving, loads=loads)
     fabrication_issues += wheel_issues
+    # Separate track rail (rules: keep rail apart from outer aluminium track)
+    rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
+    requires_ss_rail = any(r["requiresSsRail"] for r in rollers)
+    rail_unavailable = False
+    if requires_ss_rail and rail_pack.get("material") != "ss":
+        from WEOS.factory.product_setup import derive_sliding_track_rail_cuts
+        rail_pack = derive_sliding_track_rail_cuts(
+            norm, width_mm=W, track_count=track_c, colour=colour, rail_material="ss")
+    if requires_ss_rail:
+        rail_unavailable = not any(
+            _f((r.get("section") or {}).get("rate")) > 0 for r in rail_pack.get("lines") or [])
+        if rail_unavailable:
+            fabrication_issues.append(
+                "4×4 SS wheels require a compatible stainless-steel track rail with a valid rate. Configure SS rail before quoting or fabrication.")
+    rail_cuts = []
+    if rail_pack.get("incompatibleMaterial") and not requires_ss_rail:
+        fabrication_issues.append("Selected track rail material is not configured for this series. Choose a compatible rail.")
+    for rail in rail_pack.get("lines") or []:
+        if verified_cuts:
+            run = verified_cuts["railMm"] / 1000
+            rail = dict(rail, lengthM=run, metres=run*_f(rail["qty"]),
+                        remarks=f"{rail['qty']:g} rail run(s) × {run:g} m clear seat")
+            if gulf_workshop:
+                rail_cuts.append({"name": rail["name"], "pcs": rail["qty"], "lengthMm": run * 1000})
+        section = rail.get("section") or {}
+        unit = _str(section.get("rateUnit")).lower()
+        if unit in ("rft", "ft", "m", "rm", "rmt"):
+            metres = _f(rail.get("metres"))
+            bom["hardware"].append({
+                "name": rail["name"], "unit": unit.upper(), "unitRate": _f(section.get("rate")),
+                "qty": metres / 0.3048 if unit in ("rft", "ft") else metres,
+                "remarks": rail.get("remarks"), "source": "track_rail",
+            })
+        else:
+            _append_bom_profile_lines([rail], default_use="track_rail")
+
     bom["hardware"] = [row for row in bom.get("hardware") or [] if not is_glass_wheel(row)] + rollers
     wheel_meta["wheelOptions"] = [dict(row, rate=row["unitRate"], fits=True) for row in rollers]
     wheel_meta["selectedWheel"] = wheel_meta["wheelOptions"][0] if len(rollers) == 1 else None
@@ -2829,7 +2841,10 @@ def compute_sliding_design_cost(
         "geometryVerified": bool(verified_cuts),
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,
-        "trackRailMaterial": rail_pack.get("material"),
+        "trackRailMaterial": rail_pack.get("material") if rail_pack.get("lines") else None,
+        "trackRailRequiresSs": requires_ss_rail,
+        **({"blockedFinalCost": True, "reason": "ss_track_rail_required", "issueType": "configuration",
+            "budgetEstimateTotal": round(unit_total * qty, 2)} if rail_unavailable else {}),
         "trackRailOptions": rail_pack.get("options") or [],
         "glassPaneWeightsKg": pane_kg,
         "rollerLoadVerified": bool(verified_cuts and load_assignment_verified and not wheel_issues),

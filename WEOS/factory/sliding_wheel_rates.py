@@ -11,6 +11,15 @@ SYSTEM_TIERS = ((40, "2×2", "system_wheel_40"), (80, "2×2", "system_wheel_80")
 SOURCE = "sliding.hardwarePack.autoWheel"
 
 
+def wheel_tier_label(model):
+    if model == "2×2":
+        return "2×2 nylon-coated SS wheel set"
+    if model == "4×4":
+        return "4×4 SS wheel set (uncoated)"
+    return model
+
+
+
 def is_glass_wheel(row):
     """Remove legacy glass wheel prices but not the separate mesh-wheel line."""
     source = str(row.get("source") or "")
@@ -40,7 +49,7 @@ def quote_wheels(*, domal, moving, loads):
                 issues.append(f"S{index + 1}: sash {kg:.2f} kg exceeds the largest 180 kg wheel set. Specify a suitable system.")
                 continue
             cap, model, key = tier
-            groups[(cap, f"{model} wheel set ({cap} kg)", key, 1, "SET")].append(index)
+            groups[(cap, f"{wheel_tier_label(model)} · {cap} kg", key, 1, "SET")].append(index)
     lines = []
     for (capacity, name, key, per_leaf, unit), indices in groups.items():
         labels = ", ".join(f"S{i + 1}" + (f" {loads[i]:.2f} kg" if i in loads and not domal else "")
@@ -48,7 +57,8 @@ def quote_wheels(*, domal, moving, loads):
         lines.append({"name": name, "id": f"hw_workshop_{key}", "qty": per_leaf * len(indices),
                       "qtyPerShutter": per_leaf, "unitRate": workshop_rate(key), "unit": unit,
                       "physicalPieces": 2 * len(indices), "weightCapacityKg": capacity,
-                      "source": SOURCE, "remarks": f"2 pcs per shutter · {labels}"})
+                      "source": SOURCE, "remarks": f"2 pcs per shutter · {labels}",
+                      "requiresSsRail": key in {"system_wheel_120", "system_wheel_180"}})
     return lines, issues
 
 

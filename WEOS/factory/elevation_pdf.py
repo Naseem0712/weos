@@ -516,9 +516,9 @@ def draw_model_elevation(
             c.setFillColorRGB(*stroke)
             c.setFont("Helvetica-Bold", 6)
             lbl = str(mesh_addon.get("typeLabel") or "MESH").upper()
-            sz = f"{mm_n(mesh_addon.get('widthMm'))}×{mm_n(mesh_addon.get('heightMm'))}"
-            label_y = mesh_addon["y0"] if mesh_addon.get("collapseStyle") == "top" else mesh_addon["y1"]
-            c.drawCentredString(px(W / 2.0), py(float(label_y)) - 9, f"{lbl} {sz}")
+            drawing_top = max((p.y for pl in model.polylines for p in pl.points), default=H)
+            drawing_top = max(H, drawing_top)
+            c.drawCentredString(px(W / 2.0), py(drawing_top) + 5, lbl)
         c.restoreState()
 
     # Hardware — casement hinge capsules + lever handles (outline)
@@ -787,6 +787,20 @@ def draw_model_elevation(
 
         ymid = py0 + box_ph / 2
         band = box_ph * 0.32
+        if isinstance(mesh_addon, Mapping):
+            from WEOS.factory.mesh_addon import mesh_screen_plan_spans
+
+            c.saveState()
+            mesh_y = py0 + box_ph * 0.13
+            c.setStrokeColorRGB(0.27, 0.41, 0.39)
+            c.setLineWidth(0.55)
+            for _side, x0, x1, b0, b1 in mesh_screen_plan_spans(mesh_addon):
+                c.setDash(2, 1)
+                c.line(px(x0), mesh_y, px(x1), mesh_y)
+                c.setDash()
+                if b1 > b0:
+                    c.rect(px(b0), mesh_y - 0.55, (b1-b0)*scale, 1.1, fill=0, stroke=1)
+            c.restoreState()
         if system == "bifold" and glass_meta:
             # Accordion zigzag across leaf boundaries
             bounds = [float(glass_meta[0].get("nomX0") or 0)] + [float(s.get("nomX1") or 0) for s in glass_meta]

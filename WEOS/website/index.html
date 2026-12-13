@@ -5269,7 +5269,7 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
-  if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="wire-outline-v1"')) return false;
+  if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
@@ -8305,6 +8305,9 @@ function loadTrackRailChoice(line) {
   const sel = $('lineTrackRailMaterial');
   if (!sel) return;
   const material = savedTrackRailMaterial(line);
+  sel.disabled = false;
+  delete sel.dataset.requiredSs;
+  delete sel.dataset.previousRail;
   sel.replaceChildren(new Option('Series default', ''));
   if (material) sel.add(new Option(material === 'ss' ? 'Stainless steel (SS)' : 'Aluminium', material));
   sel.value = material;
@@ -8314,18 +8317,24 @@ function syncTrackRailChoices(design) {
   const sel = $('lineTrackRailMaterial');
   if (!sel) return;
   const choices = design?.trackRailOptions || [];
-  $('wrapTrackRailMaterial').style.display = choices.length ? '' : 'none';
-  if (!choices.length) return;
-  const current = sel.value;
+  $('wrapTrackRailMaterial').style.display = choices.length || design?.trackRailRequiresSs ? '' : 'none';
+  if (!choices.length && !design?.trackRailRequiresSs) { sel.disabled = false; return; }
+  const locked = design.trackRailRequiresSs === true;
+  if (locked && sel.dataset.requiredSs !== '1') sel.dataset.previousRail = sel.value;
+  const current = locked ? 'ss' : (sel.dataset.requiredSs === '1' ? (sel.dataset.previousRail || '') : sel.value);
+  sel.dataset.requiredSs = locked ? '1' : '';
+  sel.disabled = locked;
+  sel.title = locked ? '4×4 SS wheels require stainless-steel track rail.' : '';
+
   const existing = choices.find(x => x.material === current);
   const defaultLabel = choices.find(x => x.material === (choices.some(x => x.material === 'aluminium') ? 'aluminium' : choices[0].material));
   const label = x => x.label + (x.ratePerFt == null ? ' · rate missing' : ' · ₹' + Number(x.ratePerFt).toLocaleString('en-IN') + '/ft');
-  const opts = [new Option('Default: ' + label(defaultLabel), ''), ...choices.map(x => new Option(label(x), x.material))];
-  if (current && !existing) opts.push(new Option('Saved choice not configured', current));
+  const opts = [new Option(defaultLabel ? 'Default: ' + label(defaultLabel) : 'Series default', ''), ...choices.map(x => new Option(label(x), x.material))];
+  if (current && !existing) opts.push(new Option(locked ? 'SS rail required · not configured' : 'Saved choice not configured', current));
   if (sel.options.length !== opts.length || opts.some((o, i) => o.value !== sel.options[i]?.value || o.text !== sel.options[i]?.text)) {
     sel.replaceChildren(...opts);
-    sel.value = current;
   }
+  sel.value = current;
 }
 function draftTrackSetupMissing(draft) {
   const product = selectedProductMeta();
@@ -9513,7 +9522,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       // Catalogue defaults travel with the line so design_cost / materials stay stable
       return defaultMeshRateForType(currentMeshType());
     })(),
-    trackRailMaterial: sys === 'sliding' ? ($("lineTrackRailMaterial")?.value || "auto") : null,
+    trackRailMaterial: sys === 'sliding' ? (($("lineTrackRailMaterial")?.dataset.requiredSs === "1" ? $("lineTrackRailMaterial")?.dataset.previousRail : $("lineTrackRailMaterial")?.value) || "auto") : null,
     trackCount: (function(){
       const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
       if (sys === 'louver' || sys === 'pergola' || sys === 'surface') return null;
@@ -9788,6 +9797,7 @@ function setAutoPriceStatus(message = '', retry = false) {
 }
 function blockedWindowPriceStatus(design, budget) {
   const details = Array.isArray(design.costIssues) ? design.costIssues : [];
+  if (design.reason === 'ss_track_rail_required') return '4×4 SS wheels need a compatible, priced SS rail in Series Setup.';
   if (design.issueType === 'configuration') {
     return details.find(s => typeof s === 'string' && s.trim()) ||
       'Change the window configuration to calculate the selling rate.';
@@ -13159,6 +13169,11 @@ function addDraftLineToCart(overrides, opts) {
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
   if (draftTrackSetupMissing(draft)) { toast('Set up or select a track for this series before adding the design.'); return; }
+  if (state.livePrice?.designCost?.reason === 'ss_track_rail_required' &&
+      state.livePriceDraft && costingDraftKey(draft) === costingDraftKey(state.livePriceDraft)) {
+    toast('4×4 SS wheels require a priced SS rail before quoting.');
+    return;
+  }
   if ((draft.product === 'minimul' || draft.sectionSeries === 'minimul') &&
       (!state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft) ||
        state.livePrice?.designCost?.costComplete !== true)) {

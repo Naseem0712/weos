@@ -35,3 +35,34 @@ class TrackRailRatesTests(TestCase):
         costs = compute_design_cost(model)
         self.assertEqual(costs["trackRailOptions"], [])
         self.assertFalse(any(h["source"] == "track_rail" for h in costs["hardware"]))
+
+    def test_4x4_wheels_force_priced_ss_and_specs_follow_actual_rail(self):
+        from unittest.mock import patch
+        from WEOS.factory.track_rail_engine import track_rail_rate
+        from WEOS.factory.window_specs import short_window_spec_rows
+
+        light = dict(GULF, product="40mm_prestige", sectionSeries="40mm_prestige", trackCount=2,
+                     mesh=False, meshShutters=0, width=1600, height=1300,
+                     trackRailMaterial="aluminium", glass="12mm_toughened")
+        for line, material, rate, wheel in [
+            (light, "aluminium", 100, "2×2 nylon-coated SS wheel set"),
+            (dict(light, width=3400, height=2350), "ss", 220, "4×4 SS wheel set (uncoated)"),
+            (dict(light, width=3600, height=2600), "ss", 220, "4×4 SS wheel set (uncoated)"),
+        ]:
+            cost = compute_design_cost(line)
+            self.assertEqual(cost["trackRailMaterial"], material)
+            self.assertEqual(cost["trackRailRequiresSs"], material == "ss")
+            rail_rows = [r for r in cost["hardware"] if r["source"] == "track_rail"]
+            self.assertEqual(len(rail_rows), 1)
+            self.assertEqual(rail_rows[0]["unitRate"], rate)
+            takeoff = materials_rows_for_line(line, design=cost)
+            self.assertEqual([r["unitRate"] for r in takeoff["hardware"] if r["source"] == "track_rail"], [rate])
+            specs = dict(short_window_spec_rows(dict(line, designCost=cost)))
+            self.assertEqual(specs["TRACK RAIL"], "Aluminium" if material == "aluminium" else "Stainless steel (SS)")
+            self.assertEqual(specs["WHEELS"], wheel)
+        with patch("WEOS.factory.track_rail_engine.track_rail_rate",
+                   side_effect=lambda material: {**track_rail_rate(material), **({"ratePerFt": None} if material == "ss" else {})}):
+            blocked = compute_design_cost(dict(light, width=3400, height=2350))
+            self.assertTrue(blocked["blockedFinalCost"])
+            self.assertEqual(blocked["reason"], "ss_track_rail_required")
+            self.assertTrue(all(r["unitRate"] != 100 for r in blocked["hardware"] if r["source"] == "track_rail"))
