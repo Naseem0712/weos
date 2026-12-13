@@ -325,6 +325,7 @@ class ProjectCreate(BaseModel):
     # Bill-to (from Project Setup — mobile/name identify the customer) + quote text.
     customerMobile: str | None = None
     customerAddress: str | None = None
+    customerEmail: str | None = None
     customerGst: str | None = None
     description: str | None = None
     terms: str | None = None
@@ -345,6 +346,7 @@ class ProjectUpdate(BaseModel):
     lines: list[Any] | None = None
     customerMobile: str | None = None
     customerAddress: str | None = None
+    customerEmail: str | None = None
     customerGst: str | None = None
     description: str | None = None
     terms: str | None = None
@@ -387,6 +389,7 @@ class PdfExportBody(BaseModel):
     name: str | None = None
     customerMobile: str | None = None
     customerAddress: str | None = None
+    customerEmail: str | None = None
     customerGst: str | None = None
     description: str | None = None
     terms: str | None = None
@@ -955,6 +958,7 @@ def _render_project_pdf(
             "name",
             "customerMobile",
             "customerAddress",
+            "customerEmail",
             "customerGst",
             "description",
             "terms",
@@ -964,7 +968,7 @@ def _render_project_pdf(
             "activeQuoteGroup",
         ):
             if kind == "customer" and _fld in {
-                "customer", "customerMobile", "customerAddress", "customerGst", "quotationId", "companyGst",
+                "customer", "customerMobile", "customerAddress", "customerEmail", "customerGst", "quotationId", "companyGst",
             }:
                 continue
             if overlay.get(_fld) is not None:
@@ -1149,7 +1153,7 @@ def _render_project_pdf(
         if str(profile.get("name") or "").strip().casefold() != cust_name.casefold():
             profile = {}
         # Use the saved bill-to fields, including intentionally cleared values.
-        for saved_key, profile_key in (("customerMobile", "phone"), ("customerAddress", "address"), ("customerGst", "gstNo")):
+        for saved_key, profile_key in (("customerMobile", "phone"), ("customerAddress", "address"), ("customerEmail", "email"), ("customerGst", "gstNo")):
             if saved_key in doc and doc[saved_key] is not None:
                 profile[profile_key] = doc[saved_key]
     if cust_mobile and not profile.get("phone"):
@@ -1280,7 +1284,7 @@ def _render_project_pdf(
             # Keep the saved quote on its real customer. Print-only bill-to overlays
             # must not re-own this project when the PDF snapshot is written.
             live_doc = load_project(project_id)
-            for _keep in ("customer", "customerMobile", "customerAddress", "customerGst", "name"):
+            for _keep in ("customer", "customerMobile", "customerAddress", "customerEmail", "customerGst", "name"):
                 if _keep in live_doc:
                     doc[_keep] = live_doc.get(_keep)
             fields = ("description", "terms", "cartQuoteGroups", "activeQuoteGroup")
@@ -2083,7 +2087,7 @@ def api_create_project(body: ProjectCreate, request: Request, gst: str | None = 
     doc = empty_project(name=body.name, customer=body.customer)
     doc["status"] = body.status or "draft"
     doc["lines"] = _coerce_cart_lines(body.lines)
-    for _fld in ("customerMobile", "customerAddress", "customerGst", "description", "terms", "quotationId"):
+    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "description", "terms", "quotationId"):
         _val = getattr(body, _fld, None)
         if _val is not None:
             doc[_fld] = _val
@@ -2258,7 +2262,7 @@ def api_update_project(
             doc["lines"] = incoming
         else:
             _log.warning("PUT %s ignored empty lines (saved cart has %s rows)", project_id, len(doc.get("lines") or []))
-    for _fld in ("customerMobile", "customerAddress", "customerGst", "description", "terms", "quotationId"):
+    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "description", "terms", "quotationId"):
         _val = getattr(body, _fld, None)
         if _val is not None and not (unissued and _fld == "quotationId"):
             doc[_fld] = _val
@@ -3334,7 +3338,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     }
     # Whitelist the bill-to and commercial data. Company identity and any saved
     # public reference come from the authenticated workspace, not the request.
-    for key in ("customer", "name", "customerMobile", "customerAddress", "customerGst",
+    for key in ("customer", "name", "customerMobile", "customerAddress", "customerEmail", "customerGst",
                 "description", "terms", "quoteDiscount", "cartQuoteGroups", "activeQuoteGroup"):
         value = getattr(body, key)
         if value is not None:
@@ -4812,6 +4816,10 @@ def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Re
 
 @app.get("/pin-reset")
 def pin_reset_page(token: str = "") -> HTMLResponse:
+    # Only the generated URL-safe token alphabet is permitted in the script.
+    import re
+
+    token = token if re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else ""
     return HTMLResponse(
         f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -4854,7 +4862,8 @@ document.getElementById('go').onclick = async function(){{
   }} catch (e) {{ err.textContent = e.message || 'Network error'; }}
 }};
 </script>
-</body></html>"""
+</body></html>""",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
 
 
@@ -5568,6 +5577,7 @@ def _customer_xlsx_response(
             "name",
             "customerMobile",
             "customerAddress",
+            "customerEmail",
             "customerGst",
             "description",
             "terms",

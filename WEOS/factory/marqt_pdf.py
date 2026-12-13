@@ -1167,7 +1167,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         c.drawString(M + 22, y, cust_contact[:110])
         y -= 11
     if cust_profile.get("gstNo"):
-        c.drawString(M + 22, y, f"GSTIN: {cust_profile['gstNo']}")
+        c.drawString(M + 22, y, f"GSTIN / Tax ID: {cust_profile['gstNo']}")
         y -= 11
     c.setFillColorRGB(0, 0, 0)
     y -= 4

@@ -294,7 +294,13 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #btnCartContext{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cartContextDialog{width:min(520px,calc(100% - 20px));max-height:90dvh;overflow:auto;border:1px solid #d3ddd8;border-radius:14px;padding:16px;background:#fff;color:#152822}
 #cartContextDialog::backdrop{background:#15282288}
-#cartContextDialog label{display:block;margin-top:.55rem}
+#cartContextDialog label{display:block;margin-top:.3rem}
+.billto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem .65rem;margin:.4rem 0}
+.billto-grid input{width:100%;min-width:0}
+.billto-wide{grid-column:1/-1}
+.quote-advanced{margin:.7rem 0}
+.quote-advanced summary{font-weight:650;cursor:pointer}
+@media(max-width:420px){.billto-grid{grid-template-columns:1fr}}
 #cartContextDialog input,#cartContextDialog select{width:100%;min-height:42px}
 #cartContextDialog .row{flex-wrap:wrap;margin-top:.65rem}
 #cartContextDialog .btn{min-height:40px}
@@ -1095,18 +1101,17 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <button id="guestNavLogin" class="btn" type="button">Log in</button>
       <button id="guestNavCreate" class="btn ghost" type="button">Create account</button>
     </div>
-    <button class="navbtn active" data-view="dashboard">Dashboard</button>
-    <button class="navbtn" data-view="setup">Project Setup</button>
-    <button class="navbtn" data-view="master">Master Ledger</button>
-    <button class="navbtn" data-view="projects">Saved Projects</button>
-    <button class="navbtn" data-view="cart">Window Cart</button>
-    <button class="navbtn" data-view="library">Product Library</button>
-    <button class="navbtn" data-view="product">Product Details</button>
+    <button class="navbtn" data-view="cart">Create Quote</button>
+    <button class="navbtn" data-view="projects">Saved Quotes</button>
     <button class="navbtn" data-view="customers">Customers</button>
-    <button class="navbtn" data-view="company">Company Setup</button>
-
-    <button class="navbtn" data-view="templates">Template Builder</button>
-    <button class="navbtn" data-view="engines">Material Libraries</button>
+    <button class="navbtn" data-view="master">Payments &amp; Ledger</button>
+    <button class="navbtn" data-view="setup">Project Settings</button>
+    <button class="navbtn active" data-view="dashboard">Dashboard</button>
+    <button class="navbtn" data-view="library">Product Library</button>
+    <button class="navbtn" data-view="product">Product Specs</button>
+    <button class="navbtn" data-view="engines">Materials &amp; Hardware</button>
+    <button class="navbtn" data-view="templates">PDF Templates</button>
+    <button class="navbtn" data-view="company">Company Settings</button>
     <button type="button" id="cutlistInstallHelp" class="cutlist-install-button" aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Install CutList</button>
   </aside>
   <div class="main">
@@ -1217,8 +1222,23 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     <!-- PROJECT SETUP (customer / quote print details — once per project, editable anytime) -->
     <section id="view-setup" class="grid hidden">
       <div class="panel">
-        <p class="muted" style="margin:0 0 .85rem">Set customer and quote print details once. Window Cart stays product-only; at export you can pick which setup prints on the PDF.</p>
-        <button class="btn ghost sm" id="btnSetupFabrication" type="button" style="margin-bottom:.65rem">Workshop · Fabrication Designer</button>
+        <strong>Customer details</strong>
+        <p class="muted" style="margin:.25rem 0 .7rem">These details go on the quote. Leave GSTIN / Tax ID blank if it doesn’t apply.</p>
+        <div class="billto-grid">
+          <div><label class="l" for="projCustName">Name</label><input id="projCustName"/></div>
+          <div><label class="l" for="projMobile">Mobile</label><input id="projMobile" type="tel"/></div>
+          <div class="billto-wide"><label class="l" for="projCustAddress">Address</label><input id="projCustAddress"/></div>
+          <div><label class="l" for="projCustEmail">Email (optional)</label><input id="projCustEmail" type="email"/></div>
+          <div><label class="l" for="projCustGst">GSTIN / Tax ID (optional)</label><input id="projCustGst"/></div>
+        </div>
+        <input id="cartCustomer" type="hidden" value=""/>
+        <div class="row" style="margin:.7rem 0;gap:.5rem;flex-wrap:wrap">
+          <button class="btn" id="btnSaveSetup" type="button">Save project setup</button>
+          <button class="btn sec" id="btnSetupToCart" type="button">Continue to Create Quote</button>
+        </div>
+        <details class="quote-advanced">
+          <summary>Advanced project settings</summary>
+          <button class="btn ghost sm" id="btnSetupFabrication" type="button" style="margin:.65rem 0">Workshop · Fabrication Designer</button>
         <div class="row" style="margin-bottom:.4rem;align-items:flex-end">
           <div class="grow"><label class="l">Project name</label><input id="cartName" value="" placeholder="e.g. Aditya Villa"/></div>
           <div><label class="l">PDF Brand</label>
@@ -1226,17 +1246,6 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               <option value="">Login — your company</option>
             </select>
           </div>
-        </div>
-        <div class="row" style="margin-bottom:.6rem;align-items:flex-end;gap:.5rem .7rem;flex-wrap:wrap">
-          <div style="flex-basis:100%;margin-bottom:-.15rem"><span class="l" style="text-transform:uppercase;letter-spacing:.05em;opacity:.7">Customer — mobile / name identifies the bill-to</span></div>
-          <div class="grow"><label class="l">Customer mobile</label><input id="projMobile" type="tel" inputmode="tel" placeholder="e.g. 9876543210"/></div>
-          <div class="grow"><label class="l">Customer name (optional)</label><input id="projCustName" placeholder="optional"/></div>
-          <!-- Hidden mirror: keeps rate-memory / save-load / bill-to data flow intact. -->
-          <input id="cartCustomer" type="hidden" value=""/>
-        </div>
-        <div class="row" style="margin-bottom:.6rem;align-items:flex-end;gap:.5rem .7rem;flex-wrap:wrap">
-          <div class="grow"><label class="l">Customer address (prints on quote)</label><input id="projCustAddress" placeholder="optional"/></div>
-          <div class="grow"><label class="l">Customer GSTIN</label><input id="projCustGst" placeholder="optional"/></div>
         </div>
         <div id="setupClientBox" style="margin:.15rem 0 .65rem"></div>
         <div class="row" style="margin-bottom:.6rem;align-items:flex-end;gap:.5rem .7rem;flex-wrap:wrap">
@@ -1275,7 +1284,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         </div>
         <hr style="border:none;border-top:1px solid var(--line);margin:1.1rem 0 .7rem"/>
         <strong style="font-size:.92rem">Outside / package quotes on this project</strong>
-        <p class="muted" style="margin:.2rem 0 .55rem;font-size:.78rem">CutList Window Cart quotes stay on this job. Add any <strong>outside finalized quote</strong> here (windows, louvers, vents, railing, fabrication, gates…). All quote totals become this project’s value. An advance on Master Ledger reduces this project’s balance and this client’s total business.</p>
+        <p class="muted" style="margin:.2rem 0 .55rem;font-size:.78rem">CutList quotes stay on this job. Add any <strong>outside finalized quote</strong> here (windows, louvers, vents, railing, fabrication, gates…). All quote totals become this project’s value. An advance on Master Ledger reduces this project’s balance and this client’s total business.</p>
         <div class="pkg-tabs" id="pkgQuoteTabs"></div>
         <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.4rem">
           <button class="btn sm" id="btnPkgAddQuote" type="button">Add outside quote to this project</button>
@@ -1285,8 +1294,6 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <div id="pkgLedgerStrip" class="row" style="gap:.7rem;flex-wrap:wrap;margin:.15rem 0 .35rem"></div>
         <div id="setupDiscountBox" style="margin:.45rem 0 .2rem"></div>
         <div class="row" style="margin-top:.35rem;gap:.5rem;flex-wrap:wrap">
-          <button class="btn" id="btnSaveSetup" type="button">Save project setup</button>
-          <button class="btn sec" id="btnSetupToCart" type="button">Continue to Window Cart</button>
           <button class="btn ghost sm" id="btnSetupLoadList" type="button">Refresh saved setups</button>
           <button class="btn ghost sm" id="btnSetupMaster" type="button">Open Master Ledger</button>
         </div>
@@ -1294,7 +1301,8 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <label class="l">Saved setups (open to edit)</label>
           <div style="overflow:auto;margin-top:.35rem"><table><thead><tr><th>ID</th><th>Name</th><th>Customer</th><th></th></tr></thead><tbody id="setupListBody"></tbody></table></div>
         </div>
-        <div class="err" id="setupErr"></div>
+        </details>
+        <div class="err" id="setupErr" role="status"></div>
       </div>
     </section>
 
@@ -1319,13 +1327,26 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <div class="cart-shell">
         <div class="cart-topbar">
           <div class="cart-tb-group cart-tb-export">
-            <button class="btn ghost sm" id="btnCartContext" type="button" aria-haspopup="dialog" aria-controls="cartContextDialog">Customer &amp; Quote</button>
+            <button class="btn ghost sm" id="btnCartContext" type="button" aria-haspopup="dialog" aria-controls="cartContextDialog">Customer Details</button>
             <dialog id="cartContextDialog" aria-labelledby="cartContextHeading">
               <div class="row" style="margin:0;justify-content:space-between;align-items:center">
-                <strong id="cartContextHeading">Customer &amp; Quote</strong>
+                <strong id="cartContextHeading">Customer details</strong>
                 <button class="btn ghost sm" id="cartContextClose" type="button">Close</button>
               </div>
               <p class="muted" id="cartContextCurrent"></p>
+              <div id="cartContextBillTo">
+                <div class="billto-grid">
+                  <div><label class="l" for="cartContextName">Name</label><input id="cartContextName" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextMobile">Mobile</label><input id="cartContextMobile" type="tel" autocomplete="off"></div>
+                  <div class="billto-wide"><label class="l" for="cartContextAddress">Address</label><input id="cartContextAddress" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextEmail">Email (optional)</label><input id="cartContextEmail" type="email" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextGst">GSTIN / Tax ID (optional)</label><input id="cartContextGst" autocomplete="off"></div>
+                </div>
+                <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Use on quote</button></div>
+                <p class="muted">Your designs stay as they are. Save Quote stores the quote; Quote PDF does not.</p>
+              </div>
+              <details class="quote-advanced" id="cartContextSaved">
+                <summary>Use a saved customer or quote</summary>
               <label class="l" for="cartVersionPick">Saved quote / customer</label>
               <select id="cartVersionPick"></select>
               <div class="row">
@@ -1333,15 +1354,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <button class="btn ghost sm" id="btnCartUseCustomer" type="button" disabled>Use customer only</button>
               </div>
               <p class="muted" id="cartContextMessage" role="status"></p>
-              <div id="cartContextBillTo">
-                <hr>
-                <label class="l" for="cartContextName">Bill-to name</label><input id="cartContextName" autocomplete="off">
-                <label class="l" for="cartContextMobile">Mobile</label><input id="cartContextMobile" inputmode="tel" autocomplete="off">
-                <label class="l" for="cartContextAddress">Address</label><input id="cartContextAddress" autocomplete="off">
-                <label class="l" for="cartContextGst">GSTIN</label><input id="cartContextGst" autocomplete="off">
-                <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Apply to draft</button></div>
-                <p class="muted">Apply keeps your products. Quote PDF doesn’t save; Save Quote creates a saved quote.</p>
-              </div>
+              </details>
             </dialog>
             <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
             <select id="quotePdfRateDisplay" aria-label="Quote PDF price" title="Changes only the printed price column, not the quote amounts">
@@ -1414,7 +1427,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               <span class="muted">Active setup</span>
               <strong id="setupSummaryText">No setup yet</strong>
               <button class="btn sm" id="btnFabricationReport" type="button">Workshop · Fabrication Designer</button>
-              <button class="btn ghost sm" id="btnEditSetup" type="button">Edit Project Setup</button>
+              <button class="btn ghost sm" id="btnEditSetup" type="button">Edit Project Settings</button>
               <button class="btn ghost sm" id="btnCartOutsideQuote" type="button">Add outside quote</button>
             </div>
             <div class="inspector-sticky" id="inspectorStickyBar">
@@ -1489,7 +1502,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                   <span class="l">Sell amount</span>
                   <strong id="stickySell">₹ —</strong><span id="stickyProfitStatus" class="sticky-profit-status" role="status" aria-live="polite">Enter selling rate</span>
                 </div>
-                <button class="btn" id="btnAddLine" type="button">Add to cart</button>
+                <button class="btn" id="btnAddLine" type="button">Add to Quote</button>
                 <button class="btn ghost sm" id="btnAddAsNew" type="button" style="display:none">Add as new</button>
               </div>
             </div>
@@ -2788,7 +2801,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             <div class="bulk-sizes-actions">
               <button class="btn ghost sm" type="button" id="btnBulkAddRow" title="Add another size row">+ row</button>
               <button class="btn ghost sm" type="button" id="btnBulkClearRows" title="Clear all size rows">Clear</button>
-              <button class="btn sm" type="button" id="btnAddAllSizes" title="Add every size row using the current design">Add all sizes to cart</button>
+              <button class="btn sm" type="button" id="btnAddAllSizes" title="Add every size row using the current design">Add all sizes to quote</button>
             </div>
             <div class="bulk-table-wrap">
               <table>
@@ -2918,7 +2931,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <p class="muted" id="pdTag"></p>
           <div class="specs" id="pdSpecs"></div>
           <div class="row" style="margin-top:1rem">
-            <button class="btn" id="pdAdd">Add to Cart</button>
+            <button class="btn" id="pdAdd">Add to Quote</button>
             <button class="btn ghost" id="pdEdit">Edit in Admin</button>
             <button class="btn ghost" id="pdBack">Back to Library</button>
           </div>
@@ -3091,22 +3104,21 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <div class="panel">
           <strong id="custAccTitle">Customer account</strong>
           <p class="muted" style="margin:.2rem 0 .7rem;font-size:.82rem">Details auto-print into the quote bill-to. All quotes &amp; versions below.</p>
-          <div class="row">
-            <div class="grow"><label class="l">Customer name</label><input id="cpName"/></div>
-            <div class="grow"><label class="l">GST No</label><input id="cpGst"/></div>
+          <div class="billto-grid">
+            <div><label class="l" for="cpName">Name</label><input id="cpName"/></div>
+            <div><label class="l" for="cpPhone">Mobile</label><input id="cpPhone" type="tel"/></div>
+            <div class="billto-wide"><label class="l" for="cpAddress">Address</label><input id="cpAddress"/></div>
+            <div><label class="l" for="cpEmail">Email (optional)</label><input id="cpEmail" type="email"/></div>
+            <div><label class="l" for="cpGst">GSTIN / Tax ID (optional)</label><input id="cpGst"/></div>
           </div>
-          <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l">Address</label><input id="cpAddress"/></div>
-          </div>
-          <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l">Contact person</label><input id="cpContact"/></div>
-            <div class="grow"><label class="l">Phone</label><input id="cpPhone"/></div>
-            <div class="grow"><label class="l">Email</label><input id="cpEmail"/></div>
-          </div>
-          <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l">Site / project</label><input id="cpSite"/></div>
-            <div><label class="l">State code</label><input id="cpStateCode" style="width:100px"/></div>
-          </div>
+          <details class="quote-advanced">
+            <summary>Additional details</summary>
+            <div class="row" style="margin-top:.5rem;flex-wrap:wrap">
+              <div class="grow"><label class="l" for="cpContact">Contact person</label><input id="cpContact"/></div>
+              <div class="grow"><label class="l" for="cpSite">Site / project</label><input id="cpSite"/></div>
+              <div><label class="l" for="cpStateCode">State code</label><input id="cpStateCode" style="width:100px"/></div>
+            </div>
+          </details>
           <div class="row" style="margin-top:.6rem;flex-wrap:wrap;gap:.4rem">
             <button class="btn sm" id="btnCpSave">Save details</button>
             <button class="btn ghost sm" id="btnCpNewQuote">New quote for customer</button>
@@ -3252,6 +3264,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <div class="co-login-secondary">
           <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name (required)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="Enter company name" autocomplete="organization" aria-describedby="coGstErr"/></div>
           <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email (required)</label><input id="coGstLoginEmail" type="email" placeholder="Enter company email" autocomplete="email" aria-describedby="coGstErr"/></div>
+          <div class="co-login-detail" id="coGuestPhone" hidden><label class="l" for="coGstLoginPhone">Company mobile (for PIN recovery)</label><input id="coGstLoginPhone" type="tel" autocomplete="tel" placeholder="e.g. +91 9876543210"/></div>
           <div class="co-login-actions">
           <div id="coCreateSubmit" hidden></div>
           <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
@@ -3710,7 +3723,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 <dialog id="coPinReset" aria-labelledby="coPinResetTitle">
   <form id="coPinResetForm">
     <h3 id="coPinResetTitle">Reset company PIN</h3>
-    <p class="muted">Enter the details saved in Company Setup.</p>
+    <p class="muted">Enter the GSTIN, mobile and email saved in Company Settings. The link goes only to that email and expires in one hour.</p>
     <label class="l" for="coResetGst">GSTIN</label>
     <input id="coResetGst" required minlength="15" maxlength="15"/>
     <label class="l" for="coResetPhone">Registered mobile</label>
@@ -4113,8 +4126,8 @@ function setCompanyAuthMode(mode, focus = false) {
   const submit = $('btnCoGstAuth'), createSlot = $('coCreateSubmit');
   if (createSlot) createSlot.hidden = !creating;
   if (submit) (creating ? createSlot : $('coLoginPrimary'))?.append?.(submit);
-  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail']) $(id)?.removeAttribute('aria-invalid');
-  for (const id of ['coGuestName','coGuestEmail']) if ($(id)) $(id).hidden = !creating;
+  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) $(id)?.removeAttribute('aria-invalid');
+  for (const id of ['coGuestName','coGuestEmail','coGuestPhone']) if ($(id)) $(id).hidden = !creating;
   if ($('coModeLogin')) $('coModeLogin').setAttribute('aria-pressed', String(!creating));
   if ($('coModeCreate')) $('coModeCreate').setAttribute('aria-pressed', String(creating));
   if ($('coGstLoginLabel')) $('coGstLoginLabel').textContent = creating ? '15-character GSTIN' : 'GSTIN / name / mobile';
@@ -4183,7 +4196,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state.livePrice = null;
   if (state.saveTimer) clearTimeout(state.saveTimer);
   if (state.liveTimer) { clearTimeout(state.liveTimer); state.liveTimer = null; }
-  ['cartName','cartCustomer','projCustName','projMobile','projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms'].forEach(id => {
+  ['cartName','cartCustomer','projCustName','projMobile','projCustAddress','projCustEmail','projCustGst','projQuoteNo','projDescription','projTerms'].forEach(id => {
     if ($(id)) $(id).value = '';
   });
   if ($('projPill')) { $('projPill').textContent = ''; $('projPill').title = ''; $('projPill').hidden = true; }
@@ -4217,7 +4230,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   if ($('coHubPanel')) $('coHubPanel').classList.add('hidden');
   if ($('dashLocked')) $('dashLocked').classList.remove('hidden');
   if ($('dashLive')) $('dashLive').classList.add('hidden');
-  ['coName','coGst','coAddress','coWebsite','coPhone','coEmail','coTagline','coStateCode','coPan','coBankAcName','coBankName','coBankAcNo','coBankIfsc','coBankBranch','coTerms','coGstLoginName','coGstLoginEmail'].forEach(id => {
+  ['coName','coGst','coAddress','coWebsite','coPhone','coEmail','coTagline','coStateCode','coPan','coBankAcName','coBankName','coBankAcNo','coBankIfsc','coBankBranch','coTerms','coGstLoginName','coGstLoginEmail','coGstLoginPhone'].forEach(id => {
     if ($(id)) $(id).value = '';
   });
   if ($('coGstPin')) $('coGstPin').value = '';
@@ -4359,6 +4372,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   if ($('coGstLogin') && ws.gstNo) $('coGstLogin').value = ws.gstNo;
   if ($('coGstLoginName')) $('coGstLoginName').value = '';
   if ($('coGstLoginEmail')) $('coGstLoginEmail').value = '';
+  if ($('coGstLoginPhone')) $('coGstLoginPhone').value = '';
   if ($('coGstPin')) $('coGstPin').value = '';
   if (typeof renderCompanyPreview === 'function') renderCompanyPreview();
   if (typeof setFold === 'function') {
@@ -4678,18 +4692,18 @@ function setView(v, options = {}) {
   });
   const titles = {
     dashboard:['Dashboard','This month vs last · this year vs last · follow-up queue'],
-    setup:['Project Setup','Customer, brand, quote text — once per project, editable anytime'],
-    master:['Master Ledger','Package quotes, advances, GST and balance — one job only'],
-    projects:['Saved Projects','Search, filter, duplicate, archive — versions kept'],
-    cart:['Window Cart','Products & design only · pick print setup at export'],
+    setup:['Project Settings','Customer details, quote text and imports'],
+    master:['Payments & Ledger','Review advances, GST and balance for each project'],
+    projects:['Saved Quotes','Open, duplicate or archive a quote'],
+    cart:['Window Design & Quote','Design windows, add customer details, then save or export'],
     library:['Product Library','One catalogue — browse, import, edit materials and rules'],
-    product:['Product Details','Specs from Product JSON only'],
+    product:['Product Specs','Dimensions, profiles and specifications'],
     admin:['Product Library','One catalogue — browse, import, edit materials and rules'],
     customers:['Customers','Details auto-fill quotes · all quotes & versions per customer'],
-    company:['Company Setup','GST workspace login — customers, projects, quotes & ledgers'],
+    company:['Company Settings','Sign in and manage your business details'],
     scan:['Live quote','Public scan record — always the latest project from the database'],
-    templates:['Template Builder','Calculator PDFs + uploaded quotes · branding optional'],
-    engines:['Material Libraries','Glass & hardware catalogues · glass sizing and material weight calculators'],
+    templates:['PDF Templates','Calculator PDFs + uploaded quotes · branding optional'],
+    engines:['Materials & Hardware','Glass & hardware catalogues · glass sizing and material weight calculators'],
   };
   $('title').textContent = titles[v][0];
   $('subtitle').textContent = titles[v][1];
@@ -8852,7 +8866,7 @@ function applyProductWorld(opts) {
   state.railingMode = false;
   if (win) win.classList.remove('hidden');
   showRailTools(false);
-  syncAddButton('Add to cart');
+  syncAddButton('Add to Quote');
   const sysEl = $('lineSystem');
   const sys = systemForProduct(p) || 'sliding';
   // Always sync implied system from the selected product so canvas regenerates
@@ -10190,7 +10204,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       setSellDisplay(currencyPrefix() + ' —');
     }
     // Live price is display-only for the form draft. Quote lines update only via
-    // Add to cart / Update (never from preview price refresh).
+    // Add to Quote / Update (never from preview price refresh).
     updateLiveCartTotal();
     if (explicitRate && sellN > 0) {
       $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
@@ -10301,7 +10315,7 @@ function renderCart() {
       (state.quoteGroupFilter && state.quoteGroupFilter !== 'All' ? ' to section “' + esc(state.quoteGroupFilter) + '”' : '') +
       '</td></tr>';
   } else if (!visible.length && importedRows.length) {
-    html = (html || '') + '<tr><td colspan="8" class="muted">No Window Cart lines yet. Imported Excel lines are listed below.</td></tr>';
+    html = (html || '') + '<tr><td colspan="8" class="muted">No designed items yet. Imported Excel lines are listed below.</td></tr>';
   }
   if (visible.length) {
     let rowNo = 0;
@@ -11115,7 +11129,7 @@ function syncProjectHeader() {
   const title = $('title');
   const view = state.view || '';
   if (title && (view === 'cart' || view === 'setup')) {
-    const base = view === 'cart' ? 'Window Cart' : 'Project Setup';
+    const base = view === 'cart' ? 'Create Quote' : 'Project Settings';
     title.textContent = name ? (base + ' · ' + name) : base;
   }
   const sub = $('subtitle');
@@ -11140,7 +11154,7 @@ function refreshSetupSummary(){
     contextButton.setAttribute('aria-label', contextButton.title);
   }
   const el = $('setupSummaryText');
-  if (el) el.textContent = bits.length ? bits.join(' · ') : 'No setup yet — open Project Setup';
+  if (el) el.textContent = bits.length ? bits.join(' · ') : 'No customer details yet';
   const pill = $('projPill');
   if (pill) {
     if (name && state.projectId) pill.textContent = state.projectId + ' · ' + name;
@@ -11362,6 +11376,7 @@ function projectBillTo() {
   const out = {
     customerMobile: val('projMobile'),
     customerAddress: val('projCustAddress'),
+    customerEmail: val('projCustEmail'),
     customerGst: val('projCustGst'),
     description: desc,
     terms: terms,
@@ -11492,6 +11507,7 @@ async function lookupSetupClient(){
   if ($('projCustAddress') && !$('projCustAddress').value.trim() && (latest && latest.customerAddress || prof.address)) {
     $('projCustAddress').value = (latest && latest.customerAddress) || prof.address || '';
   }
+  if ($('projCustEmail') && !$('projCustEmail').value.trim()) $('projCustEmail').value = latest?.customerEmail || prof.email || '';
   if ($('projCustGst') && !$('projCustGst').value.trim() && (prof.gstNo || (latest && latest.customerGst))) {
     $('projCustGst').value = prof.gstNo || (latest && latest.customerGst) || '';
   }
@@ -11548,6 +11564,7 @@ async function applySetupProjectPick(){
     const keepMob = ($('projMobile') && $('projMobile').value) || '';
     const keepName = ($('projCustName') && $('projCustName').value) || '';
     const keepAddr = ($('projCustAddress') && $('projCustAddress').value) || '';
+    const keepEmail = $('projCustEmail')?.value || '';
     const keepGst = ($('projCustGst') && $('projCustGst').value) || '';
     // Full reset so products / description / old quote number never leak into the new job.
     resetSetupFormForNew();
@@ -11555,6 +11572,7 @@ async function applySetupProjectPick(){
     if ($('projCustName')) $('projCustName').value = keepName;
     if ($('projCustAddress')) $('projCustAddress').value = keepAddr;
     if ($('projCustGst')) $('projCustGst').value = keepGst;
+    if ($('projCustEmail')) $('projCustEmail').value = keepEmail;
     if ($('cartCustomer')) $('cartCustomer').value = keepName;
     if ($('setupProjectPick')) $('setupProjectPick').value = 'new';
     syncProjectCustomer();
@@ -12396,6 +12414,7 @@ function restoreCartSession() {
     if ($('projCustName') && (d.customer || bill.customer)) $('projCustName').value = d.customer || bill.customer || $('projCustName').value;
     if ($('projMobile') && bill.customerMobile != null) $('projMobile').value = bill.customerMobile;
     if ($('projCustAddress') && bill.customerAddress != null) $('projCustAddress').value = bill.customerAddress;
+    if ($('projCustEmail')) $('projCustEmail').value = bill.customerEmail || '';
     if ($('projCustGst') && bill.customerGst != null) $('projCustGst').value = bill.customerGst;
     if ($('projQuoteNo') && bill.quotationId) $('projQuoteNo').value = bill.quotationId;
     if ($('projDescription') && bill.description != null) $('projDescription').value = bill.description;
@@ -12943,6 +12962,7 @@ async function openProject(id, beforeAdopt) {
     if ($('projCustName')) $('projCustName').value = doc.customer || '';
     if ($('projMobile')) $('projMobile').value = doc.customerMobile || '';
     if ($('projCustAddress')) $('projCustAddress').value = doc.customerAddress || '';
+    if ($('projCustEmail')) $('projCustEmail').value = doc.customerEmail || '';
     if ($('projCustGst')) $('projCustGst').value = doc.customerGst || '';
     if ($('projQuoteNo')) $('projQuoteNo').value = doc.quotationId || '';
     if ($('projDescription')) $('projDescription').value = doc.description || '';
@@ -13093,7 +13113,7 @@ function syncAddButton(fallback) {
     if (addBtn) addBtn.textContent = 'Update ' + code;
     if (neu) neu.style.display = '';
   } else {
-    if (addBtn) addBtn.textContent = fallback || 'Add to cart';
+    if (addBtn) addBtn.textContent = fallback || 'Add to Quote';
     if (neu) neu.style.display = 'none';
   }
 }
@@ -13120,7 +13140,7 @@ function clearLineEdit() {
 }
 function commitCartLine(line, opts) {
   // Sole path that mutates quote membership (new line or Update). Callers must be
-  // explicit Add to cart / Add all sizes / specialty Add / library Add to Cart.
+  // explicit Add to Quote / Add all sizes / specialty Add / library Add to Quote.
   opts = opts || {};
   const idx = opts.forceNew ? -1 : editingTargetIndex();
   if (idx >= 0) {
@@ -13457,6 +13477,7 @@ async function saveQuoteManual() {
   if (state.manualQuoteSaving) return null;
   state.manualQuoteSaving = true;
   try {
+    if ($('projCustEmail')?.reportValidity?.() === false) return null;
     syncProjectCustomer();
     if (state.projectId) {
       const id = state.projectId, session = savedSessionToken();
@@ -16826,7 +16847,7 @@ document.querySelectorAll('#railModeBtns [data-mode]').forEach(btn => {
     state.railRuns = [];
     state._railBasisTouched = false;
     if (state.railMode === 'staircase' && $('rHandrail')) $('rHandrail').checked = true;
-    // Designer-only — do not rewrite quote lines until Add to cart / Update.
+    // Designer-only — do not rewrite quote lines until Add to Quote / Update.
     syncRailWizardUi();
     railingCalc();
   };
@@ -17079,7 +17100,7 @@ if ($('btnConsolidateSeries')) $('btnConsolidateSeries').onclick = async () => {
 };
 if ($('lineLocation')) {
   const applyLoc = () => {
-    // Location stays on the form draft until Add to cart / Update commits it.
+    // Location stays on the form draft until Add to Quote / Update commits it.
     // Never auto-write location onto a quote line from keystrokes alone.
     refreshPreview();
   };
@@ -17527,7 +17548,7 @@ if ($('btnMaterialsList')) {
   button.onclick = async () => {
     if (state._materialsExportBusy) return;
     const lines = serializeCartLines((state.lines || []).filter(ln => ln && !isLineCancelled(ln)));
-    if (!lines.length) { toast('Add products to the quote first (Add to cart)'); return; }
+    if (!lines.length) { toast('Add products to the quote first (Add to Quote)'); return; }
     // Open synchronously so slow server work does not lose the user gesture.
     const tab = window.open('', '_blank');
     if (!tab) { toast('Allow pop-ups to open the materials list.'); return; }
@@ -17617,7 +17638,7 @@ if ($('setupProjectPick') && !$('setupProjectPick')._bound) {
   $('setupProjectPick').addEventListener('change', () => applySetupProjectPick());
 }
 // Bill-to + quote-text: keep a local draft. Server persist is Save Quote / Calculate / export.
-['projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms','cartName'].forEach(id => {
+['projCustAddress','projCustEmail','projCustGst','projQuoteNo','projDescription','projTerms','cartName'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('input', () => {
     if (id === 'cartName' || id === 'projQuoteNo') {
@@ -17716,7 +17737,7 @@ function resetSetupFormForNew() {
   if (state._saveTimer) { clearTimeout(state._saveTimer); state._saveTimer = null; }
   state._saveAgain = false;
   // Explicit New Quote / New Project — the only place starter seeding is allowed
-  // (currently we keep the cart empty; user adds products with Add to cart).
+  // (currently we keep the cart empty; user adds products with Add to Quote).
   state.allowStarterSeed = true;
   state.quoteHydrating = false;
   state.projectId = null;
@@ -17739,7 +17760,7 @@ function resetSetupFormForNew() {
   if ($('cartCustomer')) $('cartCustomer').value = '';
   if ($('projCustName')) $('projCustName').value = '';
   if ($('projMobile')) $('projMobile').value = '';
-  ['projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms','printDescription','printTerms'].forEach(id => { if ($(id)) $(id).value = ''; });
+  ['projCustAddress','projCustEmail','projCustGst','projQuoteNo','projDescription','projTerms','printDescription','printTerms'].forEach(id => { if ($(id)) $(id).value = ''; });
   if (typeof syncPrintCopyTwins === 'function') syncPrintCopyTwins('proj');
   if ($('setupProjectPick')) $('setupProjectPick').value = 'new';
   if ($('setupClientBox')) $('setupClientBox').innerHTML = '';
@@ -17776,6 +17797,7 @@ $('btnNewFromDash').onclick = $('btnNewProj').onclick = async () => {
 };
 if ($('btnSaveSetup')) $('btnSaveSetup').onclick = async () => {
   try {
+    if (!$('projCustEmail').reportValidity()) return;
     syncProjectCustomer();
     await saveProject(true);
     resetPkgEditorToNewQuote();
@@ -17800,6 +17822,7 @@ async function upsertCustomerFromSetup() {
         name: custName,
         phone: phone || undefined,
         address: (($('projCustAddress') && $('projCustAddress').value) || '') || undefined,
+        email: $('projCustEmail')?.value.trim() || undefined,
         gstNo: (($('projCustGst') && $('projCustGst').value) || '') || undefined,
         companyGst: state.companyGst || savedCompanyGst() || undefined,
       },
@@ -17828,14 +17851,14 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
 {
   const dialog = $('cartContextDialog'), select = $('cartVersionPick');
   const note = $('cartContextMessage');
-  const fields = {cartContextName:'projCustName', cartContextMobile:'projMobile', cartContextAddress:'projCustAddress', cartContextGst:'projCustGst'};
+  const fields = {cartContextName:'projCustName', cartContextMobile:'projMobile', cartContextAddress:'projCustAddress', cartContextEmail:'projCustEmail', cartContextGst:'projCustGst'};
   const load = $('btnLoadQuote'), copy = $('btnCartUseCustomer');
   const opener = $('btnCartContext');
   let phase = 0, busy = false;
   const toggles = () => {
     load.disabled = busy || !select.value;
     copy.disabled = busy || !select.value || !!state.projectId;
-    $('btnCartApplyBillTo').disabled = busy;
+    $('btnCartApplyBillTo').disabled = !!state.projectId;
   };
   opener.onclick = async () => {
     if (dialog.open) return;
@@ -17847,6 +17870,7 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     const quote = $('projQuoteNo')?.value.trim() || state.projectId;
     $('cartContextCurrent').textContent = [name, quote].filter(Boolean).join(' · ') || 'New draft · no customer selected';
     $('cartContextBillTo').hidden = !!state.projectId;
+    $('cartContextSaved').open = !!state.projectId;
     for (const [target, from] of Object.entries(fields)) $(target).value = $(from)?.value || '';
     toggles();
     dialog.showModal();
@@ -17874,19 +17898,25 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     const [id] = select.value.split('::');
     if (busy || !id || state.projectId) return;
     const round = phase, session = savedSessionToken();
+    const original = Object.keys(fields).map(id => $(id).value);
     busy = true;
     toggles();
     try {
       const doc = await api('/api/projects/' + encodeURIComponent(id));
       if (round !== phase || !dialog.open || state.projectId || savedSessionToken() !== session) return;
-      for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextGst:'customerGst'}))
+      if (Object.keys(fields).some((id,index) => $(id).value !== original[index])) {
+        note.textContent = 'Details changed while loading. Your edits were kept.';
+        return;
+      }
+      for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextEmail:'customerEmail',cartContextGst:'customerGst'}))
         $(target).value = doc[key] || '';
-      note.textContent = 'Customer details copied. Apply to draft keeps your items and does not change the saved quote.';
+      note.textContent = 'Customer details copied. Use on quote keeps your items and does not change the saved quote.';
     } catch (error) { if (round === phase) note.textContent = error.message || String(error); }
     finally { if (round === phase) { busy = false; toggles(); } }
   };
   $('btnCartApplyBillTo').onclick = () => {
-    if (busy || state.projectId) return;
+    if (state.projectId) return;
+    if (!$('cartContextEmail').reportValidity()) return;
     for (const [from, target] of Object.entries(fields)) $(target).value = $(from).value.trim();
     syncProjectCustomer();
     invalidatePdfCache();
@@ -18148,7 +18178,7 @@ function renderMasterLedger(wrap){
       <label class="btn ghost sm" style="margin:0">Quote PDF<input id="mlOutPdf" type="file" accept=".pdf,application/pdf" hidden/></label>
       <label class="btn ghost sm" style="margin:0">Photos<input id="mlOutPhotos" type="file" accept="image/*" multiple hidden/></label>
       <button class="btn sm" id="btnMlOutsideSave" type="button">Add to this project</button>
-      <button class="btn ghost sm" id="btnMlOutsideSetup" type="button">Open in Project Setup</button>
+      <button class="btn ghost sm" id="btnMlOutsideSetup" type="button">Open in Project Settings</button>
     </div>` : '<p class="muted" style="font-size:.78rem;margin:0 0 .7rem">Open a project to add an outside quote or site discount. Record an advance below after selecting that project.</p>';
   body.innerHTML = `
     <p style="margin:0 0 .55rem"><strong>${esc(led.customer||led.name||'Client')}</strong>
@@ -18544,7 +18574,7 @@ if ($('linkCustXlsx')) $('linkCustXlsx').addEventListener('click', async (e) => 
   state._exportBusy = true;
   setButtonBusy($('linkCustXlsx'), true, 'Exporting...');
   try {
-    // Excel export uses quote lines only — no draft merge (Add to cart only).
+    // Excel export uses quote lines only — no draft merge (Add to Quote only).
     if (typeof syncPrintCopyTwins === 'function') {
       syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
     }
@@ -19955,7 +19985,7 @@ async function loadTplCatalog() {
     }
   } catch (_) {}
   if (!items.length) {
-    upBox.innerHTML = '<p class="muted">No uploaded quotes yet — import in Project Setup.</p>';
+    upBox.innerHTML = '<p class="muted">No uploaded quotes yet — import in Project Settings.</p>';
     return;
   }
   upBox.innerHTML = items.map((it, i) => `<button type="button" data-i="${i}">${esc(it.title)}<div class="muted" style="font-size:.7rem">${esc(it.sub)}</div></button>`).join('');
@@ -20574,7 +20604,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   }
   if (state._companyAuthBusy) return;
   if ($('coGstErr')) $('coGstErr').textContent = '';
-  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail']) $(id)?.removeAttribute('aria-invalid');
+  for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) $(id)?.removeAttribute('aria-invalid');
   const wantCreate = state.workspaceAuthMode === 'create';
   const rawIdent = (($('coGstLogin') && $('coGstLogin').value) || ($('coGst') && $('coGst').value) || '').trim();
   const pin = (($('coGstPin') && $('coGstPin').value) || '').trim();
@@ -20595,6 +20625,10 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   if ($('coGstLogin') && looksGst) $('coGstLogin').value = ident;
   const regName = wantCreate ? ($('coGstLoginName')?.value || '').trim() : '';
   const regEmail = wantCreate ? ($('coGstLoginEmail')?.value || '').trim() : '';
+  const regPhone = wantCreate ? ($('coGstLoginPhone')?.value || '').trim() : '';
+  if (regPhone && !/^\d{7,15}$/.test(regPhone.replace(/[+(). -]/g, ''))) {
+    showCompanyAuthFieldError('coGstLoginPhone','Enter a valid company mobile number.'); return;
+  }
   if (wantCreate) {
     const error = companySignupMissingField({looksGst, compact, regName, regEmail,
       emailValid:$('coGstLoginEmail')?.validity.valid});
@@ -20614,6 +20648,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       pin,
       companyName: regName || undefined,
       email: regEmail || undefined,
+      phone: regPhone || undefined,
       create: wantCreate,
       installedApp: isInstalledCutList(),
     };
@@ -20623,6 +20658,8 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       return;
     }
     await applyWorkspacePayload(ws);
+    restoreCartSession();
+    setView('cart');
     showWorkspaceStartup('');
     if ($('coGstPin')) $('coGstPin').value = '';
     if ($('coGstErr')) $('coGstErr').textContent = '';
@@ -20694,7 +20731,7 @@ if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
   event.preventDefault();
   const button = $('coResetSend');
   button.disabled = true;
-  $('coResetMessage').textContent = '';
+  $('coResetMessage').textContent = 'Requesting a reset link…';
   try {
     const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: {
       gstNo: $('coResetGst').value.trim(),
@@ -21840,6 +21877,7 @@ if ($('btnCpNewQuote')) $('btnCpNewQuote').onclick = async () => {
   if ($('projMobile') && phone) $('projMobile').value = phone;
   if ($('projCustAddress') && address) $('projCustAddress').value = address;
   if ($('projCustGst') && gstNo) $('projCustGst').value = gstNo;
+  if ($('projCustEmail')) $('projCustEmail').value = $('cpEmail')?.value.trim() || '';
   syncProjectCustomer();
   refreshSetupSummary();
   renderCart();
@@ -22065,7 +22103,7 @@ const workspacePanelScrollTargets = {
   approved:'#dashApprovedList',
   customers:'#custList',
 };
-const refreshDraftSetupFields = new Set(['cartName','projCustName','projMobile','projCustAddress','projCustGst','projQuoteNo','projDescription','projTerms','printDescription','printTerms']);
+const refreshDraftSetupFields = new Set(['cartName','projCustName','projMobile','projCustAddress','projCustEmail','projCustGst','projQuoteNo','projDescription','projTerms','printDescription','printTerms']);
 
 function captureWorkspacePanel() {
   const view = state.view;
@@ -22562,7 +22600,7 @@ async function resumeWorkspaceAndCart(){
   const wantsOfflineReview = cutListOfflineIntent && isCompanyLoggedIn() && (await window.CutListOffline?.read())?.dirty;
   const openSignup = !isCompanyLoggedIn() && !state.workspaceRestoreDeferred &&
     !window.WEOS_SCAN_TOKEN && wantsCreateAccountLink(location.search);
-  const bootView = openSignup ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'dashboard' : 'company')));
+  const bootView = openSignup ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'cart' : 'company')));
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
   if (openSignup) setCompanyAuthMode('create');
   setView(bootView);

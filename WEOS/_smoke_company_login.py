@@ -40,6 +40,7 @@ def main() -> None:
         gst,
         profile={"companyName": "Pin Co", "phone": "9876543210", "email": "pinco@example.com"},
         pin="1234",
+        create=True,
     )
     _ok(ws.get("created"), "first open creates company")
     _ok(bool(ws.get("sessionToken")), "login returns session token")
@@ -74,17 +75,40 @@ def main() -> None:
     except PermissionError:
         print("OK: logout revokes session")
 
-    from WEOS.factory.company_store import mint_pin_reset_token, consume_pin_reset_token
+    from urllib.parse import parse_qs, urlsplit
+    from unittest.mock import patch
+    from WEOS.factory.company_workspace import confirm_pin_reset
 
-    token = mint_pin_reset_token(gst)
-    consume_pin_reset_token(token, "9876")
-    _ok(verify_login_pin(gst, "9876"), "reset token sets new PIN")
-    _ok(not verify_login_pin(gst, "1234"), "old PIN dead after reset")
-    opened = open_workspace(gst, pin="9876", create=False)
-    _ok(opened.get("ok"), "new PIN logs in")
+    with patch("WEOS.factory.company_mail.send_pin_reset_email", return_value=True) as mail:
+        reset = dict(phone="+91 98765 43210", email_address="PINCO@EXAMPLE.COM", base_url="https://cutlist.example")
+        for subject, details in (
+            ("22CCCCC0000C1Z5", reset),
+            (gst, {**reset, "phone": "9876543211"}),
+            (gst, {**reset, "email_address": "wrong@example.test"}),
+        ):
+            ack = request_pin_reset(subject, **details)
+            _ok(ack.get("ok") and "email" in ack.get("message", ""), "nonmatching details get generic acknowledgement")
+        mail.assert_not_called()
+        _ok(request_pin_reset(gst, **reset) == ack, "matching details get the same acknowledgement")
+        mail.assert_called_once()
+        delivery = mail.call_args.kwargs
+        _ok(delivery["to_email"] == "pinco@example.com", "link only sent to the registered email")
+        token = parse_qs(urlsplit(delivery["reset_url"]).query)["token"][0]
 
-    ack = request_pin_reset("Pin Co")
-    _ok(ack.get("ok") and "email" in str(ack.get("message") or "").lower(), "reset request generic ack")
+    _ok(confirm_pin_reset(token, "9876").get("gstNo") == gst, "emailed link sets the new PIN")
+    _ok(verify_login_pin(gst, "9876"), "new PIN works")
+    _ok(not verify_login_pin(gst, "1234"), "old PIN no longer works")
+    try:
+        confirm_pin_reset(token, "9875")
+        raise SystemExit("FAIL: used reset link was accepted twice")
+    except ValueError:
+        print("OK: reset link cannot be reused")
+    try:
+        open_workspace(gst, session_token=named["sessionToken"], create=False)
+        raise SystemExit("FAIL: previous login session survived PIN reset")
+    except PermissionError:
+        print("OK: previous login session revoked after reset")
+    _ok(open_workspace(gst, pin="9876", create=False).get("ok"), "new PIN logs in")
 
     now = datetime.now(timezone.utc)
     fresh = {"status": "draft", "createdAt": now.isoformat()}
@@ -101,6 +125,7 @@ def main() -> None:
 
     doc = empty_project(name="Scan win", customer="Pin Cust")
     doc["companyGst"] = gst
+    doc["customerMobile"] = "9876500010"
     doc["createdAt"] = (now - timedelta(days=10)).isoformat()
     doc = save_project(doc, action="smoke")
     token_ref = str(doc.get("shareToken") or doc["projectId"])
