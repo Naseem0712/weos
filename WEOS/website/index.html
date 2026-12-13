@@ -120,6 +120,7 @@ a{color:inherit}
 .pdf-machine-spinner{display:none;flex:none;width:12px;height:12px;border:2px solid #d3ddd8;border-top-color:#0a5a48;border-radius:50%;animation:spin 1s linear infinite}
 .pdf-machine.processing .pdf-machine-spinner{display:inline-block}
 .pdf-machine-view{min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.pdf-preview-message{margin:14px auto;padding:12px;width:calc(100% - 16px);max-width:560px;border:1px solid #d3ddd8;border-radius:10px;background:#fff;color:#214039;text-align:center;font-size:.9rem}.pdf-preview-message a{display:inline-block;margin-top:8px;color:#0a5a48;text-decoration:underline}
 .pdf-preview-pages{width:min(900px,100%);margin:auto;display:grid;gap:7px;padding:7px}
 .pdf-preview-page{width:100%;position:relative;background:white;box-shadow:0 1px 4px #0f172a29;font-size:.86rem;color:#334155;overflow:hidden}
 .pdf-preview-page canvas{width:100%;height:100%;display:block}
@@ -266,8 +267,15 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .cart-topbar .stage-tools{display:inline-flex;align-items:center;gap:.12rem;flex:0 0 auto}
 .cart-topbar #prevZoomLabel{min-width:2.4rem;font-size:.66rem}
 .cart-topbar #quotePdfRateDisplay{flex:0 0 auto;max-width:7rem}
-.cart-topbar #exportSetupSelect{max-width:8.5rem;min-width:5.5rem}
-.cart-topbar #cartVersionPick{max-width:8.5rem;min-width:5.5rem;flex:0 1 7rem}
+#btnCartContext{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cartContextDialog{width:min(520px,calc(100% - 20px));max-height:90dvh;overflow:auto;border:1px solid #d3ddd8;border-radius:14px;padding:16px;background:#fff;color:#152822}
+#cartContextDialog::backdrop{background:#15282288}
+#cartContextDialog label{display:block;margin-top:.55rem}
+#cartContextDialog input,#cartContextDialog select{width:100%;min-height:42px}
+#cartContextDialog .row{flex-wrap:wrap;margin-top:.65rem}
+#cartContextDialog .btn{min-height:40px}
+#cartContextMessage{margin:.45rem 0 0}
+#cartContextBillTo[hidden]{display:none}
 .cart-topbar .cart-tb-export > .l{display:none}
 .cart-topbar #btnAutosave{display:none}
 .cart-topbar #printCopyPanel{
@@ -796,7 +804,7 @@ textarea{max-width:100%}
  #view-cart .cart-topbar .cart-tb-group{display:flex;flex-wrap:wrap;gap:.3rem;max-width:none;width:100%;overflow:visible;justify-content:flex-start;margin:0}
  #view-cart .cart-topbar .cart-tb-export{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.3rem}
  #view-cart .cart-topbar .cart-tb-export #btnCalc{grid-column:1}
- #view-cart .cart-topbar .cart-tb-export #exportSetupSelect{grid-column:2;min-width:0;width:100%}
+ #view-cart .cart-topbar .cart-tb-export #btnCartContext{grid-column:2;min-width:0;max-width:none;width:100%}
  #view-cart .cart-topbar .cart-tb-export>label.l{display:none}
  #view-cart .cart-topbar .cart-tb-export #btnPrintCopyToggle{grid-column:1}
  #view-cart .cart-topbar .cart-tb-export #quotePdfRateDisplay{grid-column:1;min-width:0;max-width:none;width:100%}
@@ -1166,8 +1174,30 @@ textarea{max-width:100%}
       <div class="cart-shell">
         <div class="cart-topbar">
           <div class="cart-tb-group cart-tb-export">
-            <label for="exportSetupSelect" class="l" style="margin:0;font-size:.62rem">Project setup</label>
-            <select id="exportSetupSelect" aria-label="Project setup" title="Select a project, then click Save Quote to add the current cart to it"></select>
+            <button class="btn ghost sm" id="btnCartContext" type="button" aria-haspopup="dialog" aria-controls="cartContextDialog">Customer &amp; Quote</button>
+            <dialog id="cartContextDialog" aria-labelledby="cartContextHeading">
+              <div class="row" style="margin:0;justify-content:space-between;align-items:center">
+                <strong id="cartContextHeading">Customer &amp; Quote</strong>
+                <button class="btn ghost sm" id="cartContextClose" type="button">Close</button>
+              </div>
+              <p class="muted" id="cartContextCurrent"></p>
+              <label class="l" for="cartVersionPick">Saved quote / customer</label>
+              <select id="cartVersionPick"></select>
+              <div class="row">
+                <button class="btn ghost sm" id="btnLoadQuote" type="button" disabled>Open saved quote</button>
+                <button class="btn ghost sm" id="btnCartUseCustomer" type="button" disabled>Use customer only</button>
+              </div>
+              <p class="muted" id="cartContextMessage" role="status"></p>
+              <div id="cartContextBillTo">
+                <hr>
+                <label class="l" for="cartContextName">Bill-to name</label><input id="cartContextName" autocomplete="off">
+                <label class="l" for="cartContextMobile">Mobile</label><input id="cartContextMobile" inputmode="tel" autocomplete="off">
+                <label class="l" for="cartContextAddress">Address</label><input id="cartContextAddress" autocomplete="off">
+                <label class="l" for="cartContextGst">GSTIN</label><input id="cartContextGst" autocomplete="off">
+                <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Apply to draft</button></div>
+                <p class="muted">Apply keeps your products. Quote PDF doesn’t save; Save Quote creates a saved quote.</p>
+              </div>
+            </dialog>
             <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
             <select id="quotePdfRateDisplay" aria-label="Quote PDF price" title="Changes only the printed price column, not the quote amounts">
               <option value="rate">Standard rate</option>
@@ -1219,8 +1249,6 @@ textarea{max-width:100%}
             </div>
           </div>
           <div class="cart-tb-group cart-tb-quote">
-            <select id="cartVersionPick" title="Select a saved quote / project to load"></select>
-            <button class="btn ghost sm" id="btnLoadQuote" type="button" title="Load the selected saved quote">Load</button>
             <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnOpenQuoteDecision" type="button">Quote approval</button>
             <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Open the no-price factory sheet without saving the cart">Factory PDF</button>
@@ -3734,15 +3762,47 @@ function finishPdfMachine(url, label, printNow, filename, revision) {
   dl.href = url;
   dl.download = filename || pdfDownloadFilename('customer');
   dl.removeAttribute('aria-disabled');
+  const view = $('pdfMachineView');
+  let finished = false;
+  let timer;
+  let dispose;
+  const notice = message => {
+    const p = document.createElement('div');
+    p.className = 'pdf-preview-message';
+    p.textContent = message;
+    view.replaceChildren(p);
+    return p;
+  };
   const setStatus = (message, error) => {
     if (revision !== pdfMachineRevision) return;
+    if (!finished) {
+      finished = true;
+      clearTimeout(timer);
+    }
     const status = $('pdfMachinePages');
     status.textContent = ' · ' + message;
     status.hidden = false;
+    if (error) {
+      dispose?.();
+      dispose = undefined;
+      const p = notice('The PDF is ready, but the inline preview could not load.');
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Open original PDF';
+      p.append(document.createElement('br'), link);
+    }
   };
-  import('/static/pdf-preview.mjs').then(({mountPdfPreview}) => {
-    if (revision !== pdfMachineRevision) return;
-    pdfMachineDispose = mountPdfPreview($('pdfMachineView'), url, setStatus);
+  notice('Loading PDF preview…');
+  timer = setTimeout(() => setStatus('Preview took too long. Open or download the original PDF.', true), 18000);
+  pdfMachineDispose = () => {
+    clearTimeout(timer);
+    dispose?.();
+  };
+  import('/static/pdf-preview.mjs?v=2').then(({mountPdfPreview}) => {
+    if (finished || revision !== pdfMachineRevision) return;
+    dispose = mountPdfPreview(view, url, setStatus);
   }).catch(() => setStatus('Preview unavailable. Open or download the original PDF.', true));
   if (printNow && !pdfMachineUsesNativeTab()) printPdfMachine();
 }
@@ -3826,7 +3886,6 @@ function wipeLoggedOutUi() {
   state._companyMediaKey = null;
   clearDraftSellingPrice();
   state.projectId = null;
-  state.quoteSaveTarget = null;
   state.lines = [];
   state._lineById = {};
   state.selectedLine = null;
@@ -4285,7 +4344,7 @@ function setView(v, options = {}) {
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
   if (v==='library') initAdmin();
-  if (v==='cart') { renderCart(); if (state.bootstrappingCart) paintRestoredCartPreview(); refreshPreview(); refreshSetupSummary(); refreshExportSetupSelect(); refreshCartProjectPick(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
+  if (v==='cart') { renderCart(); if (state.bootstrappingCart) paintRestoredCartPreview(); refreshPreview(); refreshSetupSummary(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers(options.customerLedger);
   if (v==='company' && !state.workspaceRestoreDeferred) initCompany();
@@ -10455,15 +10514,17 @@ function refreshSetupSummary(){
     if ($('setupSummaryText')) $('setupSummaryText').textContent = 'Log in to open a project';
     return;
   }
-  const sel = $('exportSetupSelect');
-  const opt = sel && sel.selectedOptions && sel.selectedOptions[0];
-  const fromSelect = (opt && sel.value)
-    ? String(opt.textContent || '').replace(/\s*\(current\)\s*$/i, '').trim()
-    : '';
   const name = projectDisplayName();
   const cust = ($('projCustName') && $('projCustName').value.trim())
     || ($('projMobile') && $('projMobile').value.trim()) || '';
-  const bits = name ? [name, cust].filter(Boolean) : (fromSelect && !/^weos project$/i.test(fromSelect) ? [fromSelect] : [cust].filter(Boolean));
+  const bits = [...new Set([name, cust].filter(Boolean))];
+  const contextButton = $('btnCartContext');
+  if (contextButton) {
+    const label = cust || $('projQuoteNo')?.value.trim();
+    contextButton.textContent = label || 'Customer & Quote';
+    contextButton.title = label ? 'Customer & Quote · ' + label : 'Customer & Quote';
+    contextButton.setAttribute('aria-label', contextButton.title);
+  }
   const el = $('setupSummaryText');
   if (el) el.textContent = bits.length ? bits.join(' · ') : 'No setup yet — open Project Setup';
   const pill = $('projPill');
@@ -10547,7 +10608,6 @@ function loadRecentQuotePickList() {
 async function refreshCartProjectPick() {
   const sel = $('cartVersionPick');
   if (!sel) return;
-  const prev = sel.value;
   try {
     const workspace = savedCompanyGst(), session = savedSessionToken();
     const data = await loadRecentQuotePickList();
@@ -10571,40 +10631,41 @@ async function refreshCartProjectPick() {
         opts.push(`<option value="${esc(p.projectId)}::excel:${esc(v.id)}">${esc(qn)} · Excel ${esc(v.quotationId || v.sheetName || 'sheet')} · ${esc(v.lineCount || 0)} line(s)</option>`);
       });
     });
-    sel.innerHTML = opts.join('');
-    const want = (() => {
-      if (state.projectId && state.loadedQuoteVersion && state.loadedQuoteVersion !== 'current') {
-        return String(state.projectId) + '::' + String(state.loadedQuoteVersion);
-      }
-      if (state.projectId) return String(state.projectId);
-      return prev || '';
-    })();
-    if (want && [...sel.options].some(o => o.value === want)) sel.value = want;
-    else if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
-    else if (state.projectId && [...sel.options].some(o => o.value === String(state.projectId))) sel.value = String(state.projectId);
+    sel.innerHTML = '<option value="">Choose a saved quote…</option>' + opts.join('');
   } catch (e) {
     sel.innerHTML = `<option value="">${esc(e.message || 'Could not load quotes')}</option>`;
   }
 }
-async function applyCartProjectPick(raw) {
-  let v = raw != null ? String(raw) : (($('cartVersionPick') && $('cartVersionPick').value) || '');
-  if (!v) { toast('No saved quote selected'); return; }
-  let choiceId = '';
-  if (v.indexOf('::') > 0) {
-    const cut = v.indexOf('::');
-    choiceId = v.slice(cut + 2);
-    v = v.slice(0, cut);
-  }
-  if (!v) return;
-  // Same open project + same version: just re-apply choice (no ghost seed).
-  if (String(v) === String(state.projectId || '') && !choiceId) {
-    toast('Already editing this quote');
-    return;
-  }
-  await openProject(v);
-  if (choiceId) applyLoadedQuoteChoice(choiceId);
-  await refreshCartProjectPick();
+function cartContextDraftKey(payload = quoteSavePayload()) {
+  // Serializing the line snapshot refreshes bookkeeping timestamps. Only
+  // compare substantive quote data, not serialization or preview metadata.
+  return JSON.stringify(payload, (key, value) =>
+    ['created_at','updated_at','createdAt','updatedAt','preview','preview_snapshot'].includes(key) ? undefined : value);
+}
+function cartContextHasChanges() {
+  if (state.projectId && state._cartContextBaseline?.projectId === state.projectId)
+    return !state._cartContextBaseline.payload || state._cartContextBaseline.payload !== cartContextDraftKey();
+  return Boolean(state.lines?.length || importedCartRows().length ||
+    ['cartName','projCustName','projMobile','projDescription','projTerms'].some(id => $(id)?.value.trim()));
+}
+async function applyCartProjectPick(raw, confirmReplace = window.confirm.bind(window)) {
+  const [id, choice = ''] = String(raw || '').split('::');
+  if (!id) throw new Error('Choose a saved quote first.');
+  if ((state.loadedQuoteVersion || 'current') === (choice || 'current') && id === state.projectId) return true;
+  if (state._saving || state.manualQuoteSaving || state.quoteHydrating)
+    throw new Error('Please wait for the current quote operation to finish.');
+  if (cartContextHasChanges() && !confirmReplace('Open the selected quote and discard unsaved changes in this cart? Choose Cancel to keep them, then Save Quote or use only the customer for a new draft.')) return false;
+  const startProject = state.projectId;
+  const startDraft = cartContextDraftKey();
+  const doc = await openProject(id, () => {
+    if (state.projectId !== startProject || cartContextDraftKey() !== startDraft)
+      throw new Error('The current cart changed while opening. Your edits were kept; try again.');
+  });
+  if (!doc) return false;
+  if (choice) applyLoadedQuoteChoice(choice);
+  state._cartContextBaseline = {projectId: state.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt};
   setView('cart');
+  return true;
 }
 function beginQuoteHydrate() {
   state.quoteHydrating = true;
@@ -10673,115 +10734,6 @@ async function loadSetupList(){
   } catch(e) {
     body.innerHTML = `<tr><td colspan="4" class="err">${e.message}</td></tr>`;
   }
-}
-
-async function refreshExportSetupSelect(){
-  const sel = $('exportSetupSelect'); if (!sel) return;
-  const prev = sel.value;
-  try {
-    const workspace = savedCompanyGst(), session = savedSessionToken();
-    const data = await loadRecentQuotePickList();
-    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
-    const projects = data.projects || [];
-    if (!projects.length) {
-      sel.innerHTML = '<option value="">No saved setups</option>';
-      return;
-    }
-    sel.innerHTML = projects.map(p => {
-      const who = p.customer || p.customerMobile || '';
-      const label = `${p.name||p.projectId}${who ? ' — '+who : ''}`;
-      const mark = (p.projectId === state.projectId) ? ' (current)' : '';
-      return `<option value="${p.projectId}">${label}${mark}</option>`;
-    }).join('');
-    const target = state.quoteSaveTarget;
-    if (target && projects.some(p => p.projectId === target)) sel.value = target;
-    else if (state.projectId && projects.some(p => p.projectId === state.projectId)) sel.value = state.projectId;
-    else if (prev && projects.some(p => p.projectId === prev)) sel.value = prev;
-    refreshSetupSummary();
-  } catch(e) {
-    sel.innerHTML = `<option value="">${e.message}</option>`;
-  }
-}
-
-function captureBillToForm() {
-  return {
-    customer: ($('projCustName') && $('projCustName').value) || '',
-    cartCustomer: ($('cartCustomer') && $('cartCustomer').value) || '',
-    mobile: ($('projMobile') && $('projMobile').value) || '',
-    address: ($('projCustAddress') && $('projCustAddress').value) || '',
-    gst: ($('projCustGst') && $('projCustGst').value) || '',
-    quoteNo: ($('projQuoteNo') && $('projQuoteNo').value) || '',
-    description: ($('projDescription') && $('projDescription').value) || '',
-    terms: ($('projTerms') && $('projTerms').value) || '',
-    printDescription: ($('printDescription') && $('printDescription').value) || '',
-    printTerms: ($('printTerms') && $('printTerms').value) || '',
-    name: ($('cartName') && $('cartName').value) || '',
-  };
-}
-function restoreBillToForm(snap) {
-  if (!snap) return;
-  if ($('projCustName')) $('projCustName').value = snap.customer || '';
-  if ($('cartCustomer')) $('cartCustomer').value = snap.cartCustomer || snap.customer || '';
-  if ($('projMobile')) $('projMobile').value = snap.mobile || '';
-  if ($('projCustAddress')) $('projCustAddress').value = snap.address || '';
-  if ($('projCustGst')) $('projCustGst').value = snap.gst || '';
-  if ($('projQuoteNo')) $('projQuoteNo').value = snap.quoteNo || '';
-  if ($('projDescription')) $('projDescription').value = snap.description || '';
-  if ($('projTerms')) $('projTerms').value = snap.terms || '';
-  if ($('printDescription')) $('printDescription').value = snap.printDescription != null ? snap.printDescription : (snap.description || '');
-  if ($('printTerms')) $('printTerms').value = snap.printTerms != null ? snap.printTerms : (snap.terms || '');
-  if ($('cartName') && snap.name != null) $('cartName').value = isPlaceholderProjectName(snap.name) ? '' : snap.name;
-  syncProjectCustomer();
-  refreshSetupSummary();
-}
-
-/** Copy bill-to from a setup project for PDF print. Never overwrites description/terms
- *  from another project — those stay on the active quote unless it is the same project. */
-async function applySetupFromProject(setupId, opts){
-  opts = opts || {};
-  if (!setupId) return false;
-  const sameProject = String(setupId) === String(state.projectId || '');
-  const doc = await api('/api/projects/'+setupId);
-  if ($('projCustName')) $('projCustName').value = doc.customer || '';
-  if ($('projMobile')) $('projMobile').value = doc.customerMobile || '';
-  if ($('projCustAddress')) $('projCustAddress').value = doc.customerAddress || '';
-  if ($('projCustGst')) $('projCustGst').value = doc.customerGst || '';
-  // billToOnly: print another account's address without wiping this quote's description/terms/number.
-  // skipQuoteText: never reload quote text from server (protects unsaved edits before PDF).
-  if (!opts.billToOnly && !opts.skipQuoteText && (sameProject || opts.includeQuoteText)) {
-    if ($('projQuoteNo')) $('projQuoteNo').value = doc.quotationId || '';
-    if ($('projDescription')) $('projDescription').value = doc.description || '';
-    if ($('projTerms')) $('projTerms').value = doc.terms || '';
-    syncPrintCopyTwins('proj');
-  }
-  if ($('cartName') && (doc.name || '').trim() && sameProject && !opts.billToOnly) {
-    $('cartName').value = isPlaceholderProjectName(doc.name) ? '' : doc.name;
-  }
-  syncProjectCustomer();
-  refreshSetupSummary();
-  if (!opts.billToOnly && state.projectId && (sameProject || opts.persist)) {
-    await api('/api/projects/'+state.projectId, {method:'PUT', body:{
-      name: projectNameForPayload(),
-      customer: ($('cartCustomer') && $('cartCustomer').value) || '',
-      lines: serializeCartLines(state.lines),
-      ...projectBillTo()
-    }});
-  }
-  updatePdfLinks();
-  return true;
-}
-
-async function ensureExportSetupApplied(){
-  const sel = $('exportSetupSelect');
-  if (!sel || !sel.value) return { swapped: false, setupId: '' };
-  const setupId = sel.value;
-  // Same as the open quote: do NOT reload from server — that wiped unsaved description/terms.
-  if (String(setupId) === String(state.projectId || '')) {
-    return { swapped: false, setupId };
-  }
-  // Different account selected for bill-to print only — never persist onto the open quote.
-  await applySetupFromProject(setupId, { billToOnly: true });
-  return { swapped: true, setupId };
 }
 
 // Project-setup bill-to + quote text that must persist and print on the quote.
@@ -10893,6 +10845,7 @@ function _mobileMatch(a, b){
 async function lookupSetupClient(){
   const mob = ($('projMobile') && $('projMobile').value.trim()) || '';
   const digits = _mobileDigits(mob);
+  const identity = [state.projectId, savedSessionToken()];
   const box = $('setupClientBox');
   const pick = $('setupProjectPick');
   if (digits.length < 7) {
@@ -10913,8 +10866,10 @@ async function lookupSetupClient(){
     const cdata = await api('/api/customers?'+cq.toString());
     customers = cdata.customers || [];
   } catch (_) {}
+  if (identity[0] !== state.projectId || identity[1] !== savedSessionToken() ||
+      digits !== _mobileDigits($('projMobile')?.value)) return;
   const latest = projects[0];
-  const prof = customers[0] || {};
+  const prof = customers.find(p => _mobileMatch(p.phone || p.mobile || p.customerMobile, digits)) || {};
   if ($('projCustName') && !$('projCustName').value.trim()) {
     const nm = (latest && latest.customer) || prof.name || '';
     if (nm && !_mobileDigits(nm)) $('projCustName').value = nm;
@@ -11613,6 +11568,8 @@ function persistCartSession() {
       companyGst: savedCompanyGst(),
       selectedLine: state.selectedLine,
       projectId: state.projectId || null,
+      quoteBaseline: state.projectId && state._cartContextBaseline?.projectId === state.projectId
+        ? {projectId: state.projectId, version: state._cartContextBaseline.version, updatedAt: state._cartContextBaseline.updatedAt} : null,
       lines: (state.lines || []).map((ln) => slimCartLine(ln, { keepPreviewSvg: true })).filter((ln) => ln && typeof ln === 'object'),
       name: projectNameForPayload() || '',
       customer: ($('cartCustomer') && $('cartCustomer').value) || '',
@@ -11642,6 +11599,7 @@ function restoreCartSession() {
     if (!d || d.companyGst !== savedCompanyGst()) return false;
     const hasLines = Array.isArray(d.lines) && d.lines.length;
     if (d.projectId) state.projectId = d.projectId;
+    state._cartContextBaseline = d.quoteBaseline?.projectId === d.projectId ? d.quoteBaseline : null;
     if (hasLines) state.lines = hydrateCartLines(d.lines);
     if (Number.isInteger(d.selectedLine) && d.selectedLine >= 0 && d.selectedLine < state.lines.length) state.selectedLine = d.selectedLine;
     if ($('cartName') && d.name && !isPlaceholderProjectName(d.name)) $('cartName').value = d.name;
@@ -11822,8 +11780,9 @@ async function saveProject(silent, {timeoutMs} = {}) {
           // Compare to exactly what was acknowledged, not to UI changes made during the request.
           state._confirmedQuoteSave = {projectId: doc.projectId, session, payload: JSON.stringify(body)};
         }
-        if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
-        if (typeof refreshExportSetupSelect === 'function') refreshExportSetupSelect().catch(() => {});
+        if (doc?.projectId && session === savedSessionToken())
+          state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(body), version: doc.version, updatedAt: doc.updatedAt};
+        persistCartSession();
       } while (state._saveAgain);
       return doc;
     } finally {
@@ -11938,13 +11897,12 @@ async function openQuoteDecision(pid, context = null) {
 $('btnOpenQuoteDecision').onclick = () => openQuoteDecision(state.projectId);
 $('quoteDecisionClose').onclick = () => $('quoteDecision').close();
 
-async function openProject(id) {
+async function openProject(id, beforeAdopt) {
   const round = ++openQuoteRound;
   ++decisionRound;
   ++_previewGen;
   if ($('quoteDecision').open) $('quoteDecision').close();
   const gst = quoteDecisionWorkspace();
-  state._confirmedQuoteSave = null;
   const same = state.projectId && id && String(state.projectId) === String(id);
   const localLen = (state.lines || []).length;
   // Switching quotes: cancel pending save so products do not write into the wrong project.
@@ -11953,11 +11911,11 @@ async function openProject(id) {
   try {
     const doc = await api('/api/projects/'+id);
     if (round !== openQuoteRound || gst !== quoteDecisionWorkspace()) return;
+    if (beforeAdopt) beforeAdopt();
+    state._confirmedQuoteSave = null;
     state.projectId = doc.projectId;
-    state.quoteSaveTarget = null;
     state.lastResult = null;
     state.quoteGroupFilter = 'All';
-    if ($('exportSetupSelect')) $('exportSetupSelect').value = doc.projectId;
     // Always take the fetched cart while hydrating — never keep a ghost starter
     // that appeared while lines were briefly empty during the fetch.
     if (same) adoptServerLines(doc.lines || [], { allowShrink: true });
@@ -12010,7 +11968,9 @@ async function openProject(id) {
     syncProjectHeader();
     refreshDesignPhotoUi();
     syncAddButton();
-    if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
+    state._cartContextBaseline = {projectId: doc.projectId, payload: cartContextDraftKey(), version: doc.version, updatedAt: doc.updatedAt};
+    persistCartSession();
+    if ($('cartContextDialog')?.open && typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
     const nLines = (state.lines || []).length;
     const nExcel = importedCartRows().length;
     toast('Loaded ' + id + (nLines ? (' · ' + nLines + ' line(s)') : (nExcel ? (' · ' + nExcel + ' Excel line(s)') : ' · empty quote')));
@@ -12480,32 +12440,25 @@ async function saveQuoteManual() {
   if (state.manualQuoteSaving) return null;
   state.manualQuoteSaving = true;
   try {
-    let savedId;
-    const target = state.quoteSaveTarget;
-    if (target && target !== state.projectId) {
-      const source = state.projectId;
-      const lines = serializeCartLines(state.lines);
-      if (!lines.length) throw new Error('This cart has no items to add to the selected project.');
-      if (state._saving) await state._saveTail;
-      if (state.projectId !== source || state.quoteSaveTarget !== target) {
-        throw new Error('Project selection changed. Check the destination and click Save Quote again.');
-      }
-      const sourceProjectId = await ensureProject();
-      const result = await api('/api/projects/' + encodeURIComponent(target) + '/sync-cart', {
-        method: 'POST', body: {sourceProjectId, lines}
-      });
-      await openProject(target);
-      savedId = target;
-      await refreshExportSetupSelect();
-      toast(result.added ? result.added + ' item(s) added to ' + (projectDisplayName() || target)
-                        : 'These items are already on this quote');
-    } else {
-      syncProjectCustomer();
-      const saved = await saveProject(false);
-      savedId = saved?.projectId || state.projectId;
+    syncProjectCustomer();
+    if (state.projectId) {
+      const id = state.projectId, session = savedSessionToken();
+      const latest = await api('/api/projects/' + encodeURIComponent(id));
+      if (state.projectId !== id || session !== savedSessionToken()) throw new Error('Quote changed. Check the open quote and try again.');
+      const baseline = state._cartContextBaseline;
+      if (['approved','rejected','archived','cancelled'].includes(String(latest.status || '').toLowerCase()))
+        throw new Error('This saved quote is locked. Start a new quote for changes.');
+      if (baseline?.projectId === id &&
+          (baseline.version !== latest.version || baseline.updatedAt !== latest.updatedAt))
+        throw new Error('This quote was changed elsewhere. Reopen it before saving.');
+      const comparable = value => String(value || '').trim().toLowerCase();
+      const savedCustomer = comparable(latest.customer), savedPhone = _mobileDigits(latest.customerMobile);
+      if ((savedCustomer && savedCustomer !== comparable($('cartCustomer')?.value)) ||
+          (savedPhone && savedPhone !== _mobileDigits($('projMobile')?.value)))
+        throw new Error('This quote belongs to another bill-to. Start a new quote instead.');
     }
-    await refreshCartProjectPick();
-    return savedId || null;
+    const saved = await saveProject(false);
+    return saved?.projectId || state.projectId || null;
   } catch (e) {
     toast((e && e.message) || String(e));
     return null;
@@ -12539,7 +12492,6 @@ if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
 if ($('btnSaveQuote')) $('btnSaveQuote').onclick = () => saveQuoteManual();
 if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactoryPdf($('btnSaveFactoryPdf'));
 
-if ($('btnLoadQuote')) $('btnLoadQuote').onclick = () => applyCartProjectPick().catch(e => toast((e && e.message) || String(e)));
 
 /* ── Railing designer (compact tools on shared Live Preview canvas) ── */
 function productLooksLikeRailing(p) {
@@ -16724,7 +16676,6 @@ function resetSetupFormForNew() {
   // (currently we keep the cart empty; user adds products with Add to cart).
   state.allowStarterSeed = true;
   state.quoteHydrating = false;
-  state.quoteSaveTarget = null;
   state.projectId = null;
   state.lines = [];
   maybeSeedStarterWindow();
@@ -16788,7 +16739,6 @@ if ($('btnSaveSetup')) $('btnSaveSetup').onclick = async () => {
     await upsertCustomerFromSetup();
     if ($('setupErr')) $('setupErr').textContent = '';
     await loadSetupList();
-    await refreshExportSetupSelect();
     if (state.companyGst) refreshCompanyHub(state.companyGst);
     resetSetupFormForNew();
     toast('Project saved. Form cleared for the next job — open it from Saved setups to edit.');
@@ -16832,11 +16782,75 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   $('setupVersionPick')._verBound = true;
   $('setupVersionPick').addEventListener('change', () => applyLoadedQuoteChoice($('setupVersionPick').value));
 }
-if ($('cartVersionPick') && !$('cartVersionPick')._projBound) {
-  $('cartVersionPick')._projBound = true;
-  $('cartVersionPick').addEventListener('change', () => {
-    applyCartProjectPick($('cartVersionPick').value).catch(e => toast((e && e.message) || String(e)));
-  });
+{
+  const dialog = $('cartContextDialog'), select = $('cartVersionPick');
+  const note = $('cartContextMessage');
+  const fields = {cartContextName:'projCustName', cartContextMobile:'projMobile', cartContextAddress:'projCustAddress', cartContextGst:'projCustGst'};
+  const load = $('btnLoadQuote'), copy = $('btnCartUseCustomer');
+  const opener = $('btnCartContext');
+  let phase = 0, busy = false;
+  const toggles = () => {
+    load.disabled = busy || !select.value;
+    copy.disabled = busy || !select.value || !!state.projectId;
+    $('btnCartApplyBillTo').disabled = busy;
+  };
+  opener.onclick = async () => {
+    if (dialog.open) return;
+    const round = ++phase;
+    busy = true;
+    note.textContent = 'Loading saved quotes…';
+    select.replaceChildren(new Option('Loading…', ''));
+    const name = $('projCustName')?.value.trim() || $('projMobile')?.value.trim();
+    const quote = $('projQuoteNo')?.value.trim() || state.projectId;
+    $('cartContextCurrent').textContent = [name, quote].filter(Boolean).join(' · ') || 'New draft · no customer selected';
+    $('cartContextBillTo').hidden = !!state.projectId;
+    for (const [target, from] of Object.entries(fields)) $(target).value = $(from)?.value || '';
+    toggles();
+    dialog.showModal();
+    await refreshCartProjectPick();
+    if (round !== phase || !dialog.open) return;
+    busy = false;
+    note.textContent = state.projectId ? 'Open a saved quote, or keep working on the current quote.' :
+      'Open the quote with its saved items, or use only its customer and keep this cart.';
+    toggles();
+  };
+  dialog.addEventListener('cancel', event => { if (busy && load.dataset.opening) event.preventDefault(); });
+  dialog.addEventListener('close', () => { ++phase; busy = false; opener.focus({preventScroll:true}); });
+  $('cartContextClose').onclick = () => { if (!load.dataset.opening) dialog.close(); };
+  select.onchange = toggles;
+  load.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    load.dataset.opening = '1';
+    toggles();
+    try { if (await applyCartProjectPick(select.value)) dialog.close(); }
+    catch (error) { note.textContent = error.message || String(error); }
+    finally { delete load.dataset.opening; busy = false; toggles(); }
+  };
+  copy.onclick = async () => {
+    const [id] = select.value.split('::');
+    if (busy || !id || state.projectId) return;
+    const round = phase, session = savedSessionToken();
+    busy = true;
+    toggles();
+    try {
+      const doc = await api('/api/projects/' + encodeURIComponent(id));
+      if (round !== phase || !dialog.open || state.projectId || savedSessionToken() !== session) return;
+      for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextGst:'customerGst'}))
+        $(target).value = doc[key] || '';
+      note.textContent = 'Customer details copied. Apply to draft keeps your items and does not change the saved quote.';
+    } catch (error) { if (round === phase) note.textContent = error.message || String(error); }
+    finally { if (round === phase) { busy = false; toggles(); } }
+  };
+  $('btnCartApplyBillTo').onclick = () => {
+    if (busy || state.projectId) return;
+    for (const [from, target] of Object.entries(fields)) $(target).value = $(from).value.trim();
+    syncProjectCustomer();
+    invalidatePdfCache();
+    persistCartSession();
+    syncProjectHeader();
+    dialog.close();
+  };
 }
 if ($('btnSetupLoadList')) $('btnSetupLoadList').onclick = loadSetupList;
 if ($('btnEditSetup')) $('btnEditSetup').onclick = () => setView('setup');
@@ -16930,7 +16944,6 @@ if ($('btnSetupImportSave')) $('btnSetupImportSave').onclick = async () => {
       + (advSkip ? (', ' + advSkip + ' advance(s) already on job') : '')
       + '. Open Saved setups to edit.');
     await loadSetupList();
-    await refreshExportSetupSelect();
     if (state.companyGst) refreshCompanyHub(state.companyGst);
   } catch(e) { if ($('setupErr')) $('setupErr').textContent = e.message; toast(e.message); }
 };
@@ -17469,23 +17482,8 @@ if ($('linkCustXlsx')) $('linkCustXlsx').addEventListener('click', async (e) => 
       syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
     }
     try { await saveProject(true); } catch (_) { await ensureProject(); }
-    const liveSnap = captureBillToForm();
-    let swapped = false;
-    try {
-      const applied = await ensureExportSetupApplied();
-      swapped = !!(applied && applied.swapped);
-    } catch (_) {}
-    if (swapped && liveSnap) {
-      if ($('projQuoteNo')) $('projQuoteNo').value = liveSnap.quoteNo || '';
-      if ($('projDescription')) $('projDescription').value = liveSnap.description || '';
-      if ($('projTerms')) $('projTerms').value = liveSnap.terms || '';
-      if ($('printDescription')) $('printDescription').value = liveSnap.printDescription || liveSnap.description || '';
-      if ($('printTerms')) $('printTerms').value = liveSnap.printTerms || liveSnap.terms || '';
-    }
-    updatePdfLinks();
     const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
-    const body = _liveExportBody(brand, { swapped });
-    if (swapped && liveSnap) restoreBillToForm(liveSnap);
+    const body = _liveExportBody(brand, { swapped:false });
     const {headers, blob} = await fetchProjectExport(
       '/api/projects/' + encodeURIComponent(state.projectId) + '/customer.xlsx',
       body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -17504,15 +17502,6 @@ if ($('linkCustXlsx')) $('linkCustXlsx').addEventListener('click', async (e) => 
     setButtonBusy($('linkCustXlsx'), false);
   }
 });
-if ($('exportSetupSelect')) {
-  $('exportSetupSelect').onchange = () => {
-    const id = $('exportSetupSelect').value;
-    state.quoteSaveTarget = id && id !== state.projectId ? id : null;
-    if (state.quoteSaveTarget) {
-      toast('Click Save Quote to add the current cart to this project.');
-    }
-  };
-}
 $('btnRefreshProj').onclick = loadProjects;
 $('projSearch').oninput = () => { clearTimeout(state._ps); state._ps=setTimeout(loadProjects,250); };
 $('projStatus').onchange = $('projSort').onchange = loadProjects;
@@ -19483,7 +19472,6 @@ async function refreshCompanyHub(gst, options) {
     await applyWorkspacePayload(ws, options);
     if (options?.loadCatalogue === false) return;
     if (typeof refreshCartProjectPick === 'function') refreshCartProjectPick().catch(() => {});
-    if (typeof refreshExportSetupSelect === 'function') refreshExportSetupSelect().catch(() => {});
   } catch(e) {
     if ($('coHubPanel')) $('coHubPanel').classList.add('hidden');
     if ($('coGstStatus')) $('coGstStatus').textContent = '';

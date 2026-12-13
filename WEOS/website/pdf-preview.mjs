@@ -4,13 +4,13 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs
 
 export function mountPdfPreview(host, url, status) {
   let alive = true;
-  let observer, resize, frame, serial = 0;
+  let resize, frame, serial = 0;
+  const abort = new AbortController();
+  let documentTask, pageCount, hasPainted = false;
   let items = [];
-  const visible = new Set(), running = new Map();
-  const documentTask = pdfjs.getDocument({ url, isEvalSupported: false, useWasm: false, useSystemFonts: true, enableXfa: false });
+  const running = new Map();
   const list = document.createElement('div');
   list.className = 'pdf-preview-pages';
-  host.replaceChildren(list);
   let width = host.clientWidth;
   let current = 0;
 
@@ -39,13 +39,19 @@ export function mountPdfPreview(host, url, status) {
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(viewport.width * ratio);
       canvas.height = Math.ceil(viewport.height * ratio);
-      const task = page.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
+      const canvasContext = canvas.getContext('2d', { alpha: false });
+      if (!canvasContext) throw new Error('Canvas unavailable');
+      const task = page.render({ canvasContext, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
       running.set(i, task);
       try {
         await task.promise;
         if (alive && revision === serial && Math.abs(i - current) <= 3) {
           item.replaceChildren(canvas);
           item.dataset.rendered = 'true';
+          if (!hasPainted) {
+            hasPainted = true;
+            status(pageCount + (pageCount === 1 ? ' page' : ' pages'));
+          }
         }
       } finally {
         running.delete(i);
@@ -56,7 +62,7 @@ export function mountPdfPreview(host, url, status) {
       if (alive && revision === serial && error?.name !== 'RenderingCancelledException') {
         item.textContent = 'This page could not be displayed. Open or download the original PDF.';
         item.dataset.rendered = 'failed';
-        status('Preview incomplete. Open or download the original PDF.');
+        status('Preview incomplete. Open or download the original PDF.', !hasPainted);
       }
     }
   }
@@ -64,12 +70,18 @@ export function mountPdfPreview(host, url, status) {
   const pending = new Set();
   function refresh() {
     if (!alive || !doc) return;
+    if (!host.clientWidth || !items.length) return;
+    // Find the visible page from scroll geometry rather than waiting for an
+    // intersection callback, which can be delayed in a newly shown mobile dialog.
     const top = host.getBoundingClientRect().top;
-    const center = top + host.clientHeight / 2;
-    const candidates = [...visible].sort((a, b) =>
-      Math.abs(items[a].getBoundingClientRect().top - center + items[a].clientHeight / 2) -
-      Math.abs(items[b].getBoundingClientRect().top - center + items[b].clientHeight / 2));
-    current = candidates[0] ?? current;
+    const center = top + Math.min(host.clientHeight / 2, items[0].clientHeight / 2);
+    let lo = 0, hi = items.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (items[mid].getBoundingClientRect().bottom < center) lo = mid + 1;
+      else hi = mid;
+    }
+    current = lo;
     for (const i of [...running.keys()]) if (Math.abs(i - current) > 3) clear(i);
     for (const i of [...retained]) {
       if (Math.abs(i - current) > 3) { clear(i); retained.delete(i); }
@@ -86,7 +98,20 @@ export function mountPdfPreview(host, url, status) {
     }
   }
   const retained = new Set();
-  documentTask.promise.then(async pdf => {
+  host.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule);
+  async function load() {
+    // Keep the in-memory blob URL on the main thread. Transfer only its bytes
+    // to PDF.js; the original URL stays intact for download and native open.
+    const response = await fetch(url, { signal: abort.signal });
+    if (!response.ok) throw new Error('PDF unavailable');
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (!alive) return;
+    documentTask = pdfjs.getDocument({
+      data, isEvalSupported: false, useWasm: false, useSystemFonts: true,
+      enableXfa: false, isOffscreenCanvasSupported: false, isImageDecoderSupported: false,
+    });
+    const pdf = await documentTask.promise;
     const first = await pdf.getPage(1);
     if (!alive) return;
     doc = pdf;
@@ -103,31 +128,27 @@ export function mountPdfPreview(host, url, status) {
       return page;
     });
     list.appendChild(fragment);
-    status(pdf.numPages + (pdf.numPages === 1 ? ' page' : ' pages'));
-    observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        const i = +entry.target.dataset.page;
-        if (entry.isIntersecting) visible.add(i); else visible.delete(i);
-      }
-      schedule();
-    }, { root: host });
-    items.forEach(page => observer.observe(page));
-    resize = new ResizeObserver(() => {
+    host.replaceChildren(list);
+    pageCount = pdf.numPages;
+    if (typeof ResizeObserver === 'function') resize = new ResizeObserver(() => {
       if (Math.abs(host.clientWidth - width) < 2) return;
       width = host.clientWidth; serial++;
       for (const i of new Set([...retained, ...running.keys()])) clear(i);
       retained.clear();
       schedule();
     });
-    resize.observe(host);
+    resize?.observe(host);
     schedule();
-  }).catch(() => { if (alive) status('Preview unavailable. Open or download the original PDF.', true); });
+  }
+  void load().catch(() => { if (alive) status('Preview unavailable. Open or download the original PDF.', true); });
   return () => {
     alive = false; serial++;
     if (frame) cancelAnimationFrame(frame);
-    observer?.disconnect(); resize?.disconnect();
+    abort.abort(); resize?.disconnect();
+    host.removeEventListener('scroll', schedule);
+    window.removeEventListener('resize', schedule);
     for (const i of new Set([...retained, ...running.keys()])) clear(i);
-    void documentTask.destroy().catch(() => {});
+    if (documentTask) void documentTask.destroy().catch(() => {});
     host.replaceChildren();
   };
 }
