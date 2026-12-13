@@ -294,6 +294,8 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #btnCartContext{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cartContextDialog{width:min(520px,calc(100% - 20px));max-height:90dvh;overflow:auto;border:1px solid #d3ddd8;border-radius:14px;padding:16px;background:#fff;color:#152822}
 #cartContextDialog::backdrop{background:#15282288}
+#coResetMessage[data-state="submitted"]{background:#e8f5ed;color:#154e35;padding:.65rem .75rem;border-radius:8px}
+#coResetMessage[data-state="error"]{background:#fff0ee;color:#87271e;padding:.65rem .75rem;border-radius:8px}
 #cartContextDialog label{display:block;margin-top:.3rem}
 .billto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem .65rem;margin:.4rem 0}
 .billto-grid input{width:100%;min-width:0}
@@ -1172,6 +1174,47 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           </div>
           <p class="muted" id="platformUsageNote"></p>
           <div id="platformUsageBody"></div>
+          <details id="ownerVendorDirectory" style="margin-top:.75rem">
+            <summary>Vendor accounts</summary>
+            <p class="muted">Find a vendor, send a recovery link or suspend access. Deletion review keeps existing records.</p>
+            <form id="ownerVendorSearch" class="row" style="align-items:end;gap:.5rem;flex-wrap:wrap">
+              <div class="grow"><label class="l" for="ownerVendorQuery">Search vendors</label><input id="ownerVendorQuery" placeholder="Name, GSTIN, mobile or email" maxlength="100"></div>
+              <button class="btn ghost sm" type="submit">Search</button>
+            </form>
+            <p id="ownerVendorStatus" role="status" aria-live="polite"></p>
+            <div id="ownerVendorRows"></div>
+          </details>
+          <dialog id="ownerVendorAction" aria-labelledby="ownerVendorTitle">
+            <form id="ownerVendorActionForm">
+              <h3 id="ownerVendorTitle">Confirm vendor account action</h3>
+              <p id="ownerVendorActionNote"></p>
+              <label class="l" for="ownerVendorActionPin">Your owner PIN</label>
+              <input id="ownerVendorActionPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+              <p id="ownerVendorActionStatus" role="status"></p>
+              <div class="row" style="gap:.45rem;flex-wrap:wrap">
+                <button id="ownerVendorActionCancel" class="btn ghost sm" type="button">Cancel</button>
+                <button class="btn sm" type="submit">Confirm action</button>
+              </div>
+            </form>
+          </dialog>
+          <details id="vendorRecovery" style="margin-top:.75rem">
+            <summary>Vendor PIN recovery</summary>
+            <p class="muted">Send a one-time link to a vendor’s registered email. Only the vendor sets the new PIN.</p>
+            <form id="vendorRecoveryLookup">
+              <div class="row" style="flex-wrap:wrap;align-items:end;gap:.5rem">
+                <div class="grow"><label class="l" for="vendorRecoveryId">Vendor GSTIN or registered mobile</label><input id="vendorRecoveryId" required maxlength="35" autocomplete="off"></div>
+                <button type="submit" class="btn ghost sm">Find vendor</button>
+              </div>
+            </form>
+            <form id="vendorRecoverySend" hidden>
+              <p id="vendorRecoveryRecipient"></p>
+              <div class="row" style="flex-wrap:wrap;align-items:end;gap:.5rem">
+                <div><label class="l" for="vendorRecoveryOwnerPin">Confirm your owner PIN</label><input id="vendorRecoveryOwnerPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></div>
+                <button type="submit" class="btn sm">Send recovery link</button>
+              </div>
+            </form>
+            <p id="vendorRecoveryStatus" role="status" aria-live="polite"></p>
+          </details>
         </section>
         <div class="panel" id="dashGrowth" style="margin-top:.2rem"></div>
         <div class="two" style="margin-top:.7rem">
@@ -1363,6 +1406,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             </select>
             <div class="actions-inline">
                 <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms.">📄 Quote PDF</a>
+                <button class="btn ghost sm" id="btnEmailQuote" type="button" title="Email the customer quote PDF to your registered company email">Email PDF to me</button>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
                 <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">📊 Quote Excel</a>
                 <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">🏭 Factory Sheet (PDF)</a>
@@ -3731,7 +3775,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     <input id="coResetGst" required maxlength="32" autocomplete="off"/>
     <label class="l" for="coResetEmail">Registered email</label>
     <input id="coResetEmail" type="email" required autocomplete="email"/>
-    <p id="coResetMessage" role="status"></p>
+    <p id="coResetMessage" role="status" aria-live="polite"></p>
     <div class="row">
       <button type="button" class="btn ghost" onclick="document.getElementById('coPinReset').close()">Close</button>
       <button id="coResetSend" type="submit" class="btn primary">Send reset link</button>
@@ -4751,9 +4795,156 @@ function setView(v, options = {}) {
 }
 window.setView = setView;
 
+let ownerVendorPage = 0, ownerVendorActionReview = null, ownerVendorFetch = 0;
+function wipeOwnerVendorDirectory() {
+  ownerVendorFetch++;
+  ownerVendorPage = 0;
+  ownerVendorActionReview = null;
+  if ($('ownerVendorDirectory')) $('ownerVendorDirectory').open = false;
+  $('ownerVendorRows')?.replaceChildren();
+  $('ownerVendorSearch')?.reset();
+  if ($('ownerVendorStatus')) $('ownerVendorStatus').textContent = '';
+  if ($('ownerVendorAction')?.open) $('ownerVendorAction').close();
+}
+async function loadOwnerVendors(offset = 0) {
+  const request = ++ownerVendorFetch, session = savedSessionToken();
+  const status = $('ownerVendorStatus'), rows = $('ownerVendorRows');
+  rows.replaceChildren();
+  status.textContent = 'Loading vendors…';
+  try {
+    const qs = new URLSearchParams({offset:String(offset),q:$('ownerVendorQuery').value.trim()});
+    const data = await api('/api/platform/vendors?'+qs, {timeoutMs:12000});
+    if (request !== ownerVendorFetch || session !== savedSessionToken() || state.view !== 'dashboard') return;
+    ownerVendorPage = data.offset;
+    status.textContent = data.total ? data.total + (data.total === 1 ? ' vendor' : ' vendors') : 'No vendors found.';
+    const button = (label, action) => {
+      const el = document.createElement('button');
+      el.className = 'btn ghost sm'; el.type = 'button'; el.textContent = label; el.onclick = action;
+      return el;
+    };
+    for (const row of data.vendors) {
+      const item = document.createElement('div');
+      item.style.cssText = 'border-top:1px solid var(--line);padding:.6rem 0';
+      const title = document.createElement('strong');
+      title.textContent = row.name;
+      const meta = document.createElement('p');
+      meta.className = 'muted';
+      meta.style.margin = '.2rem 0 .4rem';
+      const label = {active:'Active',disabled:'Disabled','delete-review':'Deletion review'};
+      meta.textContent = [label[row.status] || row.status, row.gstin, row.mobile, row.email].filter(Boolean).join(' · ');
+      const group = document.createElement('div');
+      group.className = 'row'; group.style.cssText = 'flex-wrap:wrap;gap:.35rem';
+      if (row.status === 'active' && row.email) group.append(button('PIN recovery', () => {
+        $('vendorRecovery').open = true;
+        $('vendorRecoveryId').value = row.workspaceId;
+        $('vendorRecoveryLookup').requestSubmit();
+        $('vendorRecovery').scrollIntoView({block:'nearest'});
+      }));
+      group.append(button(row.status === 'active' ? 'Disable' : 'Re-enable',
+        () => reviewOwnerVendorAction(row, row.status === 'active' ? 'disable' : 'enable')));
+      if (row.status !== 'delete-review') group.append(button('Request deletion review',
+        () => reviewOwnerVendorAction(row, 'request-delete')));
+      item.append(title, meta, group);
+      rows.append(item);
+    }
+    if (data.offset > 0) rows.append(button('Previous', () => loadOwnerVendors(Math.max(0,data.offset-data.limit))));
+    if (data.offset + data.limit < data.total) rows.append(button('Next', () => loadOwnerVendors(data.offset+data.limit)));
+  } catch(err) {
+    if (request === ownerVendorFetch && session === savedSessionToken()) status.textContent = err.message;
+  }
+}
+function reviewOwnerVendorAction(row, action) {
+  ownerVendorActionReview = {workspaceId:row.workspaceId, expectedStatus:row.status, action};
+  $('ownerVendorActionForm').reset();
+  $('ownerVendorActionStatus').textContent = '';
+  const detail = {disable:'Disable sign-in and revoke current sessions and reset links. Records stay saved.',
+    enable:'Allow sign-in again. Old sessions stay revoked. This also clears a deletion review.',
+    'request-delete':'Suspend access and flag for permanent-deletion review. Quotes and records are not deleted.'};
+  $('ownerVendorActionNote').textContent = row.name + ': ' + detail[action];
+  $('ownerVendorAction').showModal();
+}
+$('ownerVendorDirectory')?.addEventListener('toggle', () => {
+  if ($('ownerVendorDirectory').open) void loadOwnerVendors();
+});
+$('ownerVendorSearch')?.addEventListener('submit', e => { e.preventDefault(); void loadOwnerVendors(); });
+$('ownerVendorActionCancel')?.addEventListener('click', () => $('ownerVendorAction').close());
+$('ownerVendorAction')?.addEventListener('close', () => {
+  $('ownerVendorActionForm').reset();
+  ownerVendorActionReview = null;
+});
+$('ownerVendorActionForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const review = ownerVendorActionReview;
+  if (!review) return;
+  const session = savedSessionToken(), pinField = $('ownerVendorActionPin');
+  const ownerPin = pinField.value; pinField.value = '';
+  setButtonBusy(e.submitter, true, 'Applying…');
+  try {
+    const result = await api('/api/platform/vendors/action',{method:'POST',body:{...review,ownerPin}});
+    if (review !== ownerVendorActionReview || session !== savedSessionToken()) return;
+    $('ownerVendorAction').close();
+    toast(result.message);
+    clearOwnerRecovery();
+    void loadOwnerVendors(ownerVendorPage);
+  } catch(err) {
+    if (review === ownerVendorActionReview && session === savedSessionToken()) $('ownerVendorActionStatus').textContent = err.message;
+  } finally { setButtonBusy(e.submitter, false); }
+});
+let ownerRecoveryReview = null;
+function clearOwnerRecovery() {
+  ownerRecoveryReview = null;
+  if ($('vendorRecoverySend')) $('vendorRecoverySend').hidden = true;
+  $('vendorRecoverySend')?.reset();
+  if ($('vendorRecoveryRecipient')) $('vendorRecoveryRecipient').textContent = '';
+  if ($('vendorRecoveryStatus')) $('vendorRecoveryStatus').textContent = '';
+}
+$('vendorRecoveryId')?.addEventListener('input', clearOwnerRecovery);
+$('vendorRecoveryLookup')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearOwnerRecovery();
+  const identifier = $('vendorRecoveryId').value.trim();
+  const session = savedSessionToken(), request = platformUsageRequest;
+  const button = event.submitter;
+  setButtonBusy(button, true, 'Finding…');
+  try {
+    const vendor = await api('/api/platform/vendor-recovery/lookup', {method:'POST',body:{identifier}});
+    if (session !== savedSessionToken() || request !== platformUsageRequest || identifier !== $('vendorRecoveryId').value.trim()) return;
+    ownerRecoveryReview = {identifier, reviewedRecipient:vendor.reviewedRecipient};
+    $('vendorRecoveryRecipient').textContent = vendor.companyName + ' · ' + vendor.registeredEmail;
+    $('vendorRecoverySend').hidden = false;
+  } catch (err) {
+    if (session === savedSessionToken() && request === platformUsageRequest) $('vendorRecoveryStatus').textContent = err.message;
+  } finally {
+    setButtonBusy(button, false);
+  }
+});
+$('vendorRecoverySend')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const review = ownerRecoveryReview;
+  if (!review) return;
+  const pinField = $('vendorRecoveryOwnerPin');
+  const ownerPin = pinField.value.trim();
+  pinField.value = '';
+  const session = savedSessionToken(), request = platformUsageRequest;
+  const button = event.submitter;
+  setButtonBusy(button, true, 'Sending…');
+  try {
+    const result = await api('/api/platform/vendor-recovery/send', {method:'POST',body:{...review, ownerPin}});
+    if (session !== savedSessionToken() || request !== platformUsageRequest || ownerRecoveryReview !== review) return;
+    clearOwnerRecovery();
+    $('vendorRecoveryStatus').textContent = result.message;
+  } catch(err) {
+    if (session === savedSessionToken() && request === platformUsageRequest && ownerRecoveryReview === review) $('vendorRecoveryStatus').textContent = err.message;
+  } finally {
+    setButtonBusy(button, false);
+  }
+});
 let platformUsageRequest = 0;
 function clearPlatformUsage() {
   platformUsageRequest++;
+  wipeOwnerVendorDirectory();
+  clearOwnerRecovery();
+  $('vendorRecoveryLookup')?.reset();
   $('platformUsage').hidden = true;
   $('platformUsageBody').replaceChildren();
   $('platformUsageNote').textContent = '';
@@ -18513,12 +18704,7 @@ function showPdfExportError(error, revision, retry) {
     retry();
   }));
 }
-async function openProjectPdf(kind, opts = {}) {
-  const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
-  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
-    toast('Add products to the cart before exporting.');
-    return;
-  }
+function currentQuotePdfBody(kind = 'customer') {
   if (typeof syncPrintCopyTwins === 'function') {
     syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
   }
@@ -18533,6 +18719,15 @@ async function openProjectPdf(kind, opts = {}) {
     body.sourceProjectId = source.projectId;
     if (kind === 'customer') body.sourceProjectRevision = source.updatedAt;
   }
+  return body;
+}
+async function openProjectPdf(kind, opts = {}) {
+  const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
+  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
+    toast('Add products to the cart before exporting.');
+    return;
+  }
+  const body = currentQuotePdfBody(kind);
   const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
   let downloadName = pdfDownloadFilename(kind);
   if (kind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {
@@ -18567,6 +18762,29 @@ async function openProjectPdf(kind, opts = {}) {
   if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings, scanStatus);
   return url;
 }
+$('btnEmailQuote')?.addEventListener('click', async () => {
+  if (state._quoteEmailBusy) return;
+  if (!isCompanyLoggedIn()) { toast('Log in to your company workspace first.'); return; }
+  if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
+    toast('Add products to the quote first.'); return;
+  }
+  const email = String(state.company?.email || '').trim();
+  if (!email) { toast('Add your email in Company Settings first.'); return; }
+  if (!window.confirm('Send this quote PDF to your registered company email?\n' + email)) return;
+  const button = $('btnEmailQuote'), session = savedSessionToken();
+  state._quoteEmailBusy = true;
+  setButtonBusy(button, true, 'Sending PDF…');
+  try {
+    const body = {...currentQuotePdfBody(), confirmationEmail:email};
+    const result = await api('/api/quote/email-copy', {method:'POST',body,timeoutMs:90000});
+    if (session === savedSessionToken()) toast(result.message);
+  } catch (err) {
+    if (session === savedSessionToken()) toast(err.message || 'Quote email was not confirmed.');
+  } finally {
+    state._quoteEmailBusy = false;
+    setButtonBusy(button, false);
+  }
+});
 ['linkCust','linkCustPrint','linkFact'].forEach(id => {
   const a = $(id); if (!a) return;
   a.addEventListener('click', async (e) => {
@@ -20773,6 +20991,7 @@ function openPinRecovery() {
   const login = ($('coGstLogin')?.value || '').trim();
   if (/^[0-9]{2}[a-z0-9]{13}$/i.test(login) || /^[+() .0-9-]{7,25}$/.test(login)) $('coResetGst').value = login;
   $('coResetMessage').textContent = '';
+  delete $('coResetMessage').dataset.state;
   if (isCompanyLoggedIn() && state.company?.withoutGst) $('coResetGst').value = state.company.phone || '';
   dialog.showModal();
 }
@@ -20781,14 +21000,17 @@ if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
   event.preventDefault();
   const button = $('coResetSend');
   button.disabled = true;
+  $('coResetMessage').dataset.state = 'pending';
   $('coResetMessage').textContent = 'Requesting a reset link…';
   try {
     const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: {
       identifier: $('coResetGst').value.trim(),
       email: $('coResetEmail').value.trim(),
     } });
+    $('coResetMessage').dataset.state = 'submitted';
     $('coResetMessage').textContent = res.message;
   } catch (err) {
+    $('coResetMessage').dataset.state = 'error';
     $('coResetMessage').textContent = err.message;
   } finally {
     button.disabled = false;

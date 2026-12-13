@@ -327,6 +327,8 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bo
         if create_only and isinstance(current, dict):
             raise PermissionError("Workspace already exists; log in with its PIN.")
         doc = {**_empty(), **(current or {})}
+        if workspace_access_paused(doc) and (_reset_hash is not None or payload.get("pinResetHash")):
+            raise ValueError("Workspace access is disabled.")
         if _reset_hash is not None and (
                 not secrets.compare_digest(str(doc.get("pinResetHash") or ""), _reset_hash)
                 or str(doc.get("pinResetExpiresAt") or "") <= datetime.now(timezone.utc).isoformat()):
@@ -769,6 +771,40 @@ def _replace_sessions(doc, sessions, session):
     doc["loginSessions"] = sessions
 
 
+
+def set_workspace_account_status(gst: str, *, actor: str, action: str, expected: str) -> str:
+    """Disable access atomically; a deletion request retains all customer data."""
+    from WEOS.db.durable_store import mutate_json
+
+    key = normalise_gstin(gst)
+    if not key or key == normalise_gstin(actor):
+        raise ValueError("You cannot change the owner workspace here.")
+    if action not in {"disable", "enable", "request-delete"}:
+        raise ValueError("Unknown workspace action.")
+
+    def edit(current, session):
+        if not isinstance(current, dict):
+            raise FileNotFoundError("Vendor workspace not found.")
+        doc = dict(current)
+        status = str(doc.get("accountStatus") or "active")
+        if status != expected:
+            raise ValueError("This vendor’s status changed. Refresh the list and review again.")
+        new_status = {"enable":"active", "disable":"disabled", "request-delete":"delete-review"}[action]
+        if status == new_status:
+            return doc
+        _replace_sessions(doc, [], session)
+        doc.update(accountStatus=new_status, pinResetHash=None, pinResetExpiresAt=None,
+                   accountStatusChangedAt=datetime.now(timezone.utc).isoformat(), accountStatusChangedBy=actor)
+        return doc
+
+    updated = mutate_json(company_gst_key(key), "company", edit)
+    return str(updated.get("accountStatus") or "active")
+
+
+def workspace_access_paused(doc: Mapping[str, Any] | None) -> bool:
+    return str((doc or {}).get("accountStatus") or "active") in {"disabled", "delete-review"}
+
+
 def mint_workspace_session(gst: str, *, login_pin: str | None = None,
                            previous_token: str | None = None, installed_app: bool = False) -> str:
     """Persist indexed opaque credentials and the scoped authority atomically."""
@@ -782,6 +818,8 @@ def mint_workspace_session(gst: str, *, login_pin: str | None = None,
 
     def edit(current, session):
         doc = dict(current or {})
+        if workspace_access_paused(doc):
+            raise PermissionError("Workspace access is disabled.")
         if login_pin is not None and not secrets.compare_digest(
                 str(doc.get("loginPinHash") or ""), hash_login_pin(login_pin, g)):
             raise PermissionError("Incorrect company PIN.")
@@ -813,6 +851,8 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
 
     def edit(current, session):
         doc = dict(current or {})
+        if workspace_access_paused(doc):
+            raise PermissionError("Workspace access is disabled.")
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
         current_sessions = [item for item in (doc.get("loginSessions") or []) if isinstance(item, dict)
@@ -855,23 +895,25 @@ def gst_for_session_token(token: str | None) -> str | None:
     locator_gst = DurableRecord.payload["gstNo"].as_string()
     try:
         with session_scope() as session:
-            hit = session.execute(select(locator_gst, company.payload["loginSessions"])
+            hit = session.execute(select(locator_gst, company.payload["loginSessions"], company.payload["accountStatus"].as_string())
                 .outerjoin(company, company.key == literal(_COMPANY_GST_PREFIX) + locator_gst)
                 .where(DurableRecord.key == key, DurableRecord.kind == _SESSION_INDEX_KIND)).first()
             if hit is not None:
                 gst = normalise_gstin(hit[0])
-                return gst if gst and _session_matches(hit[1], gst, raw) else None
+                return gst if gst and hit[2] not in {"disabled", "delete-review"} and _session_matches(hit[1], gst, raw) else None
             if not legacy:
                 return None
             rows = session.execute(select(DurableRecord.payload["gstNo"].as_string(),
-                                          DurableRecord.payload["loginSessions"])
+                                          DurableRecord.payload["loginSessions"],
+                                          DurableRecord.payload["accountStatus"].as_string())
                 .where(DurableRecord.kind == "company", DurableRecord.key.like(_COMPANY_GST_PREFIX + "%")))
-            found = next((g for g, items in rows if normalise_gstin(g) and _session_matches(items, g, raw)), None)
+            found = next((g for g, items, status in rows if normalise_gstin(g)
+                          and status not in {"disabled", "delete-review"} and _session_matches(items, g, raw)), None)
         if found:
             def backfill(current, session):
                 doc = dict(current or {})
                 items = doc.get("loginSessions")
-                if not _session_matches(items, found, raw):
+                if workspace_access_paused(doc) or not _session_matches(items, found, raw):
                     raise PermissionError("Session has ended")
                 digest = hash_session_token(raw, found)
                 doc["loginSessions"] = [{**item, "indexKey": key} if isinstance(item, dict)
@@ -893,7 +935,8 @@ def verify_workspace_session(gst: str, token: str | None) -> bool:
     raw = str(token or "").strip()
     if not g or not raw:
         return False
-    return _session_matches((load_company_by_gst(g) or {}).get("loginSessions"), g, raw)
+    doc = load_company_by_gst(g) or {}
+    return not workspace_access_paused(doc) and _session_matches(doc.get("loginSessions"), g, raw)
 
 
 def revoke_workspace_session(gst: str, token: str | None = None, *, all_sessions: bool = False) -> None:

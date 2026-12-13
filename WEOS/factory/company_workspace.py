@@ -33,6 +33,7 @@ from WEOS.factory.company_store import (
     validate_login_pin,
     verify_login_pin,
     verify_workspace_session,
+    workspace_access_paused,
 )
 
 _log = logging.getLogger("weos.company_workspace")
@@ -170,6 +171,8 @@ def open_workspace(
             raise PermissionError(str(exc)) from exc
 
     existing = load_company_by_gst(gst)
+    if workspace_access_paused(existing):
+        raise PermissionError("Workspace access is disabled. Contact CutList support.")
     created = False
     session_ok = bool(session_token) and verify_workspace_session(gst, session_token)
 
@@ -280,7 +283,7 @@ def request_pin_reset(query: str, *, email_address: str, phone: str | None = Non
     digits = recovery_mobile(ident) if re.fullmatch(r"[+() .0-9-]{7,25}", ident) else ""
     ack = {
         "ok": True,
-        "message": "Request received. If those details match, check your registered email and spam folder for a reset link. If no email arrives, check the details and try again.",
+        "message": "Request submitted. If the details match, a reset link will go to your registered email. Check Inbox or Spam.",
     }
     if not email or "@" not in email:
         return ack
@@ -299,11 +302,16 @@ def request_pin_reset(query: str, *, email_address: str, phone: str | None = Non
     if len(matches) != 1:
         return ack
     doc = matches[0]
+    if workspace_access_paused(doc):
+        return ack
     gst = normalise_gstin(doc.get("gstNo"))
     base = (base_url or public_base_url()).rstrip("/")
     if not base or not gst:
         return ack
-    token = mint_pin_reset_token(gst)
+    try:
+        token = mint_pin_reset_token(gst)
+    except ValueError:
+        return ack
     send_pin_reset_email(
         to_email=str(doc["email"]).strip(),
         company_name=str(doc.get("companyName") or "CutList workspace"),

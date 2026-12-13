@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
+from base64 import b64encode
 import logging
 import os
 import smtplib
 import ssl
 from email.message import EmailMessage
 from email.headerregistry import Address
-from email.utils import make_msgid
+from email.utils import make_msgid, parseaddr
 from html import escape
 from time import monotonic
 from urllib.error import HTTPError, URLError
@@ -18,6 +20,38 @@ from urllib.request import Request, urlopen
 _log = logging.getLogger("weos.company_mail")
 _unavailable_until = 0.0
 _RESEND_URL = "https://api.resend.com/emails"
+_MAIL_FOOTER = "ALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS"
+_LOGO_CID = "cutlist-logo"
+
+
+def _cutlist_logo() -> bytes:
+    from WEOS.paths import website_dir
+
+    try:
+        return (website_dir() / "cutlist-icon-192.png").read_bytes()
+    except OSError:
+        return b""
+
+
+def _mail_html(subject: str, body: str, *, logo: bool) -> str:
+    mark = (f'<img src="cid:{_LOGO_CID}" width="44" height="44" alt="CutList" '
+            'style="display:block;border-radius:10px;margin:0 0 12px">' if logo else "")
+    paragraphs = "".join(
+        '<p style="margin:0 0 12px">' + escape(paragraph).replace(chr(10), "<br>") + "</p>"
+        for paragraph in body.strip().split("\n\n")
+    )
+    footer = escape(_MAIL_FOOTER).replace(chr(10), "<br>")
+    return ('<!doctype html><html lang="en"><body style="margin:0;background:#eef3f0">'
+            '<div style="max-width:530px;margin:20px auto;background:#fff;padding:22px;'
+            'border-radius:14px;font:16px/1.5 Arial,sans-serif;color:#172d27">'
+            f'{mark}<h1 style="font-size:21px;margin:0 0 15px">{escape(subject)}</h1>'
+            f'{paragraphs}<p style="color:#355c4a;border-top:1px solid #d5e1db;padding-top:12px;'
+            f'font-size:12px;margin:16px 0 0">{footer}</p></div></body></html>')
+
+
+def _vendor_label(vendor: str) -> str:
+    return re.sub(r'[^\w .&+()/-]', "", str(vendor or ""), flags=re.UNICODE).strip()[:64]
+
 
 
 def public_base_url() -> str:
@@ -32,12 +66,13 @@ def public_base_url() -> str:
     return dom.rstrip("/")
 
 
-def send_pin_reset_email(*, to_email: str, company_name: str, reset_url: str) -> bool:
+def send_pin_reset_email(*, to_email: str, company_name: str, reset_url: str, assisted: bool = False) -> bool:
     """Send the PIN reset link. Returns True when SMTP accepted the message."""
     name = (company_name or "CutList company").strip() or "CutList company"
+    intro = ("CutList support requested PIN recovery for your workspace." if assisted else
+             "A 4-digit company login PIN reset was requested for this CutList workspace.")
     body = (
-        f"Hello {name},\n\n"
-        "A 4-digit company login PIN reset was requested for this CutList workspace.\n\n"
+        f"Hello {name},\n\n{intro}\n\n"
         f"Set a new PIN here (link expires in 1 hour):\n{reset_url}\n\n"
         "If you did not ask for this, ignore this email — your current PIN stays the same.\n"
     )
@@ -88,12 +123,34 @@ def _transport_down() -> None:
     _unavailable_until = monotonic() + 90
 
 
-def _send_resend(to_email: str, subject: str, body: str, *, purpose: str) -> bool:
+def _send_resend(
+    to_email: str, subject: str, body: str, *, purpose: str,
+    attachment: tuple[str, bytes] | None = None, vendor: str = "",
+) -> bool:
     key, sender = _resend_config()
-    req = Request(_RESEND_URL, data=json.dumps({
+    if label := _vendor_label(vendor):
+        _, addr = parseaddr(sender)
+        if addr:
+            sender = f"{label} via CutList <{addr}>"
+    logo = _cutlist_logo()
+    payload = {
         "from": sender, "to": [to_email], "subject": subject,
-        "text": f"{body}\n\nALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS",
-    }).encode("utf-8"), method="POST", headers={
+        "text": f"{body}\n\n{_MAIL_FOOTER}",
+        "html": _mail_html(subject, body, logo=bool(logo)),
+    }
+    attachments = []
+    if logo:
+        attachments.append({
+            "filename": "cutlist-logo.png", "content": b64encode(logo).decode("ascii"),
+            "content_id": _LOGO_CID, "content_type": "image/png",
+        })
+    if attachment:
+        filename, raw = attachment
+        attachments.append({"filename": filename, "content": b64encode(raw).decode("ascii"),
+                            "content_type": "application/pdf"})
+    if attachments:
+        payload["attachments"] = attachments
+    req = Request(_RESEND_URL, data=json.dumps(payload).encode("utf-8"), method="POST", headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "User-Agent": "AlluKraft-CutList/1.0",
     })
@@ -115,16 +172,20 @@ def _send_resend(to_email: str, subject: str, body: str, *, purpose: str) -> boo
         return False
 
 
-def send_email(to_email: str, subject: str, body: str, *, purpose: str = "transactional", identity: str = "") -> bool:
+def send_email(
+    to_email: str, subject: str, body: str, *, purpose: str = "transactional", identity: str = "",
+    attachment: tuple[str, bytes] | None = None, vendor: str = "",
+) -> bool:
     transport = _transport()
     if not transport or monotonic() < _unavailable_until:
         _log.warning("Email delivery unavailable purpose=%s", purpose)
         return False
     if transport == "resend":
-        return _send_resend(to_email, subject, body, purpose=purpose)
+        return _send_resend(to_email, subject, body, purpose=purpose, attachment=attachment, vendor=vendor)
     host, user, password = (smtp_value(name) for name in ("HOST", "USER", "PASS"))
     from_addr = smtp_value("FROM_EMAIL") or smtp_value("FROM") or user
-    from_name = smtp_value("FROM_NAME") or "AlluKraft CutList"
+    label = _vendor_label(vendor)
+    from_name = f"{label} via CutList" if label else (smtp_value("FROM_NAME") or "AlluKraft CutList")
     if not all((host, user, password, from_addr)):
         _log.warning("Email delivery unavailable: SMTP is not configured.")
         return False
@@ -135,18 +196,15 @@ def send_email(to_email: str, subject: str, body: str, *, purpose: str = "transa
         msg["From"] = Address(display_name=from_name, addr_spec=from_addr)
         msg["Message-ID"] = make_msgid(domain=from_addr.rsplit("@", 1)[-1])
         msg["To"] = to_email
-        footer = "ALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS"
-        msg.set_content(f"{body}\n\n{footer}")
-        paragraphs = "".join(
-            f"<p>{escape(paragraph).replace(chr(10), '<br>')}</p>"
-            for paragraph in body.strip().split("\n\n")
-        )
-        msg.add_alternative(
-            '<html><body><main style="max-width:540px;margin:auto;padding:24px;font:16px Arial;color:#172d27">'
-            f'<h1 style="font-size:21px">AlluKraft CutList</h1>{paragraphs}'
-            f'<p style="border-top:1px solid #c6d4cc;padding-top:12px">{escape(footer).replace(chr(10), "<br>")}</p>'
-            '</main></body></html>', subtype="html",
-        )
+        logo = _cutlist_logo()
+        msg.set_content(f"{body}\n\n{_MAIL_FOOTER}")
+        msg.add_alternative(_mail_html(subject, body, logo=bool(logo)), subtype="html")
+        if logo:
+            msg.get_payload()[-1].add_related(logo, maintype="image", subtype="png",
+                cid=f"<{_LOGO_CID}>", filename="cutlist-logo.png", disposition="inline")
+        if attachment:
+            filename, pdf_bytes = attachment
+            msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=filename)
         context = ssl.create_default_context()
         implicit_tls = port == 465 or smtp_value("SECURE").lower() in {"true", "1", "yes"}
         connection = (smtplib.SMTP_SSL(host, port, timeout=12, context=context)

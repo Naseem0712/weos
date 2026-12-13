@@ -3356,6 +3356,54 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     return response
 
 
+
+class QuoteEmailBody(CartPdfExportBody):
+    # The browser displays this address before sending. It cannot override To.
+    confirmationEmail: str = Field(max_length=254)
+
+
+@app.post("/api/quote/email-copy")
+def api_email_quote_copy(body: QuoteEmailBody, request: Request) -> dict[str, Any]:
+    """Email the current customer quotation only to this workspace's address."""
+    import re
+    from email.message import Message
+    from WEOS.factory.company_mail import mail_configured, send_email
+    from WEOS.factory.company_store import load_company_by_gst
+    from WEOS.factory.company_workspace import require_company_gst
+
+    scope = require_company_gst(request)
+    company = load_company_by_gst(scope) or {}
+    email = str(company.get("email") or "").strip()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(409, detail="Add your company email in Company Settings first.")
+    if body.confirmationEmail.strip().casefold() != email.casefold():
+        raise HTTPException(409, detail="Your registered email changed. Reload the workspace before emailing this quote.")
+    if not mail_configured():
+        raise HTTPException(503, detail="Quote email is temporarily unavailable. You can still download the PDF.")
+    _limit_pin_attempts(request, "email-quote", scope, limit=8,
+                        message="Too many quote emails. Wait five minutes or download the PDF.")
+    pdf = api_cart_pdf("customer", body, request)
+    if not pdf.body.startswith(b"%PDF-"):
+        raise HTTPException(502, detail="The quote PDF could not be generated. No email was sent.")
+    if len(pdf.body) > 12 * 1024 * 1024:
+        raise HTTPException(413, detail="This PDF is too large to email here. Use Quote PDF to download it.")
+    headers = Message()
+    headers["Content-Disposition"] = pdf.headers.get("Content-Disposition", "attachment")
+    filename = re.sub(r"[/\\\x00-\x1f]", " ", headers.get_filename() or "CutList Quote.pdf").strip()[:140]
+    if not filename.lower().endswith(".pdf"):
+        filename = filename + ".pdf"
+    vendor = " ".join(str(company.get("companyName") or "Your company").split())[:95]
+    details = [" ".join(str(company.get(field) or "").split())[:240]
+               for field in ("address", "phone", "website")]
+    contact = " · ".join(value for value in details if value)
+    notice = f"Hello {vendor},\n\nHere is the quotation PDF you requested from CutList."
+    notice += "\n\n" + f"Prepared by: {vendor}" + (f"\n{contact}" if contact else "")
+    notice += "\n\nThis copy was sent only to your registered company email."
+    if not send_email(email, f"Quotation from {vendor} | CutList", notice,
+                      purpose="quote-pdf", attachment=(filename, pdf.body), vendor=vendor):
+        raise HTTPException(502, detail="The mail service did not confirm sending. Download the PDF or check your inbox before trying again.")
+    return {"ok": True, "message": "Quote PDF sent to your registered company email."}
+
 @app.get("/api/projects/{project_id}/customer-pdf")
 def api_customer_pdf(
     project_id: str,
@@ -4689,7 +4737,8 @@ _pin_attempts: OrderedDict[tuple[str, str, str], tuple[float, int]] = OrderedDic
 _pin_attempts_lock = Lock()
 
 
-def _limit_pin_attempts(request: Request, action: str, identity: str, *, limit: int) -> None:
+def _limit_pin_attempts(request: Request, action: str, identity: str, *, limit: int,
+                        message: str = "Too many PIN attempts. Try again in five minutes.") -> None:
     client = request.client.host if request.client else ""
     key = (action, client, identity.strip().upper()[:150])
     now = monotonic()
@@ -4698,7 +4747,7 @@ def _limit_pin_attempts(request: Request, action: str, identity: str, *, limit: 
         if now >= expiry:
             expiry, count = now + 300, 0
         if count >= limit:
-            raise HTTPException(status_code=429, detail="Too many PIN attempts. Try again in five minutes.")
+            raise HTTPException(status_code=429, detail=message)
         _pin_attempts[key] = expiry, count + 1
         _pin_attempts.move_to_end(key)
         if len(_pin_attempts) > 10000:
@@ -4837,6 +4886,159 @@ def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Re
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+
+
+class OwnerVendorRecoveryBody(BaseModel):
+    identifier: str = Field(max_length=35)
+    reviewedRecipient: str | None = Field(None, max_length=64)
+    ownerPin: str | None = None
+
+
+def _vendor_recovery_owner() -> str:
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    owner = owner_gst()
+    if not owner or vendor_gst.get() != owner:
+        raise HTTPException(404, detail="Not found")
+    return owner
+
+
+def _owner_recovery_target(identifier: str, owner: str) -> tuple[dict[str, Any], str, str]:
+    import re
+    from hashlib import sha256
+    from WEOS.factory.company_store import is_independent_workspace, iter_company_docs, load_company_by_gst, workspace_access_paused
+    from WEOS.factory.company_workspace import recovery_mobile
+
+    ident = identifier.strip()
+    if re.fullmatch(r"[0-9]{2}[A-Za-z0-9]{13}", ident) or is_independent_workspace(ident.upper()):
+        company = load_company_by_gst(ident.upper())
+        hits = [company] if company else []
+    elif re.fullmatch(r"[+() .0-9-]{7,25}", ident) and 7 <= len(recovery_mobile(ident)) <= 15:
+        mobile = recovery_mobile(ident)
+        hits = [doc for doc in iter_company_docs() if recovery_mobile(doc.get("phone")) == mobile]
+    else:
+        raise HTTPException(400, detail="Enter the vendor's full GSTIN or registered mobile.")
+    if len(hits) > 1:
+        raise HTTPException(409, detail="This mobile matches multiple workspaces. Use the vendor’s GSTIN.")
+    if not hits or hits[0].get("gstNo") == owner:
+        raise HTTPException(404, detail="Vendor workspace not found. For your own account use Forgot PIN.")
+    doc = hits[0]
+    if workspace_access_paused(doc):
+        raise HTTPException(409, detail="Re-enable this workspace before sending PIN recovery.")
+    email = str(doc.get("email") or "").strip()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(409, detail="This vendor has no registered email. No recovery link was sent.")
+    local, _, domain = email.partition("@")
+    masked = (local[:2] + "•••@" + domain)[:100]
+    marker = sha256(f'{doc["gstNo"]}|{email.casefold()}'.encode()).hexdigest()
+    return doc, masked, marker
+
+
+@app.post("/api/platform/vendor-recovery/lookup")
+def api_owner_vendor_recovery_lookup(body: OwnerVendorRecoveryBody, request: Request) -> dict[str, str]:
+    owner = _vendor_recovery_owner()
+    _limit_pin_attempts(request, "owner-vendor-lookup", owner, limit=25,
+                        message="Too many vendor lookups. Wait five minutes.")
+    doc, masked, marker = _owner_recovery_target(body.identifier, owner)
+    return {"companyName": str(doc.get("companyName") or "Vendor workspace"),
+            "registeredEmail": masked, "reviewedRecipient": marker}
+
+
+@app.post("/api/platform/vendor-recovery/send")
+def api_owner_vendor_recovery_send(body: OwnerVendorRecoveryBody, request: Request) -> dict[str, Any]:
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from WEOS.db.durable_store import put_json
+    from WEOS.factory.company_mail import mail_configured, send_pin_reset_email
+    from WEOS.factory.company_store import mint_pin_reset_token, verify_login_pin
+
+    owner = _vendor_recovery_owner()
+    _limit_pin_attempts(request, "owner-vendor-pin", owner, limit=6,
+                        message="Too many recovery attempts. Wait five minutes.")
+    if not verify_login_pin(owner, body.ownerPin):
+        raise HTTPException(403, detail="Enter your own correct owner PIN to send recovery.")
+    doc, _, marker = _owner_recovery_target(body.identifier, owner)
+    if marker != body.reviewedRecipient:
+        raise HTTPException(409, detail="Review the vendor again before sending the link.")
+    if not mail_configured():
+        raise HTTPException(503, detail="Recovery email is temporarily unavailable.")
+    target = doc["gstNo"]
+    _limit_pin_attempts(request, "owner-vendor-email", target, limit=2,
+                        message="A recovery email was recently requested for this vendor. Wait five minutes.")
+    base = _public_base_url(request)
+    try:
+        token = mint_pin_reset_token(target)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    if not send_pin_reset_email(to_email=str(doc["email"]).strip(),
+            company_name=str(doc.get("companyName") or "CutList workspace"),
+            reset_url=f"{base.rstrip('/')}/pin-reset?token={token}", assisted=True):
+        raise HTTPException(502, detail="The mail service did not confirm the recovery email.")
+    put_json("owner-vendor-recovery:" + uuid4().hex, "owner_vendor_recovery", {
+        "owner": owner, "target": target, "sentAt": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"ok": True, "message": "Recovery link sent to the vendor’s registered email."}
+
+
+@app.get("/api/platform/vendors")
+def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("", max_length=100)) -> dict[str, Any]:
+    from WEOS.factory.company_store import displayed_gst, iter_company_docs
+    from WEOS.factory.company_workspace import recovery_mobile
+
+    owner = _vendor_recovery_owner()
+    term = q.strip().casefold()
+    vendors = []
+    for company in iter_company_docs():
+        key = company.get("gstNo") or ""
+        if not key or key == owner:
+            continue
+        name = str(company.get("companyName") or "Unnamed workspace")
+        phone = recovery_mobile(company.get("phone"))
+        mail = str(company.get("email") or "").strip()
+        if term and term not in " ".join((name, displayed_gst(key), phone, mail)).casefold():
+            continue
+        who, _, domain = mail.partition("@")
+        vendors.append({
+            "workspaceId": key,
+            "name": name,
+            "gstin": displayed_gst(key),
+            "mobile": ("••••" + phone[-4:]) if phone else "",
+            "email": (who[:2] + "•••@" + domain) if domain else "",
+            "status": company.get("accountStatus") or "active",
+        })
+    vendors.sort(key=lambda row: (row["name"].casefold(), row["workspaceId"]))
+    return {"vendors": vendors[offset:offset+24], "total": len(vendors), "offset": offset, "limit": 24}
+
+
+class OwnerWorkspaceAction(BaseModel):
+    workspaceId: str = Field(max_length=35)
+    action: str = Field(max_length=18)
+    expectedStatus: str = Field(max_length=18)
+    ownerPin: str
+
+
+@app.post("/api/platform/vendors/action")
+def api_platform_vendor_action(body: OwnerWorkspaceAction, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_store import set_workspace_account_status, verify_login_pin
+
+    owner = _vendor_recovery_owner()
+    _limit_pin_attempts(request, "owner-vendor-actions", owner, limit=8,
+                       message="Too many account actions. Wait five minutes.")
+    if not verify_login_pin(owner, body.ownerPin):
+        raise HTTPException(403, detail="Enter your own correct owner PIN.")
+    try:
+        status = set_workspace_account_status(body.workspaceId, actor=owner, action=body.action,
+                                              expected=body.expectedStatus)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, detail="Vendor workspace not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    return {"ok": True, "status": status, "message": {
+        "active": "Workspace re-enabled. The vendor must sign in again.",
+        "disabled": "Workspace disabled. Active sessions and reset links were revoked.",
+        "delete-review": "Workspace disabled and flagged for deletion review. No records were deleted.",
+    }[status]}
 
 class VendorSignupBody(BaseModel):
     name: str = Field(max_length=120)
