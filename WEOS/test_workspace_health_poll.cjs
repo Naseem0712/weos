@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(__dirname+'/website/index.html','utf8');
+const begin=html.indexOf('let engineHealthLastProbe =');
+const end=html.indexOf('const workspacePanelScrollTargets',begin);
+assert.ok(begin>=0&&end>begin);
+let now=10000,calls=0;
+const pill={style:{},setAttribute(k,v){this[k]=v;}};
+const ctx=vm.createContext({document:{hidden:false},navigator:{onLine:true},engineHealthPending:false,engineHealthFailures:0,$:()=>pill,Date:{now:()=>now},pingEngine(){calls++;}});
+vm.runInContext(html.slice(begin,end),ctx);
+ctx.checkEngineInForeground(true);assert.equal(calls,1);
+now+=30000;ctx.checkEngineInForeground();assert.equal(calls,1);
+ctx.document.hidden=true;now+=50000;ctx.checkEngineInForeground();assert.equal(calls,1);
+ctx.document.hidden=false;ctx.navigator.onLine=false;ctx.checkEngineInForeground();assert.equal(calls,1);assert.match(pill.title,/Offline/);
+ctx.navigator.onLine=true;ctx.checkEngineInForeground(true);assert.equal(calls,2);
+ctx.engineHealthFailures=1;now+=16000;ctx.checkEngineInForeground();assert.equal(calls,3);
+ctx.engineHealthPending=true;now+=20000;ctx.checkEngineInForeground(true);assert.equal(calls,3);
+console.log('PASS: no background/offline probe, healthy throttling, prompt online/manual/retry, no overlapping requests.');

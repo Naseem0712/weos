@@ -5,7 +5,7 @@
   const AAD = new TextEncoder().encode('cutlist-offline-draft-v1');
   const LIFE = 24 * 60 * 60 * 1000;
   const $ = id => document.getElementById(id);
-  let verified = null, generation = 0, jobs = Promise.resolve(), captureRound = 0;
+  let verified = null, parked = null, generation = 0, jobs = Promise.resolve(), captureRound = 0, recoveryBlocked = false;
   const equal = (a, b) => !!(a && b && a.gst === b.gst && a.token === b.token);
   const id = value => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(String(value || '')) ? String(value) : '';
   const number = v => Number.isFinite(Number(v)) ? Number(v) : 0;
@@ -32,7 +32,7 @@
       'cutlist-private-offline-v1:' + ctx.gst + ':' + ctx.token));
     return crypto.subtle.importKey('raw', bits, 'AES-GCM', false, ['encrypt', 'decrypt']);
   }
-  async function readFor(ctx) {
+  async function readFor(ctx, verifiedRecovery = false) {
     if (!ctx || !crypto.subtle) return null;
     try {
       const raw = localStorage.getItem(KEY);
@@ -44,7 +44,7 @@
       }, key, decode(stored.body));
       const draft = JSON.parse(new TextDecoder().decode(plain));
       if (!Number.isFinite(draft.verifiedAt) || draft.verifiedAt > Date.now() + 60000 ||
-          Date.now() - draft.verifiedAt > LIFE || draft.workspace !== ctx.gst ||
+          (!verifiedRecovery && Date.now() - draft.verifiedAt > LIFE) || draft.workspace !== ctx.gst ||
           !Array.isArray(draft.lines) || !Array.isArray(draft.catalogue)) return null;
       return draft;
     } catch (_) { return null; }
@@ -63,8 +63,12 @@
     } catch (_) { return false; }
   }
   function clear() {
-    generation++; captureRound++; verified = null;
+    generation++; captureRound++; verified = null; parked = null; recoveryBlocked = false;
     try { localStorage.removeItem(KEY); } catch (_) {}
+  }
+  function park() {
+    parked = localContext() || parked;
+    generation++; captureRound++; verified = null;
   }
   function queue(fn) {
     const task = jobs.then(fn);
@@ -73,17 +77,26 @@
   }
   function bindVerified(previous, next) {
     const actual = localContext();
-    const prior = equal(previous, actual) && previous.gst === next.gst ? previous : null;
-    if (!prior || previous.gst !== next.gst) clear();
+    const prior = equal(previous, actual) && previous.gst === next.gst ? previous :
+      (parked?.gst === next.gst ? parked : null);
+    if ((previous?.gst && previous.gst !== next.gst) || (parked?.gst && parked.gst !== next.gst)) clear();
+    parked = null;
     const tokenRound = ++generation;
     verified = {...next, at:Date.now()};
     // The caller verified the workspace on the server and then installs its
     // credential synchronously. Retain a pending draft across same-GST rotation.
     return queue(async () => {
       if (tokenRound !== generation || !equal(localContext(), next)) return;
-      const priorDraft = await readFor(prior || next);
-      if (!priorDraft || tokenRound !== generation) return;
-      await writeFor(next, {...priorDraft, verifiedAt:verified.at}, () => tokenRound === generation);
+      const priorDraft = await readFor(prior || next, true);
+      if (tokenRound !== generation) return;
+      // Only a newly server-verified same-workspace binding may recover an
+      // expired encrypted draft. Never clobber unreadable ciphertext.
+      if (!priorDraft) {
+        recoveryBlocked = !!localStorage.getItem(KEY);
+        return;
+      }
+      const unlocked = await writeFor(next, {...priorDraft, verifiedAt:verified.at}, () => tokenRound === generation);
+      recoveryBlocked = !unlocked;
     });
   }
   function options(rows) {
@@ -128,9 +141,9 @@
     });
     const currentLine = id(lines?.[selectedLine]?.lineId);
     return queue(async () => {
-      if (!op()) return false;
+      if (!op() || recoveryBlocked) return false;
       const old = await readFor(ctx);
-      if (old?.dirty || !op()) return !!old;
+      if (old?.dirty || !op() || (!old && localStorage.getItem(KEY))) return !!old;
       const saved = {
         workspace:ctx.gst, verifiedAt:confirmed.at, savedAt:Date.now(), dirty:false,
         projectId:id(projectId), revision:text(revision), lines:slim, catalogue, currentLine,
@@ -145,15 +158,19 @@
     return equal(ctx, localContext()) ? data : null;
   }
   async function syncPayload(draft) {
-    if (!draft?.dirty || !draft.projectId || !draft.revision) return null;
-    const changes = draft.lines.filter(row => row.isNew || JSON.stringify(row.values) !== JSON.stringify(row.base))
+    if (!draft?.dirty) return null;
+    const creating = !draft.projectId;
+    if (creating ? !(draft.offlineDraftId && draft.projectName) : !draft.revision) return null;
+    const changes = draft.lines.filter(row => creating || row.isNew || JSON.stringify(row.values) !== JSON.stringify(row.base))
       .map(({lineId,product,isNew,base,values}) => ({lineId,product,isNew,base,values}));
     if (!changes.length) return null;
+    const data = creating ? [draft.offlineDraftId,draft.projectName] : [draft.projectId,draft.revision];
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',
-      new TextEncoder().encode(JSON.stringify([draft.workspace,draft.projectId,draft.revision,changes]))));
+      new TextEncoder().encode(JSON.stringify([draft.workspace,...data,changes]))));
     const hex = Array.from(digest.slice(0,16), n => n.toString(16).padStart(2,'0')).join('');
     const operationId = hex.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
-    return {operationId,baseRevision:draft.revision,changes};
+    return creating ? {operationId,creating:true,offlineDraftId:draft.offlineDraftId,projectName:draft.projectName,changes}
+                    : {operationId,baseRevision:draft.revision,changes};
   }
   async function consumeOperation(expected) {
     const ctx = localContext();
@@ -194,7 +211,7 @@
     } catch (_) { return false; }
   }
 
-  window.CutListOffline = {clear, bindVerified, capture, read, syncPayload, consumeOperation, serverReachable, ready, design};
+  window.CutListOffline = {clear, park, bindVerified, capture, read, isRecoveryBlocked:()=>recoveryBlocked, syncPayload, consumeOperation, serverReachable, ready, design};
   if (!document.documentElement.hasAttribute('data-cutlist-offline')) return;
   const fmt = new Intl.NumberFormat(undefined, {maximumFractionDigits:3});
   function paintArea() {
@@ -240,12 +257,16 @@
     return {width:number($('offlineWidth').value), height:number($('offlineHeight').value),
       qty:number($('offlineQty').value), glass:id($('offlineGlass').value), colour:id($('offlineColour').value)};
   }
-  const isUnsaved = () => !!active && JSON.stringify(formValues()) !== JSON.stringify(active.values);
+  const nameInput = $('offlineProjectName');
+  const namedInputChanged = () => !!opened && !opened.projectId &&
+    nameInput.value.trim() !== (opened.projectName || '');
+  const isUnsaved = () => namedInputChanged() || (!!active && JSON.stringify(formValues()) !== JSON.stringify(active.values));
   const leaveOkay = () => !pending && (!isUnsaved() || confirm(
     'This item has unsaved changes. Leave without keeping them on this device?'));
   form.addEventListener('input', () => {
     if (isUnsaved()) say('Unsaved edits. Choose Keep edits on this device before leaving this item.');
   });
+  nameInput.addEventListener('input', () => say('Keep a specific project name to create this new draft when connected.'));
   $('offlineReview').addEventListener('click', event => { if (!leaveOkay()) event.preventDefault(); });
   async function returnWhenConnected() {
     if (testingConnection || launched || !navigator.onLine ||
@@ -279,6 +300,8 @@
   function render(preferred = '') {
     if (!opened) return;
     $('offlineWork').hidden = false;
+    $('offlineNameBox').hidden = !!opened.projectId;
+    nameInput.value = opened.projectName || '';
     select.replaceChildren(...opened.lines.map((line,i) => new Option(`${i+1}. ${line.label}${line.isNew ? ' (new local)' : ''}`,line.lineId)));
     const cat = opened.catalogue;
     productSelect.replaceChildren(...cat.map(x => new Option(x.label,x.product)));
@@ -312,7 +335,8 @@
     pending = true;
     const copy = JSON.parse(JSON.stringify(opened));
     after(copy);
-    copy.dirty = copy.lines.some(line => line.isNew || JSON.stringify(line.values) !== JSON.stringify(line.base));
+    copy.dirty = !!(!copy.projectId && copy.offlineDraftId && copy.projectName && copy.lines.length)
+      || copy.lines.some(line => line.isNew || JSON.stringify(line.values) !== JSON.stringify(line.base));
     copy.savedAt = Date.now();
     const ok = await writeFor(openedContext, copy, () => !!opened && equal(openedContext,localContext()));
     pending = false;
@@ -331,6 +355,24 @@
     const lineId = active.lineId, newValues = formValues();
     if (!validSize(newValues.width) || !validSize(newValues.height) || !validQty(newValues.qty)) return;
     if (await persist(copy => { copy.lines.find(row => row.lineId === lineId).values = newValues; })) render(lineId);
+  };
+  $('offlineNameForm').onsubmit = async event => {
+    event.preventDefault();
+    if (!opened || opened.projectId || pending || !nameInput.reportValidity()) return;
+    const name = nameInput.value.trim().replace(/\s+/g, ' ');
+    if (name.length < 3 || /^(untitled|new quote|new draft|cutlist project|untitled project)$/i.test(name)) {
+      say('Enter a specific project name for this draft.'); return;
+    }
+    if (active && JSON.stringify(formValues()) !== JSON.stringify(active.values)) {
+      say('Keep the current item edits before naming the draft.'); return;
+    }
+    const activeIndex = active ? opened.lines.indexOf(active) : 0;
+    if (await persist(copy => {
+      copy.offlineDraftId ||= crypto.randomUUID();
+      copy.projectName = name;
+      copy.lines = copy.lines.map(row => row.isNew ? row :
+        {...row,lineId:'offline-' + crypto.randomUUID(),isNew:true,base:null});
+    })) render(opened.lines[activeIndex]?.lineId);
   };
   $('offlineAdd').onclick = async () => {
     if (!opened || opened.lines.length >= 500 || !leaveOkay()) return;

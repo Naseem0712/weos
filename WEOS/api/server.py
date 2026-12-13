@@ -354,6 +354,7 @@ class ProjectUpdate(BaseModel):
     masterJobId: str | None = None
     quoteKind: str | None = None
     quoteDiscount: dict[str, Any] | None = None
+    issueOfflineDraft: bool = False
 
 
 class PackageQuoteBody(BaseModel):
@@ -910,6 +911,8 @@ def _pdf_response(project_id: str, kind: str, *args: Any, **kwargs: Any) -> Resp
     from WEOS.factory.tenant_catalogue import vendor_gst
 
     doc = load_project(project_id)
+    if doc.get("offlineUnissued"):
+        raise HTTPException(409, detail="Add a real bill-to and use Save Quote before exporting this draft.")
     scope = vendor_gst.set(normalise_gstin(doc.get("companyGst")) or None)
     try:
         return _render_project_pdf(doc, project_id, kind, *args, **kwargs)
@@ -2182,6 +2185,35 @@ def api_sync_offline_draft(project_id: str, body: OfflineDraftSyncBody, request:
         raise HTTPException(503, detail="Offline draft sync temporarily unavailable. Your edits stay on this device.") from exc
 
 
+class NamedOfflineDraftBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offlineDraftId: str = Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+    projectName: str = Field(min_length=3, max_length=120)
+    changes: list[OfflineItemChange] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/offline-drafts/create")
+def api_create_named_offline_draft(body: NamedOfflineDraftBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.finish_catalogue import list_finishes
+    from WEOS.factory.offline_draft_sync import OfflineSyncConflict, create_named_offline_draft
+
+    gst = require_company_gst(request)
+    try:
+        if any(not row.isNew or row.base is not None for row in body.changes):
+            raise OfflineSyncConflict("Only new local items can create an offline draft.")
+        items = {row["id"]: row for row in products_catalog() if row.get("id")}
+        finishes = {str(row["id"]) for row in list_finishes() if row.get("id")}
+        result = create_named_offline_draft(gst, body.offlineDraftId, body.projectName,
+            [row.model_dump() for row in body.changes], products=items, finishes=finishes)
+        return {"ok": True, **result, "unissued": True}
+    except OfflineSyncConflict as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except Exception as exc:
+        _log.warning("Named offline draft creation temporarily unavailable.")
+        raise HTTPException(503, detail="Draft sync is temporarily unavailable. Edits stay on this device.") from exc
+
+
 @app.put("/api/projects/{project_id}")
 def api_update_project(
     project_id: str,
@@ -2205,6 +2237,11 @@ def api_update_project(
     expected_revision = request.headers.get("X-WEOS-Project-Revision")
     if body.lines is not None and doc.get("lastOfflineSyncId") and expected_revision != doc.get("updatedAt"):
         raise HTTPException(409, detail="Offline edits changed this saved quote. Open its latest revision before saving.")
+    unissued = doc.get("offlineUnissued") is True
+    if unissued:
+        doc["_expectedOfflineIssueRevision"] = doc.get("updatedAt")
+    if unissued and (body.status and body.status != "draft"):
+        raise HTTPException(409, detail="Use Save Quote with real bill-to details before issuing this draft.")
     if body.name is not None:
         doc["name"] = body.name
     if body.customer is not None:
@@ -2220,8 +2257,16 @@ def api_update_project(
             _log.warning("PUT %s ignored empty lines (saved cart has %s rows)", project_id, len(doc.get("lines") or []))
     for _fld in ("customerMobile", "customerAddress", "customerGst", "description", "terms", "quotationId"):
         _val = getattr(body, _fld, None)
-        if _val is not None:
+        if _val is not None and not (unissued and _fld == "quotationId"):
             doc[_fld] = _val
+    if unissued and (body.issueOfflineDraft or request.headers.get("X-WEOS-Issue-Offline-Draft") == "yes"):
+        from WEOS.factory.offline_draft_sync import explicit_offline_quote_number
+
+        buyer = str(doc.get("customer") or "").strip()
+        if not any(ch.isalpha() for ch in buyer) or buyer.lower() in {"customer", "demo customer", "unknown", "walk-in", "untitled"}:
+            raise HTTPException(409, detail="Enter a real customer name before issuing this offline draft.")
+        doc["quotationId"] = explicit_offline_quote_number(doc)
+        doc["offlineUnissued"] = False
     # Keep project locked to the logged-in company workspace.
     doc["companyGst"] = g
     dumped = body.model_dump(exclude_unset=True)
@@ -3255,6 +3300,8 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
             pass
         if not existing or not _belongs_to_company(existing, gst, include_unscoped=False):
             raise HTTPException(status_code=404, detail="Saved quote not found in this workspace.")
+        if existing.get("offlineUnissued"):
+            raise HTTPException(409, detail="Add a real bill-to and use Save Quote before exporting this draft.")
 
     stamp = datetime.now(timezone.utc).isoformat()
     doc = deepcopy(existing) if existing else {
@@ -4813,6 +4860,8 @@ def api_ensure_share_token(project_id: str) -> dict[str, Any]:
         doc = load_project(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if doc.get("offlineUnissued"):
+        raise HTTPException(409, detail="Add a real bill-to and use Save Quote before sharing.")
     token = ensure_project_share_token(doc, persist=True)
     return {
         "ok": True,

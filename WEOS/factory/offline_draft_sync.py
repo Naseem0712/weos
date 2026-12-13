@@ -191,7 +191,7 @@ def sync_offline_draft(project_id: str, gst: str, base_revision: str, operation_
     return outcome
 
 
-def _reflect(doc: dict) -> None:
+def _reflect(doc: dict, *, action: str = "offline_draft_sync") -> None:
     """Reconcile local read-cache and project listing after the DB commits."""
     from WEOS.factory.company_index import upsert_project
     from WEOS.factory.project_store import _append_history, project_path, read_project_for_public_share
@@ -207,10 +207,80 @@ def _reflect(doc: dict) -> None:
             temp = handle.name
             json.dump(live, handle, ensure_ascii=False)
         os.replace(temp, path)
-        _append_history(project_id, "offline_draft_sync", int(doc.get("version") or 1))
+        _append_history(project_id, action, int(doc.get("version") or 1))
         upsert_project(live)
     except Exception:
         _log.warning("Offline draft committed, but local cache reflection failed.", exc_info=True)
     finally:
         if temp and os.path.exists(temp):
             os.unlink(temp)
+
+
+def create_named_offline_draft(gst: str, offline_id: str, name: str,
+                               changes: list[dict], *, products: dict[str, dict],
+                               finishes: set[str]) -> dict:
+    """Bind one deliberately named device draft to a durable project, once.
+
+    The receipt survives deletion of the project, preventing even a late resend
+    from recreating it. Quote numbering, sharing and billing are out of scope.
+    """
+    from sqlalchemy import select
+    from WEOS.db.durable_store import insert_json_if_missing, mutate_json
+    from WEOS.db.models import DurableRecord
+    from WEOS.factory.project_store import _project_db_key
+
+    name = " ".join(str(name or "").split())
+    if len(name) < 3 or len(name) > 120 or name.lower() in {"untitled", "new quote", "new draft", "cutlist project", "untitled project"}:
+        raise OfflineSyncConflict("Enter a specific project name for this offline draft.")
+    scope = hashlib.sha256(f"cutlist-offline-create-v1:{gst}:{offline_id}".encode()).hexdigest()
+    receipt_key = f"offline-create-receipt:{scope}"
+    pid = f"PRJ-OFF-{scope[:32].upper()}"
+    digest = hashlib.sha256(json.dumps([name, changes], sort_keys=True, separators=(",", ":"),
+                                      allow_nan=False).encode()).hexdigest()
+    outcome: dict = {}
+
+    def edit(receipt, session):
+        key = _project_db_key(pid)
+        if receipt:
+            if receipt.get("projectId") != pid or receipt.get("digest") != digest:
+                raise OfflineSyncConflict("This named draft was already synced with different details. Your device edits were kept.")
+            current = session.scalar(select(DurableRecord.payload).where(
+                DurableRecord.key == key, DurableRecord.kind == "project",
+            ))
+            if not isinstance(current, dict) or current.get("companyGst") != gst or current.get("offlineDraftId") != offline_id:
+                raise OfflineSyncConflict("This offline draft was already created and is no longer available. It was not recreated.")
+            outcome.update(projectId=pid, updatedAt=receipt["updatedAt"], replayed=True)
+            return receipt
+        lines = _patch_lines([], changes, products, finishes)
+        stamp = datetime.now(timezone.utc).isoformat()
+        doc = {
+            "projectId": pid, "masterJobId": pid, "name": name, "companyGst": gst,
+            "customer": "", "status": "draft", "version": 1, "lines": lines,
+            "createdAt": stamp, "updatedAt": stamp, "offlineDraftId": offline_id,
+            "offlineUnissued": True, "lastOfflineSyncId": offline_id,
+            "cartQuoteGroups": ["Main"], "activeQuoteGroup": "Main",
+            "revisionLog": [{"at": stamp, "action": "offline_draft_create", "version": 1}],
+        }
+        # First and only insertion, and the identifier belongs only to this scope.
+        if session.scalar(select(DurableRecord.id).where(DurableRecord.key == key)) is not None:
+            raise OfflineSyncConflict("The offline project identifier is already reserved.")
+        session.add(DurableRecord(key=key, kind="project", payload=doc))
+        outcome.update(projectId=pid, updatedAt=stamp, replayed=False, document=doc)
+        return {"projectId": pid, "digest": digest, "updatedAt": stamp}
+
+    mutate_json(receipt_key, "offline_create_receipt", edit, create=True)
+    created = outcome.pop("document", None)
+    if created:
+        _reflect(created, action="offline_draft_create")
+    return outcome
+
+
+def explicit_offline_quote_number(doc: dict) -> str:
+    """Separate deterministic numbering namespace, issued only by vendor Save."""
+    import re
+
+    match = re.fullmatch(r"PRJ-OFF-([A-F0-9]{32})", str(doc.get("projectId") or ""))
+    if not match:
+        raise ValueError("This draft has no valid offline project identifier.")
+    year = datetime.fromisoformat(str(doc["createdAt"]).replace("Z", "+00:00")).year
+    return f"OFF-{year % 100:02d}/{match.group(1)}/A1"

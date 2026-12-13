@@ -419,6 +419,8 @@ def _norm_gst(value: Any) -> str:
 
 def ensure_project_share_token(doc: dict[str, Any], *, persist: bool = False) -> str:
     """Guarantee ``shareToken`` on a project dict. Optionally write-through."""
+    if doc.get("offlineUnissued"):
+        raise ValueError("This offline draft has not been issued.")
     token = str(doc.get("shareToken") or doc.get("quoteShareToken") or "").strip()
     if not is_opaque_share_token(token):
         token = new_share_token()
@@ -506,6 +508,8 @@ def find_project_by_share_token(token: str) -> dict[str, Any] | None:
         from WEOS.factory.project_store import read_project_for_public_share
 
         doc = read_project_for_public_share(pid)
+        if doc.get("offlineUnissued"):
+            return None
         if str(doc.get("shareToken") or doc.get("quoteShareToken") or "") != token:
             return None
         if _norm_gst(doc.get("companyGst")) != _norm_gst(idx.get("companyGst")):

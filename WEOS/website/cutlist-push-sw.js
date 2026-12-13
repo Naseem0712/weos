@@ -1,7 +1,7 @@
 /* CutList notifications and public offline shell. Private data never enters Cache Storage. */
-const offlineCache = 'cutlist-public-offline-v2';
-const offlineShell = '/static/cutlist-offline-v2.html';
-const offlineScript = '/static/cutlist-offline-v2.js';
+const offlineCache = 'cutlist-public-offline-v3';
+const offlineShell = '/static/cutlist-offline-v3.html';
+const offlineScript = '/static/cutlist-offline-v3.js';
 const feedbackScript = '/static/cutlist-touch-feedback-v2.js';
 const publicAssets = new Map([[offlineShell, /text\/html/i], [offlineScript, /(?:java|ecma)script/i],
   [feedbackScript, /(?:java|ecma)script/i]]);

@@ -12,7 +12,8 @@
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
 <script defer src="/static/cutlist-install.js"></script>
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
-<script defer src="/static/cutlist-offline-v2.js"></script>
+<script defer src="/static/cutlist-offline-v3.js"></script>
+<script defer src="/static/cutlist-catalogue-cache.js"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -1117,7 +1118,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     </div>
     <div id="cutlistOfflineTools" class="panel hidden" style="margin:.55rem 0">
       <span id="cutlistOfflineMessage" role="status"></span>
-      <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v2.html">Open offline editor</a>
+      <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v3.html">Open offline editor</a>
       <button id="cutlistOfflineMerge" class="btn ghost sm hidden" type="button">Bring edits into this cart</button>
     </div>
     <section id="view-dashboard" class="grid">
@@ -4102,8 +4103,9 @@ function savedSessionToken() {
 function isCompanyLoggedIn() {
   return !!(state.workspaceRestored && savedSessionToken() && (state.companyGst || savedCompanyGst()));
 }
-function wipeLoggedOutUi() {
-  window.CutListOffline?.clear();
+function wipeLoggedOutUi({keepOffline=false}={}) {
+  if (keepOffline) window.CutListOffline?.park();
+  else window.CutListOffline?.clear();
   $('cutlistOfflineTools')?.classList.add('hidden');
   if (cancelScrollRestore) cancelScrollRestore();
   try { sessionStorage.removeItem(WEOS_VIEW_KEY); } catch (_) {}
@@ -4175,9 +4177,10 @@ function wipeLoggedOutUi() {
   if (typeof updateWorkspacePill === 'function') updateWorkspacePill();
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
 }
-function clearWorkspaceSession() {
+function clearWorkspaceSession(options) {
+  void window.CutListCatalogueCache?.clear();
   clearPlatformUsage();
-  wipeLoggedOutUi();
+  wipeLoggedOutUi(options);
 }
 function updateWorkspacePill() {
   const el = $('wsPill');
@@ -4194,6 +4197,7 @@ function updateWorkspacePill() {
   }
   el.setAttribute('aria-label', el.title);
   renderWorkspaceAccess();
+  if (isCompanyLoggedIn()) window.CutListCatalogueCache?.scope(gst, savedSessionToken());
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
   if ($('proposalNoticeButton')) syncProposalNotificationScope();
   if ($('workspaceRefreshButton')) {
@@ -4338,7 +4342,7 @@ async function restoreCompanyWorkspace(options = {}) {
     const expired = e?.httpStatus === 401 || e?.httpStatus === 404;
     if (expired) {
       state.workspaceAccessReason = 'expired';
-      clearWorkspaceSession();
+      clearWorkspaceSession({keepOffline:true});
       if (onRefresh) showWorkspaceStartup('');
       if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
     } else {
@@ -4369,6 +4373,27 @@ function withGstQuery(qs) {
 
 async function api(path, opts={}) {
   const url = path.startsWith('http') ? path : (API_BASE + path);
+  const cache = window.CutListCatalogueCache;
+  if (!cache || !isCompanyLoggedIn() || opts.skipWorkspaceAuth)
+    return fetchWorkspaceApi(path, opts, url);
+  const workspace = savedCompanyGst(), token = savedSessionToken();
+  const finished = cache.beginWrite(workspace, token, path, opts);
+  try {
+    const scopedPicker = path === '/api/sections' || path === '/api/finishes';
+    const stillCurrent = () => isCompanyLoggedIn() && workspace === savedCompanyGst() && token === savedSessionToken();
+    const changed = () => new Error('Workspace changed. Reload the catalogue for the current workspace.');
+    const data = await cache.read(workspace, token, path, url, opts, () => {
+      if (scopedPicker && !stillCurrent()) throw changed();
+      return fetchWorkspaceApi(path, opts, url);
+    });
+    if (scopedPicker && !stillCurrent()) throw changed();
+    return data;
+  } catch (error) {
+    if (error?.httpStatus === 401 && token === savedSessionToken()) void cache.clear();
+    throw error;
+  } finally { await finished(); }
+}
+async function fetchWorkspaceApi(path, opts, url) {
   const timeoutMs = Number(opts.timeoutMs);
   const wait = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20000;
   const { timeoutMs: _ignored, skipWorkspaceAuth, headers: extraHeaders, body, signal, ...rest } = opts;
@@ -6187,7 +6212,7 @@ async function loadDashboard() {
     if (session !== savedSessionToken()) return;
     if (e.httpStatus === 401 || /log in|401/i.test(String(e.message || ''))) {
       state.workspaceAccessReason = 'expired';
-      clearWorkspaceSession();
+      clearWorkspaceSession({keepOffline:true});
       setView('company', {loginArea:'Dashboard'});
       return;
     }
@@ -11638,10 +11663,11 @@ async function refreshCutListOfflineTools() {
   const tok = savedSessionToken(), draft = await window.CutListOffline.read();
   if (tok !== savedSessionToken() || !isCompanyLoggedIn()) return;
   const dirty = !!draft?.dirty;
+  if (window.CutListOffline.isRecoveryBlocked()) offlineSyncTrouble = 'Could not unlock the encrypted device draft. It has not been overwritten.';
   $('cutlistOfflineMerge').classList.add('hidden');
   $('cutlistOfflineOpen').classList.toggle('hidden', !(dirty && offlineSyncBlocked));
   if ($('cutlistOfflineOpen')) {
-    $('cutlistOfflineOpen').href = '/static/cutlist-offline-v2.html?offlineHold=1';
+    $('cutlistOfflineOpen').href = '/static/cutlist-offline-v3.html?offlineHold=1';
     $('cutlistOfflineOpen').textContent = 'Review device edits';
   }
   panel.classList.toggle('hidden', !(dirty || offlineSyncTrouble || (!navigator.onLine && draft)));
@@ -11662,17 +11688,21 @@ async function scheduleCutListOfflineSync() {
     if (!draft?.dirty || tok !== savedSessionToken() || gst !== savedCompanyGst()) return;
     if (!sync) {
       offlineSyncBlocked = 'unsaved';
-      offlineSyncTrouble = 'This device draft has no saved quote to update. Its edits were kept; no quote was created. Open an existing saved draft before working offline.';
+      offlineSyncTrouble = 'Give this device draft a specific project name in Review device edits to sync it as a new draft. No quote was issued.';
       return;
     }
     if (offlineSyncBlocked === sync.operationId) return;
     offlineSyncTrouble = 'Saving your offline draft edits…';
     void refreshCutListOfflineTools();
     let saved;
+    const oldCart = cartContextDraftKey();
     try {
-      saved = await api('/api/projects/' + encodeURIComponent(draft.projectId) + '/offline-draft-sync',
-                        {method:'POST',body:sync,timeoutMs:12000});
-      if (!saved?.ok || saved.projectId !== draft.projectId || !saved.updatedAt) throw new Error('Save could not be confirmed.');
+      const route = sync.creating ? '/api/offline-drafts/create' :
+        '/api/projects/' + encodeURIComponent(draft.projectId) + '/offline-draft-sync';
+      const body = sync.creating ? {offlineDraftId:sync.offlineDraftId,projectName:sync.projectName,changes:sync.changes} : sync;
+      saved = await api(route,{method:'POST',body,timeoutMs:12000});
+      if (!saved?.ok || !saved.projectId || (!sync.creating && saved.projectId !== draft.projectId) ||
+          !saved.updatedAt) throw new Error('Save could not be confirmed.');
     } catch (error) {
       if (tok !== savedSessionToken() || gst !== savedCompanyGst()) return;
       if ([400,403,404,409,422].includes(error?.httpStatus)) {
@@ -11691,8 +11721,18 @@ async function scheduleCutListOfflineSync() {
     offlineSyncDelay = 5000;
     const consumed = await offline.consumeOperation(sync.operationId);
     offlineSyncBlocked = '';
-    offlineSyncTrouble = 'Offline edits saved to the server. Recalculate prices and check the drawing before exporting.';
-    if (state.projectId === draft.projectId) {
+    offlineSyncTrouble = sync.creating
+      ? 'New offline draft saved. Add the real bill-to and use Save Quote before issuing or exporting it.'
+      : 'Offline edits saved to the server. Recalculate prices and check the drawing before exporting.';
+    if (sync.creating && !state.projectId && oldCart === cartContextDraftKey()) {
+      try {
+        const record = await openProject(saved.projectId, () => {
+          if (tok !== savedSessionToken() || state.projectId || oldCart !== cartContextDraftKey())
+            throw new Error('Keep the current cart open.');
+        });
+        if (record) setView('cart');
+      } catch (_) { /* The draft is safely saved in the project list. */ }
+    } else if (!sync.creating && state.projectId === draft.projectId) {
       // Refresh only the edited rows, not unrelated local cart inputs or another
       // open quote. The online save endpoint also checks the saved revision.
       try {
@@ -11741,10 +11781,16 @@ async function enterCutListOffline() {
     return;
   }
   offlineSwitching = true;
-  location.replace('/static/cutlist-offline-v2.html');
+  location.replace('/static/cutlist-offline-v3.html');
 }
 window.addEventListener('online', () => { offlineSyncDelay = 5000; void scheduleCutListOfflineSync(); });
 window.addEventListener('offline', () => { void enterCutListOffline(); });
+// Some Home Screen/web restore paths update navigator.onLine without emitting
+// the event while the editor is still mounting. No network or work while hidden.
+setInterval(() => {
+  if (!navigator.onLine && document.visibilityState === 'visible' && !offlineSwitching)
+    void enterCutListOffline();
+}, 3000);
 for (const event of ['focus','pageshow']) window.addEventListener(event, () => {
   if (navigator.onLine) void scheduleCutListOfflineSync();
   else void enterCutListOffline();
@@ -12218,7 +12264,7 @@ function confirmedQuoteSaveForExport() {
   return saved.payload === JSON.stringify(quoteSavePayload()) ? saved : null;
 }
 
-async function saveProject(silent, {timeoutMs} = {}) {
+async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) {
   if (state._saving) {
     state._saveAgain = true;
     return state._saveTail || Promise.resolve();
@@ -12236,14 +12282,14 @@ async function saveProject(silent, {timeoutMs} = {}) {
         const body = quoteSavePayload();
         const session = savedSessionToken();
         try {
-          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}});
+          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: { ...(issueOfflineDraft ? {'X-WEOS-Issue-Offline-Draft':'yes'} : {}), ...(state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}) }});
         } catch (e) {
           const msg = String((e && e.message) || e || '');
           if (!/not found/i.test(msg)) throw e;
           state.projectId = null;
           persistCartSession();
           await ensureProject();
-          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}});
+          doc = await api('/api/projects/'+state.projectId, {method:'PUT', body, timeoutMs, headers: { ...(issueOfflineDraft ? {'X-WEOS-Issue-Offline-Draft':'yes'} : {}), ...(state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}) }});
         }
         adoptSavedProject(doc);
         if (doc && Array.isArray(doc.lines)) {
@@ -13158,7 +13204,7 @@ async function saveQuoteManual() {
           (savedPhone && savedPhone !== _mobileDigits($('projMobile')?.value)))
         throw new Error('This quote belongs to another bill-to. Start a new quote instead.');
     }
-    const saved = await saveProject(false);
+    const saved = await saveProject(false, {issueOfflineDraft:true});
     return saved?.projectId || state.projectId || null;
   } catch (e) {
     toast((e && e.message) || String(e));
@@ -20288,6 +20334,7 @@ if ($('coGstLogin')) {
   });
 }
 async function logoutCompanyWorkspace() {
+  void window.CutListCatalogueCache?.clear();
   window.CutListOffline?.clear();
   await disconnectProposalNotifications();
   try {
@@ -21663,6 +21710,26 @@ async function pingEngine(){
   }
 }
 
+let engineHealthLastProbe = -Infinity;
+function checkEngineInForeground(force = false) {
+  if (document.hidden || engineHealthPending) return;
+  const pill = $('enginePill');
+  if (!pill) return;
+  if (navigator.onLine === false) {
+    pill.style.background = '#a16207';
+    pill.title = 'Offline on this device. CutList will check again when connected.';
+    pill.setAttribute('aria-label', pill.title);
+    return;
+  }
+  // Keep a stable indicator without sending probes in background tabs or
+  // between normal visits. A failed connection still gets a quicker retry.
+  const now = Date.now();
+  const minimum = engineHealthFailures ? 15000 : 60000;
+  if (!force && now - engineHealthLastProbe < minimum) return;
+  engineHealthLastProbe = now;
+  void pingEngine();
+}
+
 const workspacePanelScrollTargets = {
   inspector:'#view-cart .cart-inspector',
   pinnedRates:'#inspectorStickyBar',
@@ -21793,7 +21860,11 @@ function requestWorkspaceRefresh() {
   }
   workspaceRefreshState.triggered = true;
   workspaceRefreshStatus('Refreshing workspace…');
-  requestAnimationFrame(() => location.reload());
+  requestAnimationFrame(() => {
+    const cache = typeof window === 'object' && window.CutListCatalogueCache;
+    if (cache) void cache.refresh().finally(() => location.reload());
+    else location.reload();
+  });
   return true;
 }
 function bindWorkspacePullRefresh() {
@@ -22128,9 +22199,12 @@ navigator.serviceWorker?.addEventListener('message', event => {
   prepareCutListOfflineShell();
   navigator.serviceWorker?.addEventListener('controllerchange', prepareCutListOfflineShell);
   const pill = $('enginePill');
-  if (pill) pill.onclick = () => { pingEngine(); };
-  pingEngine();
-  setInterval(pingEngine, 30000);
+  if (pill) pill.onclick = () => checkEngineInForeground(true);
+  checkEngineInForeground(true);
+  setInterval(checkEngineInForeground, 15000);
+  document.addEventListener('visibilitychange', () => checkEngineInForeground());
+  window.addEventListener('online', () => checkEngineInForeground(true));
+  window.addEventListener('offline', () => checkEngineInForeground());
   if ($('wsPill') && !$('wsPill')._bound) {
     $('wsPill')._bound = true;
     $('wsPill').style.cursor = 'pointer';
@@ -22147,7 +22221,7 @@ async function resumeWorkspaceAndCart(){
   showWorkspaceStartup(savedSessionToken() ? 'Restoring your workspace…' : '');
   try { await restoreCompanyWorkspace({loadCatalogue:false}); } catch (e) { console.warn(e); }
   if (isCompanyLoggedIn()) restoreCartSession();
-  else if (!state.workspaceRestoreDeferred) wipeLoggedOutUi();
+  else if (!state.workspaceRestoreDeferred) wipeLoggedOutUi({keepOffline:true});
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
   updatePdfLinks();
   updateWorkspacePill();

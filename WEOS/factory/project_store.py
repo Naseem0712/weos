@@ -62,6 +62,11 @@ def _db_put_project(doc: dict[str, Any], *, archived: bool = False) -> bool:
                 offline_id = (existing.payload or {}).get("lastOfflineSyncId")
                 if offline_id and offline_id != clean.get("lastOfflineSyncId"):
                     raise AcceptedProposalConflict("Offline edits were saved by another session. Reopen this quote before writing.")
+                expected_issue_revision = doc.get("_expectedOfflineIssueRevision")
+                if expected_issue_revision and (existing.payload or {}).get("updatedAt") != expected_issue_revision:
+                    raise AcceptedProposalConflict("This offline draft was edited elsewhere. Reopen its current version.")
+                if (existing.payload or {}).get("offlineDraftId") and not (existing.payload or {}).get("offlineUnissued") and clean.get("offlineUnissued"):
+                    raise AcceptedProposalConflict("This offline draft has already been issued. Reopen its current version.")
                 if not archived:
                     existing.payload = clean
                     return True
@@ -201,13 +206,19 @@ def _append_history(project_id: str, action: str, version: int) -> None:
 
 def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str = "save") -> dict[str, Any]:
     ensure_projects_dir()
+    qid = str(doc.get("quotationId") or "").strip().upper()
+    if re.match(r"^OFF-[0-9]{2}/[A-F0-9]{32}/", qid):
+        from WEOS.factory.offline_draft_sync import explicit_offline_quote_number
+
+        if not doc.get("offlineDraftId") or qid != explicit_offline_quote_number(doc):
+            raise ValueError("That quote number is reserved for its original offline draft.")
     # Same quotation number for this customer/company → fold into canonical project as a new version.
     doc, versioned = apply_quote_number_versioning(doc)
     if versioned and action == "save":
         action = "quote_number_version"
     pid = doc.get("projectId") or new_project_id()
     doc["projectId"] = pid
-    if not str(doc.get("quotationId") or "").strip():
+    if not doc.get("offlineUnissued") and not str(doc.get("quotationId") or "").strip():
         try:
             doc["quotationId"] = new_quotation_id()
         except Exception:
@@ -258,9 +269,14 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
     if prior_gst and updated_gst != prior_gst:
         raise ValueError("A saved quote cannot move to a different company workspace.")
     preserve = is_opaque_share_token(previous_token) and prior_gst == updated_gst
-    tok = previous_token if preserve else new_share_token()
-    doc["shareToken"] = tok
-    doc["quoteShareToken"] = tok
+    if doc.get("offlineUnissued"):
+        doc.pop("shareToken", None)
+        doc.pop("quoteShareToken", None)
+        doc.pop("quotationId", None)
+    else:
+        tok = previous_token if preserve else new_share_token()
+        doc["shareToken"] = tok
+        doc["quoteShareToken"] = tok
     _stamp_quote_identity(doc)
     now = datetime.now(timezone.utc).isoformat()
     # Generate date sticks on first create; every later save only moves updatedAt.
@@ -326,6 +342,8 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
         _log.exception("quote item snapshot freeze failed for %s", pid)
     archived = str(doc.get("status") or "") == "archived"
     _db_put_project(out, archived=archived)
+    out.pop("_expectedOfflineIssueRevision", None)
+    doc.pop("_expectedOfflineIssueRevision", None)
     path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     if archived:
         # Active key must not linger after archive.
@@ -429,6 +447,8 @@ def apply_project_status(
     if st not in allowed:
         raise ValueError(f"Unknown status {status!r}")
     project_id = str(doc.get("projectId") or "")
+    if doc.get("offlineUnissued") and st in {"approved", "confirmed", "accepted", "finalized", "ordered", "order", "won"}:
+        raise ValueError("Enter real bill-to details and use Save Quote before approving this draft.")
     if doc.get("lastOfflineSyncId") and st in {"approved", "confirmed", "accepted", "finalized", "ordered", "order", "won"}:
         from WEOS.factory.offline_draft_sync import offline_pricing_pending
 
@@ -573,6 +593,12 @@ def _stamp_quote_identity(doc: dict[str, Any]) -> None:
 
 def _assert_customer_owner_stable(prev: Mapping[str, Any] | None, doc: Mapping[str, Any]) -> None:
     if not isinstance(prev, Mapping) or not prev:
+        return
+    if (prev.get("offlineUnissued") and prev.get("offlineDraftId") == doc.get("offlineDraftId")
+            and prev.get("projectId") == doc.get("projectId")
+            and _norm_company_gst(prev.get("companyGst")) == _norm_company_gst(doc.get("companyGst"))
+            and not any(str(prev.get(field) or "").strip() for field in ("customer", "customerMobile", "customerGst"))):
+        # First real bill-to assignment on this private, unissued draft.
         return
     prev_key = _customer_identity_key(prev)
     next_key = _customer_identity_key(doc)

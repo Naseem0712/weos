@@ -74,6 +74,43 @@ def main():
         for closed in ("approved","rejected"):
             c,cp=quote(a,closed)
             assert a.post(cp+suffix,json=payload(c)).status_code==409
+        operation=str(uuid4())
+        base={"width":1150,"height":1300,"qty":2,"glass":"8mm_toughened","colour":"white"}
+        route="/api/offline-drafts/create"
+        new_body={"offlineDraftId":operation,"projectName":"New site east wing","changes":[
+            {"lineId":"offline-"+str(uuid4()),"product":"35mm_gulf","isNew":True,"base":None,"values":base}
+        ]}
+        assert guest.post(route,json=new_body).status_code==401
+        created=a.post(route,json=new_body)
+        assert created.status_code==200,created.text
+        own=created.json()
+        retry=a.post(route,json=new_body)
+        assert retry.json()["replayed"] and retry.json()["projectId"]==own["projectId"]
+        assert a.post(route,json={**new_body,"projectName":"Different draft content"}).status_code==409
+        theirs=b.post(route,json=new_body).json()
+        assert theirs["projectId"]!=own["projectId"]
+        new_path="/api/projects/"+own["projectId"]
+        assert b.get(new_path).status_code==404
+        shown=a.get(new_path).json()
+        assert shown["status"]=="draft" and not shown["customer"] and not shown.get("customerMobile")
+        assert not shown.get("quotationId") and not shown.get("shareToken")
+        assert a.get(new_path+"/customer-pdf").status_code==409
+        assert a.post("/api/quote/cart-pdf/customer",json={"sourceProjectId":own["projectId"],"lines":shown["lines"]}).status_code==409
+        assert a.post(new_path+"/share-token").status_code==409
+        assert a.post(new_path+"/approve",json={}).status_code!=200
+        assert a.put(new_path,json={"issueOfflineDraft":True}).status_code==409
+        priced=[{**line,"sellingRate":1490} for line in shown["lines"]]
+        issue=a.put(new_path,json={"issueOfflineDraft":True,"customer":"Real Bill To",
+            "lines":priced},headers={"X-WEOS-Project-Revision":shown["updatedAt"]})
+        assert issue.status_code==200,issue.text
+        issued=issue.json()
+        assert issued["quotationId"].startswith("OFF-") and issued["shareToken"] and not issued["offlineUnissued"]
+        assert issued["status"]=="draft" and issued["customer"]=="Real Bill To"
+        assert a.post("/api/projects",json={"name":"different","customer":"Real Bill To",
+            "quotationId":issued["quotationId"]}).status_code==400
+        from WEOS.factory.project_store import delete_project
+        delete_project(theirs["projectId"],hard=True)
+        assert b.post(route,json=new_body).status_code==409
         print("PASS: unique atomic offline draft sync, tenant/closed/stale guards, lost replay, and refusal to overwrite stale PUT.")
 
 if __name__=="__main__":
