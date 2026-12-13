@@ -675,7 +675,8 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
     commercial = _money(price.get("total") if price.get("total") is not None else doc.get("grandTotal"))
     from WEOS.factory.ledger_store import quote_money_parts
 
-    money = quote_money_parts(commercial)
+    from WEOS.factory.company_store import displayed_gst, workspace_gst_percent
+    money = quote_money_parts(commercial, gst_percent=workspace_gst_percent(gst))
     qid = str(doc.get("quotationId") or doc.get("quoteNumber") or doc.get("quoteId") or "").strip()
     pid = str(doc.get("projectId") or "").strip()
     advances = _advances_for_project(customer_name, pid or None, qid or None, company_gst=gst)
@@ -772,7 +773,8 @@ def build_public_quote_record(ref: str) -> dict[str, Any] | None:
         },
         "company": {
             "name": company.get("companyName") or company.get("name") or "",
-            "gstNo": company.get("gstNo") or gst or "",
+            "gstNo": displayed_gst(company.get("gstNo") or gst),
+            "taxId": company.get("taxId") or "",
             "phone": company.get("phone") or "",
             "email": company.get("email") or "",
             "address": company.get("address") or "",
@@ -1255,7 +1257,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         kpis_html = f"""
     <div class="kpis" style="margin-top:.7rem">
       <div class="kpi"><div class="l">Taxable</div><div class="v">{inr(val.get('totalTaxable'))}</div></div>
-      <div class="kpi"><div class="l">GST {esc(val.get('gstPercent') or 18)}%</div><div class="v">{inr(val.get('totalGst'))}</div></div>
+      <div class="kpi"><div class="l">GST {esc(val.get('gstPercent', 18))}%</div><div class="v">{inr(val.get('totalGst'))}</div></div>
       <div class="kpi"><div class="l">Grand (w/ GST)</div><div class="v">{inr(val.get('totalGrand'))}</div></div>
       {f'<div class="kpi"><div class="l">Advance</div><div class="v">{inr(record.get("totalAdvance"))}</div></div><div class="kpi"><div class="l">Balance outstanding</div><div class="v">{inr(record.get("balanceWithGst"))}</div></div>' if show_advances else ''}
     </div>"""

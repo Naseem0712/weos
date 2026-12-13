@@ -1845,10 +1845,12 @@ def calculate_project(
     commercial = None
     try:
         from WEOS.factory.quote_commercial import quote_commercial_breakdown
+        from WEOS.factory.company_store import workspace_gst_percent
 
         commercial = quote_commercial_breakdown(
             public_lines,
             discount=project.get("quoteDiscount") if isinstance(project, Mapping) else None,
+            gst_percent=workspace_gst_percent(project.get("companyGst")),
         )
         combined["commercialBreakdown"] = commercial
     except Exception:

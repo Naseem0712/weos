@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from WEOS.factory.company_store import displayed_gst
+
 import io
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -82,7 +84,7 @@ def render_advance_slip_pdf(
             for x in (_txt(company.get("phone")), _txt(company.get("email")), _txt(company.get("website")))
             if x
         ),
-        f"GSTIN: {_txt(company.get('gstNo'))}" if _txt(company.get("gstNo")) else "",
+        f"GSTIN: {_txt(displayed_gst(company.get('gstNo')))}" if _txt(displayed_gst(company.get("gstNo"))) else "",
     ):
         if bit:
             c.drawString(text_x, ty, bit[:95])

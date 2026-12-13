@@ -37,6 +37,20 @@ def normalise_gstin(gst: str | None) -> str:
     return raw
 
 
+
+def is_independent_workspace(key: str | None) -> bool:
+    return bool(re.fullmatch(r"CLW[A-F0-9]{32}", str(key or "")))
+
+
+def displayed_gst(key: str | None) -> str:
+    value = str(key or "")
+    return "" if is_independent_workspace(value) else value
+
+
+def workspace_gst_percent(key: str | None) -> float:
+    """GST-less workspaces do not add the legacy automatic Indian GST."""
+    return 0.0 if is_independent_workspace(key) else 18.0
+
 def company_gst_key(gst: str) -> str:
     g = normalise_gstin(gst)
     if not g:
@@ -142,6 +156,7 @@ def public_company_profile(doc: Mapping[str, Any] | None) -> dict[str, Any]:
     out["hasDeletePin"] = has_del
     out["hasLoginPin"] = has_login
     out["hasEmail"] = bool(email)
+    out["withoutGst"] = is_independent_workspace(out.get("gstNo"))
     return out
 
 _LOGO_EXT = {
@@ -169,6 +184,7 @@ _FIELDS = (
     "terms",
     "pdfBrand",
     "currency",
+    "taxId",
 )
 
 
@@ -644,12 +660,14 @@ def company_branding(gst: str | None = None) -> dict[str, Any]:
         branding["companyName"] = name.upper()
         branding["logoText"] = name.upper()
     for key in (
-        "address", "website", "phone", "email", "tagline", "gstNo",
+        "address", "website", "phone", "email", "tagline", "taxId",
         "state", "stateCode", "pan", "bankDetails", "cin", "terms",
     ):
         val = (doc.get(key) or "").strip()
         if val:
             branding[key] = val
+    if tax := displayed_gst(doc.get("gstNo")):
+        branding["gstNo"] = tax
     try:
         from WEOS.factory.currency import normalize_currency_code
 
@@ -942,5 +960,5 @@ def consume_pin_reset_token(token: str, new_pin: str) -> dict[str, Any]:
             },
             _reset_hash=digest,
         )
-        return {"ok": True, "gstNo": g, "companyName": doc.get("companyName")}
+        return {"ok": True, "gstNo": g, "companyName": doc.get("companyName"), "email": doc.get("email")}
     raise ValueError("This PIN reset link is invalid or has expired")

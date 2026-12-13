@@ -17,6 +17,7 @@ from WEOS.factory.company_store import (
     clear_active_gst,
     company_has_login_pin,
     consume_pin_reset_token,
+    is_independent_workspace,
     iter_company_docs,
     load_company,
     load_company_by_gst,
@@ -49,6 +50,11 @@ def find_companies_for_login(query: str) -> list[dict[str, Any]]:
     raw = str(query or "").strip()
     if not raw:
         return []
+    if "@" in raw:
+        from WEOS.factory.vendor_registration import workspace_for_email
+        key = workspace_for_email(raw)
+        row = load_company_by_gst(key) if key else None
+        return [row] if row else []
     gst_q = normalise_gstin(raw)
     digits = re.sub(r"\D", "", raw)
     name_q = re.sub(r"[^a-z0-9]+", "", raw.lower())
@@ -56,6 +62,11 @@ def find_companies_for_login(query: str) -> list[dict[str, Any]]:
     for doc in iter_company_docs():
         g = normalise_gstin(doc.get("gstNo"))
         if not g:
+            continue
+        if is_independent_workspace(g):
+            if gst_q == g or (re.fullmatch(r"[+() .0-9-]{7,25}", raw) and
+                              recovery_mobile(raw) == recovery_mobile(str(doc.get("phone") or ""))):
+                hits.append(doc)
             continue
         phone = re.sub(r"\D", "", str(doc.get("phone") or ""))
         name = re.sub(r"[^a-z0-9]+", "", str(doc.get("companyName") or "").lower())
@@ -162,8 +173,8 @@ def open_workspace(
     session_ok = bool(session_token) and verify_workspace_session(gst, session_token)
 
     if existing is None:
-        if not create:
-            raise FileNotFoundError(f"No company workspace for GSTIN {gst}")
+        if not create or is_independent_workspace(gst):
+            raise FileNotFoundError("No company workspace matches that login.")
         if not pin_digits:
             raise PermissionError("Set a 4-digit PIN to create this company workspace.")
         payload = dict(prof)
@@ -187,6 +198,9 @@ def open_workspace(
         if pin_provided or session_ok:
             patch = {k: prof[k] for k in _FIELDS if k in prof and prof[k] is not None}
             # Never let profile PATCH rewrite login credentials through this path.
+            if is_independent_workspace(gst):
+                patch.pop("email", None)
+                patch.pop("taxId", None)
             if patch:
                 existing = save_company_by_gst(gst, patch)
         company = existing
@@ -249,34 +263,50 @@ def logout_workspace(gst_no: str | None = None, session_token: str | None = None
     return {"ok": True, "loggedOut": True}
 
 
-def request_pin_reset(query: str, *, phone: str, email_address: str, base_url: str = "") -> dict[str, Any]:
-    """Always returns a generic ack. Emails a link when a registered mail exists."""
+def recovery_mobile(value: str) -> str:
+    digits = re.sub(r"[^0-9]", "", str(value or ""))
+    return digits[2:] if len(digits) == 12 and digits.startswith("91") else digits
+
+
+def request_pin_reset(query: str, *, email_address: str, phone: str | None = None,
+                      base_url: str = "") -> dict[str, Any]:
+    """Recovery may match one registered identifier; do not disclose matching publicly."""
     from WEOS.factory.company_mail import public_base_url, send_pin_reset_email
 
-    gst = normalise_gstin(query)
-    doc = load_company_by_gst(gst) if gst else None
+    ident = str(query or "").strip()
+    email = email_address.strip().casefold()
+    gst = normalise_gstin(ident) if re.fullmatch(r"[0-9]{2}[A-Za-z0-9]{13}", ident) else ""
+    digits = recovery_mobile(ident) if re.fullmatch(r"[+() .0-9-]{7,25}", ident) else ""
     ack = {
         "ok": True,
-        "message": "If the details match Company Setup, a PIN reset link will be sent to the registered email.",
+        "message": "Request received. If those details match, check your registered email and spam folder for a reset link. If no email arrives, check the details and try again.",
     }
-    if not doc:
+    if not email or "@" not in email:
         return ack
-
-    def mobile(value: str) -> str:
-        digits = "".join(ch for ch in value if ch.isascii() and ch.isdigit())
-        return digits[2:] if len(digits) == 12 and digits.startswith("91") else digits
-
-    email = str(doc.get("email") or "").strip()
-    if ("@" not in email or email.casefold() != email_address.strip().casefold()
-            or not mobile(phone) or mobile(phone) != mobile(str(doc.get("phone") or ""))):
+    if gst:
+        doc = load_company_by_gst(gst)
+        candidates = [doc] if doc else []
+    elif 7 <= len(digits) <= 15:
+        candidates = [row for row in iter_company_docs()
+                      if recovery_mobile(str(row.get("phone") or "")) == digits]
+    else:
+        return ack
+    matches = [row for row in candidates
+               if str(row.get("email") or "").strip().casefold() == email
+               and (phone is None or (recovery_mobile(phone) and
+                     recovery_mobile(phone) == recovery_mobile(str(row.get("phone") or ""))))]
+    if len(matches) != 1:
+        return ack
+    doc = matches[0]
+    gst = normalise_gstin(doc.get("gstNo"))
+    base = (base_url or public_base_url()).rstrip("/")
+    if not base or not gst:
         return ack
     token = mint_pin_reset_token(gst)
-    base = (base_url or public_base_url()).rstrip("/")
-    reset_url = f"{base}/pin-reset?token={token}" if base else f"/pin-reset?token={token}"
     send_pin_reset_email(
-        to_email=email,
-        company_name=str(doc.get("companyName") or gst),
-        reset_url=reset_url,
+        to_email=str(doc["email"]).strip(),
+        company_name=str(doc.get("companyName") or "CutList workspace"),
+        reset_url=f"{base}/pin-reset?token={token}",
     )
     return ack
 
@@ -287,7 +317,10 @@ def confirm_pin_reset(token: str, new_pin: str) -> dict[str, Any]:
     session = mint_workspace_session(str(gst), login_pin=validate_login_pin(new_pin)) if gst else None
     if gst:
         set_active_gst(str(gst))
-    return {"ok": True, "gstNo": gst, "sessionToken": session, "companyName": row.get("companyName")}
+    from WEOS.factory.company_mail import send_pin_changed_email
+    notified = send_pin_changed_email(row)
+    return {"ok": True, "gstNo": gst, "sessionToken": session,
+            "companyName": row.get("companyName"), "notificationSent": notified}
 
 
 def build_workspace_summary(gst_no: str | None = None, *, lists: bool = False) -> dict[str, Any]:

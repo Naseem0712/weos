@@ -3250,18 +3250,20 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your 4-digit PIN.</p>
         <div class="co-login-layout">
         <div class="co-login-primary" id="coLoginPrimary">
-          <div>
-            <label class="l" for="coGstLogin" id="coGstLoginLabel">GSTIN / name / mobile</label>
+          <div id="coGstLoginField">
+            <label class="l" for="coGstLogin" id="coGstLoginLabel">GSTIN / mobile / email</label>
             <input id="coGstLogin" placeholder="15-char GSTIN, company name, or mobile" autocomplete="username" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em"/>
             <div class="muted" id="coGstLoginHint" style="font-size:.72rem;margin-top:.2rem"></div>
           </div>
-          <div>
+          <div id="coGstPinField">
             <label class="l" for="coGstPin">4-digit PIN</label>
             <input id="coGstPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••"/>
           </div>
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
         <div class="co-login-secondary">
+          <label id="coNoGstWrap" hidden><input id="coNoGst" type="checkbox" style="width:auto"/> I don’t have a GSTIN</label>
+          <div class="co-login-detail" id="coGuestTaxId" hidden><label class="l" for="coGstLoginTaxId">Tax ID (optional)</label><input id="coGstLoginTaxId" maxlength="80" autocomplete="off"/></div>
           <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name (required)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="Enter company name" autocomplete="organization" aria-describedby="coGstErr"/></div>
           <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email (required)</label><input id="coGstLoginEmail" type="email" placeholder="Enter company email" autocomplete="email" aria-describedby="coGstErr"/></div>
           <div class="co-login-detail" id="coGuestPhone" hidden><label class="l" for="coGstLoginPhone">Company mobile (for PIN recovery)</label><input id="coGstLoginPhone" type="tel" autocomplete="tel" placeholder="e.g. +91 9876543210"/></div>
@@ -3360,7 +3362,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <option value="">Login — your company</option>
               </select>
             </div>
-            <div class="grow"><label class="l">GST No</label><input id="coGst"/></div>
+            <div class="grow"><label class="l" id="coCompanyTaxLabel" for="coGst">GSTIN</label><input id="coGst" maxlength="80"/></div>
           </div>
           <div class="row" style="margin-top:.5rem">
             <div class="grow"><label class="l">Address</label><input id="coAddress"/></div>
@@ -3432,6 +3434,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           </div>
           <div class="row" style="margin-top:.7rem;align-items:center">
             <button class="btn" id="btnCoSave">Save company</button>
+            <button class="btn ghost" id="btnCoChangePin" type="button">Change PIN by email</button>
             <label class="btn ghost sm" style="margin:0">Upload logo<input id="coLogoFile" type="file" accept="image/*" hidden/></label>
             <label class="btn ghost sm" style="margin:0">Upload stamp<input id="coStampFile" type="file" accept="image/*" hidden/></label>
             <label class="btn ghost sm" style="margin:0">Upload signature<input id="coSignFile" type="file" accept="image/*" hidden/></label>
@@ -3723,11 +3726,9 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 <dialog id="coPinReset" aria-labelledby="coPinResetTitle">
   <form id="coPinResetForm">
     <h3 id="coPinResetTitle">Reset company PIN</h3>
-    <p class="muted">Enter the GSTIN, mobile and email saved in Company Settings. The link goes only to that email and expires in one hour.</p>
-    <label class="l" for="coResetGst">GSTIN</label>
-    <input id="coResetGst" required minlength="15" maxlength="15"/>
-    <label class="l" for="coResetPhone">Registered mobile</label>
-    <input id="coResetPhone" type="tel" required autocomplete="tel"/>
+    <p class="muted">Enter your GSTIN or registered mobile, plus your registered email. The reset link expires in one hour.</p>
+    <label class="l" for="coResetGst">GSTIN or registered mobile</label>
+    <input id="coResetGst" required maxlength="32" autocomplete="off"/>
     <label class="l" for="coResetEmail">Registered email</label>
     <input id="coResetEmail" type="email" required autocomplete="email"/>
     <p id="coResetMessage" role="status"></p>
@@ -4130,16 +4131,35 @@ function setCompanyAuthMode(mode, focus = false) {
   for (const id of ['coGuestName','coGuestEmail','coGuestPhone']) if ($(id)) $(id).hidden = !creating;
   if ($('coModeLogin')) $('coModeLogin').setAttribute('aria-pressed', String(!creating));
   if ($('coModeCreate')) $('coModeCreate').setAttribute('aria-pressed', String(creating));
-  if ($('coGstLoginLabel')) $('coGstLoginLabel').textContent = creating ? '15-character GSTIN' : 'GSTIN / name / mobile';
-  if ($('coGstLogin')) $('coGstLogin').placeholder = creating ? 'Enter your 15-character GSTIN' : 'GSTIN, company name or mobile';
+  if ($('coGstLoginLabel')) $('coGstLoginLabel').textContent = creating ? '15-character GSTIN' : 'GSTIN / mobile / email';
+  if ($('coGstLogin')) $('coGstLogin').placeholder = creating ? 'Enter your 15-character GSTIN' : 'GSTIN, mobile, email, or company name';
   if ($('coGstPin')) $('coGstPin').autocomplete = creating ? 'new-password' : 'current-password';
   if ($('coLoginInstructions')) $('coLoginInstructions').textContent = creating
     ? 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.'
-    : 'Use your GSTIN, company name or mobile number and your 4-digit PIN.';
+    : 'Use your GSTIN, mobile, email, or company name and your 4-digit PIN.';
   if ($('coGstErr')) $('coGstErr').textContent = '';
   syncCompanyAuthButton();
-  if (focus) $('coGstLogin')?.focus();
+  syncRegistrationMode();
+  if (focus) $('coGstLoginField')?.hidden ? $('coGstLoginName')?.focus() : $('coGstLogin')?.focus();
 }
+function syncRegistrationMode() {
+  const creating = state.workspaceAuthMode === 'create';
+  const independent = creating && !!$('coNoGst')?.checked;
+  for (const [id, hide] of Object.entries({coNoGstWrap:!creating,coGuestTaxId:!independent,
+      coGstLoginField:independent,coGstPinField:independent})) {
+    const el = $(id);
+    if (el) el.hidden = hide;
+  }
+  if (independent) {
+    $('coLoginInstructions').textContent = 'Enter your name, mobile and email. Open the activation link to set your PIN.';
+    $('btnCoGstAuth').textContent = 'Send activation link';
+  } else if (creating) {
+    $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.';
+  }
+  const label = $('coGuestPhone')?.querySelector?.('label');
+  if (label) label.textContent = independent ? 'Mobile (required)' : 'Company mobile (for PIN recovery)';
+}
+if ($('coNoGst')) $('coNoGst').onchange = () => setCompanyAuthMode('create');
 function goCompanyLogin(ev, mode = 'login') {
   ev?.preventDefault();
   if (!isCompanyLoggedIn()) setCompanyAuthMode(mode);
@@ -4369,7 +4389,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   if (loadCatalogue) loadProducts().then(() => refreshCutListOfflineTools()).catch(() => {});
   updateWorkspacePill();
   state.company = ws.company || state.company;
-  if ($('coGstLogin') && ws.gstNo) $('coGstLogin').value = ws.gstNo;
+  if ($('coGstLogin') && ws.gstNo) $('coGstLogin').value = ws.company?.withoutGst ? (ws.company.email || '') : ws.gstNo;
   if ($('coGstLoginName')) $('coGstLoginName').value = '';
   if ($('coGstLoginEmail')) $('coGstLoginEmail').value = '';
   if ($('coGstLoginPhone')) $('coGstLoginPhone').value = '';
@@ -4383,7 +4403,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   if (ws.totals && typeof renderCompanyHub === 'function') renderCompanyHub(ws);
   if (state.view === 'company') loadCompanyMedia();
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
-  if ($('coGstStatus')) $('coGstStatus').textContent = 'Workspace open · GSTIN ' + ws.gstNo;
+  if ($('coGstStatus')) $('coGstStatus').textContent = ws.company?.withoutGst ? 'Workspace open' : 'Workspace open · GSTIN ' + ws.gstNo;
   // Do not prefetch every quote/payment/customer on login — fetch the open view only.
   if (typeof updatePdfLinks === 'function') updatePdfLinks();
   try { if (state.view === 'company' && ws.totals && typeof loadHubCustomers === 'function') loadHubCustomers(); } catch (_) {}
@@ -5946,7 +5966,7 @@ function quoteCommercialBreakdown(lines) {
   const disc = state.quoteDiscount || { mode:'off', percent:0, amount:0 };
   let discountAmount = 0, discountPercent = 0;
   let afterDiscount = beforeGst;
-  let gstPercent = 18;
+  let gstPercent = state.company?.withoutGst ? 0 : 18;
   if (disc.mode === 'gst_off') {
     discountAmount = Math.round(beforeGst * gstPercent / 100 * 100) / 100;
     afterDiscount = beforeGst;
@@ -11399,7 +11419,7 @@ const PKG_UNITS = {
 };
 function _pkgId(prefix){ return prefix + Math.random().toString(36).slice(2,10); }
 function emptyPkgItem(){ return { id:_pkgId('pi'), category:'window', qty:'', size:'', unit:'sft', amount:'', note:'', rate:'' }; }
-function emptyPkgQuote(){ return { id:_pkgId('pq'), quotationId:'', gstMode:'exclude', gstPercent:18, items:[emptyPkgItem()], note:'', attachmentName:'', attachments:[] }; }
+function emptyPkgQuote(){ return { id:_pkgId('pq'), quotationId:'', gstMode:state.company?.withoutGst ? 'off' : 'exclude', gstPercent:state.company?.withoutGst ? 0 : 18, items:[emptyPkgItem()], note:'', attachmentName:'', attachments:[] }; }
 function resetPkgEditorToNewQuote(){
   const list = ensurePkgQuotes();
   const last = list[list.length - 1];
@@ -20237,7 +20257,9 @@ function fillBankFields(raw) {
 function fillCompanyForm(c) {
   c = c || state.company || {};
   if ($('coName')) $('coName').value = c.companyName || '';
-  if ($('coGst')) $('coGst').value = c.gstNo || '';
+  if ($('coGst')) { $('coGst').value = c.withoutGst ? (c.taxId || '') : (c.gstNo || ''); $('coGst').readOnly = !c.withoutGst; }
+  if ($('coCompanyTaxLabel')) $('coCompanyTaxLabel').textContent = c.withoutGst ? 'Tax ID (optional)' : 'GSTIN';
+  if ($('coEmail')) $('coEmail').readOnly = !!c.withoutGst;
   if ($('coAddress')) $('coAddress').value = c.address || '';
   if ($('coWebsite')) $('coWebsite').value = c.website || '';
   if ($('coPhone')) $('coPhone').value = c.phone || '';
@@ -20308,8 +20330,8 @@ function renderCompanyPreview() {
   const email = (($('coEmail') && $('coEmail').value.trim()) || c.email || '');
   const web = (($('coWebsite') && $('coWebsite').value.trim()) || c.website || '');
   $('coPrevContact').textContent = [phone, email, web].filter(Boolean).join(' · ');
-  const gst = (($('coGst') && $('coGst').value.trim()) || c.gstNo || '');
-  $('coPrevGst').textContent = gst ? ('GSTIN: '+gst) : '';
+  const gst = (($('coGst') && $('coGst').value.trim()) || (c.withoutGst ? c.taxId : c.gstNo) || '');
+  $('coPrevGst').textContent = gst ? ((c.withoutGst ? 'Tax ID: ' : 'GSTIN: ')+gst) : '';
 }
 ['coName','coTagline','coAddress','coPhone','coEmail','coWebsite','coGst'].forEach(id => {
   const el = $(id); if (el) el.addEventListener('input', () => {
@@ -20321,7 +20343,8 @@ if ($('btnCoSave')) $('btnCoSave').onclick = async () => {
   $('coErr').textContent = '';
   try {
     const body = {
-      companyName: $('coName').value, gstNo: $('coGst').value, address: $('coAddress').value,
+      companyName: $('coName').value, address: $('coAddress').value,
+      ...(state.company?.withoutGst ? {taxId:$('coGst').value} : {gstNo:$('coGst').value}),
       website: $('coWebsite').value, phone: $('coPhone').value, email: $('coEmail').value,
       tagline: $('coTagline').value, stateCode: $('coStateCode').value, pan: $('coPan').value,
       currency: normalizeCurrencyCode(($('coCurrency') && $('coCurrency').value) || 'INR'),
@@ -20342,9 +20365,10 @@ if ($('btnCoSave')) $('btnCoSave').onclick = async () => {
     updateDeletePinHint(saved);
     clearCompanySetupFields();
     if (typeof setFold === 'function') setFold('coSetupFold', true);
-    toast(saved && saved.persisted === false
-      ? 'Company saved locally only — set DATABASE_URL for durable storage'
-      : 'Company saved — fields cleared. Open Company Setup to edit.');
+    toast(pin.trim() && saved?.notificationSent === false ? 'PIN changed, but confirmation email could not be sent.'
+      : pin.trim() ? 'PIN changed. Confirmation email sent.'
+      : saved && saved.persisted === false ? 'Company saved locally only — set DATABASE_URL for durable storage'
+      : 'Company saved.');
     if (saved && saved.gstNo) await refreshCompanyHub(saved.gstNo);
     if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
   } catch(e) { $('coErr').textContent = e.message; }
@@ -20483,7 +20507,7 @@ function renderCompanyHub(ws) {
   const t = ws.totals || {};
   const dash = ws.dashboard || {};
   if ($('coHubTitle')) $('coHubTitle').textContent = (co.companyName || 'Company hub').toUpperCase();
-  if ($('coHubSub')) $('coHubSub').textContent = 'GSTIN ' + (ws.gstNo || co.gstNo || '') + ' · ' + (ws.customerCount||0) + ' customers · ' + (ws.projectCount||0) + ' projects';
+  if ($('coHubSub')) $('coHubSub').textContent = (co.withoutGst ? 'Workspace' : 'GSTIN ' + (ws.gstNo || co.gstNo || '')) + ' · ' + (ws.customerCount||0) + ' customers · ' + (ws.projectCount||0) + ' projects';
   if ($('hubCustCount')) $('hubCustCount').textContent = String(ws.customerCount ?? '—');
   if ($('hubProjRunning')) $('hubProjRunning').textContent = String(dash.projectsRunning ?? t.projectsRunning ?? ws.projectCount ?? '—');
   if ($('hubOrdersConfirmed')) $('hubOrdersConfirmed').textContent = String(dash.ordersConfirmed ?? t.ordersConfirmed ?? 0);
@@ -20606,13 +20630,37 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   if ($('coGstErr')) $('coGstErr').textContent = '';
   for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) $(id)?.removeAttribute('aria-invalid');
   const wantCreate = state.workspaceAuthMode === 'create';
+  if (wantCreate && $('coNoGst')?.checked) {
+    const name = $('coGstLoginName').value.trim(), phone = $('coGstLoginPhone').value.trim();
+    const email = $('coGstLoginEmail').value.trim(), taxId = $('coGstLoginTaxId').value.trim();
+    if (!name) return showCompanyAuthFieldError('coGstLoginName','Enter your name.');
+    if (!phone || !/^\d{7,15}$/.test(phone.replace(/[+(). -]/g,''))) return showCompanyAuthFieldError('coGstLoginPhone','Enter a valid mobile number.');
+    if (!email || !$('coGstLoginEmail').validity.valid) return showCompanyAuthFieldError('coGstLoginEmail','Enter a valid email address.');
+    state._companyAuthBusy = true;
+    setButtonBusy($('btnCoGstAuth'), true, 'Sending…');
+    try {
+      const result = await api('/api/company/workspace/signup/request', {method:'POST',body:{name,phone,email,taxId}});
+      setCompanyAuthMode('login');
+      $('coGstLogin').value = email;
+      $('coGstStatus').textContent = result.message;
+      toast(result.message);
+    } catch(e) {
+      $('coGstErr').textContent = e.message;
+    } finally {
+      state._companyAuthBusy = false;
+      setButtonBusy($('btnCoGstAuth'), false);
+      syncCompanyAuthButton();
+      syncRegistrationMode();
+    }
+    return;
+  }
   const rawIdent = (($('coGstLogin') && $('coGstLogin').value) || ($('coGst') && $('coGst').value) || '').trim();
   const pin = (($('coGstPin') && $('coGstPin').value) || '').trim();
   if (!rawIdent) { showCompanyAuthFieldError('coGstLogin', wantCreate ? 'Enter the company GSTIN.' : 'Enter GSTIN, company name, or mobile.'); return; }
   if (!/^\d{4}$/.test(pin)) { showCompanyAuthFieldError('coGstPin','Enter the 4-digit PIN.'); return; }
   // Keep full typed GSTIN — never drop the check digit. Compact only when it looks like a GSTIN.
   const compact = rawIdent.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  const looksGst = /^\d{2}[A-Z0-9]{10,}$/i.test(compact);
+  const looksGst = !rawIdent.includes('@') && (wantCreate || /[A-Z]/i.test(compact)) && /^\d{2}[A-Z0-9]{10,}$/i.test(compact);
   if (looksGst && compact.length !== 15) {
     if ($('coGstErr')) $('coGstErr').textContent = 'GSTIN must be exactly 15 characters (yours has ' + compact.length + '). Check the last digit.';
     if ($('coGstLogin')) {
@@ -20664,7 +20712,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     if ($('coGstPin')) $('coGstPin').value = '';
     if ($('coGstErr')) $('coGstErr').textContent = '';
     toast(ws.created ? 'Company created — logged in' : (ws.enrolledPin ? 'PIN saved — logged in' : 'Logged in'));
-    if ($('coGstStatus')) $('coGstStatus').textContent = (ws.created ? 'Created · ' : 'Opened · ') + 'GSTIN ' + ws.gstNo;
+    if ($('coGstStatus')) $('coGstStatus').textContent = ws.company?.withoutGst ? 'Workspace open' : (ws.created ? 'Created · ' : 'Opened · ') + 'GSTIN ' + ws.gstNo;
   } catch(e) {
     // Keep what the user typed (including last GST check digit) after a failed login.
     if ($('coGstLogin') && ident) $('coGstLogin').value = ident;
@@ -20681,7 +20729,7 @@ function refreshCoGstLoginHint(){
   if (!el || !hint) return;
   const compact = String(el.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (!compact) { hint.textContent = ''; return; }
-  if (/^\d{2}[A-Za-z0-9]+$/.test(compact)) {
+  if (!el.value.includes('@') && /[A-Za-z]/.test(compact) && /^\d{2}[A-Za-z0-9]+$/.test(compact)) {
     hint.textContent = compact.length + ' / 15 GSTIN characters' + (compact.length === 15 ? ' ✓' : (compact.length < 15 ? ' — keep typing' : ' — too long'));
     hint.style.color = compact.length === 15 ? '#0a5a48' : 'var(--muted)';
   } else {
@@ -20692,7 +20740,7 @@ if ($('coGstLogin')) {
   $('coGstLogin').addEventListener('input', refreshCoGstLoginHint);
   $('coGstLogin').addEventListener('blur', () => {
     const compact = String($('coGstLogin').value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    if (/^\d{2}[A-Z0-9]{10,}$/i.test(compact)) $('coGstLogin').value = compact;
+    if (!$('coGstLogin').value.includes('@') && /[A-Z]/.test(compact) && /^\d{2}[A-Z0-9]{10,}$/i.test(compact)) $('coGstLogin').value = compact;
     refreshCoGstLoginHint();
   });
 }
@@ -20719,14 +20767,16 @@ if ($('guestNavLogin')) $('guestNavLogin').onclick = event => goCompanyLogin(eve
 if ($('guestNavCreate')) $('guestNavCreate').onclick = event => goCompanyLogin(event, 'create');
 if ($('coModeLogin')) $('coModeLogin').onclick = () => setCompanyAuthMode('login', true);
 if ($('coModeCreate')) $('coModeCreate').onclick = () => setCompanyAuthMode('create', true);
-if ($('btnCoGstForgot')) $('btnCoGstForgot').onclick = () => {
+function openPinRecovery() {
   const dialog = $('coPinReset');
   dialog.querySelector('form').reset();
   const login = ($('coGstLogin')?.value || '').trim();
-  if (/^[0-9]{2}[a-z0-9]{13}$/i.test(login)) $('coResetGst').value = login;
+  if (/^[0-9]{2}[a-z0-9]{13}$/i.test(login) || /^[+() .0-9-]{7,25}$/.test(login)) $('coResetGst').value = login;
   $('coResetMessage').textContent = '';
+  if (isCompanyLoggedIn() && state.company?.withoutGst) $('coResetGst').value = state.company.phone || '';
   dialog.showModal();
-};
+}
+for (const id of ['btnCoGstForgot','btnCoChangePin']) if ($(id)) $(id).onclick = openPinRecovery;
 if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
   event.preventDefault();
   const button = $('coResetSend');
@@ -20734,8 +20784,7 @@ if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
   $('coResetMessage').textContent = 'Requesting a reset link…';
   try {
     const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: {
-      gstNo: $('coResetGst').value.trim(),
-      phone: $('coResetPhone').value.trim(),
+      identifier: $('coResetGst').value.trim(),
       email: $('coResetEmail').value.trim(),
     } });
     $('coResetMessage').textContent = res.message;
@@ -21002,7 +21051,7 @@ async function loadPublicScan(token) {
       <div class="row" style="justify-content:space-between;align-items:flex-start;gap:.6rem;flex-wrap:wrap">
         <div>
           <strong style="font-size:1.15rem">${esc(co.name||'CutList')}</strong>
-          <div class="muted" style="font-size:.8rem">GSTIN ${esc(co.gstNo||'—')}${co.phone?(' · '+esc(co.phone)):''}${co.email?(' · '+esc(co.email)):''}</div>
+          <div class="muted" style="font-size:.8rem">${co.withoutGst ? (co.taxId ? 'Tax ID ' + esc(co.taxId) : '') : 'GSTIN ' + esc(co.gstNo||'—')}${co.phone?(' · '+esc(co.phone)):''}${co.email?(' · '+esc(co.email)):''}</div>
           ${co.address?('<div class="muted" style="font-size:.78rem">'+esc(co.address)+'</div>'):''}
         </div>
         <span class="chip">${esc(badge)}</span>

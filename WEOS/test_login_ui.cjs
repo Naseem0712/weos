@@ -18,7 +18,7 @@ function storage(){const data=new Map();return {getItem:k=>data.get(k)||null,set
 let loggedIn=false, offlineCleared=0;
 const state={workspaceRestored:false,projectId:null,lines:[]};
 const ctx=vm.createContext({window:{CutListOffline:{clear(){offlineCleared++;}}},URLSearchParams,state,$,isCompanyLoggedIn:()=>loggedIn,savedCompanyGst:()=> 'COMPANY_A',sessionStorage:storage(),localStorage:storage(),WEOS_CART_KEY:'weos.cart.v1',cancelScrollRestore:null,WEOS_VIEW_KEY:'view',WEOS_GST_KEY:'gst',WEOS_SESSION_KEY:'session',clearTimeout,hydrateCartLines:x=>x,clearDraftSellingPrice(){},adoptCartQuoteGroups(){},isPlaceholderProjectName:x=>!x,console});
-for(const name of ['restoreCartSession','persistCartSession','projectDisplayName','refreshSetupSummary','updatePdfLinks','wipeLoggedOutUi','pingEngine','renderWorkspaceAccess','setCompanyAuthMode','syncCompanyAuthButton','companySignupMissingField','wantsCreateAccountLink'])vm.runInContext(source(name),ctx);
+for(const name of ['restoreCartSession','persistCartSession','projectDisplayName','refreshSetupSummary','updatePdfLinks','wipeLoggedOutUi','pingEngine','renderWorkspaceAccess','setCompanyAuthMode','syncCompanyAuthButton','syncRegistrationMode','companySignupMissingField','wantsCreateAccountLink'])vm.runInContext(source(name),ctx);
 const pack={companyGst:'COMPANY_A',projectId:'P1',name:'Private project',customer:'Private customer',lines:[{lineId:'1'}]};
 ctx.sessionStorage.setItem('weos.cart.v1',JSON.stringify(pack));
 assert.equal(ctx.restoreCartSession(),false);

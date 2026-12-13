@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from WEOS.factory.company_store import displayed_gst
+
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Mapping
@@ -76,7 +78,7 @@ def render_scan_all_pdf(record: Mapping[str, Any]) -> bytes:
     c.setFillColorRGB(*muted)
     c.setFont("Helvetica", 8)
     bits = [
-        f"GSTIN {_txt(co.get('gstNo'))}" if _txt(co.get("gstNo")) else "",
+        f"GSTIN {_txt(displayed_gst(co.get('gstNo')))}" if _txt(displayed_gst(co.get("gstNo"))) else "",
         _txt(co.get("phone")),
         _txt(co.get("email")),
     ]
@@ -131,7 +133,7 @@ def render_scan_all_pdf(record: Mapping[str, Any]) -> bytes:
     heading("Summary")
     kpis = [
         ("Taxable", _inr(val.get("totalTaxable"))),
-        (f"GST {val.get('gstPercent') or 18}%", _inr(val.get("totalGst"))),
+        (f"GST {val.get('gstPercent', 18)}%", _inr(val.get("totalGst"))),
         ("Grand (w/ GST)", _inr(val.get("totalGrand"))),
         ("Advance", _inr(rec.get("totalAdvance"))),
         ("Balance (taxable)", _inr(rec.get("balance"))),

@@ -38,9 +38,26 @@ def send_pin_reset_email(*, to_email: str, company_name: str, reset_url: str) ->
     return send_email(to_email, "Reset Your CutList PIN | AlluKraft", body, purpose="company-pin-reset")
 
 
+
+def send_pin_changed_email(company) -> bool:
+    email = str(company.get("email") or "").strip()
+    if not email:
+        return False
+    name = str(company.get("companyName") or "CutList customer").strip()
+    return send_email(
+        email, "Your CutList PIN was changed",
+        f"Hello {name},\n\nThe sign-in PIN for your CutList workspace was changed. "
+        "If you did not make this change, contact CutList support immediately.",
+        purpose="company-pin-changed",
+    )
+
 def smtp_value(name: str) -> str:
     return (os.environ.get(f"SMTP_{name}") or os.environ.get(f"WEOS_SMTP_{name}") or "").strip()
 
+
+
+def mail_configured() -> bool:
+    return all(smtp_value(name) for name in ("HOST", "USER", "PASS"))
 
 def send_email(to_email: str, subject: str, body: str, *, purpose: str = "transactional", identity: str = "") -> bool:
     host, user, password = (smtp_value(name) for name in ("HOST", "USER", "PASS"))

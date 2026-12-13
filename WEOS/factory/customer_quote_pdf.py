@@ -73,6 +73,8 @@ def _company_from_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         co["gstNo"] = gst
     if branding.get("logoPath") and not co.get("logoPath"):
         co["logoPath"] = branding["logoPath"]
+    from WEOS.factory.company_store import displayed_gst
+    co["gstNo"] = displayed_gst(co.get("gstNo"))
     return co
 
 
@@ -176,7 +178,8 @@ def render_customer_quote_sheet(
     for bit in (
         _txt(co.get("address")),
         " · ".join(x for x in (_txt(co.get("phone")), _txt(co.get("email")), _txt(co.get("website"))) if x),
-        f"GSTIN: {_txt(co.get('gstNo'))}" if _txt(co.get("gstNo")) else "",
+        f"GSTIN: {_txt(co.get('gstNo'))}" if _txt(co.get("gstNo")) else (
+            f"Tax ID: {_txt(co.get('taxId'))}" if _txt(co.get("taxId")) else ""),
     ):
         if bit:
             c.drawString(tx, ty, bit[:100])

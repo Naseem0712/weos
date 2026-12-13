@@ -256,7 +256,7 @@ def format_commercial_totals_rows(breakdown: Mapping[str, Any] | None) -> list[t
         pct_bit = f" ({disc_pct:g}% of quote)" if disc_pct else ""
         rows.append(("Discount", money_text(disc_amt) + pct_bit))
         rows.append(("Total after discount", money_text(b.get("afterDiscount") or 0)))
-    gst_pct = float(b.get("gstPercent") or 18)
+    gst_pct = float(b.get("gstPercent", 18))
     rows.append((f"GST {gst_pct:g}%", money_text(b.get("gstAmount") or 0)))
     rows.append(("Grand total", money_text(b.get("grandTotal") or 0)))
     return rows

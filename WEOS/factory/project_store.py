@@ -778,6 +778,8 @@ def cart_quote_money(doc: Mapping[str, Any] | None) -> dict[str, float]:
     from WEOS.factory.ledger_store import quote_money_parts
 
     doc = doc if isinstance(doc, Mapping) else {}
+    from WEOS.factory.company_store import workspace_gst_percent
+    gst_percent = workspace_gst_percent(doc.get("companyGst"))
     try:
         from WEOS.factory.quote_line_versions import lines_for_commercial_display
 
@@ -825,8 +827,8 @@ def cart_quote_money(doc: Mapping[str, Any] | None) -> dict[str, float]:
         stored_n = 0.0
     taxable = line_sum if any_amt and line_sum > 0 else stored_n
     if taxable <= 0:
-        return quote_money_parts(0)
-    return quote_money_parts(taxable)
+        return quote_money_parts(0, gst_percent=gst_percent)
+    return quote_money_parts(taxable, gst_percent=gst_percent)
 
 
 def live_quote_money(doc: Mapping[str, Any] | None) -> dict[str, float]:

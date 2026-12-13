@@ -388,7 +388,9 @@ def _recover_indexed_quote_money(row: Mapping[str, Any], gst: str) -> dict[str, 
             if isinstance(price, Mapping) and "total" in price:
                 line = {**line, "price": {k: v for k, v in price.items() if k != "total"}}
             commercial_lines.append(line)
-        money = quote_commercial_breakdown(commercial_lines, discount=doc.get("quoteDiscount"))
+        from WEOS.factory.company_store import workspace_gst_percent
+        money = quote_commercial_breakdown(commercial_lines, discount=doc.get("quoteDiscount"),
+                                           gst_percent=workspace_gst_percent(doc.get("companyGst")))
         if _money(money.get("productsTotal")) <= 0:
             return None
         grand = _money(money.get("grandTotal"))

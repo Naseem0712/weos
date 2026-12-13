@@ -343,7 +343,8 @@ def _write_letterhead(ws, company: Mapping[str, Any], styles, *, row: int = 1, t
     if contact:
         ws.cell(row, col_text, contact).font = styles["muted"]
         row += 1
-    gst = _txt(company.get("gstNo"))
+    from WEOS.factory.company_store import displayed_gst
+    gst = _txt(displayed_gst(company.get("gstNo")))
     if gst:
         ws.cell(row, col_text, f"GSTIN: {gst}").font = styles["muted"]
         row += 1

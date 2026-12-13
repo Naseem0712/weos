@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from WEOS.factory.company_store import displayed_gst
+
 import html
 from datetime import datetime, timezone
 from io import BytesIO
@@ -103,7 +105,7 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
             for x in (_txt(company.get("phone")), _txt(company.get("email")), _txt(company.get("website")))
             if x
         ),
-        f"GSTIN {_txt(company.get('gstNo'))}" if _txt(company.get("gstNo")) else "",
+        f"GSTIN {_txt(displayed_gst(company.get('gstNo')))}" if _txt(displayed_gst(company.get("gstNo"))) else "",
     ):
         if bit:
             c.drawString(text_x, ty, bit[:100])
@@ -413,7 +415,7 @@ th{{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mu
   <div class="card">
     <div class="muted">Customer account ledger · CutList</div>
     <h1>{co_name}</h1>
-    <div class="muted">GSTIN {esc(company.get('gstNo') or '—')}
+    <div class="muted">GSTIN {esc(displayed_gst(company.get('gstNo')) or '—')}
       {(' · ' + esc(company.get('phone'))) if company.get('phone') else ''}
       {(' · ' + esc(company.get('email'))) if company.get('email') else ''}
     </div>

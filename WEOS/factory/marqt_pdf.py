@@ -1040,6 +1040,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     address = branding.get("address") or ""
     website = branding.get("website") or ""
     gst = branding.get("gstNo") or ""
+    tax_id = branding.get("taxId") or ""
     logo_path = branding.get("logoPath")
     qid = payload.get("quotationId") or payload.get("quoteNumber") or payload.get("projectId") or "WEOS-QT"
     qdate = payload.get("quoteDate") or payload.get("createdOn") or date.today().strftime("%d-%m-%Y")
@@ -1137,10 +1138,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         for cl in _wrap_text(c, contact_bits, name_avail, 8):
             c.drawString(text_x, header_extra, cl)
             header_extra -= 10
-    if gst:
+    if gst or tax_id:
         set_font(c, 8)
         c.setFillColorRGB(0.35, 0.35, 0.35)
-        c.drawString(text_x, header_extra, f"GSTIN: {gst}")
+        c.drawString(text_x, header_extra, f"GSTIN: {gst}" if gst else f"Tax ID: {tax_id}")
         header_extra -= 11
     # Divider under the company header so the cover never reads as "blank".
     header_bottom = min(H - 96, header_extra - 6, (H - M - logo_h - 8) if logo_h else H - 96)
@@ -1590,7 +1591,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         page_no += 1
         y = header()
 
-    gst_pct = 18.0
+    from WEOS.factory.company_store import workspace_gst_percent
+    gst_pct = workspace_gst_percent(payload.get("companyGst"))
     price = payload.get("price") or {}
     commercial = None
     try:
@@ -1603,6 +1605,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             commercial = quote_commercial_breakdown(
                 lines,
                 discount=payload.get("quoteDiscount"),
+                gst_percent=gst_pct,
             )
     except Exception:
         commercial = None
@@ -1612,7 +1615,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         basic_ex = float(commercial.get("afterDiscount") or commercial.get("beforeGst") or 0)
         gst_amt = float(commercial.get("gstAmount") or 0)
         project = float(commercial.get("grandTotal") or 0)
-        gst_pct = float(commercial.get("gstPercent") or 18)
+        gst_pct = float(commercial.get("gstPercent", gst_pct))
         if commercial.get("totalAreaSqft") is not None:
             total_area = float(commercial.get("totalAreaSqft") or total_area)
     else:

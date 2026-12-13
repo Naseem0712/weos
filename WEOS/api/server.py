@@ -493,6 +493,7 @@ class ProductAdminBody(BaseModel):
 
 
 class CompanyBody(BaseModel):
+    taxId: str | None = Field(None, max_length=80)
     companyName: str | None = None
     address: str | None = None
     website: str | None = None
@@ -1083,7 +1084,7 @@ def _render_project_pdf(
     except Exception:
         _log.debug("pdf change-flag copy skipped for %s", project_id, exc_info=True)
     try:
-        from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst
+        from WEOS.factory.company_store import company_branding, displayed_gst, load_company, load_company_by_gst
 
         gst = str(doc.get("companyGst") or "").strip()
         co = (load_company_by_gst(gst) if gst else None) or {}
@@ -1094,7 +1095,8 @@ def _render_project_pdf(
             payload["company"] = {
                 "companyName": co.get("companyName") or co.get("name") or "",
                 "name": co.get("companyName") or co.get("name") or "",
-                "gstNo": co.get("gstNo") or gst,
+                "gstNo": displayed_gst(co.get("gstNo") or gst),
+                "taxId": co.get("taxId") or "",
                 "phone": co.get("phone") or "",
                 "email": co.get("email") or "",
                 "address": co.get("address") or "",
@@ -3505,7 +3507,9 @@ def _public_ledger_html(record: dict[str, Any], request: Request) -> HTMLRespons
     cust = ((record.get("customer") or {}).get("name") or "").strip()
     if not cust:
         raise HTTPException(status_code=404, detail="No customer on this quote")
-    gst = ((record.get("company") or {}).get("gstNo") or "").strip() or None
+    gst = ((record.get("company") or {}).get("gstNo") or "").strip()
+    if not gst:
+        raise HTTPException(status_code=404, detail="Ledger unavailable")
     try:
         ledger = build_ledger(cust, company_gst=gst)
     except ValueError as exc:
@@ -4643,13 +4647,18 @@ def api_get_company(request: Request, gst: str | None = None) -> dict[str, Any]:
 @app.post("/api/company")
 def api_save_company(body: CompanyBody, request: Request, response: Response, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.company_store import (
-        company_has_login_pin, mint_workspace_session, save_company_by_gst,
+        company_has_login_pin, is_independent_workspace, load_company_by_gst, mint_workspace_session, save_company_by_gst,
         validate_login_pin, verify_login_pin,
     )
     from WEOS.factory.company_workspace import require_company_gst
 
     g = require_company_gst(request, gst)
     payload = body.model_dump(exclude_none=True)
+    prior_company = load_company_by_gst(g) or {}
+    if is_independent_workspace(g) and "email" in payload:
+        if payload["email"].strip().casefold() != str(prior_company.get("email") or "").strip().casefold():
+            raise HTTPException(400, "This is your verified login email and cannot be changed in Company Settings.")
+        payload.pop("email")
     old_pin = payload.pop("oldLoginPin", None)
     if payload.pop("clearLoginPin", False):
         raise HTTPException(status_code=400, detail="A company login PIN is required.")
@@ -4671,6 +4680,8 @@ def api_save_company(body: CompanyBody, request: Request, response: Response, gs
     if new_pin is not None:
         saved["sessionToken"] = mint_workspace_session(g, login_pin=new_pin)
         _set_workspace_cookie(response, saved["sessionToken"])
+        from WEOS.factory.company_mail import send_pin_changed_email
+        saved["notificationSent"] = send_pin_changed_email(prior_company)
     return saved
 
 
@@ -4743,6 +4754,7 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     installed_app = dumped.pop("installedApp", False)
     if pin:
         _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
+        _limit_pin_attempts(request, "login-global", "", limit=60)
     try:
         workspace = open_workspace(
             str(gst or "") or None,
@@ -4781,18 +4793,30 @@ def api_company_workspace_logout(response: Response, body: CompanyWorkspaceLogou
 
 
 class CompanyPinResetRequestBody(BaseModel):
-    gstNo: str
-    phone: str
-    email: str
+    identifier: str | None = Field(None, max_length=32)
+    gstNo: str | None = Field(None, max_length=32)
+    phone: str | None = Field(None, max_length=32)
+    email: str = Field(max_length=254)
 
 
 @app.post("/api/company/workspace/pin-reset/request")
 def api_company_pin_reset_request(body: CompanyPinResetRequestBody, request: Request) -> dict[str, Any]:
-    from WEOS.factory.company_workspace import request_pin_reset
+    from WEOS.factory.company_workspace import recovery_mobile, request_pin_reset
+    import re
 
-    _limit_pin_attempts(request, "recovery", body.gstNo, limit=5)
+    ident = (body.identifier or body.gstNo or body.phone or "").strip()
+    gst = bool(re.fullmatch(r"[0-9]{2}[A-Za-z0-9]{13}", ident))
+    phone = bool(re.fullmatch(r"[+() .0-9-]{7,25}", ident)) and 7 <= len(recovery_mobile(ident)) <= 15
+    if not (gst or phone) or not re.fullmatch(r"[^ @]+@[^ @]+\.[^ @]+", body.email.strip()):
+        raise HTTPException(400, "Enter a valid GSTIN or mobile number and your registered email.")
+    _limit_pin_attempts(request, "recovery", ident.upper() if gst else recovery_mobile(ident), limit=5)
+    _limit_pin_attempts(request, "recovery-email", body.email.strip().casefold(), limit=5)
+    _limit_pin_attempts(request, "recovery-global", "", limit=35)
+    from WEOS.factory.company_mail import mail_configured
+    if not mail_configured():
+        raise HTTPException(503, "Reset email is unavailable right now. Please try again later.")
     return request_pin_reset(
-        body.gstNo, phone=body.phone, email_address=body.email,
+        ident, phone=body.phone if body.gstNo and not body.identifier else None, email_address=body.email,
         base_url=_public_base_url(request),
     )
 
@@ -4814,17 +4838,67 @@ def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Re
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class VendorSignupBody(BaseModel):
+    name: str = Field(max_length=120)
+    phone: str = Field(max_length=25)
+    email: str = Field(max_length=254)
+    taxId: str = Field("", max_length=80)
+
+
+@app.post("/api/company/workspace/signup/request")
+def api_vendor_signup(body: VendorSignupBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_mail import mail_configured
+    from WEOS.factory.vendor_registration import request_vendor_signup
+
+    _limit_pin_attempts(request, "signup", body.email.strip().casefold(), limit=5)
+    _limit_pin_attempts(request, "signup-global", "", limit=35)
+    if not mail_configured():
+        raise HTTPException(503, "Email activation is unavailable right now. Please try again later.")
+    try:
+        return request_vendor_signup(name=body.name, phone=body.phone, email=body.email,
+            tax_id=body.taxId, base_url=_public_base_url(request))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, "Email activation is temporarily unavailable.") from exc
+
+
+@app.post("/api/company/workspace/signup/confirm")
+def api_vendor_signup_confirm(body: CompanyPinResetConfirmBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.vendor_registration import confirm_vendor_signup
+
+    _limit_pin_attempts(request, "signup-confirm", "", limit=20)
+    try:
+        confirm_vendor_signup(body.token, body.pin)
+        return {"ok": True}
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/activate-account")
+def activate_account_page(token: str = "") -> HTMLResponse:
+    return _set_pin_page(token, activate=True)
+
+
 @app.get("/pin-reset")
 def pin_reset_page(token: str = "") -> HTMLResponse:
+    return _set_pin_page(token)
+
+
+def _set_pin_page(token: str, *, activate: bool = False) -> HTMLResponse:
     # Only the generated URL-safe token alphabet is permitted in the script.
     import re
 
     token = token if re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else ""
+    endpoint = "/api/company/workspace/signup/confirm" if activate else "/api/company/workspace/pin-reset/confirm"
+    title = "Activate your CutList account" if activate else "Set a new 4-digit PIN"
+    intro = ("Choose a PIN, then log in with your email or mobile." if activate else
+             "Set a new PIN and then log in with your registered details.")
     return HTMLResponse(
         f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <link rel="icon" href="/static/cutlist-icon-32.png"/>
-<title>CutList PIN reset</title>
+<title>{title}</title>
 <style>
 body{{font-family:system-ui,sans-serif;background:#e8e3d8;color:#141410;margin:0;padding:1.5rem}}
 .card{{max-width:420px;margin:2rem auto;background:#fffdf9;border:1px solid rgba(20,20,16,.12);border-radius:14px;padding:1.2rem}}
@@ -4835,8 +4909,8 @@ button{{margin-top:.85rem;background:#0a5a48;color:#fff;border:0;border-radius:1
 .err{{color:#8c1f18;font-size:.82rem;min-height:1.1em}}
 </style></head><body>
 <div class="card">
-  <h1 style="font-size:1.2rem;margin:.1rem 0 .35rem">Set a new 4-digit PIN</h1>
-  <p class="muted">This link was sent to the company’s registered email. After saving, log in with GST / name / mobile + this PIN.</p>
+  <h1 style="font-size:1.2rem;margin:.1rem 0 .35rem">{title}</h1>
+  <p class="muted">{intro}</p>
   <label>New PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"/>
   <label>Confirm PIN</label><input id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"/>
   <button type="button" id="go">Save PIN</button>
@@ -4850,14 +4924,14 @@ document.getElementById('go').onclick = async function(){{
   if (!/^\\d{{4}}$/.test(a)) {{ err.textContent = 'PIN must be exactly 4 digits'; return; }}
   if (a !== b) {{ err.textContent = 'PINs do not match'; return; }}
   try {{
-    var res = await fetch('/api/company/workspace/pin-reset/confirm', {{
+    var res = await fetch({json.dumps(endpoint)}, {{
       method:'POST', headers:{{'Content-Type':'application/json'}},
       body: JSON.stringify({{ token: {json.dumps(token or "")}, pin: a }})
     }});
     var j = await res.json();
     if (!res.ok) {{ err.textContent = j.detail || j.message || 'Could not save'; return; }}
     err.style.color = '#0a5a48';
-    err.textContent = 'PIN saved. You can log in on CutList now.';
+    err.textContent = {json.dumps(activate)} ? 'Account activated. Log in with your email and PIN.' : j.notificationSent ? 'PIN saved. Confirmation email sent.' : 'PIN saved. Confirmation email was not sent.';
     setTimeout(function(){{ location.href = '/'; }}, 1200);
   }} catch (e) {{ err.textContent = e.message || 'Network error'; }}
 }};
