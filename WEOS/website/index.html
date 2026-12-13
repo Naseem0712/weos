@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>CutList — Manufacturing OS</title>
 <meta name="application-name" content="CutList"/>
+<meta name="theme-color" content="#0a5a48"/>
 <meta name="apple-mobile-web-app-title" content="CutList"/>
 <link rel="icon" type="image/png" sizes="32x32" href="/static/cutlist-icon-32.png"/>
 <link rel="apple-touch-icon" sizes="180x180" href="/static/cutlist-icon-180.png"/>
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
+<script defer src="/static/cutlist-install.js"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -920,6 +922,15 @@ textarea{max-width:100%}
 #quoteCopyDialog .quote-copy-textarea {font-size:16px; min-height:12rem; max-height:none; resize:vertical}
 #quoteCopyDialog .quote-copy-preview {max-height:none; overflow:visible; margin-top:.6rem; overflow-wrap:anywhere}
 
+
+.cutlist-install-button{margin:.65rem .25rem .25rem;min-height:42px;border:1px solid #0a5a48;border-radius:8px;font-weight:650;background:#fffdf9;color:#0a5a48;cursor:pointer}
+.cutlist-install-button[hidden],#cutlistNativeInstall[hidden]{display:none}
+.cutlist-install-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 2rem));max-height:calc(100vh - 2rem);overflow:auto;border:1px solid var(--line);border-radius:14px;color:var(--ink);background:var(--card);padding:1.2rem}
+.cutlist-install-dialog::backdrop{background:#132c33a0}
+.cutlist-install-dialog h2{margin:0 0 .65rem}
+.cutlist-install-dialog p{line-height:1.45}
+.cutlist-install-dialog .install-actions{display:flex;flex-wrap:wrap;gap:.55rem}
+
 </style>
 <style>
 .weos-project-list{overflow:auto;margin-top:.8rem}
@@ -971,6 +982,7 @@ textarea{max-width:100%}
 
     <button class="navbtn" data-view="templates">Template Builder</button>
     <button class="navbtn" data-view="engines">Material Libraries</button>
+    <button type="button" id="cutlistInstallHelp" class="cutlist-install-button" aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Install CutList</button>
   </aside>
   <div class="main">
     <div class="top">
@@ -3488,6 +3500,19 @@ textarea{max-width:100%}
       <button id="coResetSend" type="submit" class="btn primary">Send reset link</button>
     </div>
   </form>
+</dialog>
+
+
+<dialog id="cutlistInstallDialog" class="cutlist-install-dialog" aria-labelledby="cutlistInstallTitle">
+  <h2 id="cutlistInstallTitle">Add CutList to your Home Screen</h2>
+  <p><strong>iPhone or iPad:</strong> Open CutList in Safari. Tap <strong>Share → Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
+  <p><strong>Android:</strong> Open CutList in Chrome. Tap <strong>⋮ → Add to Home screen → Install</strong>. If the menu says <strong>Install app</strong>, use that.</p>
+  <p class="muted">Open the CutList icon to use the same account. CutList needs an internet connection.</p>
+  <div class="install-actions">
+    <button type="button" class="btn" id="cutlistNativeInstall" hidden>Install now</button>
+    <form method="dialog"><button type="submit" class="btn ghost">Close</button></form>
+  </div>
+  <p id="cutlistInstallStatus" role="status"></p>
 </dialog>
 
 <script>
