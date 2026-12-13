@@ -110,8 +110,8 @@ def main() -> None:
     names = [h["name"] for h in hw]
     _ok(any("Hinge" in n or "Butt" in n for n in names), f"hinge lines {names}")
     _ok(any("Limitation" in n for n in names), f"limitation {names}")
-    _ok(any("Lock" in n for n in names), f"lock {names}")
-    _ok(any("Frame connectors" in n for n in names), f"frame conn {names}")
+    _ok(any("Casement handle / lock" in n for n in names), f"lock {names}")
+    _ok(any("Casement corner cleat" in n for n in names), f"frame conn {names}")
     hinges = next(h for h in hw if "Hinge" in h["name"] or "Butt" in h["name"])
     _ok(hinges["qty"] == 6, f"3×2 doors hinge qty={hinges['qty']}")
 

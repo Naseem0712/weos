@@ -8,6 +8,15 @@ from WEOS.factory.formula import eval_formula
 from WEOS.factory.job_types import LineItem
 
 
+def separate_track_rail_applies(series_id: Any, system: Any = None) -> bool:
+    """Domal track extrusion and casement frames need no standalone rail."""
+    series = str(series_id or "").strip().lower().replace("-", "_")
+    kind = str(system or "").strip().lower().replace("-", "_")
+    if kind in {"casement", "openable", "opening", "fixed", "top_hung", "tophung"}:
+        return False
+    return series not in {"27mm_domal", "27mm_high_end_domal", "40mm_casement_standard", "50mm_casement_prestige"}
+
+
 def compute_track_rail(rules: Mapping[str, Any], ctx: Mapping[str, float]) -> list[LineItem]:
     if not rules:
         return []

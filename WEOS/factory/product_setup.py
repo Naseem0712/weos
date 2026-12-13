@@ -61,6 +61,8 @@ setup.
 
 from __future__ import annotations
 
+import re
+
 from WEOS.factory.tenant_catalogue import memoize_export_normalization, memoize_export_section
 
 from typing import Any, Mapping, MutableMapping, Sequence
@@ -801,10 +803,14 @@ def _norm_sliding_hardware_pack(raw: Any) -> dict[str, Any]:
                 return float(v)
         return float(default)
 
+    explicit_sc = r.get("shutterConnectors") if isinstance(r.get("shutterConnectors"), Mapping) else {}
+    sc_configured_rate = _num(explicit_sc.get("configuredRate") if "configuredRate" in explicit_sc else explicit_sc.get("rate"))
+    wing_configured_rate = _num(wings.get("configuredRate") if "configuredRate" in wings else wings.get("rate"))
     tc = qty_rate("trackConnectors", 0, 8, name="Track connectors")
     if float(tc.get("rate") or 0) <= 0:
         tc["rate"] = 40.0
     sc = qty_rate("shutterConnectors", 0, 4, name="Shutter connectors")
+    sc["configuredRate"] = sc_configured_rate
     if float(sc.get("rate") or 0) <= 0:
         sc["rate"] = 30.0
     wheel_blk = _wheel_block(wheels, default_name="Wheels")
@@ -822,6 +828,7 @@ def _norm_sliding_hardware_pack(raw: Any) -> dict[str, Any]:
     return {
         "trackConnectors": tc,
         "shutterConnectors": sc,
+        "interlockConnectors": qty_rate("interlockConnectors", name="Interlock connector"),
         "epdm": {
             "ratePerM": _rate_or(epdm, "ratePerM", "rate", default=19.0),
             # 2(H+W) per shutter (rules); leaf width used at quote time
@@ -840,6 +847,7 @@ def _norm_sliding_hardware_pack(raw: Any) -> dict[str, Any]:
         "wings": {
             # 4/shutter if slim or renf interlock; 8 if all-side same section
             "rate": _rate_or(wings, "rate", default=5.0),
+            "configuredRate": wing_configured_rate,
             "qtyAllSidesSame": int(_num(wings.get("qtyAllSidesSame")) or 8),
             "qtySplit": int(_num(wings.get("qtySplit")) or 4),
             "brand": _brand(wings, name="Wings"),
@@ -991,6 +999,7 @@ def _norm_sliding(raw: Any) -> dict[str, Any]:
 
     return {
         "trackMode": track_mode,
+        "jointAngle": _num(r.get("jointAngle") or ot.get("jointAngle")),
         "bomPattern": bom_pattern,
         "activeTrackOption": active,
         "trackOptions": track_options,
@@ -1030,6 +1039,8 @@ def _norm_sliding(raw: Any) -> dict[str, Any]:
         "mesh": {
             "compatible": _bool(mesh.get("compatible"), False),
             "sameAsShutter": _bool(mesh.get("sameAsShutter"), True),
+            "jointStyle": _str(mesh.get("jointStyle")),
+            "interlockSlim": normalize_section(mesh.get("interlockSlim")),
             "adapter": {
                 "sameAllSides": _bool(adapter.get("sameAllSides"), True),
                 "section": normalize_section(adapter.get("section") or adapter),
@@ -1695,6 +1706,8 @@ def derive_casement_hardware_lines(
     door_perimeter_m: float | None = None,
     glazing_perimeter_m: float | None = None,
     mullion_count: float = 0,
+    lock_type: str | None = None,
+    frame_joint_count: int = 4,
 ) -> list[dict[str, Any]]:
     """Expand casement hardwarePack into BOM lines.
 
@@ -1716,7 +1729,7 @@ def derive_casement_hardware_lines(
     if side_swing_doors is not None or top_hung_doors is not None:
         doors = max(float(side_swing_doors or 0) + float(top_hung_doors or 0), 0.0)
     else:
-        doors = max(float(door_count or 1), 1.0)
+        doors = max(float(door_count or 0), 0.0)
     w_m = max(float(width_mm or 0), 0.0) / 1000.0
     h_m = max(float(height_mm or 0), 0.0) / 1000.0
     kind = _str(cm.get("kind") or "normal")
@@ -1859,16 +1872,43 @@ def derive_casement_hardware_lines(
         )
 
     lock = pack.get("lock") or {}
-    add(
-        _str(lock.get("name") or f"Lock ({lock.get('type') or 'single_point'})"),
-        doors,
-        float(lock.get("rate") or 0),
-        lock.get("unit") or "SET",
-        "per door",
-        brand=_str(lock.get("brand")),
-    )
+    if kind == "normal":
+        from WEOS.factory.workshop_hardware_rates import workshop_rate
 
-    if kind != "stile":
+        if doors:
+            lock_names = {
+                "single_point": ("Casement handle / lock — single-point concealed", "casement_single_point"),
+                "multipoint": ("Casement handle / lock — multipoint", "casement_multipoint"),
+                "mortice": ("Casement handle / lock — mortise", "casement_mortise"),
+            }
+            selected = _str(lock_type or lock.get("type") or "single_point").lower().replace("-", "_").replace(" ", "_")
+            selected = {"multi_point": "multipoint", "mortise": "mortice"}.get(selected, selected)
+            name, rate_key = lock_names.get(selected, lock_names["single_point"])
+            add(name, doors, workshop_rate(rate_key, 0), "PC", "1 per operable sash",
+                brand=_str(lock.get("brand")), source="workshop.hardwareCatalogue")
+
+        outer_joints = max(frame_joint_count, 0)
+        sash_joints = 4 * doors
+        wings = pack.get("wings") or {}
+        add("Casement corner cleat", outer_joints + sash_joints,
+            workshop_rate("casement_cleat", 0), "PC",
+            f"1 per joint · outer {outer_joints:g}, sash {sash_joints:g}",
+            source="workshop.hardwareCatalogue")
+        add("Casement wings angle", outer_joints + 2 * sash_joints,
+            float(wings.get("rate") or 0) if (wings.get("unit") or "PC") == "PC" else 0, "PC",
+            f"1 per outer joint, 2 per sash joint · outer {outer_joints:g}, sash {2*sash_joints:g}")
+        add("Mullion connectors", 2 * mullion_count, 0, "PC", "2 per division")
+    else:
+        add(
+            _str(lock.get("name") or f"Lock ({lock.get('type') or 'single_point'})"),
+            doors,
+            float(lock.get("rate") or 0),
+            lock.get("unit") or "SET",
+            "per door",
+            brand=_str(lock.get("brand")),
+        )
+
+    if kind not in {"normal", "stile"}:
         add("Mullion connectors", 2 * mullion_count, 0, "PC", "2 per division")
         add("Window angles", 4, float((pack.get("wings") or {}).get("rate") or 0), "PC", "4 per outer")
         fc = pack.get("frameConnectors") or {}
@@ -1923,7 +1963,7 @@ def derive_casement_hardware_lines(
     )
 
     handles = pack.get("handles") or {}
-    if handles.get("enabled"):
+    if kind != "normal" and handles.get("enabled"):
         add(
             _str(handles.get("name") or "Handle"),
             float(handles.get("qty") or 1) * doors,
@@ -2742,7 +2782,11 @@ def derive_sliding_interlock_cuts(
         assign["slim"] += assign["renf"]
         assign["renf"] = 0
     if assign["meshSlim"] > 0:
-        _add(renf_sec if public_quote and not _usable(slim_sec) else slim_sec, assign["meshSlim"], use="interlock_mesh_slim", label="Mesh slim interlock")
+        dedicated_mesh_slim = (sl.get("mesh") or {}).get("interlockSlim") or {}
+        mesh_slim = dedicated_mesh_slim if _usable(dedicated_mesh_slim) else (
+            renf_sec if public_quote and not _usable(slim_sec) else slim_sec
+        )
+        _add(mesh_slim, assign["meshSlim"], use="interlock_mesh_slim", label="Mesh slim interlock")
 
     reducer_pcs = float(assign.get("glassReducerPcs") or 0)
     if reducer_pcs > 0:
@@ -2997,6 +3041,30 @@ def derive_sliding_meeting_cuts(
     }
 
 
+def sliding_uses_miter_joinery(sl: Mapping[str, Any]) -> bool:
+    """Use the explicit setup angle, or the all-side outer profile miter construction."""
+    angle = _num(sl.get("jointAngle"))
+    if angle is not None:
+        return angle == 45
+    return sl.get("trackMode") == "all_sides_same" and sl.get("bomPattern") == "all_side_4"
+
+
+def is_sliding_lock_handle(name: Any) -> bool:
+    return bool(re.search(r"\b(?:lock|handle)s?\b", _str(name), flags=re.I)
+                and not re.search(r"\b(?:guides?|receivers?|strikers?|keepers?)\b", _str(name), flags=re.I))
+
+
+def _sliding_lock_key(value: Any) -> str:
+    key = _str(value).lower().replace("-", "_").replace(" ", "_")
+    if key in {"single", "sp", "single_point", "concealed", "recessed", "cousel", "couseld"}:
+        return "single_point"
+    if key in {"multi", "mp", "multi_point", "multipoint"}:
+        return "multipoint"
+    if key in {"mortise", "mortice"}:
+        return "mortice"
+    return ""
+
+
 def derive_sliding_hardware_lines(
     setup: Mapping[str, Any] | None,
     *,
@@ -3005,6 +3073,9 @@ def derive_sliding_hardware_lines(
     shutter_count: float = 2.0,
     mesh_count: float = 0.0,
     glazing_perimeter_m: float | None = None,
+    track_count: Any = None,
+    operable_glass_count: Any = None,
+    lock_type: Any = None,
 ) -> list[dict[str, Any]]:
     """Expand structured hardwarePack into priced BOM lines (per opening).
 
@@ -3057,11 +3128,28 @@ def derive_sliding_hardware_lines(
     mesh_leaf_w = w_m / max(shutters, 1.0)  # mesh overlaps glass run — same nominal leaf
     mesh_peri = 2.0 * (h_m + mesh_leaf_w)
     same_shutter = _str((sl.get("shutters") or {}).get("mode")) == "all_sides_same"
-    track_c = None
-    try:
+    miter = sliding_uses_miter_joinery(sl)
+    track_c = _num(track_count)
+    if track_c is None:
+        track_c = _num(sl.get("activeTrackOption"))
+    if track_c is None:
         track_c = (derive_sliding_track_fill(setup) or {}).get("rails")
-    except Exception:
-        track_c = None
+    mesh = sl.get("mesh") or {}
+    mesh_joint_style = _str(mesh.get("jointStyle"))
+    if mesh_joint_style in {"all_sides_same", "split"}:
+        mesh_split = mesh_joint_style == "split"
+    else:
+        mesh_split = bool(_str((mesh.get("interlockSlim") or {}).get("name"))) or (
+            bool(mesh.get("sameAsShutter")) and not same_shutter
+            and not _str((mesh.get("meshSection") or {}).get("name"))
+        )
+    split_leaves = (0 if same_shutter else shutters) + (mesh_n if mesh_split else 0)
+    miter_leaves = total_leaves - split_leaves
+    operable = _num(operable_glass_count)
+    operable_leaves = (shutters if operable is None else min(shutters, max(0.0, operable))) + mesh_n
+    if miter:
+        from WEOS.factory.workshop_hardware_rates import workshop_rate
+
     lines: list[dict[str, Any]] = []
 
     def add(
@@ -3107,24 +3195,30 @@ def derive_sliding_hardware_lines(
         })
 
     tc = pack.get("trackConnectors") or {}
-    add(
-        "Track connectors",
-        float(tc.get("qty") or 0),
-        float(tc.get("rate") or 0),
-        tc.get("unit") or "PC",
-        brand=_str(tc.get("brand")),
-        origin=_str(tc.get("origin") or "indian"),
-    )
     sc = pack.get("shutterConnectors") or {}
-    add(
-        "Shutter connectors",
-        float(sc.get("qty") or 0) * shutters,
-        float(sc.get("rate") or 0),
-        sc.get("unit") or "PC",
-        "per glass shutter",
-        brand=_str(sc.get("brand")),
-        origin=_str(sc.get("origin") or "indian"),
-    )
+    track_cleats = {2.0: 4, 3.0: 8}.get(track_c) if miter else None
+    if track_cleats is not None:
+        add("Outer corner cleat", track_cleats, workshop_rate("sliding_cleat") or 0,
+            "PC", f"{track_cleats // 4} per joint · 4 joints", brand=_str(tc.get("brand")),
+            origin=_str(tc.get("origin") or "indian"), source="sliding.hardwarePack.trackCleats")
+    else:
+        add("Track connectors", float(tc.get("qty") or 0), float(tc.get("rate") or 0),
+            tc.get("unit") or "PC", brand=_str(tc.get("brand")), origin=_str(tc.get("origin") or "indian"))
+    if miter:
+        add("Shutter corner cleat", 2 * split_leaves + 4 * miter_leaves,
+            workshop_rate("sliding_cleat") or 0, "PC", "1 per 45° shutter joint",
+            brand=_str(sc.get("brand")), origin=_str(sc.get("origin") or "indian"),
+            source="sliding.hardwarePack.shutterCleats")
+        ic = pack.get("interlockConnectors") or {}
+        if split_leaves > 0:
+            add("Interlock connector", 2 * split_leaves, float(ic.get("rate") or sc.get("configuredRate") or 0),
+                "PC", "1 per 90° interlock joint", brand=_str(ic.get("brand") or sc.get("brand")),
+                origin=_str(ic.get("origin") or sc.get("origin") or "indian"),
+                source="sliding.hardwarePack.interlockConnectors")
+    else:
+        add("Shutter connectors", float(sc.get("qty") or 0) * shutters, float(sc.get("rate") or 0),
+            sc.get("unit") or "PC", "per glass shutter", brand=_str(sc.get("brand")),
+            origin=_str(sc.get("origin") or "indian"))
     epdm = pack.get("epdm") or {}
     add(
         "EPDM dual-side",
@@ -3150,36 +3244,36 @@ def derive_sliding_hardware_lines(
     wqty = float(wings.get("qtyAllSidesSame") or 8) if same_shutter else float(wings.get("qtySplit") or 4)
     add(
         "Wings / angle",
-        wqty * shutters,
-        float(wings.get("rate") or 0),
+        4 * split_leaves + 8 * miter_leaves if miter else wqty * shutters,
+        float(wings.get("configuredRate" if miter else "rate") or 0),
         "PC",
-        "4 split / 8 all-sides per glass shutter",
+        "2 per 45° joint" if miter else "4 split / 8 all-sides per glass shutter",
         brand=_str(wings.get("brand")),
         origin=_str(wings.get("origin") or "indian"),
     )
     # Handles/locks: 1 per glass + mesh shutter (rules: 2G+mesh → 3)
     lock = pack.get("lock") or {}
-    lock_qty = float(lock.get("qtyPerShutter") or 1) * total_leaves
-    add(
-        f"Lock / handle ({lock.get('type') or 'single_point'})",
-        lock_qty,
-        float(lock.get("rate") or 0),
-        lock.get("unit") or "SET",
-        f"1 per shutter · {total_leaves:g} leaf(ves)",
-        brand=_str(lock.get("brand")),
-        origin=_str(lock.get("origin") or "indian"),
-    )
-    caps = pack.get("interlockCaps") if isinstance(pack.get("interlockCaps"), Mapping) else {}
-    add(
-        "Interlock caps",
-        float(caps.get("qtyPerShutter") or 2) * total_leaves,
-        float(caps.get("rate") or 0),
-        caps.get("unit") or "PC",
-        f"2 per shutter · {total_leaves:g} leaf(ves)",
-        brand=_str(caps.get("brand")),
-        origin=_str(caps.get("origin") or "indian"),
-        source="sliding.hardwarePack.interlockCaps",
-    )
+    selected_lock = _sliding_lock_key(lock_type) or _sliding_lock_key(lock.get("type")) or "single_point"
+    if miter:
+        key = "mortise" if selected_lock == "mortice" else selected_lock
+        if operable_leaves:
+            label = {"single_point": "single-point concealed", "multipoint": "multipoint", "mortice": "mortice"}
+            add(f"Lock / handle ({label[selected_lock]})", operable_leaves,
+                workshop_rate(f"sliding_{key}") or 0, "PC", "1 per operable shutter",
+                brand=_str(lock.get("brand")), origin=_str(lock.get("origin") or "indian"),
+                source="sliding.hardwarePack.operableLock")
+    else:
+        add(f"Lock / handle ({lock.get('type') or 'single_point'})",
+            float(lock.get("qtyPerShutter") or 1) * total_leaves, float(lock.get("rate") or 0),
+            lock.get("unit") or "SET", f"1 per shutter · {total_leaves:g} leaf(ves)",
+            brand=_str(lock.get("brand")), origin=_str(lock.get("origin") or "indian"))
+    caps = pack.get("interlockCaps") or {}
+    cap_leaves = shutters + (mesh_n if mesh_split else 0) if miter else total_leaves
+    add("Interlock caps", (2 if miter else float(caps.get("qtyPerShutter") or 2)) * cap_leaves,
+        (workshop_rate("interlock_cap") or 0) if miter else float(caps.get("rate") or 0),
+        "PC" if miter else caps.get("unit") or "PC", f"2 per shutter · {cap_leaves:g} leaf(ves)",
+        brand=_str(caps.get("brand")), origin=_str(caps.get("origin") or "indian"),
+        source="sliding.hardwarePack.interlockCaps")
     guides = pack.get("lockGuides") if isinstance(pack.get("lockGuides"), Mapping) else {}
     add(
         "Lock guides",
@@ -3193,14 +3287,14 @@ def derive_sliding_hardware_lines(
     )
     dust = pack.get("antiDustPads") if isinstance(pack.get("antiDustPads"), Mapping) else {}
     dust_qty = _num(dust.get("qtyOverride"))
-    if dust_qty is None or dust_qty <= 0:
+    if miter or dust_qty is None or dust_qty <= 0:
         dust_qty = float(
             anti_dust_pad_qty(glass_count=shutters, mesh_count=mesh_n, track_count=track_c)
         )
     add(
         "Anti-dust pads",
         float(dust_qty),
-        float(dust.get("rate") or 0),
+        (workshop_rate("anti_dust_pad") or 0) if miter else float(dust.get("rate") or 0),
         dust.get("unit") or "PC",
         "layout table (rules)",
         brand=_str(dust.get("brand")),
@@ -3722,13 +3816,19 @@ def apply_setup_bom(
         )
         colour_ctx = _str(context.get("colour") or context.get("color") or "")
         rail_mat = _str(context.get("trackRailMaterial") or context.get("railMaterial") or "")
-        track_rail = derive_sliding_track_rail_cuts(
-            setup,
-            width_mm=width_mm,
-            track_count=track_c,
-            colour=colour_ctx,
-            rail_material=rail_mat or None,
-        )
+        from WEOS.factory.track_rail_engine import separate_track_rail_applies
+        if separate_track_rail_applies(context.get("sectionSeries"), stype):
+            track_rail = derive_sliding_track_rail_cuts(
+                setup,
+                width_mm=width_mm,
+                track_count=track_c,
+                colour=colour_ctx,
+                rail_material=rail_mat or None,
+            )
+        else:
+            track_rail = {"lines": [], "cutSpecs": [], "rails": 0}
+            hw = [line for line in hw if not re.search(
+                r"\btrack[ _-]+rail\b", _str(line.get("name")), flags=re.I)]
         meeting_pack = derive_sliding_meeting_cuts(
             setup,
             height_mm=height_mm,
@@ -3771,6 +3871,9 @@ def apply_setup_bom(
             height_mm=height_mm,
             shutter_count=shutters,
             mesh_count=mesh_n,
+            track_count=track_c,
+            operable_glass_count=context.get("operableSlidingGlassCount"),
+            lock_type=context.get("slidingLockType"),
         )
         # Prefer weight-picked glass wheels when both exist; always keep mesh wheels from pack
         if hw:
@@ -3779,6 +3882,9 @@ def apply_setup_bom(
                 if "meshWheels" in str(ln.get("source") or "")
                 or "wheel" not in str(ln.get("name") or "").lower()
             ]
+        if sliding_uses_miter_joinery(setup.get("sliding") or {}):
+            # The structured pack owns the lock/handle line; don't double-charge a legacy weight rule.
+            hw = [ln for ln in hw if not is_sliding_lock_handle(ln.get("name"))]
         hw = list(hw) + list(pack_hw)
     elif stype == "casement":
         # Use `is not None` — 0 operable (fixed+mullion) must not fall through to defaults.
@@ -3798,7 +3904,21 @@ def apply_setup_bom(
             door_perimeter_m=context.get("doorPerimeterM"),
             glazing_perimeter_m=context.get("glazingPerimeterM"),
             mullion_count=float(context.get("mullionCount") or 0),
+            lock_type=context.get("casementLockType"),
+            frame_joint_count=int(context.get("frameJointCount", 4)),
         )
+        if ((setup.get("casement") or {}).get("kind") or "normal") == "normal":
+            def managed_casement_hardware(line: Mapping[str, Any]) -> bool:
+                name = _str(line.get("name")).lower()
+                if any(word in name for word in ("guide", "receiver", "strike", "gasket", "epdm")):
+                    return False
+                return any(
+                    word in name
+                    for word in ("corner cleat", "frame connect", "outer connect", "door connect",
+                                 "wings angle", "wing angle", "wings / angle", "window angle",
+                                 "handle", "lock")
+                )
+            hw = [line for line in hw if not managed_casement_hardware(line)]
         if hw:
             # Prefer weight-picked hinges/floor springs when both exist
             pack_hw = [

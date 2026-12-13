@@ -1844,6 +1844,7 @@ def compute_casement_design_cost(
             "topHungDoors": top_n,
             "mullionCount": float(counts.get("mullionCount") or 0),
             "fixedCount": float(counts.get("fixed") or 0),
+            "casementLockType": _line_opt(line, "lockType", "locking", "casementHandleType"),
             "system": "casement",
         },
         shutter_count=max(operable, 0.0),
@@ -2346,6 +2347,10 @@ def compute_sliding_design_cost(
         # An unpriced workshop-only UA-3520 must not replace the existing
         # public meeting allowance and disable otherwise valid website estimates.
         norm["sliding"]["meeting"] = {"section": {}}
+    from WEOS.factory.window_specs import sliding_fixed_indices
+
+    fixed_count = len(sliding_fixed_indices(line, int(shutters)))
+    lock_choice = _line_opt(line, "lockType", "locking")
     bom = apply_setup_bom(
         norm,
         width_mm=W,
@@ -2353,12 +2358,15 @@ def compute_sliding_design_cost(
         ctx={
             "glazingPerimeterM": order["perimeterM"],
             "trackRailMaterial": _line_opt(line, "trackRailMaterial", "railMaterial"),
+            "sectionSeries": line.get("sectionSeries") or product.get("sectionSeries") or series_id,
             "shutterCount": shutters,
             "glassCount": shutters,
             "meshCount": mesh_n,
             "meshShutters": mesh_n,
             "opening": opening or None,
             "trackCount": track_c,
+            "operableSlidingGlassCount": shutters - fixed_count,
+            "slidingLockType": lock_choice,
             "colour": colour,
             "system": "sliding",
             "leafWeightKg": _f(wheel_meta.get("shutterGlassWeightKg")),

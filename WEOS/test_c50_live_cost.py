@@ -37,10 +37,38 @@ class C50LiveCostTests(TestCase):
             if dividers:
                 self.assertEqual(hardware["Mullion connectors"]["qty"], 2 * dividers)
                 self.assertGreater(hardware["Mullion connectors"]["amount"], 0)
-            if doors:
-                self.assertEqual(hardware["Door connectors"]["qty"], 4 * doors)
-                self.assertGreater(hardware["Door connectors"]["amount"], 0)
+            self.assertEqual(hardware["Casement corner cleat"]["qty"], 4 + 4 * doors)
+            self.assertEqual(hardware["Casement corner cleat"]["unitRate"], 45)
+            self.assertEqual(hardware["Casement wings angle"]["qty"], 4 + 8 * doors)
+            handles = [row for name, row in hardware.items() if name.startswith("Casement handle / lock")]
+            self.assertEqual(sum(row["qty"] for row in handles), doors)
+            self.assertFalse({"Door connectors", "Frame connectors", "Window angles"} & hardware.keys())
         self.assertTrue(all(a < b for a, b in zip(totals, totals[1:])), totals)
+
+    def test_mixed_bay_does_not_inflate_casement_sash_hardware(self):
+        child = {
+            "role": "sliding", "profileSeries": "35mm_gulf",
+            "sliding": {"trackCount": 2, "glassShutters": 2, "connector": {
+                "faceMm": 12, "depthMm": 75, "stockLengthMm": 4000,
+                "weightKgPerM": 1.2, "ratePerM": 400,
+            }},
+        }
+        for host in ("40mm_casement_standard", "50mm_casement_prestige"):
+            for lock, rate in (("single_point", 500), ("multipoint", 1500), ("mortise", 2500)):
+                with self.subTest(host=host, lock=lock):
+                    _, response = quote([{"role": "door"}, child], sectionSeries=host,
+                                        width=2100, height=1550, lockType=lock)
+                    design = response["designCost"]
+                    self.assertEqual(design["counts"]["operable"], 1)
+                    self.assertEqual(design["mixedModules"][0]["series"], "35mm_gulf")
+                    hardware = {row["name"]: row for row in design["hardware"] if not row.get("module")}
+                    self.assertEqual(hardware["Casement corner cleat"]["qty"], 8)
+                    self.assertEqual(hardware["Casement wings angle"]["qty"], 12)
+                    handles = [row for name, row in hardware.items() if name.startswith("Casement handle / lock")]
+                    self.assertEqual([(row["qty"], row["unitRate"]) for row in handles], [(1, rate)])
+                    child_rows = [row for row in design["hardware"] if row.get("module") == "R1P2"]
+                    self.assertTrue(child_rows)
+                    self.assertFalse(any(row["name"].startswith("Casement ") for row in child_rows))
 
     def test_length_rates_and_quantity(self):
         lengths = []

@@ -112,7 +112,9 @@ def list_hardware() -> list[dict[str, Any]]:
             items.append(json.loads(path.read_text(encoding="utf-8")))
         except Exception:
             continue
-    return merge("hardware", items)
+    from WEOS.factory.workshop_hardware_rates import list_shared_workshop_hardware
+
+    return merge("hardware", items + list_shared_workshop_hardware())
 
 
 def get_hardware(hardware_id: str) -> dict[str, Any]:
@@ -124,6 +126,12 @@ def get_hardware(hardware_id: str) -> dict[str, Any]:
             return row
     if "/" in hardware_id or chr(92) in hardware_id:
         raise FileNotFoundError(hardware_id)
+    from WEOS.factory.workshop_hardware_rates import ID_PREFIX, shared_workshop_hardware
+
+    if hardware_id.startswith(ID_PREFIX):
+        shared = shared_workshop_hardware(hardware_id)
+        if shared is not None:
+            return shared
     path = catalogue_dir() / f"{hardware_id}.json"
     if not path.is_file():
         raise FileNotFoundError(f"Hardware '{hardware_id}' not found")

@@ -239,9 +239,15 @@ def _window_hardware_specs(rows, design, *, sliding, opening=None, mesh=0):
     names = [(str(r.get("name", "")).lower(), {
         **r, "brand": r.get("brand") if str(r.get("brand", "")).casefold() in allowed_brands else ""
     }) for r in hardware]
-    lock = next((r for n, r in names if "single point" in n or "single_point" in n), None)
-    if lock:
-        _append_spec(rows, "Lock / handle", "Single-point" + (" · " + lock["brand"] if lock.get("brand") else ""))
+    # Match the selected functional lock, not guides, caps or the drawing symbol.
+    for keys, label in ((("single point", "single_point", "single-point"), "Single-point"),
+                        (("multipoint", "multi-point", "multi_point"), "Multipoint"),
+                        (("mortise", "mortice"), "Mortise")):
+        lock = next((r for n, r in names if any(key in n for key in keys)
+                     and not any(x in n for x in ("guide", "receiver", "keeper", "striker"))), None)
+        if lock:
+            _append_spec(rows, "Lock / handle", label + (" · " + lock["brand"] if lock.get("brand") else ""))
+            break
     if sliding:
         roller = next((r for n, r in names if "wheel" in n or "roller" in n), None)
         if roller:

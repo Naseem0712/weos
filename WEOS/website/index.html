@@ -3592,7 +3592,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <!-- HARDWARE LIBRARY -->
         <div class="panel fold-panel" id="hwFold">
           <div class="fold-head" data-fold="hwFold">
-            <strong>Hardware Library (Hardware Engine)</strong>
+            <strong>Hardware Library</strong><p class="muted" style="margin:.25rem 0">Workshop hardware rates below are editable for this company. Select the lock type in Series Setup.</p>
             <button type="button" class="btn ghost sm fold-btn" title="Collapse / expand">▾</button>
           </div>
           <div class="fold-body">
@@ -9874,8 +9874,13 @@ function renderQuoteExpenseRows(live, design, qty) {
   const amount = (key, fallback) => num(cost[key],design[key],perUnit(fallback));
   const epdm = amount('epdmCost','epdm'), brush = amount('brushCost','brush');
   let hardware = num(cost.hardwareCost,design.hardwareCost);
-  // The full hardware total includes seals, which have their own rows below.
+  // Split separately specified linear track rail from the accessory bill.
+  // Source rows are per opening; the displayed totals include quantity.
   hardware = hardware == null ? perUnit('hardware') : Math.max(0, hardware - (epdm || 0) - (brush || 0));
+  const railSum = (design.hardware || []).reduce((sum, row) =>
+    sum + (row.source === 'track_rail' ? (num(row.amount) || 0) : 0), 0) * qty;
+  const rail = Number.isFinite(hardware) ? Math.max(0, Math.min(railSum, hardware)) : 0;
+  if (rail > 0) hardware -= rail;
   const clip = num(design.glassClipCost);
   const aluminium = amount('aluminiumCost','aluminium');
   const rows = [
@@ -9884,6 +9889,7 @@ function renderQuoteExpenseRows(live, design, qty) {
     ['Powder coating', amount('coatingCost','coating')],
     ['Glass', amount('glassCost','glass')],
     ['Hardware', hardware],
+    ['Track rail', rail],
     ['EPDM gasket', epdm],
     ['Brush seal', brush],
     ['Mesh', amount('meshCost','mesh')],
@@ -21802,7 +21808,7 @@ if ($('btnGlSync')) $('btnGlSync').onclick = () => refreshWorkspaceGlassOptions(
 async function loadHardwareList(){
   try {
     const d = await api('/api/hardware/library');
-    const rows = d.hardware || [];
+    const rows = (d.hardware || []).slice().sort((a,b) => Number(String(b.id).startsWith('hw_workshop_')) - Number(String(a.id).startsWith('hw_workshop_')));
     $('hwList').innerHTML = rows.map(h=>`<tr><td>${h.name}${h.partNumber?(' · '+h.partNumber):''}</td><td>${h.category}</td><td>${libraryRateEditor(h)}</td><td><button class="btn ghost sm" data-delh="${h.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No hardware yet.</td></tr>';
     bindLibraryRates($('hwList'), rows, 'hardware', async()=>{ await loadHardwareList(); await refreshWheelOptionsFromLibrary(); });
     $('hwList').querySelectorAll('[data-delh]').forEach(b=>b.onclick=async()=>{ await api('/api/hardware/library/'+encodeURIComponent(b.dataset.delh),{method:'DELETE'}); await loadHardwareList(); });

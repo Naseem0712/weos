@@ -24,7 +24,7 @@ from WEOS.factory.product_loader import (
     load_product,
 )
 from WEOS.factory.quotation_engine import compute_quotation
-from WEOS.factory.track_rail_engine import compute_track_rail
+from WEOS.factory.track_rail_engine import compute_track_rail, separate_track_rail_applies
 from WEOS.factory.weight_engine import compute_weight
 
 VISUAL_SLIDING_MM = 35.0
@@ -473,7 +473,9 @@ def generate_job(
             all_hardware=hardware,
         )
     brush = compute_brush(product.get("brush") or {}, ctx)
-    track_rail = compute_track_rail(product.get("trackRail") or {}, ctx)
+    picked_series = section_series or product.get("sectionSeries") or product.get("id")
+    track_rail = (compute_track_rail(product.get("trackRail") or {}, ctx)
+                  if separate_track_rail_applies(picked_series, layout.system) else [])
     cut_list = compute_cut_list(product.get("cutList") or [], ctx, waste_factor=1.0)
     # Product Library materials[] — formula-driven; keeps 29mm hardware engines intact
     materials = compute_materials(product.get("materials") or [], ctx, line_qty=1.0)
@@ -495,7 +497,7 @@ def generate_job(
     setup_pack: dict[str, Any] = {}
     try:
         from WEOS.factory.job_types import LineItem as _LI
-        from WEOS.factory.product_setup import apply_setup_bom
+        from WEOS.factory.product_setup import apply_setup_bom, is_sliding_lock_handle, sliding_uses_miter_joinery
 
         setup_blob = product.get("setup") if isinstance(product.get("setup"), Mapping) else None
         if product.get("id") == "minimul":
@@ -526,6 +528,8 @@ def generate_job(
                 "topHungDoors": top_hung_n,
                 "system": str(layout.system or ""),
                 "opening": layout.opening,
+                "operableSlidingGlassCount": operable_count,
+                "sectionSeries": picked_series,
             },
             glass_kg_total=glass_kg_total,
             shutter_count=float(geom.get("shutterCount") or layout.glass_count or 1),
@@ -538,6 +542,12 @@ def generate_job(
             qty=1.0,
             public_quote=public_quote,
         )
+        if (str((setup_blob or {}).get("type")).lower() == "sliding"
+                and sliding_uses_miter_joinery((setup_blob or {}).get("sliding") or {})
+                and setup_pack.get("hardwarePackLines")):
+            hardware = [item for item in hardware if not is_sliding_lock_handle(item.description)]
+            bom = [item for item in bom if not (
+                item.category == "hardware" and is_sliding_lock_handle(item.description))]
         for m in setup_pack.get("members") or []:
             bom.append(
                 _LI(

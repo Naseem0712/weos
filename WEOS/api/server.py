@@ -6529,6 +6529,12 @@ def _weos_seed_defaults() -> None:
         seed_default_hardware()
     except Exception:
         pass
+    try:
+        from WEOS.factory.workshop_hardware_rates import seed_workshop_hardware_defaults
+
+        seed_workshop_hardware_defaults()
+    except Exception:
+        _log.exception("Workshop hardware catalogue seed failed")
 
 
 @app.get("/favicon.ico", include_in_schema=False)

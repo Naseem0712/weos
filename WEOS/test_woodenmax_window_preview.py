@@ -65,7 +65,7 @@ class WindowPreviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "dgu_5_8_5", "black")
 
-    def test_four_track_cad_shares_three_shutter_renderer_and_keeps_same_price(self):
+    def test_four_track_cad_shares_three_shutter_renderer_and_left_right_price(self):
         from WEOS.factory.pipeline import generate_job
         from WEOS.factory.svg_export import render_svg_string
         from xml.etree import ElementTree as ET
@@ -84,7 +84,8 @@ class WindowPreviewTests(unittest.TestCase):
             self.assertEqual(svg.count(">SLIDING</text>"), 4)
             self.assertIn(">PLAN</text>", svg)
             self.assertEqual((result["glassShutters"], result["meshShutters"], result["stackSide"]), (4, 0, direction))
-            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 40150.05)
+            # The 3-track Domal budget basis has no separately charged rail.
+            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 32396.85)
             self.assertEqual(result["drawingBasis"], "layout_only")
             svgs.append(svg)
         self.assertNotEqual(*svgs)
@@ -95,7 +96,10 @@ class WindowPreviewTests(unittest.TestCase):
             specs = {r["label"]: r["value"] for r in res["windowSpecs"]}
             self.assertIn("Lock / handle", specs)
             self.assertIn("Rollers", specs)
-            self.assertIn("Bottom rail", specs)
+            if page == "system-sliding-window-price":
+                self.assertIn("Bottom rail", specs)
+            else:
+                self.assertNotIn("Bottom rail", specs)
             self.assertIn("Insect screen", specs) if res["trackCount"] == 3 else self.assertNotIn("Insect screen", specs)
             if page == "system-sliding-window-price":
                 self.assertIn("100 × 32.8 mm", specs["Side tracks"])
@@ -250,8 +254,10 @@ class WoodenMaxWindowMarketsTests(unittest.TestCase):
                 self.assertEqual(export["currency"], "INR")
                 self.assertEqual(export["priceBasis"], domestic["priceBasis"])
                 p = Decimal(str(export["priceBeforeGst"]["unitPrice"]))
-                self.assertEqual(Decimal(str(domestic["priceBeforeGst"]["unitPrice"])) - p,
-                                 Decimal(16 * unit_install) * Decimal(markup))
+                # Each market rounds fabrication before markup, then rounds
+                # independently to display currency precision.
+                self.assertAlmostEqual(Decimal(str(domestic["priceBeforeGst"]["unitPrice"])) - p,
+                                       Decimal(16 * unit_install) * Decimal(markup), delta=Decimal("0.02"))
                 self.assertEqual(Decimal(str(export["priceBeforeGst"]["lineTotal"])), p * 3)
                 if page != "4-track-sliding-window-price":
                     self.assertEqual(export["previewSvg"], domestic["previewSvg"])
