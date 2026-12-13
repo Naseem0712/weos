@@ -3095,7 +3095,8 @@ textarea{max-width:100%}
               <option value="draft">Drafts</option>
             </select>
             <button class="btn ghost sm" id="btnHubQuotesRefresh" type="button">Refresh</button>
-            <button class="btn ghost sm" id="btnHubQuotesBulkUnused" type="button">Bulk delete unused</button>
+            <button class="btn ghost sm" id="btnHubQuotesBulkUnused" type="button">Review empty drafts</button>
+            <div id="hubCleanupReview" class="panel" aria-live="polite" hidden></div>
             <span class="muted" id="hubQuoteCounts" style="font-size:.75rem"></span>
           </div>
           <div style="overflow:auto">
@@ -19370,6 +19371,24 @@ function loadCompanyMedia() {
   }
 }
 
+function hubCustomerAmount(row, field) {
+  const pending = Number(row.quoteRatePendingCount || 0);
+  if (!row.projectCount) return '—';
+  if (pending && !Number(row.totalGrand)) return 'Rate pending';
+  const value = row[field];
+  const known = value == null ? '—' : money(value);
+  return pending ? known + ' · known' : known;
+}
+function hubCustomerGst(row) {
+  if (!Number(row.totalGrand) && row.quoteRatePendingCount) {
+    return '<div class="muted" style="font-size:.7rem">Quote amount not yet verified</div>';
+  }
+  if (!row.projectCount || row.totalGrand == null) return '';
+  const pending = Number(row.quoteRatePendingCount || 0);
+  return '<div class="muted" style="font-size:.7rem">w/GST ' + money(row.totalGrand) +
+    (pending ? ' · ' + pending + ' rate pending' : '') + '</div>';
+}
+
 function renderCompanyHub(ws) {
   const hub = $('coHubPanel');
   if (!hub) return;
@@ -19405,7 +19424,7 @@ function renderCompanyHub(ws) {
         <td>${c.projectCount||0}</td>
         <td>${c.quoteVersionCount||0}</td>
         <td>${money(c.totalAdvances)}</td>
-        <td>${money(c.balance)}<div class="muted" style="font-size:.7rem">w/GST ${money(c.totalGrand)}</div></td>
+        <td>${hubCustomerAmount(c, 'balance')}${hubCustomerGst(c)}</td>
         <td style="white-space:nowrap">
           <button class="btn ghost sm" data-hub-cust="${esc(c.name)}" type="button">Open</button>
           <a class="btn ghost sm" href="${API_BASE}${c.ledgerPdfUrl}" target="_blank">Ledger PDF</a>
@@ -19635,7 +19654,7 @@ async function loadHubCustomers() {
         <td>${c.projectCount != null ? c.projectCount : 0}</td>
         <td>${c.quoteVersionCount != null ? c.quoteVersionCount : 0}</td>
         <td>${money(c.totalAdvances)}</td>
-        <td>${money(c.balance != null ? c.balance : c.balanceWithGst)}<div class="muted" style="font-size:.7rem">w/GST ${money(c.totalGrand)}</div></td>
+        <td>${hubCustomerAmount(c, 'balance')}${hubCustomerGst(c)}</td>
         <td style="white-space:nowrap">
           <button class="btn ghost sm" data-hub-cust="${esc(c.name)}" type="button">Open</button>
           <button class="btn sm" data-hub-quote="${esc(c.name)}" type="button">New quote</button>
@@ -19651,9 +19670,9 @@ async function loadHubCustomers() {
       $('hubAccBody').innerHTML = rows.map(c => `
         <tr>
           <td>${esc(c.name)}</td>
-          <td>${money(c.totalTaxable)}<div class="muted" style="font-size:.7rem">w/GST ${money(c.totalGrand)}</div></td>
+          <td>${hubCustomerAmount(c, 'totalTaxable')}${hubCustomerGst(c)}</td>
           <td>${money(c.totalAdvances)}</td>
-          <td>${money(c.balance != null ? c.balance : c.balanceWithGst)}</td>
+          <td>${hubCustomerAmount(c, 'balance')}</td>
           <td><button class="btn ghost sm" type="button" data-hub-cust="${esc(c.name)}">Open ledger</button></td>
         </tr>`).join('') || '<tr><td colspan="5" class="muted">No accounts yet</td></tr>';
       $('hubAccBody').querySelectorAll('[data-hub-cust]').forEach(b => b.onclick = () => {
@@ -19766,21 +19785,43 @@ function renderHubQuotes(data) {
 }
 if ($('hubQuoteFilter')) $('hubQuoteFilter').onchange = () => loadHubQuotes();
 if ($('btnHubQuotesRefresh')) $('btnHubQuotesRefresh').onclick = () => loadHubQuotes();
+let cleanupReviewOffset = 0;
 if ($('btnHubQuotesBulkUnused')) $('btnHubQuotesBulkUnused').onclick = async () => {
-  const gst = state.companyGst || savedCompanyGst() || '';
-  if (!gst) { toast('Open GST workspace first'); return; }
-  if (!confirm('Bulk-delete UNUSED quotes for this company from the server? Confirmed / approved quotes and any with advances are kept.\n\nYou will type DELETE next.')) return;
+  const box = $('hubCleanupReview');
+  if (!box) return;
+  box.hidden = false;
+  box.textContent = 'Reviewing indexed drafts. No records will be deleted.';
   try {
-    const typed = prompt('Type DELETE to confirm bulk-delete of unused quotes');
-    if (typed == null || !String(typed).trim()) return;
-    const res = await api('/api/company/quotes/bulk-delete', {
-      method:'POST',
-      body:{ gstNo: gst, filter: 'unused', confirm: String(typed).trim() },
-    });
-    toast('Deleted '+(res.deletedCount||0)+' unused quote(s)');
-    await loadHubQuotes();
-    refreshCompanyHub(gst);
-  } catch(e) { toast(e.message); }
+    const data = await api('/api/company/quotes/cleanup-preview?offset=' + cleanupReviewOffset, {timeoutMs: 12000});
+    const add = (tag, content) => {
+      const el = document.createElement(tag);
+      el.textContent = content;
+      box.appendChild(el);
+      return el;
+    };
+    box.replaceChildren();
+    add('strong', 'Empty draft review · no records deleted');
+    if (!data.indexReady) {
+      add('p', 'The project index is not ready; this does not mean there are no drafts.');
+      return;
+    }
+    add('p', 'Indexed projects: ' + data.indexedProjects + ' · This page checked: ' + data.checked +
+      ' · Possible empty drafts in this page: ' + data.review.length);
+    for (const row of data.review) add('p', row.quoteNumber + ' · ' + row.lastUpdated + ' · ' + row.status);
+    add('p', 'Same-phone customer groups to review: ' + data.sharedPhoneGroups + '. Same mobile does not prove a customer is a duplicate.');
+    if (data.hasMore) {
+      const next = add('button', 'Review next batch');
+      next.className = 'btn ghost sm';
+      next.type = 'button';
+      next.onclick = () => {
+        cleanupReviewOffset += data.checked;
+        $('btnHubQuotesBulkUnused').click();
+      };
+    } else cleanupReviewOffset = 0;
+  } catch (e) {
+    cleanupReviewOffset = 0;
+    box.textContent = 'Review is unavailable here. No records were deleted.';
+  }
 };
 function renderScanPack(rec) {
   const pack = rec.pack || {};

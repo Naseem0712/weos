@@ -345,6 +345,63 @@ def all_project_rows(gst: str) -> list[dict[str, Any]]:
     return list(_ensure(gst).get("projects") or [])
 
 
+
+def _recover_indexed_quote_money(row: Mapping[str, Any], gst: str) -> dict[str, float] | None:
+    """Reprice an old zero index row from that exact quote's saved selling lines.
+
+    Do not use lastPdfExport.total or calculation cost: legacy exports stored
+    ambiguous totals. This read does not update projects, approvals or turnover.
+    """
+    from WEOS.factory.project_store import read_project_for_public_share
+    from WEOS.factory.quote_commercial import quote_commercial_breakdown
+    from WEOS.factory.ledger_store import status_counts_toward_turnover
+    from WEOS.factory.quote_line_versions import collect_snapshots, hydrate_commercial_lines, lines_for_commercial_display
+
+    pid = str(row.get("projectId") or "")
+    try:
+        doc = read_project_for_public_share(pid)
+        if (
+            _norm_gst(doc.get("companyGst")) != gst
+            or str(doc.get("projectId") or "") != pid
+            or (doc.get("quotationId") or pid) != (row.get("quotationId") or pid)
+            or str(doc.get("customer") or "").strip().casefold()
+                != str(row.get("customer") or "").strip().casefold()
+        ):
+            return None
+        if status_counts_toward_turnover(doc.get("status")) and doc.get("approvedVersion"):
+            approved = int(doc["approvedVersion"])
+            lines = next(
+                (snap["lines"] for snap in collect_snapshots(doc)
+                 if int(snap.get("version") or 0) == approved and snap.get("lines")),
+                [],
+            )
+            if not lines and int(doc.get("version") or 0) == approved:
+                lines = lines_for_commercial_display(doc)
+        else:
+            if not doc.get("lines"):
+                hydrate_commercial_lines(doc)
+            lines = lines_for_commercial_display(doc)
+        # Generic manufacturing price.total is not a customer selling price.
+        commercial_lines = []
+        for line in lines:
+            price = line.get("price")
+            if isinstance(price, Mapping) and "total" in price:
+                line = {**line, "price": {k: v for k, v in price.items() if k != "total"}}
+            commercial_lines.append(line)
+        money = quote_commercial_breakdown(commercial_lines, discount=doc.get("quoteDiscount"))
+        if _money(money.get("productsTotal")) <= 0:
+            return None
+        grand = _money(money.get("grandTotal"))
+        if grand > 0:
+            return {
+                "totalTaxable": _money(money.get("afterDiscount")),
+                "totalGst": _money(money.get("gstAmount")),
+                "totalGrand": grand,
+            }
+    except Exception:
+        _log.debug("indexed quote amount recovery skipped", exc_info=True)
+    return None
+
 def hub_customer_rows(
     gst: str,
     *,
@@ -415,6 +472,17 @@ def hub_customer_rows(
             "updatedAt": c.get("updatedAt"),
         }
 
+    # Repair only stale zero rows in the displayed customer page. Allocate the
+    # read budget in newest-first order; unverified amounts stay pending.
+    off = max(0, int(offset or 0))
+    lim = max(0, min(int(limit or PAGE_DEFAULT), PAGE_MAX))
+    latest_by_customer = {key: str(row.get("updatedAt") or "") for key, row in by_key.items()}
+    for p in filtered:
+        key = (str(p.get("customer") or "").strip() or "Walk-in").lower()
+        latest_by_customer[key] = max(latest_by_customer.get(key, ""), str(p.get("updatedAt") or ""))
+    ordered = sorted(latest_by_customer, key=latest_by_customer.get, reverse=True)
+    visible_customers = set(ordered[off:off + lim] if lim else ordered)
+    recovery_budget = 20
     for p in filtered:
         name = str(p.get("customer") or "").strip() or "Walk-in"
         key = name.lower()
@@ -447,6 +515,18 @@ def hub_customer_rows(
         taxable = _money(p.get("totalTaxable") if p.get("totalTaxable") is not None else p.get("grandTotal"))
         gst_amt = _money(p.get("totalGst"))
         grand = _money(p.get("totalGrand") if p.get("totalGrand") is not None else (taxable + gst_amt))
+        has_quote = bool(p.get("lineCount") or p.get("packageQuoteCount"))
+        if has_quote and grand <= 0:
+            recovered = None
+            if recovery_budget and key in visible_customers:
+                recovery_budget -= 1
+                recovered = _recover_indexed_quote_money(p, g)
+            if recovered:
+                taxable, gst_amt, grand = (
+                    recovered["totalTaxable"], recovered["totalGst"], recovered["totalGrand"],
+                )
+            else:
+                row["quoteRatePendingCount"] = row.get("quoteRatePendingCount", 0) + 1
         row["totalTaxable"] = round(float(row["totalTaxable"]) + taxable, 2)
         row["totalGst"] = round(float(row["totalGst"]) + gst_amt, 2)
         row["totalGrand"] = round(float(row["totalGrand"]) + grand, 2)

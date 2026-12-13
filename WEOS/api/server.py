@@ -4511,6 +4511,18 @@ def api_company_delete_quote_post(project_id: str, body: QuoteDeleteBody, reques
     )
 
 
+@app.get("/api/company/quotes/cleanup-preview")
+def api_cleanup_preview(offset: int = Query(0, ge=0, le=20000)) -> dict[str, Any]:
+    from WEOS.factory.owner_cleanup_preview import workspace_review
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    g = vendor_gst.get()
+    if not g or g != owner_gst():
+        raise HTTPException(status_code=404, detail="Not found")
+    return workspace_review(g, owner_gst(), offset=offset)
+
+
 @app.post("/api/company/quotes/bulk-delete")
 def api_company_bulk_delete_quotes(body: CompanyQuotesBulkBody, request: Request) -> dict[str, Any]:
     """Bulk-delete unused / old-draft / duplicate extras for this GST only. PIN required."""
@@ -4518,6 +4530,9 @@ def api_company_bulk_delete_quotes(body: CompanyQuotesBulkBody, request: Request
     from WEOS.factory.company_workspace import require_company_gst
 
     g = require_company_gst(request, body.gstNo)
+    from WEOS.factory.platform_usage import owner_gst
+    if g == owner_gst():
+        raise HTTPException(status_code=409, detail="Bulk deletion is paused. Review empty drafts first; zero balance is not proof.")
     fk = (body.filter or "unused").strip().lower()
     if fk in ("all", "*", ""):
         raise HTTPException(status_code=400, detail="Bulk delete requires filter=unused, old_draft, or duplicate.")
@@ -4668,7 +4683,7 @@ def api_list_customers(
             hit = by_name.get(name.lower()) or {}
             out.append({**c, **{k: hit[k] for k in (
                 "projectCount", "quoteVersionCount", "totalTaxable", "totalGst", "totalGrand",
-                "totalAdvances", "balance", "balanceWithGst", "ledgerUrl", "ledgerPdfUrl",
+                "totalAdvances", "balance", "balanceWithGst", "ledgerUrl", "ledgerPdfUrl", "quoteRatePendingCount",
             ) if k in hit}})
         return {"customers": out, "count": len(out), "query": q, "hasMore": len(merged) > 80}
     from WEOS.factory.company_index import hub_customer_rows

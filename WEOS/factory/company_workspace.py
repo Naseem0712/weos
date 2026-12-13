@@ -292,7 +292,7 @@ def build_workspace_summary(gst_no: str | None = None, *, lists: bool = False) -
         active = load_company()
         gst = normalise_gstin(active.get("gstNo") or "")
 
-    from WEOS.factory.company_index import all_project_rows, query_customers, query_projects
+    from WEOS.factory.company_index import all_project_rows, hub_customer_rows, query_customers, query_projects
     from WEOS.factory.fy import current_fy
     from WEOS.factory.ledger_store import CONFIRMED_STATUSES, status_counts_toward_turnover
 
@@ -332,7 +332,7 @@ def build_workspace_summary(gst_no: str | None = None, *, lists: bool = False) -
     balance_gst = round(total_grand - total_advances, 2)
     cust_pack = query_customers(gst, limit=40 if lists else 0)
     proj_pack = query_projects(gst, fy="current", limit=40 if lists else 0)
-    customer_rows = list(cust_pack.get("items") or []) if lists else []
+    customer_rows = list(hub_customer_rows(gst, fy="current", limit=40).get("items") or []) if lists else []
     project_rows = list(proj_pack.get("items") or []) if lists else []
 
     dashboard = {
