@@ -148,7 +148,7 @@ def load_product(product_id: str | Path | None = None, *, strict: bool = True) -
     if isinstance(product_id, Path):
         data = json.loads(product_id.read_text(encoding="utf-8"))
         data["_path"] = str(product_id)
-        return copy.deepcopy(data)
+        return data
 
     pid = DEFAULT_PRODUCT_ID if product_id is None else str(product_id).replace(".json", "")
     pdir = product_dir(pid)
@@ -190,7 +190,9 @@ def load_product(product_id: str | Path | None = None, *, strict: bool = True) -
 
     doc["_path"] = str(pdir)
     doc["_product_dir"] = str(pdir)
-    return copy.deepcopy(doc)
+    # Every section was freshly decoded or built from another fresh load.
+    # Return the owned tree instead of copying the entire catalogue again.
+    return doc
 
 
 _GEOM_KEYS = ("trackWidth", "frameWidth", "interlockWidth", "overlap", "glassClip", "trackCount", "shutterCount")
@@ -356,7 +358,7 @@ def _ensure_renderable(doc: dict[str, Any]) -> None:
     # identity, catalogue block, specifications and stub quotation).
     for sec in ("glass", "dimensioning", "weight", "hardware", "brush", "trackRail", "cutList", "bomExtras"):
         if not doc.get(sec):
-            doc[sec] = copy.deepcopy(base.get(sec))
+            doc[sec] = base.get(sec)
     # Merge required glass overlap keys even when a partial glass.json exists
     # (e.g. 35mm_sliding has thickness/options but no handleSideOverlap).
     glass = dict(doc.get("glass") or {})
