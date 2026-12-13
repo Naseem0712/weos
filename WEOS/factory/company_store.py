@@ -322,8 +322,21 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bo
     if not g:
         raise ValueError("GSTIN required to save company workspace")
     from WEOS.db.durable_store import mutate_json
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import http_request
+
+    protected_owner = g == owner_gst() and http_request.get()
 
     def edit(current, session):
+        if protected_owner:
+            # The platform owner is provisioned by the operator, never public signup.
+            if not isinstance(current, dict) or not current.get("gstNo"):
+                raise PermissionError("This workspace must be set up by the operator.")
+            if payload.get("email") is not None:
+                saved_email = str(current.get("email") or "").strip().casefold()
+                submitted_email = str(payload["email"]).strip().casefold()
+                if saved_email != submitted_email:
+                    raise PermissionError("The owner recovery email cannot be changed in Company Settings.")
         if create_only and isinstance(current, dict):
             raise PermissionError("Workspace already exists; log in with its PIN.")
         doc = {**_empty(), **(current or {})}

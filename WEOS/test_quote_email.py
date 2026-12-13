@@ -32,6 +32,11 @@ def run():
         assert logo["content_id"] == "cutlist-logo"
         assert b64decode(logo["content"]).startswith(b"\x89PNG\r\n\x1a\n")
         assert "cid:cutlist-logo" in msg["html"]
+        from WEOS.factory.company_store import save_company_by_gst
+        owner = {"gstNo":"22BBBBB0000B1Z5","pin":"1234","create":True,
+                 "companyName":"Test Vendor","email":"vendor@example.test","address":"Test Workshop Street"}
+        assert c.post("/api/company/workspace/open", json=owner).status_code == 401
+        save_company_by_gst(owner["gstNo"], {**owner, "loginPin":owner["pin"]}, create_only=True)
         h = []
         for gst, name, email in [
             ("22BBBBB0000B1Z5", "Test Vendor", "vendor@example.test"),
@@ -43,6 +48,9 @@ def run():
             })
             assert r.is_success, r.text
             h.append({"X-WEOS-Session": r.json()["sessionToken"]})
+        assert c.put("/api/company", headers=h[0], json={"email":"new@example.test"}).status_code == 403
+        assert c.put("/api/company", headers=h[0], json={"email":"vendor@example.test"}).is_success
+        assert c.get("/api/company", headers=h[0]).json()["email"] == "vendor@example.test"
         url = "/api/quote/email-copy"
         quote = {"customer": "Test Buyer", "name": "Test Yard", "lines": [line],
                  "confirmationEmail": "vendor@example.test", "customerEmail": "buyer@example.test"}
@@ -62,6 +70,12 @@ def run():
         assert "TEST BUYER" in first_page.upper() and "TEST VENDOR" in first_page.upper(), first_page[:700]
         saved = c.post("/api/projects", headers=h[1], json={"customer":"Private customer", "lines":[line]}).json()
         assert saved.get("projectId"), saved
+        path = "/api/projects/" + saved["projectId"]
+        for endpoint in (path, path + "/customer-pdf", path + "/factory-pdf", path + "/order-account"):
+            assert c.get(endpoint, headers=h[0]).status_code == 404
+        assert c.post(path + "/approve", headers=h[0], json={}).status_code == 404
+        assert c.post(path + "/share-token", headers=h[0], json={}).status_code == 404
+        assert c.get(path, headers=h[1]).is_success
         stale = {**quote, "sourceProjectId":saved["projectId"], "sourceProjectRevision":"stale"}
         assert c.post(url, headers=h[0], json=stale).status_code == 404
         assert c.post(url, headers=h[1], json={**stale, "confirmationEmail":"other@example.test"}).status_code == 409

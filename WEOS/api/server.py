@@ -4880,7 +4880,10 @@ def api_save_company(body: CompanyBody, request: Request, response: Response, gs
         payload.update(loginSessions=[], pinResetHash=None, pinResetExpiresAt=None, pinResetSentTo=None)
     payload.pop("deletePin", None)
     payload["gstNo"] = g
-    saved = save_company_by_gst(g, payload)
+    try:
+        saved = save_company_by_gst(g, payload)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     if new_pin is not None:
         saved["sessionToken"] = mint_workspace_session(g, login_pin=new_pin)
         _set_workspace_cookie(response, saved["sessionToken"])
