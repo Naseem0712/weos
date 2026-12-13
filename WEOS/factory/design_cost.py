@@ -1454,7 +1454,8 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
                                     for r in drawing.mullions]
         shutters = [s for s in drawing.shutters if s.role == "glass"]
         leaf_sizes = [{"widthMm": s.outer.width, "heightMm": s.outer.height,
-                       "glazingWidthMm": s.glass.width, "glazingHeightMm": s.glass.height}
+                       "glazingWidthMm": s.glass.width, "glazingHeightMm": s.glass.height,
+                       "trackDepth": s.depth}
                       for s in shutters]
         openings = [(s.glass, not casement and i > 0, not casement and i < len(shutters) - 1)
                     for i, s in enumerate(shutters)]
@@ -2349,7 +2350,12 @@ def compute_sliding_design_cost(
         norm["sliding"]["meeting"] = {"section": {}}
     from WEOS.factory.window_specs import sliding_fixed_indices
 
-    fixed_count = len(sliding_fixed_indices(line, int(shutters)))
+    from WEOS.factory.sliding_wheel_rates import DOMAL_SERIES, is_glass_wheel, quote_wheels, sash_loads
+    is_domal = bool({series_id, _str(line.get("sectionSeries")), _str(product.get("sectionSeries"))} & DOMAL_SERIES)
+    glass_count = int(shutters)
+    fixed_indices = set(sliding_fixed_indices(line, glass_count))
+    moving = [i for i in range(glass_count) if i not in fixed_indices]
+    fixed_count = len(fixed_indices)
     lock_choice = _line_opt(line, "lockType", "locking")
     bom = apply_setup_bom(
         norm,
@@ -2367,6 +2373,7 @@ def compute_sliding_design_cost(
             "trackCount": track_c,
             "operableSlidingGlassCount": shutters - fixed_count,
             "slidingLockType": lock_choice,
+            "domalConcealedLock": is_domal,
             "colour": colour,
             "system": "sliding",
             "leafWeightKg": _f(wheel_meta.get("shutterGlassWeightKg")),
@@ -2688,6 +2695,20 @@ def compute_sliding_design_cost(
                 "colour": colour,
             })
 
+    from WEOS.factory.glass_catalogue import get_glass, glass_weight
+    try:
+        gs = get_glass(_str(_line_opt(line, "glass", "glassId")))
+    except FileNotFoundError:
+        gs = None
+    pane_kg = [glass_weight(gs, width_mm=p["widthMm"], height_mm=p["heightMm"], qty=1)["weightKg"]
+               for p in order["panes"]] if isinstance(gs, Mapping) else []
+    loads, load_assignment_verified = sash_loads(cut_specs, pane_kg[:glass_count], order["leafSizes"], glass_count)
+    rollers, wheel_issues = quote_wheels(domal=is_domal, moving=moving, loads=loads)
+    fabrication_issues += wheel_issues
+    bom["hardware"] = [row for row in bom.get("hardware") or [] if not is_glass_wheel(row)] + rollers
+    wheel_meta["wheelOptions"] = [dict(row, rate=row["unitRate"], fits=True) for row in rollers]
+    wheel_meta["selectedWheel"] = wheel_meta["wheelOptions"][0] if len(rollers) == 1 else None
+
     hw_amt = 0.0
     hw_lines = []
     for h in bom.get("hardware") or []:
@@ -2712,6 +2733,8 @@ def compute_sliding_design_cost(
             "amount": round(amt, 2),
             "source": _str(h.get("source")),
             "remarks": _str(h.get("remarks")),
+            **({"physicalPieces": h["physicalPieces"], "weightCapacityKg": h["weightCapacityKg"]}
+               if "physicalPieces" in h else {}),
         })
     epdm_amt, brush_amt, hw_other = _split_seal_hw_amounts(hw_lines)
 
@@ -2786,13 +2809,6 @@ def compute_sliding_design_cost(
         issues.append("Mesh fabric area estimated; confirm individual fabric cuts.")
     if issues:
         suggested = None
-    from WEOS.factory.glass_catalogue import get_glass, glass_weight
-    try:
-        gs = get_glass(_str(line.get("glass")))
-    except FileNotFoundError:
-        gs = None
-    pane_kg = [glass_weight(gs, width_mm=p["widthMm"], height_mm=p["heightMm"], qty=1)["weightKg"]
-               for p in order["panes"]] if isinstance(gs, Mapping) else []
     try:
         coat_mult = coating_multiplier_for_colour(colour)
         finish_family = finish_family_for_colour(colour)
@@ -2812,7 +2828,9 @@ def compute_sliding_design_cost(
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,
         "glassPaneWeightsKg": pane_kg,
-        "rollerLoadVerified": False,
+        "rollerLoadVerified": bool(verified_cuts and load_assignment_verified and not wheel_issues),
+        "shutterLoadWeightsKg": {f"S{i + 1}": round(kg, 3) for i, kg in loads.items() if i in moving},
+        "automaticGlassWheels": True,
         "usedProfileKgPerWindow": None if missing_kg or (not public_quote and meeting_pack.get("missingSection")) else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
         "system": "sliding",
         "windowUnitWeight": _window_unit_weight(

@@ -328,10 +328,12 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
             "brand": brand,
             "qty": h.get("qty"),
             "pcs": h.get("qty"),
+            **({"physicalPieces": h["physicalPieces"]} if "physicalPieces" in h else {}),
             "unit": h.get("unit") or "PC",
             "unitRate": h.get("unitRate") if h.get("unitRate") is not None else h.get("rate"),
             "amount": h.get("amount"),
             "remarks": h.get("remarks") or "",
+            "source": _str(h.get("source")),
         })
 
     # Mesh fabric (in-track standard/premium · rolling · collapsible)
@@ -479,6 +481,8 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         "geometryVerified": fabrication["state"] == "sized" if fabrication else design.get("geometryVerified") is True,
         "glassWeightPerShutterKg": design.get("shutterGlassWeightKg"),
         "selectedWheel": design.get("selectedWheel"),
+        "automaticGlassWheels": design.get("automaticGlassWheels"),
+        "rollerLoadVerified": design.get("rollerLoadVerified"),
         "usedProfileKgPerWindow": design.get("usedProfileKgPerWindow"),
         "designCost": design.get("total") if design.get("ok") else None,
         "aluminiumCost": design.get("aluminiumCost"),
@@ -519,7 +523,8 @@ def _selection_conflicts(line: Mapping[str, Any], row: Mapping[str, Any]) -> lis
         from WEOS.factory.window_specs import sliding_fixed_indices
 
         raw_count = _f(line.get("glassShutters") or opts.get("glassCount") or opts.get("glassShutters"))
-        if isfinite(raw_count) and raw_count > 0 and sliding_fixed_indices(line, int(raw_count)):
+        if (isfinite(raw_count) and raw_count > 0 and sliding_fixed_indices(line, int(raw_count))
+                and not any(h.get("source", "").endswith(".operableLock") for h in hardware)):
             issues.append("Fixed and moving shutters share the hardware tally. Verify wheels and handles for moving shutters only.")
     parts = row.get("materials") or []
     profiles = [p for p in parts if p.get("kind") == "profile" and _f(p.get("cutLengthM")) > 0]
@@ -530,7 +535,7 @@ def _selection_conflicts(line: Mapping[str, Any], row: Mapping[str, Any]) -> lis
     part_names = " ".join(_str(p.get("name")) for p in [*parts, *hardware])
     if re.search(r"(?:SS\s*304|stainless steel).{0,30}track rail|track rail.{0,30}(?:SS\s*304|stainless steel)", note, re.I) and re.search(r"(?:track rail.{0,20}aluminium|aluminium.{0,20}track rail)", part_names, re.I):
         issues.append("Specified SS304/stainless track rail conflicts with the aluminium rail in the estimate.")
-    if any("wheel" in _str(h.get("name")).casefold() for h in hardware) and not row.get("geometryVerified"):
+    if any("wheel" in _str(h.get("name")).casefold() for h in hardware) and not (row.get("rollerLoadVerified") if row.get("automaticGlassWheels") else row.get("geometryVerified")):
         issues.append("Verify the wheel rating per piece or set against full sash weight (glass plus aluminium) before ordering.")
     return issues
 

@@ -802,6 +802,18 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
     hw_type = opts.get("hardwareType") or line.get("hardwareType") or handle_name or (
         str(handle).replace("_", " ").title() if handle else ""
     )
+    from WEOS.factory.sliding_wheel_rates import DOMAL_SERIES
+
+    series_keys = {str(entry or "") for entry in (line.get("product"), line.get("productId"),
+                 line.get("sectionSeries"), opts.get("sectionSeries"))}
+    if not is_casement and series_keys & DOMAL_SERIES:
+        from WEOS.factory.product_setup import _sliding_lock_key
+
+        variant = _sliding_lock_key(line.get("lockType") or opts.get("lockType") or
+                                    line.get("locking") or opts.get("locking")) or "single_point"
+        kind = {"single_point": "Concealed single-point",
+                "multipoint": "Multipoint", "mortice": "Mortice"}[variant]
+        hw_type = " · ".join(dict.fromkeys(filter(None, (str(handle_name or ""), kind))))
     if mat == "upvc":
         hw_type = _upvc_print(hw_type, mat)
         if not hw_type:

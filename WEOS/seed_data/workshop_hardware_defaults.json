@@ -8,5 +8,10 @@
   {"key":"casement_cleat","name":"Casement corner cleat (45°)","category":"connector","unit":"PC","rate":45},
   {"key":"casement_single_point","name":"Casement single-point handle / lock","category":"lock","unit":"PC","rate":500},
   {"key":"casement_multipoint","name":"Casement multipoint handle / lock","category":"lock","unit":"PC","rate":1500},
-  {"key":"casement_mortise","name":"Casement mortise handle / lock","category":"lock","unit":"PC","rate":2500}
+  {"key":"casement_mortise","name":"Casement mortise handle / lock","category":"lock","unit":"PC","rate":2500},
+  {"key":"domal_wheel","name":"Domal wheel","category":"wheel","unit":"PC","rate":25,"qtyPer":2},
+  {"key":"system_wheel_40","name":"2×2 wheel set (40 kg)","category":"wheel","unit":"SET","rate":80,"qtyPer":1,"weightCapacityKg":40},
+  {"key":"system_wheel_80","name":"2×2 wheel set (80 kg)","category":"wheel","unit":"SET","rate":120,"qtyPer":1,"weightCapacityKg":80},
+  {"key":"system_wheel_120","name":"4×4 wheel set (120 kg)","category":"wheel","unit":"SET","rate":450,"qtyPer":1,"weightCapacityKg":120},
+  {"key":"system_wheel_180","name":"4×4 wheel set (180 kg)","category":"wheel","unit":"SET","rate":750,"qtyPer":1,"weightCapacityKg":180}
 ]

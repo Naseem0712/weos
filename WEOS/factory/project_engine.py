@@ -112,6 +112,7 @@ def _persist_window_options(
         "powderCoatName",
         "handleFinish",
         "handleStyle",
+        "lockType",
         "frameMaterial",
         "reinforcement",
         "reinforcementMaterial",

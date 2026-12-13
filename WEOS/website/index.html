@@ -1931,6 +1931,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               <div style="display:flex;gap:.35rem;flex-wrap:wrap">
                 <select id="lineHandle" style="width:95px"><option value="standard">Standard</option><option value="premium" selected>Premium</option></select>
                 <select id="lineHandleStyle" aria-label="Handle drawing style" title="Changes the drawing only, not the hardware model or rate" style="width:155px"><option value="standard" selected>Premium lever (default)</option><option value="touch">Touch / concealed</option><option value="mortice">Mortice</option></select>
+                <select id="lineDomalLock" aria-label="Domal handle and lock" style="width:160px;display:none"><option value="single_point">Concealed (default)</option><option value="multipoint">Multipoint</option><option value="mortice">Mortice</option></select>
                 <select id="lineHandleFinish" style="width:90px"><option value="auto" selected>Auto</option><option value="silver">Silver</option><option value="black">Black</option></select>
                 <input id="lineHandleName" type="text" placeholder="name (e.g. Ozone lever)" style="width:150px"/>
                 <input id="lineHwBrand" type="text" placeholder="hardware brand" style="width:130px" title="Hardware brand printed on quote"/>
@@ -5322,6 +5323,7 @@ function captureSeriesDesignFromForm(opts) {
     handle: draft.handle,
     handleFinish: draft.handleFinish,
     handleStyle: draft.handleStyle,
+    lockType: draft.lockType,
     handleName: draft.handleName,
     hardwareBrand: draft.hardwareBrand,
     meshName: draft.meshName,
@@ -5376,6 +5378,7 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineHandle') && entry.handle) $('lineHandle').value = entry.handle;
   if ($('lineHandleFinish')) $('lineHandleFinish').value = entry.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(entry);
+  if ($('lineDomalLock')) $('lineDomalLock').value = domalLockType(entry);
   if ($('lineHandleName')) $('lineHandleName').value = entry.handleName || '';
   if ($('lineHwBrand')) $('lineHwBrand').value = entry.hardwareBrand || '';
   if ($('lineMeshName')) $('lineMeshName').value = entry.meshName || '';
@@ -7760,7 +7763,7 @@ function fillWheelSelect(sel, opts, selectedId) {
     const cap = o.weightCapacityKg != null ? o.weightCapacityKg : '';
     const rate = o.rate != null ? o.rate : 0;
     const fit = o.fits === false ? ' (below weight)' : '';
-    const label = `${o.name || 'Wheel'}${cap !== '' ? ' · ' + cap + ' kg' : ''} · ₹${rate}${fit}`;
+    const label = `${o.name || 'Wheel'}${cap !== '' ? ' · ' + cap + ' kg' : ''} · ₹${rate}${o.unit ? '/' + o.unit.toLowerCase() : ''}${fit}`;
     return `<option value="${id}" ${id && id === cur ? 'selected' : ''}>${label}</option>`;
   }).join('');
   if (cur && ![...sel.options].some(o => o.value === cur) && rows[0]) sel.value = rows[0].id || '';
@@ -7775,13 +7778,25 @@ function applyHardwareClarityUi(meta) {
     const meshOn = !!($('lineMesh') && $('lineMesh').checked) && !isAddonMeshType(currentMeshType());
     const showMesh = meshOn;
     if ($('wrapMeshWheel')) $('wrapMeshWheel').style.display = showMesh ? '' : 'none';
+    const auto = meta.automaticGlassWheels === true;
     const kg = meta.shutterGlassWeightKg;
+    const loadText = Object.entries(meta.shutterLoadWeightsKg || {}).map(([id, kg]) => id + ' ' + Number(kg).toFixed(2) + ' kg').join(' · ');
     if ($('shutterWeightHint')) {
-      $('shutterWeightHint').textContent = (kg != null && isFinite(+kg))
+      $('shutterWeightHint').textContent = auto
+        ? (loadText ? 'Glass + aluminium: ' + loadText : 'Wheels selected automatically')
+        : (kg != null && isFinite(+kg))
         ? `Shutter glass weight: ${Number(kg).toFixed(2)} kg`
         : 'Shutter glass weight: (select glass · size)';
     }
-    fillWheelSelect($('lineWheel'), meta.wheelOptions || state._wheelOptions || [], $('lineWheel') && $('lineWheel').value);
+    if ($('lineWheel')) {
+      $('lineWheel').disabled = auto;
+      fillWheelSelect($('lineWheel'), meta.wheelOptions || state._wheelOptions || [], auto ? meta.selectedWheel?.id : $('lineWheel').value);
+      if (auto && (meta.wheelOptions || []).length > 1) {
+        const groups = document.createElement('option');
+        groups.textContent = meta.wheelOptions.map(r => r.qty + ' ' + r.unit + ' · ' + r.name).join(' / ');
+        $('lineWheel').replaceChildren(groups);
+      }
+    }
     if (showMesh) fillWheelSelect($('lineMeshWheel'), meta.meshWheelOptions || state._meshWheelOptions || [], $('lineMeshWheel') && $('lineMeshWheel').value);
   } else if (sys === 'casement') {
     const counts = casementDraftRoleCounts();
@@ -7807,7 +7822,7 @@ async function refreshWheelOptionsFromLibrary() {
     const items = Array.isArray(data) ? data : (data.items || data.hardware || []);
     const wheels = items.filter(it => {
       const c = String((it && it.category) || '').toLowerCase();
-      return c === 'wheel' || c === 'roller';
+      return (c === 'wheel' || c === 'roller') && !/^hw_workshop_(system_wheel_|domal_wheel)/.test(it.id || '');
     }).map(it => ({
       id: it.id,
       name: it.name,
@@ -8928,6 +8943,7 @@ function syncDraftFromLine(ln) {
   if ($('lineFixShutters')) $('lineFixShutters').value = Array.isArray(ln.fixShutters) ? ln.fixShutters.join(',') : (ln.fixShutters || '');
   if ($('lineHandleFinish')) $('lineHandleFinish').value = ln.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(ln);
+  if ($('lineDomalLock')) $('lineDomalLock').value = domalLockType(ln);
   const fm = ln.frameMaterial || (ln.options && ln.options.frameMaterial) || 'aluminium';
   if ($('lineFrameMaterial')) $('lineFrameMaterial').value = String(fm).toLowerCase() === 'upvc' ? 'upvc' : 'aluminium';
   const reinf = ln.reinforcement != null ? ln.reinforcement : (ln.options && ln.options.reinforcement);
@@ -9299,9 +9315,21 @@ function drawingHandleStyle(line) {
   const style = line?.handleStyle ?? line?.options?.handleStyle;
   return ['touch','mortice'].includes(style) ? style : 'standard';
 }
+function isDomalSeries(series, product) {
+  return [series, product].some(x => x === '27mm_domal' || x === '27mm_high_end_domal');
+}
+function domalLockType(line) {
+  const value = String(line?.lockType || line?.options?.lockType || line?.locking || '').toLowerCase();
+  if (value === 'mortise' || value === 'mortice') return 'mortice';
+  if (value === 'multipoint' || value === 'multi_point') return 'multipoint';
+  return 'single_point';
+}
 function syncHandleDrawingChoices(system) {
   const el = $('lineHandleStyle');
   if (!el) return;
+  const domal = system === 'sliding' && isDomalSeries($('lineSeries')?.value, $('lineProduct')?.value);
+  if ($('lineDomalLock')) $('lineDomalLock').style.display = domal ? '' : 'none';
+  if (domal) el.style.display = 'none';
   for (const option of el.options) {
     const slidingOnly = option.value === 'touch';
     option.hidden = option.disabled = slidingOnly && system !== 'sliding';
@@ -9317,6 +9345,7 @@ function resetHandleDrawingForProduct() {
   const system = $('lineSystem')?.value;
   syncHandleDrawingChoices(system);
   el.value = 'standard';
+  if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
 }
 function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
   const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
@@ -9337,6 +9366,8 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
   if (!sectionSeries && p) {
     sectionSeries = p.sectionSeries || (p.catalogue && p.catalogue.sectionSeries) || null;
   }
+  const domal = sys === 'sliding' && isDomalSeries(sectionSeries, $('lineProduct').value);
+  const lockType = domal ? ($('lineDomalLock')?.value || 'single_point') : null;
   return {
     product: $('lineProduct').value,
     productId: $('lineProduct').value,
@@ -9374,7 +9405,9 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       return $('lineHandle') ? $('lineHandle').value : null;
     })(),
     handleFinish: finish === 'auto' ? null : finish,
-    handleStyle: sys === 'casement' || sys === 'sliding' ? drawingHandleStyle({handleStyle: $('lineHandleStyle')?.value}) : null,
+    lockType,
+    handleStyle: domal ? ({single_point:'touch', multipoint:'standard', mortice:'mortice'}[lockType])
+      : sys === 'casement' || sys === 'sliding' ? drawingHandleStyle({handleStyle: $('lineHandleStyle')?.value}) : null,
     saleUnit: ($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft',
     sellingRate: rateRaw === '' ? null : +rateRaw,
     description: ($('lineDesc') && $('lineDesc').value.trim()) || null,
@@ -10033,6 +10066,8 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     if (!pricingOnly && design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
       state._lastHwClarity = {
         shutterGlassWeightKg: design.shutterGlassWeightKg,
+        shutterLoadWeightsKg: design.shutterLoadWeightsKg,
+        automaticGlassWheels: design.automaticGlassWheels,
         wheelOptions: design.wheelOptions || state._wheelOptions,
         meshWheelOptions: design.meshWheelOptions || state._meshWheelOptions,
         selectedWheel: design.selectedWheel,
@@ -10044,7 +10079,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       if (design.wheelOptions && design.wheelOptions.length) state._wheelOptions = design.wheelOptions;
       if (design.meshWheelOptions && design.meshWheelOptions.length) state._meshWheelOptions = design.meshWheelOptions;
       // Auto-select suggested wheel when empty
-      if ($('lineWheel') && !$('lineWheel').value && design.selectedWheel && design.selectedWheel.id) {
+      if (!design.automaticGlassWheels && $('lineWheel') && !$('lineWheel').value && design.selectedWheel && design.selectedWheel.id) {
         fillWheelSelect($('lineWheel'), state._wheelOptions, design.selectedWheel.id);
       } else if (typeof applyHardwareClarityUi === 'function') {
         applyHardwareClarityUi(state._lastHwClarity);
@@ -10772,6 +10807,7 @@ async function refreshPreview() {
       sectionSizes: ln.sectionSizes || (ln.system === 'casement' ? casementSectionSizesForDraft(ln) : null),
       handleFinish: ln.handleFinish || null,
       handleStyle: drawingHandleStyle(ln),
+      lockType: ln.lockType || ln.options?.lockType || null,
       handleLevel: ln.handleLevel != null ? ln.handleLevel : null,
       handleOverrides: ln.handleOverrides || null,
       grid: (ln.system === 'grid') ? (ln.grid || currentGridSpec()) : null,
@@ -17156,6 +17192,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
       fillLineTrackOptions();
+      if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
       deselectCartIfSeriesChanged(prevBucket);
       maybeAutoloadSeriesDesign();
       refreshSeriesDesignSelect();
@@ -17274,7 +17311,7 @@ if ($('casementVSplit')) {
   });
 }
 ['lineSystem','lineFoldPreset','lineGlassShutters','lineMeshShutters','lineFixShutters','lineOpening',
- 'lineHandleStyle','lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
+ 'lineDomalLock','lineHandleStyle','lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
   const el = $(id); if (!el) return;
   const handler = event => {
     if (id === 'lineGlassShutters' && $('lineSystem')?.value === 'casement') {
@@ -17292,7 +17329,7 @@ if ($('casementVSplit')) {
       scheduleLivePrice();
       return;
     }
-    if (id === 'lineHandleStyle' && event.type !== 'change') return;
+    if (['lineHandleStyle', 'lineDomalLock'].includes(id) && event.type !== 'change') return;
     if (id === 'lineFoldPreset') applySystemUiRules({ applyFoldPreset: true });
     else if (id === 'lineSystem') applySystemUiRules({ applyFoldPreset: ($('lineSystem') && $('lineSystem').value) === 'bifold' });
     if (id === 'lineSystem' || id === 'lineGlassShutters') {

@@ -3076,6 +3076,7 @@ def derive_sliding_hardware_lines(
     track_count: Any = None,
     operable_glass_count: Any = None,
     lock_type: Any = None,
+    domal_concealed_lock: bool = False,
 ) -> list[dict[str, Any]]:
     """Expand structured hardwarePack into priced BOM lines (per opening).
 
@@ -3253,8 +3254,8 @@ def derive_sliding_hardware_lines(
     )
     # Handles/locks: 1 per glass + mesh shutter (rules: 2G+mesh → 3)
     lock = pack.get("lock") or {}
-    selected_lock = _sliding_lock_key(lock_type) or _sliding_lock_key(lock.get("type")) or "single_point"
-    if miter:
+    selected_lock = _sliding_lock_key(lock_type) or (None if domal_concealed_lock else _sliding_lock_key(lock.get("type"))) or "single_point"
+    if miter or domal_concealed_lock:
         key = "mortise" if selected_lock == "mortice" else selected_lock
         if operable_leaves:
             label = {"single_point": "single-point concealed", "multipoint": "multipoint", "mortice": "mortice"}
@@ -3592,7 +3593,7 @@ def list_wheel_options_for_weight(
     req = max(float(required_kg or 0), 0.0)
     rows: list[dict[str, Any]] = []
     for it in items:
-        if not isinstance(it, Mapping):
+        if not isinstance(it, Mapping) or _str(it.get("id")).startswith(("hw_workshop_system_wheel_", "hw_workshop_domal_wheel")):
             continue
         cat = _str(it.get("category")).lower()
         if cat not in ("wheel", "roller"):
@@ -3874,6 +3875,7 @@ def apply_setup_bom(
             track_count=track_c,
             operable_glass_count=context.get("operableSlidingGlassCount"),
             lock_type=context.get("slidingLockType"),
+            domal_concealed_lock=bool(context.get("domalConcealedLock")),
         )
         # Prefer weight-picked glass wheels when both exist; always keep mesh wheels from pack
         if hw:
@@ -3882,7 +3884,7 @@ def apply_setup_bom(
                 if "meshWheels" in str(ln.get("source") or "")
                 or "wheel" not in str(ln.get("name") or "").lower()
             ]
-        if sliding_uses_miter_joinery(setup.get("sliding") or {}):
+        if context.get("domalConcealedLock") or sliding_uses_miter_joinery(setup.get("sliding") or {}):
             # The structured pack owns the lock/handle line; don't double-charge a legacy weight rule.
             hw = [ln for ln in hw if not is_sliding_lock_handle(ln.get("name"))]
         hw = list(hw) + list(pack_hw)

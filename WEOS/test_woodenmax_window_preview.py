@@ -85,7 +85,7 @@ class WindowPreviewTests(unittest.TestCase):
             self.assertIn(">PLAN</text>", svg)
             self.assertEqual((result["glassShutters"], result["meshShutters"], result["stackSide"]), (4, 0, direction))
             # The 3-track Domal budget basis has no separately charged rail.
-            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 32396.85)
+            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 32018.85)
             self.assertEqual(result["drawingBasis"], "layout_only")
             svgs.append(svg)
         self.assertNotEqual(*svgs)
