@@ -98,7 +98,7 @@ class WindowPreviewTests(unittest.TestCase):
             self.assertIn("Bottom rail", specs)
             self.assertIn("Insect screen", specs) if res["trackCount"] == 3 else self.assertNotIn("Insect screen", specs)
             if page == "system-sliding-window-price":
-                self.assertIn("101 × 24.24 mm", specs["Side tracks"])
+                self.assertIn("100 × 32.8 mm", specs["Side tracks"])
                 self.assertIn("95.3 × 31.2 mm", specs["Top / bottom track"])
             self.assertNotIn("perWindowCost", res)
             self.assertTrue(all("₹" not in r["value"] for r in res["windowSpecs"]))

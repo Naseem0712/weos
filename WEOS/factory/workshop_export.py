@@ -120,6 +120,9 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             profiles.append([m.get("name"), sides.get(side, str(side).replace("_"," ")),
                              f"{n(m['clearSpanMm'])} span" if m.get("clearSpanMm") else n(float(m["cutLengthM"]) * 1000),
                              n(float(m.get("pcs") or 0) * scale), m.get("joint") or m.get("ends") or m.get("angle")])
+        for rail in row.get("separateRailCuts") or []:
+            profiles.append([rail.get("name"), "Bottom track rail", n(rail.get("lengthMm")),
+                             n(float(rail.get("pcs") or 0) * float(row.get("qty") or 1)), "—"])
         g = row.get("glass") or {}
         panes = []
         line_area = 0.0
@@ -134,7 +137,19 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         if line_area:
             panes.append(["Glass total", g.get("name"), "", "", "", n(line_area)])
         for m in row.get("materials") or []:
-            if m.get("kind") in ("roof_cover","mesh"):
+            fabric = m.get("fabricCutsMm") or []
+            if m.get("kind") == "mesh" and fabric:
+                counts = {}
+                for cut in fabric:
+                    key = (cut.get("widthMm"), cut.get("heightMm"))
+                    counts[key] = counts.get(key, 0) + 1
+                for (fw, fh), piece_count in counts.items():
+                    pieces = piece_count * float(row.get("qty") or 1)
+                    each, total = pane_areas(fw, fh, pieces)
+                    if total is not None:
+                        panes.append(["Mesh", m.get("name"), f"{n(fw)} × {n(fh)}",
+                                      n(pieces), n(each), n(total)])
+            elif m.get("kind") in ("roof_cover","mesh"):
                 panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty")),"",""])
         hw = [[h.get("name"), n(float(h.get("qty") or 0) * scale), h.get("unit")] for h in row.get("hardware") or [] if h.get("qty")]
         checks = list(row.get("costIssues") or []) + list(row.get("incomplete") or []) + list(row.get("procurementIssues") or [])

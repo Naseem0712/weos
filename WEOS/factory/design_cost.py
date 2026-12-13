@@ -116,6 +116,7 @@ def _apply_sliding_wheel_clarity(
     height_mm: float,
     shutters: float,
     mesh_n: float,
+    exact_pane: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Patch sliding hardwarePack wheels from glass weight + user selection."""
     import copy
@@ -134,6 +135,13 @@ def _apply_sliding_wheel_clarity(
         height_mm=height_mm,
         shutter_count=shutters,
     )
+    if exact_pane:
+        from WEOS.factory.glass_catalogue import get_glass, glass_weight
+        spec = get_glass(glass_id)
+        pw, ph = exact_pane["glassWidthMm"], exact_pane["glassHeightMm"]
+        per_leaf = glass_weight(spec, width_mm=pw, height_mm=ph, qty=1)["weightKg"]
+        gw = dict(gw, weightKg=per_leaf, totalGlassKg=per_leaf * shutters,
+                  paneWidthMm=pw, paneHeightMm=ph)
     leaf_kg = _f(gw.get("weightKg"))
     wheel_id = _str(_line_opt(line, "wheelId", "selectedWheelId", "glassWheelId") or "")
     mesh_wheel_id = _str(_line_opt(line, "meshWheelId", "selectedMeshWheelId") or "")
@@ -2200,27 +2208,65 @@ def compute_sliding_design_cost(
     geometry_warning = ""
     series_id = _str(product.get("id") or line.get("product"))
     active_track = _str((norm.get("sliding") or {}).get("activeTrackOption"))
-    if (series_id in {"35mm_gulf", "35mm_prestige", "35mm_gulf_slim"}
-        and _f(track_c or active_track) == 2 and shutters == 2 and not mesh_n
-        and not _line_opt(line, "partitions")):
-        from WEOS.factory.s35_cut_geometry import two_track_two_glass
-        from WEOS.factory.glass_catalogue import get_glass
-
+    gulf_workshop = series_id == "35mm_gulf" and not public_quote
+    fabrication_issues = []
+    glazing = ""
+    geometry_config = product.get("s35CutGeometry")
+    tracks = _f(track_c or active_track)
+    from WEOS.factory.mesh_addon import is_intrack_mesh
+    gulf_mesh = gulf_workshop and mesh_n in (1, 2) and tracks == 3 and is_intrack_mesh(line)
+    standard_gulf = gulf_workshop and (
+        (tracks, shutters) in {(2, 2), (3, 2), (3, 3)}
+        or (shutters == 4 and tracks in (2, 3)
+            and opening.lower().replace("-", "_").replace(" ", "_")
+            in {"", "center", "centre", "center_opening", "centre_opening"})
+    )
+    from WEOS.factory.glass_catalogue import get_glass
+    if gulf_workshop or series_id in {"35mm_gulf", "35mm_prestige", "35mm_gulf_slim"}:
         try:
             spec = get_glass(_str(line.get("glass")))
             makeup = _str(spec.get("makeup")).lower()
             glazing = "dgu" if makeup == "dgu" else "laminated" if makeup == "laminated" else "sgu"
-            verified_cuts = two_track_two_glass(W, H, product.get("s35CutGeometry"), glazing=glazing)
+        except FileNotFoundError:
+            pass
+    if ((standard_gulf or (tracks == 2 and shutters == 2 and not gulf_workshop
+                           and series_id in {"35mm_gulf", "35mm_prestige", "35mm_gulf_slim"}))
+        and (not mesh_n or gulf_mesh) and not _line_opt(line, "partitions")):
+        from WEOS.factory.s35_cut_geometry import sliding_glass_cuts
+        try:
+            if not glazing:
+                raise ValueError("Select a catalogue glazing pack to verify S35 cut geometry.")
+            config = geometry_config
+            if gulf_workshop and isinstance(config, Mapping):
+                if H >= 1524:
+                    raise ValueError("Confirm reinforced interlock dimensions and glass bite for S35 Gulf at 5 ft or taller.")
+                config = dict(config)
+                for key in ("openingMarginWidthMm", "openingMarginHeightMm", "closingGapMm"):
+                    override = _line_opt(line, key)
+                    if override is not None:
+                        config[key] = override
+            elif series_id == "35mm_gulf" and public_quote:
+                config = None  # Do not apply workshop dimensions to public quoting.
+            verified_cuts = sliding_glass_cuts(W, H, config, glazing=glazing, shutter_count=shutters)
+            if gulf_workshop and not config.get("railSeatVerified"):
+                fabrication_issues.append("Confirm the S35 Gulf bottom rail run length before cutting.")
+            if gulf_workshop and glazing == "sgu" and not config.get("reducerPlacementVerified"):
+                fabrication_issues.append("Confirm S35 Gulf single-glass reducer placement and cut lengths.")
+            if gulf_mesh:
+                fabrication_issues.append("Confirm S35 Gulf mesh adapter end allowance before cutting.")
+            if gulf_workshop and shutters == 3:
+                fabrication_issues.append("Confirm centre shutter cut and glass pocket with interlocks on both sides.")
         except ValueError as exc:
             geometry_warning = str(exc)
-        except FileNotFoundError:
-            geometry_warning = "Select a catalogue glazing pack to verify S35 cut geometry."
+    elif gulf_workshop:
+        geometry_warning = "S35 Gulf workshop cuts are not verified for this track, shutter, mesh or fixed-panel layout."
     order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm)
     if verified_cuts:
         gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
-        order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(2)],
-                     paneCount=2, paneWidthMm=gw, paneHeightMm=gh, areaSft=2*gw*gh/92903.04,
-                     perimeterM=4*(gw+gh)/1000, basis="verified S35 cut geometry")
+        order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(int(shutters))],
+                     paneCount=int(shutters), paneWidthMm=gw, paneHeightMm=gh,
+                     areaSft=shutters*gw*gh/92903.04, perimeterM=2*shutters*(gw+gh)/1000,
+                     basis="verified S35 cut geometry")
     # Glass weight → suggest/filter wheels; mesh shutters → regular mesh wheels
     norm, wheel_meta = _apply_sliding_wheel_clarity(
         norm,
@@ -2229,8 +2275,13 @@ def compute_sliding_design_cost(
         height_mm=H,
         shutters=shutters,
         mesh_n=mesh_n,
+        exact_pane=verified_cuts if gulf_workshop else None,
     )
     glass_kg_total = _f(wheel_meta.get("totalGlassKg"))
+    if public_quote and series_id == "35mm_gulf":
+        # An unpriced workshop-only UA-3520 must not replace the existing
+        # public meeting allowance and disable otherwise valid website estimates.
+        norm["sliding"]["meeting"] = {"section": {}}
     bom = apply_setup_bom(
         norm,
         width_mm=W,
@@ -2305,6 +2356,7 @@ def compute_sliding_design_cost(
                 "role": ident["role"] or "outer_track",
                 "colour": colour,
                 "use": "track",
+                **({"startAngle": 90, "endAngle": 90} if gulf_workshop and verified_cuts else {}),
             })
         profile_lines.append({
             "category": "profile",
@@ -2338,6 +2390,7 @@ def compute_sliding_design_cost(
             "weightKg": round(kg_m * Lm * q, 3) if kg_m else None,
             "colour": colour,
             "remarks": role,
+            **({"ends": "90° / 90°"} if gulf_workshop and verified_cuts else {}),
         })
 
     def _append_bom_profile_lines(raw_lines: Sequence[Any], *, default_use: str) -> None:
@@ -2351,11 +2404,19 @@ def compute_sliding_design_cost(
             if Lm <= 0:
                 Lm = H / 1000.0
             use_tag = _str(il.get("use") or default_use)
-            square = not public_quote and use_tag in {"interlock_slim", "interlock_mesh_slim"}
+            if gulf_workshop and use_tag == "glass_reducer" and glazing and glazing != "sgu":
+                continue
+            square = (not public_quote and use_tag in {"interlock_slim", "interlock_mesh_slim"}
+                      or bool(gulf_workshop and verified_cuts and use_tag.startswith(("shutter_", "mesh_shutter_"))))
             if verified_cuts:
-                if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom"}:
+                if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom", "mesh_shutter_horizontal"}:
                     Lm = verified_cuts["sashHorizontalMm"] / 1000
-                elif use_tag in {"shutter_vertical", "shutter_handle"} or use_tag.startswith("interlock") or default_use == "interlock":
+                elif use_tag in {"shutter_vertical", "shutter_handle", "mesh_shutter_vertical"} or use_tag.startswith("interlock") or default_use == "interlock":
+                    Lm = verified_cuts["sashVerticalMm"] / 1000
+                elif gulf_mesh and use_tag == "mesh_adapter":
+                    Lm = verified_cuts["sashVerticalMm" if "vertical" in str(il.get("remarks")).lower()
+                                       else "sashHorizontalMm"] / 1000
+                elif gulf_workshop and use_tag in {"glass_reducer", "meeting"}:
                     Lm = verified_cuts["sashVerticalMm"] / 1000
                 elif use_tag == "track_rail":
                     Lm = verified_cuts["railMm"] / 1000
@@ -2424,11 +2485,14 @@ def compute_sliding_design_cost(
 
     # Separate track rail (rules: keep rail apart from outer aluminium track)
     rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
+    rail_cuts = []
     for rail in rail_pack.get("lines") or []:
         if verified_cuts:
             run = verified_cuts["railMm"] / 1000
             rail = dict(rail, lengthM=run, metres=run*_f(rail["qty"]),
                         remarks=f"{rail['qty']:g} rail run(s) × {run:g} m clear seat")
+            if gulf_workshop:
+                rail_cuts.append({"name": rail["name"], "pcs": rail["qty"], "lengthMm": run * 1000})
         section = rail.get("section") or {}
         unit = _str(section.get("rateUnit")).lower()
         if unit in ("rft", "ft", "m", "rm", "rmt"):
@@ -2564,7 +2628,14 @@ def compute_sliding_design_cost(
 
     glass = _glass_cost(line, width_mm=W, height_mm=H, qty=1.0, order=order)
     glass_amt = _f(glass.get("amount"))
-    mesh_pack = _mesh_fabric_pack(line)
+    mesh_line = line
+    if verified_cuts and gulf_mesh:
+        extra = geometry_config["meshFabricExtraMm"]
+        fabric = {"widthMm": verified_cuts["glassWidthMm"] + extra,
+                  "heightMm": verified_cuts["glassHeightMm"] + extra}
+        mesh_line = dict(line, meshShutters=int(mesh_n),
+                         meshFabricCutsMm=[fabric for _ in range(int(mesh_n))])
+    mesh_pack = _mesh_fabric_pack(mesh_line)
     mesh_amt = _f(mesh_pack.get("meshCost"))
     area_sft = (W * H / 1_000_000.0) * 10.7639
     from WEOS.factory.commercial_defaults import coating_multiplier_for_colour, default_coating_brand, finish_family_for_colour
@@ -2608,7 +2679,7 @@ def compute_sliding_design_cost(
     missing_rates = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("aluminiumPerM"))]
     missing_kg = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("weightKgPerM"))]
     missing_hardware = [p["name"] for p in hw_lines if p["qty"] > 0 and p["unitRate"] <= 0]
-    issues = ([geometry_warning] if geometry_warning else []) + [
+    issues = fabrication_issues + ([geometry_warning] if geometry_warning else []) + [
         f"Missing profile rate: {name}" for name in dict.fromkeys(missing_rates)
     ] + [f"Missing profile weight: {name}" for name in dict.fromkeys(missing_kg)] + [
         f"Missing hardware rate: {name}" for name in dict.fromkeys(missing_hardware)
@@ -2650,6 +2721,7 @@ def compute_sliding_design_cost(
         "costIssues": issues,
         "geometryVerified": bool(verified_cuts),
         "cutGeometry": verified_cuts,
+        "separateRailCuts": rail_cuts,
         "glassPaneWeightsKg": pane_kg,
         "rollerLoadVerified": False,
         "usedProfileKgPerWindow": None if missing_kg or (not public_quote and meeting_pack.get("missingSection")) else round(sum(_f(c.get("lengthM")) * _f(c.get("weightKgPerM")) for c in cut_specs), 3),
@@ -2658,7 +2730,7 @@ def compute_sliding_design_cost(
             cut_specs + ([{"sectionName": "Meeting section"}]
                          if not public_quote and meeting_pack.get("missingSection") else [])
                       + ([{"sectionName": "External fixed bay assembly"}] if parts else []),
-            order["panes"], line.get("glass"), estimated=not verified_cuts,
+            order["panes"], line.get("glass"), estimated=not verified_cuts or bool(fabrication_issues),
         ),
         "currency": "INR",
         "qty": qty,

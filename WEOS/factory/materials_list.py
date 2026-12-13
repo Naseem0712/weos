@@ -469,6 +469,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         "nestGroups": design.get("nestGroups") if isinstance(design.get("nestGroups"), list) else None,
         "costEngine": design.get("costEngine"),
         "costIssues": design.get("costIssues") or [],
+        "separateRailCuts": design.get("separateRailCuts") or [],
         "geometryVerified": fabrication["state"] == "sized" if fabrication else design.get("geometryVerified") is True,
         "glassWeightPerShutterKg": design.get("shutterGlassWeightKg"),
         "selectedWheel": design.get("selectedWheel"),

@@ -39,7 +39,7 @@ def main():
     assert cost["usedProfileKgPerWindow"] > 0
     assert cost["glassPaneWeightsKg"] == [7.2063,7.2063], cost["glassPaneWeightsKg"]
 
-    unconfigured = compute_design_cost(BOX, product=raw)
+    unconfigured = compute_design_cost(BOX, product=dict(raw, s35CutGeometry=None))
     assert not unconfigured["geometryVerified"] and not unconfigured["costComplete"]
     assert unconfigured["suggestedSellRate"] is None
     dgu = compute_design_cost(dict(BOX, glass="dgu_5_12_5"), product=product)
@@ -77,6 +77,7 @@ def main():
             assert isclose((x["weightKg"] or 0)*2,y["weightKg"] or 0)
         assert "used cuts" in materials_list_html(single)
     q = compute_quote_design_costs([BOX])
+    assert q["lines"][0]["cost"]["geometryVerified"]
     assert q["lines"][0]["cost"]["suggestedSellRate"] is None
 
     from WEOS.factory.live_pricing import live_price
