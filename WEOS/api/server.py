@@ -2764,6 +2764,7 @@ def api_order_account(project_id: str, request: Request, gst: str | None = None)
         "quotationId": str(doc.get("quotationId") or doc.get("quoteNumber") or project_id),
         "updatedAt": str(doc.get("updatedAt") or ""),
         "version": doc.get("version"),
+        "status": str(doc.get("status") or "").strip().lower(),
         "unpricedItems": unpriced_quote_lines(doc.get("lines")),
         **quote_values(doc),
     }

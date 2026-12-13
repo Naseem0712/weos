@@ -136,6 +136,14 @@ a{color:inherit}
 @keyframes docmove{0%{transform:translateX(0);opacity:.1}20%{opacity:1}75%{opacity:1}100%{transform:translateX(620px);opacity:.08}}
 .navbtn{border:0;background:transparent;color:#1f2d28;font-weight:500;text-align:left;padding:.42rem .55rem;border-radius:8px;cursor:pointer;width:100%;font-size:.8rem;line-height:1.25;transition:background-color .15s ease,color .15s ease,transform .08s ease,box-shadow .15s ease}
 .navbtn:hover{background:rgba(10,90,72,.12);color:#0a5a48}
+#side[data-auth="guest"] .navbtn{display:none}
+#guestNav{padding:.35rem .35rem .65rem;color:#29423b}
+#side:not([data-auth="guest"]) #guestNav,#coGuestNotice[hidden],#coGuestActions[hidden],#coCompanySettings[hidden],#coLoginFold [hidden]{display:none!important}
+#guestNav p,#coGuestNotice p{margin:.25rem 0 .65rem}
+#guestNav .btn{width:100%;margin:.2rem 0;justify-content:center}
+#coGuestNotice{background:#eef7f3;border:1px solid #c3ded2;border-radius:10px;padding:.7rem .85rem;margin-bottom:.65rem}
+#coGuestActions{margin:0 0 .5rem;gap:.4rem}
+#coGuestActions .btn[aria-pressed=true]{background:#0a5a48;color:#fff;border-color:#0a5a48}
 .navbtn:active{background:rgba(10,90,72,.26);transform:scale(.98);box-shadow:inset 0 2px 6px rgba(10,90,72,.18)}
 .navbtn.active{background:rgba(10,90,72,.16);color:#084a3b;font-weight:600}
 .navbtn.active:active{background:rgba(10,90,72,.28)}
@@ -972,9 +980,15 @@ textarea{max-width:100%}
 </head>
 <body>
 <div class="app" id="appRoot">
-  <aside class="side" id="side">
+  <aside class="side" id="side" data-auth="guest" aria-label="CutList navigation">
     <div class="brand">
       <img id="brandLogo" loading="lazy" decoding="async" src="/static/cutlist-logo.png" alt="CutList"/>
+    </div>
+    <div id="guestNav">
+      <strong>Company account</strong>
+      <p>Log in to open your workspace.</p>
+      <button id="guestNavLogin" class="btn" type="button">Log in</button>
+      <button id="guestNavCreate" class="btn ghost" type="button">Create account</button>
     </div>
     <button class="navbtn active" data-view="dashboard">Dashboard</button>
     <button class="navbtn" data-view="setup">Project Setup</button>
@@ -2696,21 +2710,29 @@ textarea{max-width:100%}
       </div>
     </section>
 
-    <dialog id="quoteDecision" style="max-width:calc(100% - 2rem);width:32rem;border:1px solid var(--line);border-radius:.7rem">
-      <h2>Open quote approval</h2>
+    <dialog id="quoteDecision" aria-labelledby="quoteDecisionTitle" style="max-width:calc(100% - 2rem);max-height:calc(100dvh - 2rem);width:32rem;border:1px solid var(--line);border-radius:.7rem;color:var(--text)">
+      <h2 id="quoteDecisionTitle">Open quote approval</h2>
       <p id="quoteDecisionIdentity"></p>
       <p id="quoteDecisionQuoted"></p>
-      <p id="quoteDecisionStatus" role="status"></p>
+      <p id="quoteDecisionStatus" role="status" aria-live="polite" aria-atomic="true" style="overflow-wrap:anywhere"></p>
       <div id="quoteDecisionFields" hidden>
-        <div class="row" style="gap:.6rem;flex-wrap:wrap">
-          <label>Agreed final amount, incl. GST ₹<input id="quoteDecisionTotal" type="number" min="0" step=".01"/></label>
-          <label>Included GST ₹<input id="quoteDecisionTax" type="number" min="0" step=".01"/></label>
+        <div style="display:grid;gap:.55rem">
+          <label>GST treatment
+            <select id="quoteDecisionTaxMode"><option value="included">Amount includes GST</option><option value="extra">Amount before GST (add GST)</option><option value="none">No GST applies</option></select>
+          </label>
+          <label><span id="quoteDecisionAmountLabel">Agreed final amount, incl. GST ₹</span><input id="quoteDecisionTotal" type="number" inputmode="decimal" min=".01" step=".01" aria-describedby="quoteDecisionStatus"/></label>
+          <label><span id="quoteDecisionTaxLabel">Included GST ₹</span><input id="quoteDecisionTax" type="number" inputmode="decimal" min="0" step=".01" aria-describedby="quoteDecisionTaxHint quoteDecisionStatus"/></label>
+          <small id="quoteDecisionTaxHint" class="muted"></small>
+          <strong id="quoteDecisionPayable"></strong>
         </div>
         <p class="muted">Changes apply to this order only. The original quote is kept.</p>
         <button type="button" class="btn sm" id="quoteDecisionApprove">Approve</button>
         <button type="button" class="btn ghost sm" id="quoteDecisionReject">Reject quote</button>
       </div>
-      <button type="button" class="btn ghost sm" id="quoteDecisionClose">Close</button>
+      <div class="row" style="gap:.4rem;margin-top:.45rem;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm" id="quoteDecisionCheck" hidden>Check status</button>
+        <button type="button" class="btn ghost sm" id="quoteDecisionClose">Close</button>
+      </div>
     </dialog>
 
     <!-- LIBRARY + EDITOR (one product library) -->
@@ -3034,36 +3056,44 @@ textarea{max-width:100%}
 
     <!-- COMPANY SETUP / GST WORKSPACE -->
     <section id="view-company" class="grid hidden">
+      <div id="coGuestNotice" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">
+        <strong id="coGuestNoticeTitle">Log in or create an account</strong>
+        <p id="coGuestNoticeText">Log in to open your CutList workspace, or create a company account to get started.</p>
+      </div>
       <div class="panel fold-panel" id="coLoginFold" style="margin-bottom:1rem">
         <div class="fold-head" data-fold="coLoginFold">
           <strong>Company login</strong>
           <button type="button" class="btn ghost sm fold-btn" title="Collapse / expand">▾</button>
         </div>
         <div class="fold-body">
-        <p class="muted co-login-help">Log in with GSTIN, name or mobile + PIN. New company? Add name and email.</p>
+        <div class="row" id="coGuestActions" role="group" aria-label="Company account action">
+          <button id="coModeLogin" class="btn ghost sm" type="button" aria-pressed="true">Log in</button>
+          <button id="coModeCreate" class="btn ghost sm" type="button" aria-pressed="false">Create account</button>
+        </div>
+        <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your 4-digit PIN.</p>
         <div class="co-login-layout">
         <div class="co-login-primary">
           <div>
-            <label class="l">GSTIN / name / mobile</label>
+            <label class="l" for="coGstLogin" id="coGstLoginLabel">GSTIN / name / mobile</label>
             <input id="coGstLogin" placeholder="15-char GSTIN, company name, or mobile" autocomplete="username" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em"/>
             <div class="muted" id="coGstLoginHint" style="font-size:.72rem;margin-top:.2rem"></div>
           </div>
           <div>
-            <label class="l">4-digit PIN</label>
+            <label class="l" for="coGstPin">4-digit PIN</label>
             <input id="coGstPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••"/>
           </div>
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
         <div class="co-login-secondary">
-          <div class="co-login-detail"><label class="l">Company name (first time)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="new company only" autocomplete="organization"/></div>
-          <div class="co-login-detail"><label class="l">Registered email (PIN reset)</label><input id="coGstLoginEmail" type="email" placeholder="company email" autocomplete="email"/></div>
+          <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="new company only" autocomplete="organization"/></div>
+          <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email</label><input id="coGstLoginEmail" type="email" placeholder="company email" autocomplete="email"/></div>
           <div class="co-login-actions">
           <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
           <button class="btn ghost sm" id="btnCoGstRefresh" type="button">Refresh hub</button>
         </div>
         </div>
         </div>
-        <div class="err" id="coGstErr" style="margin-top:.4rem"></div>
+        <div class="err" id="coGstErr" role="alert" style="margin-top:.4rem"></div>
         <p class="muted" id="coGstStatus" style="margin:.45rem 0 0;font-size:.8rem"></p>
         </div>
       </div>
@@ -3136,7 +3166,7 @@ textarea{max-width:100%}
         </div>
       </div>
 
-      <div class="two">
+      <div class="two" id="coCompanySettings" hidden>
         <div class="panel fold-panel" id="coSetupFold">
           <div class="fold-head" data-fold="coSetupFold">
             <strong>Company Setup</strong>
@@ -3834,20 +3864,48 @@ function printPdfMachine() {
   pdfMachinePrintFrame = frame;
   document.body.appendChild(frame);
 }
-function goCompanyLogin(ev) {
-  if (ev && ev.preventDefault) ev.preventDefault();
-  const company = document.getElementById('view-company');
-  const dash = document.getElementById('view-dashboard');
-  if (dash) dash.classList.add('hidden');
-  if (company) company.classList.remove('hidden');
-  document.querySelectorAll('.navbtn').forEach(b => {
-    b.classList.toggle('active', b.getAttribute('data-view') === 'company');
-  });
-  const title = document.getElementById('title');
-  const sub = document.getElementById('subtitle');
-  if (title) title.textContent = 'Company Setup';
-  if (sub) sub.textContent = 'GST workspace login — customers, projects, quotes & ledgers';
-  if (typeof setView === 'function') setView('company');
+function renderWorkspaceAccess({area = '', focus = false} = {}) {
+  const on = isCompanyLoggedIn();
+  const menu = $('side');
+  if (menu) menu.dataset.auth = on ? 'company' : 'guest';
+  const notice = $('coGuestNotice');
+  if (!notice) return;
+  notice.hidden = on;
+  if ($('coCompanySettings')) $('coCompanySettings').hidden = !on;
+  if ($('btnCoGstRefresh')) $('btnCoGstRefresh').hidden = !on;
+  if ($('coGuestActions')) $('coGuestActions').hidden = on;
+  if (on) return;
+  const expired = state.workspaceAccessReason === 'expired';
+  const restoring = !!state.workspaceRestoreDeferred;
+  $('coGuestNoticeTitle').textContent = expired ? 'Your session ended' :
+    (restoring ? 'Workspace not connected' : 'Log in or create an account');
+  $('coGuestNoticeText').textContent = expired ? 'Log in again with your 4-digit PIN to reopen your workspace.' :
+    (restoring ? 'Retry the connection above. Your local draft has not been cleared.' :
+      (area ? 'Log in or create a company account to open ' + area + '.' :
+        'Log in to open your CutList workspace, or create a company account to get started.'));
+  if (focus) notice.focus();
+}
+function setCompanyAuthMode(mode, focus = false) {
+  state.workspaceAuthMode = mode === 'create' ? 'create' : 'login';
+  const creating = state.workspaceAuthMode === 'create';
+  for (const id of ['coGuestName','coGuestEmail']) if ($(id)) $(id).hidden = !creating;
+  if ($('coModeLogin')) $('coModeLogin').setAttribute('aria-pressed', String(!creating));
+  if ($('coModeCreate')) $('coModeCreate').setAttribute('aria-pressed', String(creating));
+  if ($('coGstLoginLabel')) $('coGstLoginLabel').textContent = creating ? '15-character GSTIN' : 'GSTIN / name / mobile';
+  if ($('coGstLogin')) $('coGstLogin').placeholder = creating ? 'Enter your 15-character GSTIN' : 'GSTIN, company name or mobile';
+  if ($('coGstPin')) $('coGstPin').autocomplete = creating ? 'new-password' : 'current-password';
+  if ($('coLoginInstructions')) $('coLoginInstructions').textContent = creating
+    ? 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.'
+    : 'Use your GSTIN, company name or mobile number and your 4-digit PIN.';
+  if ($('coGstErr')) $('coGstErr').textContent = '';
+  syncCompanyAuthButton();
+  if (focus) $('coGstLogin')?.focus();
+}
+function goCompanyLogin(ev, mode = 'login') {
+  ev?.preventDefault();
+  if (!isCompanyLoggedIn()) setCompanyAuthMode(mode);
+  setView('company');
+  if (!isCompanyLoggedIn()) $('coGstLogin')?.focus();
 }
 window.goCompanyLogin = goCompanyLogin;
 
@@ -3942,6 +4000,8 @@ function wipeLoggedOutUi() {
   ['hubCustCount','hubProjRunning','hubOrdersConfirmed','hubAdv','hubYearTaxable','hubYearGrand','hubTotTaxable','hubTotGrand','hubBal'].forEach(id => {
     if ($(id)) $(id).textContent = '—';
   });
+  state.workspaceAuthMode = 'login';
+  if (typeof setCompanyAuthMode === 'function' && $('coGuestNotice')) setCompanyAuthMode('login');
   if (typeof updateWorkspacePill === 'function') updateWorkspacePill();
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
 }
@@ -3963,20 +4023,20 @@ function updateWorkspacePill() {
     el.title = 'Log in with GST / name / mobile + PIN';
   }
   el.setAttribute('aria-label', el.title);
+  renderWorkspaceAccess();
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
 }
 function syncCompanyAuthButton() {
   const btn = $('btnCoGstAuth');
   if (!btn) return;
   const on = typeof isCompanyLoggedIn === 'function' && isCompanyLoggedIn();
-  btn.textContent = on ? 'Log out' : 'Log in';
+  btn.textContent = on ? 'Log out' : (state.workspaceAuthMode === 'create' ? 'Create account' : 'Log in');
   btn.className = on ? 'btn ghost' : 'btn';
   btn.dataset.mode = on ? 'logout' : 'login';
 }
 function requireCompanyLogin() {
   if (isCompanyLoggedIn()) return true;
-  toast('Log in with GST / name / mobile and PIN first');
-  setView('company');
+  setView('company', {loginArea:'this workspace action'});
   return false;
 }
 function savedCompanyGst() {
@@ -4045,6 +4105,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   persistCompanyGst(ws.gstNo);
   if (ws.sessionToken) persistWorkspaceSession(ws.sessionToken, ws.gstNo);
   state.workspaceRestored = true;
+  state.workspaceAccessReason = '';
   state.workspaceRestoreDeferred = false;
   if (loadCatalogue) loadProducts().catch(() => {});
   updateWorkspacePill();
@@ -4094,6 +4155,7 @@ async function restoreCompanyWorkspace(options = {}) {
     if (gst !== savedCompanyGst() || token !== savedSessionToken()) return null;
     const expired = e?.httpStatus === 401 || e?.httpStatus === 404;
     if (expired) {
+      state.workspaceAccessReason = 'expired';
       clearWorkspaceSession();
       if (onRefresh) showWorkspaceStartup('');
       if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
@@ -4310,7 +4372,9 @@ function setView(v, options = {}) {
   if (cancelScrollRestore) cancelScrollRestore();
   const needLogin = ['dashboard','setup','master','projects','customers','cart'];
   if (v === 'admin') v = 'library';
-  if (needLogin.indexOf(v) >= 0 && !isCompanyLoggedIn()) {
+  let loginArea = options.loginArea || '';
+  if (needLogin.includes(v) && !isCompanyLoggedIn()) {
+    loginArea = [...document.querySelectorAll('.navbtn')].find(b => b.dataset.view === v)?.textContent.trim() || 'this workspace';
     v = 'company';
   }
   state.view = v;
@@ -4347,7 +4411,13 @@ function setView(v, options = {}) {
   if (v==='cart') { renderCart(); if (state.bootstrappingCart) paintRestoredCartPreview(); refreshPreview(); refreshSetupSummary(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers(options.customerLedger);
-  if (v==='company' && !state.workspaceRestoreDeferred) initCompany();
+  if (v==='company') {
+    if (!isCompanyLoggedIn()) {
+      setFold('coLoginFold', false);
+      renderWorkspaceAccess({area:loginArea, focus:!!loginArea});
+    }
+    if (!state.workspaceRestoreDeferred) initCompany();
+  }
   if (v==='scan' && window.WEOS_SCAN_TOKEN) loadPublicScan(window.WEOS_SCAN_TOKEN);
   if (v==='templates') initTemplates();
   if (v==='engines') initEngines();
@@ -5846,12 +5916,14 @@ async function loadDashboard() {
   if (locked) locked.classList.add('hidden');
   if (live) live.classList.remove('hidden');
   const body = $('recentBody');
+  const session = savedSessionToken();
   if (body && !body.dataset.loaded) {
     body.innerHTML = '<tr><td colspan="7" class="muted">Loading…</td></tr>';
   }
   try {
     const qs = withGstQuery({});
     const d = await api('/api/dashboard?' + qs.toString(), { timeoutMs: 20000 });
+    if (session !== savedSessionToken()) return;
     renderDashboardGrowth(d);
     renderTenureChart(d && d.tenure);
     renderApprovedList(d && d.approved);
@@ -5859,9 +5931,11 @@ async function loadDashboard() {
     renderRecentProjectRows(d.recentProjects || []);
     if (body) body.dataset.loaded = '1';
   } catch (e) {
-    if (/log in|401/i.test(String(e.message || ''))) {
-      wipeLoggedOutUi();
-      setView('company');
+    if (session !== savedSessionToken()) return;
+    if (e.httpStatus === 401 || /log in|401/i.test(String(e.message || ''))) {
+      state.workspaceAccessReason = 'expired';
+      clearWorkspaceSession();
+      setView('company', {loginArea:'Dashboard'});
       return;
     }
     if (body) {
@@ -11813,7 +11887,17 @@ async function openListedQuoteDecision(pid, allowed = () => true, expectedCustom
     await openQuoteDecision(pid);
   } catch (e) { toast(e.message); }
 }
-async function openQuoteDecision(pid, context = null) {
+function quoteDecisionRequestUncertain(error) {
+  return !error?.httpStatus || error.httpStatus >= 500;
+}
+function quoteDecisionError(error, fallback) {
+  if (error?.httpStatus === 401) return 'Your session expired. Sign in again, then reopen this quote.';
+  if (error?.httpStatus === 403) return 'This account does not have permission to change this quote.';
+  if (error?.httpStatus === 404) return 'This quote is no longer available in this workspace. Reload your quotes.';
+  if (error?.httpStatus >= 500) return fallback;
+  return error?.httpStatus && error?.message ? error.message : fallback;
+}
+async function openQuoteDecision(pid, context = null, draft = null) {
   if (context && !context.allowed()) return;
   if (!pid || (!context && (state.quoteHydrating || state.loadedQuoteVersion !== 'current' || state.projectId !== pid))) {
     toast('Load the current saved quote first. Save any changes before opening approval.');
@@ -11828,74 +11912,183 @@ async function openQuoteDecision(pid, context = null) {
   const fields = $('quoteDecisionFields');
   const approve = $('quoteDecisionApprove');
   const reject = $('quoteDecisionReject');
-  fields.hidden = true;
+  const check = $('quoteDecisionCheck');
+  const close = $('quoteDecisionClose');
+  const total = $('quoteDecisionTotal');
+  const tax = $('quoteDecisionTax');
+  const taxHint = $('quoteDecisionTaxHint');
+  const taxMode = $('quoteDecisionTaxMode');
+  const payable = $('quoteDecisionPayable');
+  const say = (message, issue = false) => {
+    status.textContent = message;
+    status.style.color = issue ? '#991b1b' : '';
+  };
+  const setBusy = value => {
+    close.disabled = value;
+    dialog.dataset.writing = value ? 'yes' : '';
+  };
+  fields.hidden = check.hidden = true;
+  check.onclick = () => openQuoteDecision(pid, context, draft);
+  close.textContent = 'Close';
+  setBusy(false);
   $('quoteDecisionIdentity').textContent = '';
   $('quoteDecisionQuoted').textContent = '';
-  status.textContent = 'Loading the open saved quote…';
-  approve.onclick = reject.onclick = null;
+  say('Loading the saved quote…');
+  approve.onclick = reject.onclick = total.oninput = tax.oninput = taxMode.onchange = null;
+  for (const field of [total, tax]) field.removeAttribute('aria-invalid');
   if (!dialog.open) dialog.showModal();
   const path = '/api/projects/' + encodeURIComponent(pid) + '/';
+  const slowLoad = setTimeout(() => {
+    if (active()) say('Still loading the saved quote. The connection or server may be slow.');
+  }, 3500);
   try {
     const account = await api(path + 'order-account');
+    clearTimeout(slowLoad);
     if (!active()) return;
     const q = account.quote;
     if (!q || q.projectId !== pid || !q.customer || !q.quotationId || !Number.isFinite(q.totalGrand)) {
-      throw new Error('This saved quote needs a customer and a valid amount before approval.');
+      say('This saved quote needs a customer and a valid amount before approval.', true);
+      return;
     }
     if (context && ((context.expectedCustomer && q.customer !== context.expectedCustomer)
       || (context.expectedQuoteId && q.quotationId !== context.expectedQuoteId)
       || (context.expectedVersion && Number(q.version) !== context.expectedVersion))) {
-      throw new Error('The saved quote changed or belongs to a different customer. Reload before continuing.');
+      say('This saved quote changed or belongs to a different customer. Reload your quotes before continuing.', true);
+      return;
     }
+    const terms = account.terms || {};
+    const restore = !account.approved && q.status !== 'rejected' && draft &&
+      draft.quoteId === q.quotationId && draft.updatedAt === q.updatedAt;
     $('quoteDecisionIdentity').textContent = q.customer + ' · ' + q.quotationId + ' · ' + pid + (q.version ? ' · v' + q.version : '');
     $('quoteDecisionQuoted').textContent = 'Saved quote total ' + money(q.totalGrand) + ' · included GST ' + money(q.totalGst);
-    const total = $('quoteDecisionTotal');
-    const tax = $('quoteDecisionTax');
-    total.value = account.terms.approvedAmount ?? q.totalGrand;
-    tax.value = account.terms.includedGst ?? q.totalGst;
-    total.readOnly = tax.readOnly = account.approved;
-    approve.hidden = account.approved;
+    total.value = restore ? draft.total : (terms.approvedAmount ?? q.totalGrand);
+    tax.value = restore ? draft.tax : (terms.includedGst ?? q.totalGst);
+    taxMode.value = restore ? draft.taxMode : (+tax.value === 0 ? 'none' : 'included');
+    total.readOnly = tax.readOnly = taxMode.disabled = !!account.approved;
+    approve.hidden = !!account.approved;
+    reject.hidden = q.status === 'rejected';
     const missing = Array.isArray(q.unpricedItems) ? q.unpricedItems : [];
     approve.disabled = !!missing.length;
     reject.disabled = false;
     fields.hidden = false;
-    status.textContent = account.approved ? 'Already approved.' : missing.length
-      ? 'Pricing incomplete for ' + missing.join(', ') + '. Fix these items in the quote first.'
-      : 'Review this saved quote and its final amount.';
+    // Preserve the saved quote's effective tax share, not a hardcoded GST
+    // rate. A prior negotiated tax or a manual entry takes priority.
+    const share = q.totalGrand > 0 && Number.isFinite(q.totalGst) && q.totalGst >= 0 && q.totalGst < q.totalGrand
+      ? q.totalGst / q.totalGrand : null;
+    let manualTax = restore ? draft.manualTax : +tax.value !== q.totalGst;
+    const amountDue = () => taxMode.value === 'extra'
+      ? Math.round((+total.value + +tax.value) * 100) / 100 : +total.value;
+    const updateTaxUI = () => {
+      const mode = taxMode.value;
+      tax.disabled = mode === 'none';
+      $('quoteDecisionAmountLabel').textContent = mode === 'extra' ? 'Agreed amount before GST ₹'
+        : mode === 'none' ? 'Agreed final amount ₹' : 'Agreed final amount, incl. GST ₹';
+      $('quoteDecisionTaxLabel').textContent = mode === 'extra' ? 'GST to add ₹' : 'Included GST ₹';
+      taxHint.textContent = mode === 'none' ? 'GST is ₹0. Select this only if GST does not apply.'
+        : manualTax ? 'Using your GST entry. Review it if you change the amount.'
+        : share != null && share > 0 ? 'GST is recalculated from the saved quote. You can edit it.'
+        : 'Enter the GST for this agreed amount.';
+      payable.textContent = total.value && tax.value !== '' && total.validity.valid && tax.validity.valid
+        ? 'Final payable: ' + money(amountDue()) : 'Final payable: —';
+    };
+    const calculateTax = () => {
+      if (taxMode.value === 'none') tax.value = '0';
+      else if (!manualTax) {
+        tax.value = total.value && total.validity.valid && share != null && share > 0
+          ? (+total.value * (taxMode.value === 'extra' ? share / (1 - share) : share)).toFixed(2) : '';
+      }
+      tax.removeAttribute('aria-invalid');
+      updateTaxUI();
+    };
+    updateTaxUI();
+    taxMode.onchange = () => { manualTax = false; calculateTax(); };
+    total.oninput = () => { total.removeAttribute('aria-invalid'); calculateTax(); };
+    tax.oninput = () => { manualTax = true; tax.removeAttribute('aria-invalid'); updateTaxUI(); };
+    say(account.approved ? 'Already approved for ' + money(+total.value) + '.'
+      : q.status === 'rejected' ? 'This quote is rejected.'
+      : missing.length ? 'Pricing incomplete for ' + missing.join(', ') + '. Fix these items in the quote first.'
+      : draft && !restore ? 'This quote changed. Check the current saved amount before approving.'
+      : draft ? 'No completed decision was found. Check the amounts before trying again.'
+      : 'Review this saved quote and its final amount.', !!missing.length && !account.approved);
     let submitting = false;
+    let locked = false;
     async function submit(action) {
-      if (!active() || submitting || (action === 'approve' && missing.length)) return;
+      if (!active() || submitting || locked || (action === 'approve' && (account.approved || missing.length))) return;
       const body = {expectedCustomer:q.customer, expectedQuoteId:q.quotationId, expectedUpdatedAt:q.updatedAt};
       if (action === 'reject') {
         if (!confirm('Reject ' + q.quotationId + ' for ' + q.customer + '? History and advances are kept.')) return;
         body.confirm = true;
       } else {
-        if (!total.value || !tax.value || !total.validity.valid || !tax.validity.valid || +tax.value > +total.value) {
-          status.textContent = 'Enter a valid total and an included GST amount no larger than the total.';
+        let field, message;
+        if (!total.value || !total.validity.valid || !Number.isFinite(+total.value) || +total.value <= 0) {
+          field = total; message = 'Enter an agreed final amount greater than ₹0, with up to two decimal places.';
+        } else if (tax.value === '') {
+          field = tax; message = 'Included GST is blank. Enter the GST included in this amount, or 0 if none applies.';
+        } else if (!tax.validity.valid || !Number.isFinite(+tax.value) || +tax.value < 0 || +tax.value > +total.value) {
+          field = tax; message = 'Included GST must be between ₹0 and the agreed final amount.';
+        }
+        if (field) {
+          field.setAttribute('aria-invalid', 'true');
+          say(message, true);
+          field.focus({preventScroll:true});
           return;
         }
-        body.orderTerms = {approvedAmount:+total.value, includedGst:+tax.value};
+        body.orderTerms = {approvedAmount:amountDue(), includedGst:+tax.value};
       }
       submitting = approve.disabled = reject.disabled = true;
+      total.readOnly = tax.readOnly = taxMode.disabled = true;
+      setBusy(true);
+      const verb = action === 'approve' ? 'Approving quote' : 'Rejecting quote';
+      say(verb + '…');
+      const slowWrite = setTimeout(() => {
+        if (active()) say(verb + ' is taking longer than usual. The connection or server may be slow. Please don’t submit again.');
+      }, 3500);
       try {
         await api(path + action, {method:'POST', body});
         if (!active()) return;
-        dialog.close();
+        locked = true;
+        approve.hidden = reject.hidden = true;
+        close.textContent = 'Done';
+        say(action === 'approve' ? 'Quote approved for ' + money(body.orderTerms.approvedAmount) + (body.orderTerms.includedGst ? ' including GST.' : '. No GST applied.')
+          : 'Quote rejected. Its history and advances were kept.');
         toast(q.quotationId + (action === 'approve' ? ' approved' : ' rejected'));
-        if (context?.updated) context.updated();
-
-      } catch(e) {
-        if (active()) status.textContent = e.message;
+        if (context?.updated) Promise.resolve().then(() => context.updated()).catch(() => {});
+      } catch (e) {
+        if (!active()) return;
+        const uncertain = quoteDecisionRequestUncertain(e);
+        locked = uncertain || e?.httpStatus === 409;
+        say(quoteDecisionError(e, uncertain
+          ? 'The server did not confirm this change. Check its status before trying again.'
+          : 'The quote could not be changed. Please try again.'), true);
+        if (locked) {
+          check.hidden = false;
+          check.onclick = () => openQuoteDecision(pid, context, {
+            quoteId:q.quotationId, updatedAt:q.updatedAt, total:total.value, tax:tax.value, taxMode:taxMode.value, manualTax,
+          });
+        }
       } finally {
-        if (active()) { submitting = reject.disabled = false; approve.disabled = !!missing.length; }
+        clearTimeout(slowWrite);
+        if (round === decisionRound && dialog.open) setBusy(false);
+        if (active()) {
+          submitting = false;
+          reject.disabled = locked;
+          approve.disabled = locked || !!missing.length;
+          total.readOnly = tax.readOnly = taxMode.disabled = locked || !!account.approved;
+        }
       }
     }
     approve.onclick = () => submit('approve');
     reject.onclick = () => submit('reject');
-  } catch(e) { if (active()) status.textContent = e.message; }
+  } catch(e) {
+    if (active()) {
+      say(quoteDecisionError(e, 'The saved quote could not load. Check your connection and try again.'), true);
+      check.hidden = false;
+    }
+  } finally { clearTimeout(slowLoad); }
 }
 $('btnOpenQuoteDecision').onclick = () => openQuoteDecision(state.projectId);
 $('quoteDecisionClose').onclick = () => $('quoteDecision').close();
+$('quoteDecision').addEventListener('cancel', event => { if ($('quoteDecision').dataset.writing === 'yes') event.preventDefault(); });
 
 async function openProject(id, beforeAdopt) {
   const round = ++openQuoteRound;
@@ -19511,15 +19704,18 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   const ident = looksGst ? compact : rawIdent;
   if ($('coGstLogin') && looksGst) $('coGstLogin').value = ident;
   try {
+    const wantCreate = state.workspaceAuthMode === 'create';
+    const regName = wantCreate ? ($('coGstLoginName')?.value || '').trim() : '';
+    const regEmail = wantCreate ? ($('coGstLoginEmail')?.value || '').trim() : '';
+    if (wantCreate && (!looksGst || !regName || !$('coGstLoginEmail')?.validity.valid || !regEmail)) {
+      if ($('coGstErr')) $('coGstErr').textContent = 'Enter a valid GSTIN, company name and email to create an account.';
+      return;
+    }
     // PIN login must never ride a leftover session token (wrong PIN must fail).
     try {
       localStorage.removeItem(WEOS_SESSION_KEY);
       sessionStorage.removeItem(WEOS_SESSION_KEY);
     } catch (_) {}
-    const regName = (($('coGstLoginName') && $('coGstLoginName').value) || ($('coName') && $('coName').value) || '').trim();
-    const regEmail = (($('coGstLoginEmail') && $('coGstLoginEmail').value) || ($('coEmail') && $('coEmail').value) || '').trim();
-    // create:true only for explicit first-time registration (name/email filled).
-    const wantCreate = !!(regName || regEmail);
     const body = {
       login: ident,
       gstNo: looksGst ? ident : undefined,
@@ -19573,6 +19769,7 @@ async function logoutCompanyWorkspace() {
       body: { gstNo: savedCompanyGst() || undefined, sessionToken: savedSessionToken() || undefined },
     });
   } catch (_) {}
+  state.workspaceAccessReason = '';
   clearWorkspaceSession();
   if ($('coGstErr')) $('coGstErr').textContent = '';
   if ($('coGstPin')) $('coGstPin').value = '';
@@ -19580,7 +19777,11 @@ async function logoutCompanyWorkspace() {
   setView('company');
 }
 if ($('btnHubLogout')) $('btnHubLogout').onclick = () => logoutCompanyWorkspace();
-if ($('dashGoLogin')) $('dashGoLogin').onclick = () => setView('company');
+if ($('dashGoLogin')) $('dashGoLogin').onclick = goCompanyLogin;
+if ($('guestNavLogin')) $('guestNavLogin').onclick = event => goCompanyLogin(event, 'login');
+if ($('guestNavCreate')) $('guestNavCreate').onclick = event => goCompanyLogin(event, 'create');
+if ($('coModeLogin')) $('coModeLogin').onclick = () => setCompanyAuthMode('login', true);
+if ($('coModeCreate')) $('coModeCreate').onclick = () => setCompanyAuthMode('create', true);
 if ($('btnCoGstForgot')) $('btnCoGstForgot').onclick = () => {
   const dialog = $('coPinReset');
   dialog.querySelector('form').reset();
@@ -20943,7 +21144,7 @@ async function pingEngine(){
   if ($('wsPill') && !$('wsPill')._bound) {
     $('wsPill')._bound = true;
     $('wsPill').style.cursor = 'pointer';
-    $('wsPill').onclick = () => setView('company');
+    $('wsPill').onclick = event => goCompanyLogin(event);
   }
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();

@@ -5,11 +5,11 @@ const vm = require('node:vm');
 const src = fs.readFileSync(__dirname + '/website/index.html','utf8');
 const ui = src.slice(src.indexOf('let decisionRound = 0;'), src.indexOf('async function openProject('));
 const els = {};
-const $ = id => els[id] ||= {open:false, value:'', validity:{valid:true}, showModal(){this.open=true;}, close(){this.open=false;}};
+const $ = id => els[id] ||= {open:false, value:'', validity:{valid:true}, style:{}, dataset:{}, addEventListener(){}, removeAttribute(){}, setAttribute(){}, focus(){}, showModal(){this.open=true;}, close(){this.open=false;}};
 const state = {projectId:'A',loadedQuoteVersion:'current',companyGst:'demo'};
 let calls = [];
 const waits = {};
-const env = vm.createContext({$,state, api:(path,opts) => {
+const env = vm.createContext({$,state,setTimeout,clearTimeout, api:(path,opts) => {
   calls.push([path,opts]);
   if (!opts) return new Promise(resolve => { waits[path.split('/')[3]] = resolve; });
   return Promise.resolve({});
@@ -32,7 +32,7 @@ const account = id => ({approved:false, terms:{}, quote:{projectId:id,quotationI
   assert.equal(opts.body.expectedCustomer,'Owner B');
   assert.equal(opts.body.expectedQuoteId,'Q-B');
   assert.equal(opts.body.orderTerms.approvedAmount,1400);
-  assert.equal($('quoteDecision').open,false);
+  assert.match($('quoteDecisionStatus').textContent,/approved for Rs 1400/);
   assert.ok(!src.includes('Mark quote approved'));
   assert.match(src,/const acc = await api[^;]+;\s+if \(!customerViewCurrent\(scope\)\) return;/);
   console.log('PASS: delayed customer quote cannot overwrite the active amount or approval target.');
