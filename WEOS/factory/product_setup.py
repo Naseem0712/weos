@@ -2884,34 +2884,29 @@ def _pick_track_rail_section(
 
     Prefers aluminium rail unless ``prefer`` asks for ss/stainless.
     """
-    want = _str(prefer).lower()
-    prefer_ss = any(k in want for k in ("ss", "stainless", "steel"))
+    from WEOS.factory.track_rail_engine import track_rail_material
+
+    want = track_rail_material(prefer)
     candidates: list[dict[str, Any]] = []
-    try:
-        for sec in flatten_setup_sections(setup or {}):
-            if not isinstance(sec, Mapping):
-                continue
-            nm = _str(sec.get("name")).lower()
-            use = _str(sec.get("use")).lower()
-            if "rail" not in nm and "rail" not in use:
-                continue
-            if "handrail" in nm or "bottom rail" in nm:
-                continue
-            if "track" in nm or "rail" in nm:
-                candidates.append(normalize_section(sec))
-    except Exception:
-        candidates = []
-    if not candidates:
-        return normalize_section({})
-    def score(s: Mapping[str, Any]) -> tuple[int, int]:
-        nm = _str(s.get("name")).lower()
-        is_ss = 1 if any(k in nm for k in ("ss", "stainless", "steel")) else 0
-        is_al = 1 if any(k in nm for k in ("alum", "aluminium", "aluminum")) else 0
-        if prefer_ss:
-            return (is_ss, is_al)
-        return (is_al, 1 - is_ss)
-    candidates.sort(key=score, reverse=True)
-    return candidates[0]
+    for sec in flatten_setup_sections(setup or {}):
+        nm = _str(sec.get("name")).lower()
+        use = _str(sec.get("use")).lower()
+        if "rail" not in nm and "rail" not in use:
+            continue
+        if any(x in nm for x in ("handrail", "bottom rail", "shutter rail", "sash rail", "glass rail", "adapter", "adaptor")):
+            continue
+        candidates.append(normalize_section(sec))
+    sl = (setup or {}).get("sliding") or {}
+    bottom = (sl.get("outerTrack") or {}).get("bottomRails")
+    if isinstance(bottom, Mapping) and _str(bottom.get("name")):
+        candidates.append(normalize_section(bottom))
+
+    def mat(sec: Mapping[str, Any]) -> str:
+        return track_rail_material(sec.get("name")) or "aluminium"
+    if want:
+        candidates = [s for s in candidates if mat(s) == want]
+    candidates.sort(key=lambda s: (mat(s) != "aluminium", not bool(track_rail_material(s.get("name")))))
+    return candidates[0] if candidates else normalize_section({})
 
 
 def derive_sliding_track_rail_cuts(
@@ -2925,7 +2920,7 @@ def derive_sliding_track_rail_cuts(
     """Separate track-rail runs (rules: keep rail apart from outer aluminium track).
 
     Qty = rail count from selected track system; each run length = opening width.
-    Billed in the rail product's listed unit (₹/rft or ₹/kg×weight).
+    Billed per running foot from the Hardware Library, not per kilogram.
     """
     if not isinstance(setup, Mapping):
         return {"lines": [], "cutSpecs": [], "rails": 0}
@@ -2935,28 +2930,22 @@ def derive_sliding_track_rail_cuts(
     rails = int(fill.get("rails") or rail_count_for_track_option(track_count) or 0)
     if rails <= 0:
         return {"lines": [], "cutSpecs": [], "rails": 0}
-    sec = _pick_track_rail_section(setup, prefer=rail_material)
-    # Also accept sliding.outerTrack.bottomRails / explicit trackRail section
-    sl = setup.get("sliding") if isinstance(setup.get("sliding"), Mapping) else {}
-    ot = sl.get("outerTrack") if isinstance(sl.get("outerTrack"), Mapping) else {}
-    if not _str(sec.get("name")) and isinstance(ot.get("bottomRails"), Mapping):
-        sec = normalize_section(ot.get("bottomRails"))
-    if not _str(sec.get("name")) and not _num(sec.get("rate")):
-        # No catalogue rail — skip rather than invent a zero row
-        return {"lines": [], "cutSpecs": [], "rails": rails, "missingSection": True}
-    if not _num(sec.get("rate")) or (
-        sec.get("rateUnit") == "kg" and not _num(sec.get("weightKgPerM"))
-    ):
-        from WEOS.factory.hardware_catalogue import list_hardware
+    from WEOS.factory.track_rail_engine import track_rail_material, track_rail_rate
 
-        name = _str(sec.get("name")).casefold()
-        for item in list_hardware():
-            if _str(item.get("name")).casefold() != name or item.get("status") == "inactive":
-                continue
-            unit = _str(item.get("unit")).lower()
-            if unit in ("rft", "ft", "rm", "rmt", "m") and _num(item.get("rate")):
-                sec = dict(sec, rate=item["rate"], rateUnit=unit)
-                break
+    options = {}
+    for key in ("aluminium", "ss"):
+        section = _pick_track_rail_section(setup, prefer=key)
+        if _str(section.get("name")):
+            options[key] = (section, track_rail_rate(key))
+    choices = [rate for _, rate in options.values()]
+    want = track_rail_material(rail_material)
+    material = want or next(iter(options), "")
+    if material not in options:
+        return {"lines": [], "cutSpecs": [], "rails": rails, "missingSection": True,
+                "options": choices, "material": material or None,
+                "incompatibleMaterial": want if want and options else None}
+    sec, pricing = options[material]
+    sec = dict(sec, rate=pricing["ratePerFt"], rateUnit="rft")
     L_m = max(float(width_mm or 0), 0.0) / 1000.0
     if L_m <= 0:
         return {"lines": [], "cutSpecs": [], "rails": rails}
@@ -2989,6 +2978,8 @@ def derive_sliding_track_rail_cuts(
         "rails": rails,
         "section": sec,
         "lengthM": round(L_m, 4),
+        "material": material,
+        "options": choices,
     }
 
 

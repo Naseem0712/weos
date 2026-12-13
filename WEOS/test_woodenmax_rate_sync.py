@@ -77,6 +77,7 @@ class WoodenMaxRateSyncTest(TestCase):
         self.assertEqual(price("aluminium-sliding-window"),s29)
 
         before = price()
+        seated = price("aluminium-sliding-window")
         token = tenant_catalogue.vendor_gst.set(OWNER)
         try:
             rail = get_hardware(RAIL)
@@ -85,7 +86,8 @@ class WoodenMaxRateSyncTest(TestCase):
             self.assertEqual(response.status_code, 200, response.text)
         finally:
             tenant_catalogue.vendor_gst.reset(token)
-        self.assertAlmostEqual(price() - before, -20*8*1.5, delta=.03)
+        self.assertEqual(price(), before)  # Domal has no separate rail.
+        self.assertAlmostEqual(price("aluminium-sliding-window") - seated, -20*8*1.5, delta=.03)
 
         before = price()
         token = tenant_catalogue.vendor_gst.set(OWNER)

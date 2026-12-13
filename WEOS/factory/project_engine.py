@@ -113,6 +113,7 @@ def _persist_window_options(
         "handleFinish",
         "handleStyle",
         "lockType",
+        "trackRailMaterial",
         "frameMaterial",
         "reinforcement",
         "reinforcementMaterial",

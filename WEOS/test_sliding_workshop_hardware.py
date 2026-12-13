@@ -63,8 +63,8 @@ class SlidingWorkshopHardwareTests(TestCase):
         result = compute_design_cost(dict(GULF, product="25mm_prestige", sectionSeries="25mm_prestige",
                                           width=1600, mesh=False, meshShutters=0))
         qty, rate = parts(result["hardware"])["track_rail"]
-        self.assertEqual(rate, 270)
-        self.assertAlmostEqual(qty * rate, 4251.97, 2)
+        self.assertEqual(rate, 100)
+        self.assertAlmostEqual(qty * rate, 1574.80, 2)
 
     def test_drawing_mortice_glyph_does_not_replace_configured_lock(self):
         line = dict(GULF, product="29mm_premium", sectionSeries="29mm_premium",

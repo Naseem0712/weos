@@ -1713,6 +1713,11 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <option value="" selected disabled>Set tracks in Series Setup</option>
               </select>
             </div>
+            <div id="wrapTrackRailMaterial" style="display:none"><label class="l" for="lineTrackRailMaterial">Track rail</label>
+              <select id="lineTrackRailMaterial" style="max-width:100%">
+                <option value="">Series default</option>
+              </select>
+            </div>
             <div id="wrapMeshType" style="display:none"><label class="l">Mesh type</label>
               <select id="lineMeshType" style="width:250px" title="Standard/Premium = in-track mesh sash (W/2×H). Rolling ₹450/sft · Collapsible ₹480/sft on full window.">
                 <option value="standard" selected>Standard mesh (in-track) ₹150/sft</option>
@@ -5335,6 +5340,7 @@ function captureSeriesDesignFromForm(opts) {
     description: draft.description,
     mesh: !!draft.mesh,
     trackCount: draft.trackCount,
+    trackRailMaterial: draft.trackRailMaterial,
     glassShutters: draft.glassShutters,
     meshShutters: draft.meshShutters,
     fixShutters: draft.fixShutters,
@@ -5379,6 +5385,7 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineHandleFinish')) $('lineHandleFinish').value = entry.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(entry);
   if ($('lineDomalLock')) $('lineDomalLock').value = domalLockType(entry);
+  loadTrackRailChoice(entry);
   if ($('lineHandleName')) $('lineHandleName').value = entry.handleName || '';
   if ($('lineHwBrand')) $('lineHwBrand').value = entry.hardwareBrand || '';
   if ($('lineMeshName')) $('lineMeshName').value = entry.meshName || '';
@@ -8264,6 +8271,37 @@ function fillLineTrackOptions(preferId, {keepUnavailable = false} = {}) {
   }
   sel.disabled = !options.length;
 }
+function savedTrackRailMaterial(line) {
+  const key = String(line?.trackRailMaterial || line?.options?.trackRailMaterial ||
+    line?.railMaterial || line?.options?.railMaterial || '').toLowerCase().trim();
+  if (/\bal\b|alum/.test(key)) return 'aluminium';
+  if (/stainless|steel|\bss(?:\s*\d+)?\b/.test(key)) return 'ss';
+  return '';
+}
+function loadTrackRailChoice(line) {
+  const sel = $('lineTrackRailMaterial');
+  if (!sel) return;
+  const material = savedTrackRailMaterial(line);
+  sel.replaceChildren(new Option('Series default', ''));
+  if (material) sel.add(new Option(material === 'ss' ? 'Stainless steel (SS)' : 'Aluminium', material));
+  sel.value = material;
+  $('wrapTrackRailMaterial').style.display = 'none';
+}
+function syncTrackRailChoices(design) {
+  const sel = $('lineTrackRailMaterial');
+  if (!sel) return;
+  const choices = design?.trackRailOptions || [];
+  $('wrapTrackRailMaterial').style.display = choices.length ? '' : 'none';
+  if (!choices.length) return;
+  const current = sel.value;
+  const existing = choices.find(x => x.material === current);
+  const defaultLabel = choices.find(x => x.material === (choices.some(x => x.material === 'aluminium') ? 'aluminium' : choices[0].material));
+  const label = x => x.label + (x.ratePerFt == null ? ' · rate missing' : ' · ₹' + Number(x.ratePerFt).toLocaleString('en-IN') + '/ft');
+  const opts = [new Option('Default: ' + label(defaultLabel), ''), ...choices.map(x => new Option(label(x), x.material))];
+  if (current && !existing) opts.push(new Option('Saved choice not configured', current));
+  sel.replaceChildren(...opts);
+  sel.value = current;
+}
 function draftTrackSetupMissing(draft) {
   const product = selectedProductMeta();
   return !!product && productWorldOf(product, null) === 'window' &&
@@ -8944,6 +8982,7 @@ function syncDraftFromLine(ln) {
   if ($('lineHandleFinish')) $('lineHandleFinish').value = ln.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(ln);
   if ($('lineDomalLock')) $('lineDomalLock').value = domalLockType(ln);
+  loadTrackRailChoice(ln);
   const fm = ln.frameMaterial || (ln.options && ln.options.frameMaterial) || 'aluminium';
   if ($('lineFrameMaterial')) $('lineFrameMaterial').value = String(fm).toLowerCase() === 'upvc' ? 'upvc' : 'aluminium';
   const reinf = ln.reinforcement != null ? ln.reinforcement : (ln.options && ln.options.reinforcement);
@@ -9449,6 +9488,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       // Catalogue defaults travel with the line so design_cost / materials stay stable
       return defaultMeshRateForType(currentMeshType());
     })(),
+    trackRailMaterial: sys === 'sliding' ? ($("lineTrackRailMaterial")?.value || "auto") : null,
     trackCount: (function(){
       const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
       if (sys === 'louver' || sys === 'pergola' || sys === 'surface') return null;
@@ -10062,6 +10102,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       if ($('lineCostRate')) $('lineCostRate').textContent = '₹ —';
     }
     // Hardware controls must never block a price that the server already returned.
+    syncTrackRailChoices(design);
     try {
     if (!pricingOnly && design && (design.wheelOptions || design.shutterGlassWeightKg != null || design.sideSwingOpenHw)) {
       state._lastHwClarity = {
@@ -10784,6 +10825,7 @@ async function refreshPreview() {
       colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
       partitions: ln.partitions || [],
       mesh: !!ln.mesh,
+      trackRailMaterial: ln.system === 'sliding' ? (savedTrackRailMaterial(ln) || "auto") : null,
       trackCount: productHasTracks(selectedProductMeta(), ln, ln.system) ? (ln.trackCount != null ? ln.trackCount : 2) : null,
       casementPanels: (ln.system === 'casement') ? (ln.casementPanels || state.draftCasementPanels || null) : null,
       casementLayout: (ln.system === 'casement') ? (ln.casementLayout || state.draftCasementLayout || null) : null,
@@ -17179,6 +17221,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       autosnapSeriesDesignForBucket(prevBucket);
       applyProductSystem({ rebindSeries: true });
       resetHandleDrawingForProduct();
+      loadTrackRailChoice();
       loadCartGlassOptions(); loadCartColourOptions();
       if (typeof suggestLineDescription === 'function') suggestLineDescription({ fillIfEmpty: true });
       deselectCartIfSeriesChanged(prevBucket);
@@ -17192,6 +17235,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
       fillLineTrackOptions();
+      loadTrackRailChoice();
       if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
       deselectCartIfSeriesChanged(prevBucket);
       maybeAutoloadSeriesDesign();
@@ -17311,7 +17355,7 @@ if ($('casementVSplit')) {
   });
 }
 ['lineSystem','lineFoldPreset','lineGlassShutters','lineMeshShutters','lineFixShutters','lineOpening',
- 'lineDomalLock','lineHandleStyle','lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
+ 'lineTrackRailMaterial','lineDomalLock','lineHandleStyle','lineHandleFinish','lineHandleLevel','lineFoldLeft','lineFoldRight','secTop','secBottom','secJamb','secLeaf','lineSashOverlap','lineMullionGap'].forEach(id => {
   const el = $(id); if (!el) return;
   const handler = event => {
     if (id === 'lineGlassShutters' && $('lineSystem')?.value === 'casement') {
@@ -17327,6 +17371,10 @@ if ($('casementVSplit')) {
       keepCasementToolPosition(el, () => applyCasementVerticalSplit(next, { keepRoles: true }));
       refreshPreview();
       scheduleLivePrice();
+      return;
+    }
+    if (id === 'lineTrackRailMaterial') {
+      if (event.type === 'change') scheduleLivePrice({pricingOnly: true});
       return;
     }
     if (['lineHandleStyle', 'lineDomalLock'].includes(id) && event.type !== 'change') return;

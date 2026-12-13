@@ -84,28 +84,4 @@ def apply_linked_hardware_rates(product, shared_product):
         if rate is not None:
             block[field] = rate
 
-    # Rails live in structural section rows (RFT), not in the wheel/lock pack.
-    rail_ids = {
-        "track rail aluminium": "hw_accessory_track_rail_aluminium_270",
-        "track rail ss": "hw_accessory_track_rail_ss_350",
-    }
-    def candidates(node):
-        if isinstance(node, dict):
-            name = str(node.get("name") or "").strip().casefold()
-            if name in rail_ids:
-                yield name, node
-            for child in node.values():
-                yield from candidates(child)
-        elif isinstance(node, list):
-            for child in node:
-                yield from candidates(child)
-    originals = {name:_number(row.get("rate")) for name,row in candidates(orig_sl)}
-    for name, row in candidates(sl):
-        if str(row.get("rateUnit") or row.get("unit") or "").lower() not in {"rft", "ft"}:
-            continue
-        if _number(row.get("rate")) != originals.get(name):
-            continue
-        rate = updated_item(rail_ids[name], row.get("brand"), "RFT")
-        if rate is not None:
-            row["rate"] = rate
     return result

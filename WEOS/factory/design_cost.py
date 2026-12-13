@@ -2570,6 +2570,8 @@ def compute_sliding_design_cost(
     # Separate track rail (rules: keep rail apart from outer aluminium track)
     rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
     rail_cuts = []
+    if rail_pack.get("incompatibleMaterial"):
+        fabrication_issues.append("Selected track rail material is not configured for this series. Choose a compatible rail.")
     for rail in rail_pack.get("lines") or []:
         if verified_cuts:
             run = verified_cuts["railMm"] / 1000
@@ -2827,6 +2829,8 @@ def compute_sliding_design_cost(
         "geometryVerified": bool(verified_cuts),
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,
+        "trackRailMaterial": rail_pack.get("material"),
+        "trackRailOptions": rail_pack.get("options") or [],
         "glassPaneWeightsKg": pane_kg,
         "rollerLoadVerified": bool(verified_cuts and load_assignment_verified and not wheel_issues),
         "shutterLoadWeightsKg": {f"S{i + 1}": round(kg, 3) for i, kg in loads.items() if i in moving},

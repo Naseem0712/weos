@@ -53,7 +53,7 @@ class SlidingWheelRatesTests(TestCase):
         for key, payload in result["shutterLoadWeightsKg"].items():
             self.assertGreater(payload, result["glassPaneWeightsKg"][int(key[1:]) - 1])
         self.assertEqual(len([p for p in result["hardware"] if p["source"].endswith(".meshWheels")]), 1)
-        self.assertEqual(next(p["unitRate"] for p in result["hardware"] if p["source"] == "track_rail"), 270)
+        self.assertEqual(next(p["unitRate"] for p in result["hardware"] if p["source"] == "track_rail"), 100)
 
     def test_rate_is_catalogue_driven(self):
         with patch("WEOS.factory.sliding_wheel_rates.workshop_rate", return_value=91) as rate:
