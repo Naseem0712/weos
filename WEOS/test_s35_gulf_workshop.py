@@ -23,25 +23,33 @@ class GulfWorkshop(TestCase):
         self.assertIsNone(cost["suggestedSellRate"])
         g = cost["cutGeometry"]
         self.assertEqual((g["jambMm"], g["horizontalTrackMm"], g["sashVerticalMm"],
-                          g["sashHorizontalMm"]), (1000, 953, 945.4, 441))
-        self.assertEqual(cost["glass"]["panes"], [{"widthMm": 436, "heightMm": 861}] * 2)
-        self.assertEqual(cost["glassPaneWeightsKg"], [7.5079] * 2)
-        self.assertAlmostEqual(cost["glassCost"], 2 * 436 * 861 / 92903.04 * 120, places=1)
+                          g["sashHorizontalMm"]), (995, 948, 940.4, 436))
+        self.assertEqual(cost["glass"]["panes"], [{"widthMm": 431, "heightMm": 856}] * 2)
+        self.assertEqual(cost["glassPaneWeightsKg"], [7.3787] * 2)
+        self.assertAlmostEqual(cost["glassCost"], 2 * 431 * 856 / 92903.04 * 120, places=1)
         self.assertEqual(sum(x["pcs"] for x in cost["profiles"] if x["use"] == "interlock_slim"), 2)
         self.assertFalse(any(x["use"] in ("meeting", "interlock_renf") for x in cost["profiles"]))
         horizontal = [x for x in cost["cutSpecs"] if x["use"] in ("shutter_top", "shutter_bottom")]
         self.assertEqual(len(horizontal), 4)
-        self.assertTrue(all(x["lengthM"] == .441 and x["startAngle"] == x["endAngle"] == 90
+        self.assertTrue(all(x["lengthM"] == .436 and x["startAngle"] == x["endAngle"] == 90
                             for x in horizontal))
 
+    def test_training_dimensions_only_when_zero_margins_are_explicit(self):
+        options = {"openingMarginWidthMm": 0, "openingMarginHeightMm": 0, "closingGapMm": 0}
+        cost = compute_design_cost(dict(LINE, options=options))
+        g = cost["cutGeometry"]
+        self.assertEqual((g["jambMm"], g["horizontalTrackMm"], g["sashVerticalMm"],
+                          g["sashHorizontalMm"]), (1000, 953, 945.4, 441))
+        self.assertEqual(cost["glass"]["panes"], [{"widthMm": 436, "heightMm": 861}] * 2)
+
     def test_three_and_four_shutters_scale_and_meeting(self):
-        for tracks, count, gap, rail, pane in ((3, 3, 0, 286, 281),
-                (2, 4, 0, 202, 197), (3, 4, 0, 202, 197), (3, 4, 5, 201, 196)):
+        for tracks, count, gap, rail, pane in ((3, 3, 5, 283, 278),
+                (2, 4, 5, 200, 195), (3, 4, 5, 200, 195), (3, 4, 0, 201, 196)):
             with self.subTest(tracks=tracks, count=count, gap=gap):
                 cost = compute_design_cost(dict(LINE, trackCount=tracks, glassShutters=count,
                                                  options={"closingGapMm": gap}))
                 self.assertEqual(cost["cutGeometry"]["sashHorizontalMm"], rail)
-                self.assertEqual(cost["glass"]["panes"], [{"widthMm": pane, "heightMm": 861}] * count)
+                self.assertEqual(cost["glass"]["panes"], [{"widthMm": pane, "heightMm": 856}] * count)
                 h = [x for x in cost["cutSpecs"] if x["use"] in {"shutter_top", "shutter_bottom"}]
                 self.assertEqual(len(h), count * 2)
                 self.assertEqual(sum(x["pcs"] for x in cost["profiles"] if x["use"] == "meeting"),
@@ -51,11 +59,11 @@ class GulfWorkshop(TestCase):
         line = dict(LINE, trackCount=3, meshShutters=2, meshRate=160)
         cost = compute_design_cost(line)
         self.assertTrue(cost["mesh"]["fabricVerified"])
-        self.assertEqual(cost["mesh"]["fabricCutsMm"], [{"widthMm": 486, "heightMm": 911}] * 2)
-        self.assertAlmostEqual(cost["meshCost"], 2 * 486 * 911 / 92903.04 * 160, places=1)
+        self.assertEqual(cost["mesh"]["fabricCutsMm"], [{"widthMm": 481, "heightMm": 906}] * 2)
+        self.assertAlmostEqual(cost["meshCost"], 2 * 481 * 906 / 92903.04 * 160, places=1)
         horizontal = [x for x in cost["cutSpecs"] if x["use"] == "mesh_shutter_horizontal"]
-        self.assertEqual([x["lengthM"] for x in horizontal], [.441] * 4)
-        self.assertIn("486 × 911", render_workshop_export(build_quote_materials_list([line]), part="cutlist"))
+        self.assertEqual([x["lengthM"] for x in horizontal], [.436] * 4)
+        self.assertIn("481 × 906", render_workshop_export(build_quote_materials_list([line]), part="cutlist"))
 
     def test_fabrication_holds_and_quantity(self):
         dgu = compute_design_cost(dict(LINE, glass="dgu_5_12_5"))
@@ -64,9 +72,9 @@ class GulfWorkshop(TestCase):
         self.assertFalse(compute_design_cost(dict(LINE, height=1524))["geometryVerified"])
         self.assertFalse(compute_design_cost(dict(LINE, trackCount=2, meshShutters=1))["geometryVerified"])
         pack = build_quote_materials_list([dict(LINE, qty=2)])
-        self.assertAlmostEqual(pack["glassSummary"][0]["areaSft"], 4*436*861/92903.04, places=2)
+        self.assertAlmostEqual(pack["glassSummary"][0]["areaSft"], 4*431*856/92903.04, places=2)
         html = render_workshop_export(pack, part="cutlist")
-        for found in ("DO NOT CUT", "436 × 861", "Bottom track rail", "945.4"):
+        for found in ("DO NOT CUT", "431 × 856", "Bottom track rail", "940.4"):
             self.assertIn(found, html)
 
 
