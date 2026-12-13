@@ -922,9 +922,16 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
   }
   #windowCartTools > .row:has(#partSide) > div { min-width:0!important; width:auto!important; margin:0!important; }
   #partSide, #partSize, #partProfileSeries { width:100%!important; min-width:0!important; box-sizing:border-box; }
-  #wrapFixSeries { grid-column:1 / -1; }
-  #btnAddPart { width:100%; min-width:0; }
+  /* Pair short controls without narrowing long section names. */
+  #view-cart .cart-inspector #windowCartTools #wrapFixSeries,
+  #view-cart .cart-inspector #windowCartTools #wrapTrack,
+  #view-cart .cart-inspector #windowCartTools #wrapOpening,
+  #view-cart .cart-inspector #windowCartTools #btnAddPart { grid-column:auto; }
+  #view-cart .cart-inspector #windowCartTools #btnAddPart {
+    width:100%; min-width:0; min-height:44px; justify-content:center;
+  }
   #partChips { align-self:center; min-width:0; }
+  #partChips:empty { display:none!important; }
   #windowCartTools > .row:has(#lineMesh) {
     display:grid!important;
     grid-template-columns:minmax(0,1fr) minmax(0,1fr);
@@ -933,6 +940,9 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
   }
   #wrapMeshChk, #wrapTrack { min-width:0!important; margin:0!important; }
   #wrapTrack select { width:100%!important; min-width:0!important; }
+  #windowCartTools > .row:has(#lineGlassShutters) { gap:8px!important; }
+  #windowCartTools > .row:has(#lineGlassShutters) :is(input,select),
+  #wrapTrack select { min-height:38px; }
   #wrapMeshType, #wrapMeshName, #meshHint { grid-column:1 / -1; min-width:0!important; }
   #wrapMeshType select, #wrapMeshName input { width:100%!important; max-width:100%!important; box-sizing:border-box; }
   #windowCartTools .l, #sharedMaterialRow .l { font-size:10px!important; letter-spacing:.04em!important; margin-bottom:3px!important; }
@@ -942,6 +952,8 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
   #sharedMaterialRow select { min-height:38px!important; }
   #windowCartTools > .row:has(#lineW) select { min-height:38px!important; }
 }
+
+#windowCartTools :is(#wrapPartSize,#wrapFixSeries,#btnAddPart,#wrapSeries)[hidden]{display:none!important}
 
 /* Compact company login; registration fields use the right side. */
 #coLoginFold{padding:.7rem .85rem}
@@ -1658,19 +1670,24 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <option value="right">Right</option>
               </select>
             </div>
-            <div><label class="l">Fix size (mm)</label><input id="partSize" type="number" min="0" step="1" placeholder="e.g. 290" style="width:90px"/></div>
-            <div id="wrapFixSeries"><label class="l">Fix profile series</label>
+            <div id="wrapPartSize" hidden><label class="l" for="partSize">Fix size (mm)</label><input id="partSize" type="number" min="0" step="1" placeholder="e.g. 290" style="width:90px"/></div>
+            <div id="wrapFixSeries" hidden><label class="l" for="partProfileSeries">Fixed panel series</label>
               <select id="partProfileSeries" style="min-width:140px" title="Which series makes this fixed panel (required for sliding fix — not anonymous)">
                 <option value="">— pick series —</option>
               </select>
             </div>
-            <button class="btn ghost sm" id="btnAddPart" type="button">Add fix</button>
+            <button class="btn ghost sm" id="btnAddPart" type="button" hidden>Add fix</button>
             <div class="grow" id="partChips" style="display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;min-height:1.5rem"></div>
           </div>
           <div class="row" style="margin-top:.45rem;align-items:end;gap:.5rem">
             <label id="wrapMeshChk" class="chk" style="display:flex;align-items:center;gap:.4rem;font-size:.82rem;cursor:pointer;margin:0">
               <input id="lineMesh" type="checkbox"/> Apply mesh
             </label>
+            <div id="wrapTrack"><label class="l">Track</label>
+              <select id="lineTrack" style="width:110px" disabled>
+                <option value="" selected disabled>Set tracks in Series Setup</option>
+              </select>
+            </div>
             <div id="wrapMeshType" style="display:none"><label class="l">Mesh type</label>
               <select id="lineMeshType" style="width:250px" title="Standard/Premium = in-track mesh sash (W/2×H). Rolling ₹450/sft · Collapsible ₹480/sft on full window.">
                 <option value="standard" selected>Standard mesh (in-track) ₹150/sft</option>
@@ -1680,14 +1697,6 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
               </select>
             </div>
             <div id="wrapMeshName" style="display:none"><label class="l">Mesh name</label><input id="lineMeshName" type="text" placeholder="e.g. SS304 mesh" style="width:150px"/></div>
-            <div id="wrapTrack"><label class="l">Track</label>
-              <select id="lineTrack" style="width:110px">
-                <option value="2" selected>2 track</option>
-                <option value="2.5">2.5 track</option>
-                <option value="3">3 track</option>
-                <option value="4">4 track</option>
-              </select>
-            </div>
             <div class="muted" id="meshHint" style="font-size:.78rem;flex:1"></div>
           </div>
           <div id="wrapMeshAddon" class="row" style="display:none;margin-top:.4rem;padding:.45rem .6rem;border:1px dashed var(--line);border-radius:10px;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
@@ -7293,13 +7302,20 @@ function selectCasementPanel(i) {
   renderCasementPanelList();
 }
 
+function syncPartEntryVisibility() {
+  const editingFix = Boolean($('partSide')?.value);
+  for (const id of ['wrapPartSize','wrapFixSeries','btnAddPart']) {
+    if ($(id)) $(id).hidden = !editingFix;
+  }
+}
 function renderPartChips() {
   const box = $('partChips');
   if (!box) return;
   syncFixSeriesSelect();
+  syncPartEntryVisibility();
   const parts = state.draftPartitions || [];
   if (!parts.length) {
-    box.innerHTML = '<span class="muted" style="font-size:.75rem">No fix panels</span>';
+    box.replaceChildren();
     return;
   }
   box.innerHTML = parts.map((p, i) => {
@@ -7788,6 +7804,8 @@ function renderCartSeriesOptions(preferred) {
     ...rows.map(s => new Option((s.displayName || s.title || s.id) + ' (' + (s.sectionCount ?? 0) + ')', s.id)));
   sel.disabled = !rows.length;
   const linked = product?.sectionSeries || product?.catalogue?.sectionSeries;
+  // Product / Series already identifies the profile; keep the internal field for saved quotes.
+  if ($('wrapSeries')) $('wrapSeries').hidden = Boolean(linked) || !rows.length;
   if (rows.some(s => s.id === keep)) sel.value = keep;
   else if (rows.some(s => s.id === linked)) sel.value = linked;
 }
@@ -8058,62 +8076,59 @@ function productHasTracks(p, ln, sys) {
   if (typ.includes('slid') || typ.includes('tele') || typ.includes('sync') || typ.includes('fold') || typ === 'windows' || typ === 'door' || typ === 'style') return true;
   return s ? (s.indexOf('slid') >= 0 || s.indexOf('fold') >= 0) : false;
 }
-/** Track ids that exist on this series' Series Setup / Excel (never empty placeholders). */
+/** Track ids supplied by the selected series, never a generic option list. */
 function seriesDefinedTrackOptions(p) {
-  const out = [];
-  const seen = new Set();
+  const out = new Map();
   const push = (id, label) => {
-    const tid = String(id == null ? '' : id).trim();
-    if (!tid || seen.has(tid)) return;
-    seen.add(tid);
-    out.push({ id: tid, label: label || (tid + ' track') });
+    const raw = String(id ?? '').trim();
+    if (!/^\d+(?:\.\d+)?$/.test(raw)) return;
+    const n = Number(raw), tid = String(n);
+    if (!Number.isFinite(n) || n <= 0 || out.has(tid)) return;
+    out.set(tid, {id:tid, label:label || (tid + ' track')});
   };
-  if (p && Array.isArray(p.trackOptions) && p.trackOptions.length) {
+  // The server filters out blank Series Setup cards. An explicit empty list
+  // means unconfigured, not permission to use catalogue defaults.
+  if (Array.isArray(p?.trackOptions)) {
     p.trackOptions.forEach(o => {
-      if (!o) return;
-      push(o.id != null ? o.id : o.trackCount, o.label);
+      if (o?.defined === false) return;
+      if (o && typeof o === 'object') push(o.id ?? o.trackCount, o.label);
+      else push(o);
     });
+  } else {
+    // Older saved catalogue payloads can contain explicit imported tracks.
+    const cat = p?.catalogue;
+    if (Array.isArray(cat?.trackOptions)) cat.trackOptions.forEach(t => push(t));
+    if (Array.isArray(cat?.tracks)) cat.tracks.forEach(t => push(t?.count ?? t?.trackCount,t?.name));
   }
-  const cat = p && p.catalogue;
-  if (!out.length && cat) {
-    const raw = cat.trackOptions || [];
-    if (Array.isArray(raw)) {
-      raw.forEach(t => {
-        const n = parseFloat(t);
-        if (!isFinite(n)) return;
-        const tid = Math.abs(n - 2.5) < 0.01 ? '2.5' : String(parseInt(n, 10));
-        push(tid);
-      });
-    }
-    (cat.tracks || []).forEach(t => {
-      if (!t) return;
-      const n = parseFloat(t.count != null ? t.count : t.trackCount);
-      if (!isFinite(n)) return;
-      const tid = Math.abs(n - 2.5) < 0.01 ? '2.5' : String(parseInt(n, 10));
-      push(tid, t.name || (tid + ' track'));
-    });
-  }
-  return out;
+  return [...out.values()];
 }
-function fillLineTrackOptions(preferId) {
+function fillLineTrackOptions(preferId, {keepUnavailable = false} = {}) {
   const sel = $('lineTrack');
   if (!sel) return;
-  const p = selectedProductMeta();
-  const defined = seriesDefinedTrackOptions(p);
-  const prev = preferId != null ? String(preferId) : String(sel.value || '');
-  // Fallback: keep classic 2/2.5/3/4 only when series has no track metadata at all
-  // (legacy products). Prefer defined-only so invalid tracks cannot be selected.
-  const opts = defined.length
-    ? defined
-    : [
-        { id: '2', label: '2 track' },
-        { id: '2.5', label: '2.5 track' },
-        { id: '3', label: '3 track' },
-        { id: '4', label: '4 track' },
-      ];
-  sel.innerHTML = opts.map(o => `<option value="${o.id}">${o.label || (o.id + ' track')}</option>`).join('');
-  if (prev && opts.some(o => String(o.id) === prev)) sel.value = prev;
-  else sel.value = String(opts[0].id);
+  const p = selectedProductMeta(), seriesId = $('lineSeries')?.value;
+  const linked = p?.sectionSeries || p?.catalogue?.sectionSeries;
+  const source = seriesId && seriesId !== linked && seriesId !== p?.id
+    ? (state.products || []).find(x => x.id === seriesId || x.sectionSeries === seriesId || x.catalogue?.sectionSeries === seriesId)
+    : p;
+  const options = seriesDefinedTrackOptions(source);
+  const prev = preferId != null && preferId !== '' ? String(Number(preferId)) : sel.value;
+  const exists = options.some(o => o.id === prev);
+  const unavailable = keepUnavailable && prev && !exists;
+  sel.replaceChildren(...options.map(o => new Option(o.label,o.id)));
+  if (!options.length || unavailable) {
+    const placeholder = new Option(unavailable ? 'Saved '+prev+' track · not configured' : 'Set tracks in Series Setup','');
+    placeholder.disabled = true;
+    sel.prepend(placeholder);
+    sel.value = '';
+  } else {
+    sel.value = exists ? prev : options[0].id;
+  }
+  sel.disabled = !options.length;
+}
+function draftTrackSetupMissing(draft) {
+  const product = selectedProductMeta();
+  return !!product && productWorldOf(product, null) === 'window' &&
+    productHasTracks(product, null, draft.system) && draft.trackCount == null;
 }
 const pergolaRoles = {post:'Posts', front:'Front / back beams', side:'Side beams', rafter:'Rafters', louver:'Louvers'};
 const pergolaEdges = ['front','back','left','right'];
@@ -8767,8 +8782,7 @@ function syncDraftFromLine(ln) {
     (isIntrackMeshType(storedMeshType) && storedMeshCount > 0);
   if ($('lineTrack')) {
     delete $('lineTrack').dataset.meshPreviousTrack;
-    fillLineTrackOptions(ln.trackCount != null ? ln.trackCount : undefined);
-    if (ln.trackCount != null) $('lineTrack').value = String(ln.trackCount);
+    fillLineTrackOptions(ln.trackCount != null ? ln.trackCount : undefined, {keepUnavailable:true});
   }
   if ($('lineSystem')) {
     const world = productWorldOf(selectedProductMeta(), ln);
@@ -9279,7 +9293,8 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
       if (sys === 'louver' || sys === 'pergola' || sys === 'surface') return null;
       if (!productHasTracks(selectedProductMeta(), null, sys)) return null;
-      return $('lineTrack') ? parseFloat($('lineTrack').value) || 2 : 2;
+      const picked = parseFloat($('lineTrack')?.value);
+      return Number.isFinite(picked) && picked > 0 ? picked : null;
     })(),
     system: sys,
     opening: (function(){
@@ -9804,11 +9819,11 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     if ($('lineProfitPct')?.value) setAutoPriceStatus('Cost unavailable. Check the window configuration, then recalculate.', true);
     return;
   }
-  if (!draft.product || !draft.width || !draft.height) {
+  if (!draft.product || !draft.width || !draft.height || draftTrackSetupMissing(draft)) {
     if (!pricingOnly) renderWindowUnitWeight(null);
     if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
-    if ($('lineProfitPct')?.value) setAutoPriceStatus('Select a product and enter width and height to calculate the rate.');
+    if ($('lineProfitPct')?.value) setAutoPriceStatus(draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
     if ($('liveCostParts')) $('liveCostParts').hidden = true;
@@ -12904,6 +12919,7 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  if (draftTrackSetupMissing(draft)) { toast('Set up or select a track for this series before adding the design.'); return; }
   if ((draft.product === 'minimul' || draft.sectionSeries === 'minimul') &&
       (!state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft) ||
        state.livePrice?.designCost?.costComplete !== true)) {
@@ -16817,6 +16833,7 @@ function resetDraftPlacementAfterAdd() {
   if ($('lineLocation')) $('lineLocation').value = '';
   if ($('lineDesc')) $('lineDesc').value = keepDesc;
   if ($('partSide')) $('partSide').value = '';
+  syncPartEntryVisibility();
   if ($('partSize')) $('partSize').value = '';
   if (typeof refreshDesignPhotoUi === 'function') refreshDesignPhotoUi();
 }
@@ -16998,6 +17015,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
     if (id === 'lineSeries') {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
+      fillLineTrackOptions();
       deselectCartIfSeriesChanged(prevBucket);
       maybeAutoloadSeriesDesign();
       refreshSeriesDesignSelect();
@@ -17188,6 +17206,7 @@ if ($('btnResetHandles')) {
 applySystemUiRules();
 updateHandleLevelLabel();
 initHandleDrag();
+$('partSide')?.addEventListener('change', syncPartEntryVisibility);
 if ($('btnAddPart')) {
   $('btnAddPart').onclick = () => {
     const side = ($('partSide') && $('partSide').value) || '';
