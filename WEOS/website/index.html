@@ -18677,6 +18677,20 @@ function showQuoteProfileWarnings(count, scanStatus) {
   else if (scanStatus === 'save-required') notes.push('No QR on this saved copy. Save Quote again to reissue its scan link.');
   if (count) notes.push(`${count} design(s) have incomplete profile specifications.`);
   if (notes.length) $('pdfMachineNote').textContent = 'PDF ready · ' + notes.join(' ');
+  if (scanStatus === 'unsaved-cart' && state.projectId && (state.loadedQuoteVersion || 'current') === 'current') {
+    const projectId = state.projectId;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn ghost sm';
+    action.style.marginInlineStart = '.5rem';
+    action.textContent = 'Open saved PDF with QR';
+    action.onclick = () => {
+      if (state.projectId !== projectId) return;
+      if (!window.confirm('Open the last saved quote with its QR? Unsaved cart changes will not be included.')) return;
+      return openProjectPdf('customer', {label:'Saved Quote PDF', savedProjectId:projectId});
+    };
+    $('pdfMachineNote').append(action);
+  }
 }
 async function fetchProjectExport(path, body, mime, { method = 'POST' } = {}) {
   const token = savedSessionToken();
@@ -18759,6 +18773,11 @@ async function openProjectPdf(kind, opts = {}) {
     return;
   }
   const body = currentQuotePdfBody(kind);
+  if (kind === 'customer' && opts.savedProjectId && opts.savedProjectId === state.projectId) {
+    // Explicit saved-only action: server reads the committed quote, never saves the cart.
+    body.sourceProjectId = opts.savedProjectId;
+    delete body.sourceProjectRevision;
+  }
   const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
   let downloadName = pdfDownloadFilename(kind);
   if (kind === 'customer' && state._custPdfCache.key === cacheKey && state._custPdfCache.url) {

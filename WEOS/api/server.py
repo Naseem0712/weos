@@ -1121,9 +1121,12 @@ def _render_project_pdf(
         # existing reference; unsaved carts have no public acceptance page.
         if unpublished:
             payload["quoteRef"] = None
-        elif doc.get("shareToken"):
-            payload["shareToken"] = doc["shareToken"]
-            payload["quoteShareToken"] = doc["shareToken"]
+        else:
+            from WEOS.factory.pdf_qr import quote_ref
+            token = quote_ref(doc)
+            if token:
+                payload["shareToken"] = token
+                payload["quoteShareToken"] = token
     else:
         try:
             from WEOS.factory.quote_share import ensure_project_share_token
@@ -4070,6 +4073,7 @@ class PublicScanDecideBody(BaseModel):
     name: str | None = None
     mobile: str | None = None
     verifyLast6: str | None = None
+    approvalOtp: str | None = Field(None, max_length=6)
     note: str | None = None
 
 
@@ -4086,6 +4090,41 @@ class PublicMonitorAccessBody(BaseModel):
     allowPdf: bool = False
 
 
+class PublicApprovalOtpBody(BaseModel):
+    verifyLast6: str = Field(min_length=6, max_length=6)
+
+
+@app.post("/api/public/quote/{ref}/approval-code")
+def api_public_quote_approval_code(ref: str, request: Request, body: PublicApprovalOtpBody) -> dict[str, Any]:
+    import re
+    from WEOS.factory.order_account import _check_verification_rate
+    from WEOS.factory.quote_approval_otp import OtpDeliveryUnavailable, OtpLimited, send_approval_code
+    from WEOS.factory.quote_share import _customer_phone_for_doc, _verify_last6, resolve_public_ref, scanner_decision_windows
+
+    doc = resolve_public_ref(ref)
+    if not doc:
+        raise HTTPException(404, "Quote not found.")
+    if not re.fullmatch(r"[0-9]{6}", body.verifyLast6):
+        raise HTTPException(400, "Enter the last 6 digits of the customer mobile.")
+    client = request.client.host if request.client else ""
+    _limit_pin_attempts(request, "public-approval-code-ip", "", limit=12)
+    try:
+        _check_verification_rate(f"scanner-approval-code:{doc['projectId']}", client)
+        if not scanner_decision_windows(doc).get("canApprove"):
+            raise PermissionError("This quote is not available for online approval. Please contact the vendor.")
+        mobile = _verify_last6(_customer_phone_for_doc(doc), body.verifyLast6, who="customer mobile")
+        send_approval_code(doc, mobile)
+    except OtpLimited as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except OtpDeliveryUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "message": "Code sent to the registered customer email. It expires in 10 minutes."}
+
+
 @app.post("/api/public/quote/{ref}/approve")
 def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner approve — only within 15 days of generate date."""
@@ -4099,6 +4138,7 @@ def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideB
             name=body.name,
             mobile=body.mobile,
             verify_last6=body.verifyLast6,
+            approval_otp=body.approvalOtp,
             note=body.note,
             client=request.client.host if request.client else "",
         )

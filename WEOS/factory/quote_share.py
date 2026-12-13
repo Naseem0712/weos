@@ -172,6 +172,7 @@ def apply_scanner_status(
     name: Any = None,
     mobile: Any = None,
     verify_last6: Any = None,
+    approval_otp: str | None = None,
     note: Any = None,
     client: str = "",
 ) -> dict[str, Any]:
@@ -197,10 +198,14 @@ def apply_scanner_status(
             raise ValueError("Enter your name to approve this quote.")
         expected_mobile = _customer_phone_for_doc(doc)
         by_mobile = _verify_last6(expected_mobile, verify_last6 or mobile, who="customer mobile")
+        from WEOS.factory.quote_approval_otp import consume_approval_code
+
+        consume_approval_code(doc, by_mobile, approval_otp)
         return set_project_status(
             pid,
             "approved",
             source="scanner",
+            expected_updated_at=str(doc.get("updatedAt") or ""),
             by_name=by_name,
             by_mobile=by_mobile,
             note=note,
@@ -1140,8 +1145,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     <p class="muted">From generate date {esc(fmt_dt(scan.get('generatedAt')))}: reject up to {esc(scan.get('rejectDays') or 7)} days, approve up to {esc(scan.get('approveDays') or 15)} days. After that these buttons disappear here — the company panel can still decide any time.</p>
     <div id="scanIdentity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem;margin:.65rem 0 .35rem">
       <label><span class="muted">Your name</span><input id="scanName" autocomplete="name" value="{esc(cust.get('name') if cust.get('name') != '—' else '')}" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
-      <label><span class="muted">Customer mobile last 6 digits</span><input id="scanLast6" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="Last 6 digits" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
+      <label><span class="muted">Customer mobile last 6 digits</span><input id="scanLast6" autocomplete="off" inputmode="numeric" maxlength="6" placeholder="Last 6 digits" style="width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin-top:.18rem"/></label>
     </div>
+    {'<div id="scanEmailConfirm" style="display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin:.65rem 0"><button class="btn ghost" type="button" id="scanSendCode">Send email code</button><label><span class="muted">Approval code from email</span><input id="scanApprovalCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" style="display:block;padding:.55rem;border:1px solid var(--line);border-radius:10px" /></label></div>' if scan.get("canApprove") else ""}
     <div style="margin-top:.45rem">{''.join(decide_bits)}</div>
     <p class="muted" id="scanDecideMsg" style="margin:.45rem 0 0"></p>
   </div>
@@ -1157,6 +1163,13 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       if (msg) msg.textContent = 'Naam aur saved customer mobile ke last 6 digits zaroori hain.';
       return;
     }}
+    if (path === 'approve') {{
+      extra.approvalOtp = (document.getElementById('scanApprovalCode') || {{value:''}}).value.trim();
+      if (!/^[0-9]{{6}}$/.test(extra.approvalOtp)) {{
+        if (msg) msg.textContent = 'Request an email code and enter all 6 digits before approving.';
+        return;
+      }}
+    }}
     fetch('/api/public/quote/' + encodeURIComponent(token) + '/' + path, {{
       method: 'POST',
       headers: {{'Content-Type':'application/json'}},
@@ -1167,6 +1180,22 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         location.reload();
       }}).catch(function(e){{ if (msg) msg.textContent = e.message || 'Network error'; }});
   }}
+  var send = document.getElementById('scanSendCode');
+  if (send) send.onclick = function() {{
+    var msg = document.getElementById('scanDecideMsg');
+    var last = document.getElementById('scanLast6').value.trim();
+    if (!/^[0-9]{{6}}$/.test(last)) {{ msg.textContent = 'Enter the last 6 digits of the saved mobile.'; return; }}
+    send.disabled = true;
+    msg.textContent = 'Sending the code…';
+    fetch('/api/public/quote/' + encodeURIComponent(token) + '/approval-code', {{
+      method:'POST', headers:{{'Content-Type':'application/json'}}, body:JSON.stringify({{verifyLast6:last}})
+    }}).then(function(r){{ return r.json().then(function(j){{ return {{ok:r.ok,j:j}}; }}); }})
+      .then(function(res){{
+        msg.textContent = (res.ok ? res.j.message : res.j.detail) || 'Could not request a code.';
+        if (res.ok) document.getElementById('scanApprovalCode').focus();
+      }}).catch(function(){{ msg.textContent = 'Could not request a code. Check your internet and try again.'; }})
+      .finally(function(){{ send.disabled = false; }});
+  }};
   var a = document.getElementById('scanApprove');
   if (a) a.onclick = function(){{ if (confirm('Approve this quote?')) go('approve'); }};
   var r = document.getElementById('scanReject');

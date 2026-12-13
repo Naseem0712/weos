@@ -419,9 +419,12 @@ def set_project_status(
     note: Any = None,
     approved_version: int | None = None,
     order_terms: dict[str, Any] | None = None,
+    expected_updated_at: str | None = None,
 ) -> dict[str, Any]:
     """Set project status (draft → approved → rejected/cancelled; archive)."""
     doc = load_project(project_id)
+    if expected_updated_at is not None and str(doc.get("updatedAt") or "") != expected_updated_at:
+        raise ValueError("The saved quote changed. Reopen it and request a new approval code.")
     apply_project_status(doc, status, source=source, by_name=by_name, by_mobile=by_mobile,
                          note=note, approved_version=approved_version, order_terms=order_terms)
     return save_project(doc, bump_version=False, action=f"status_{doc['status']}")

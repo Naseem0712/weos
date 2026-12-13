@@ -35,7 +35,7 @@ vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTarg
  });
  vm.runInContext(slice('function safeExportNamePart(', 'function finishPdfMachine('),exp);
  assert.equal(exp.serverDownloadFilename({get:()=>"attachment; filename*=UTF-8''Sameer%20Ji%20-%20AK-26-00042-A1.pdf"}, 'fallback'), 'Sameer Ji - AK-26-00042-A1.pdf');
- vm.runInContext(slice('async function openProjectPdf(', "['linkCust','linkCustPrint','linkFact']"),exp);
+ vm.runInContext(slice('function currentQuotePdfBody(', "['linkCust','linkCustPrint','linkFact']"),exp);
  assert.equal(await exp.openProjectPdf('customer'),'blob:test');
  assert.equal(attemptedPdf,1);
  assert.equal(lastBody.persist,false);
@@ -49,6 +49,12 @@ vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTarg
  assert.equal(attemptedPdf,3);
  assert.equal(lastBody.sourceProjectId,'demo');
  assert.equal(lastBody.sourceProjectRevision,'saved-revision');
+ assert.equal(lastBody.persist,false);
+ receipt=null;
+ assert.equal(await exp.openProjectPdf('customer',{savedProjectId:'demo'}),'blob:test');
+ assert.equal(attemptedPdf,4);
+ assert.equal(lastBody.sourceProjectId,'demo');
+ assert.equal(lastBody.sourceProjectRevision,undefined);
  assert.equal(lastBody.persist,false);
  let token='token-a', payload={name:'before'};
  const checkState={projectId:'demo',_cartContextBaseline:{projectId:'demo',updatedAt:'revision',session:token,payload:JSON.stringify(payload)}};
