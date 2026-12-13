@@ -12,7 +12,7 @@ def run():
     from WEOS.api.server import app
     from WEOS.factory.company_store import is_independent_workspace, verify_login_pin
     from WEOS.factory.project_store import live_quote_money
-    from WEOS.factory.vendor_registration import workspace_for_email
+    from WEOS.factory.vendor_registration import companies_for_email
 
     emails = []
 
@@ -32,22 +32,34 @@ def run():
     with TestClient(app, base_url="https://testserver") as c, \
             patch("WEOS.factory.company_mail.mail_configured", return_value=True), \
             patch("WEOS.factory.company_mail.send_email", side_effect=send):
+        missing_pin = c.post(login, json={"create": True, "gstNo": "22BBBBB0000B1Z5",
+                                         "companyName": "Incomplete registration", "email": "legacy@example.test"})
+        assert missing_pin.status_code == 401
+        assert not companies_for_email("legacy@example.test")
         for label, email, mobile, code in (
             ("Vendor One", "one@example.test", "9876500010", "TAX-55"),
-            ("Vendor Two", "two@example.test", "9876500011", ""),
+            ("Vendor Two", "one@example.test", "9876500011", ""),
         ):
             r = c.post(request, json={"name": label, "email": email, "phone": mobile, "taxId": code})
             assert r.is_success, r.text
-            key = workspace_for_email(email)
-            assert is_independent_workspace(key)
-            assert not verify_login_pin(key, "1462")
+            assert len(companies_for_email(email)) == (label == "Vendor Two")
+            assert ("already registered for another CutList company" in emails[-1][1]) == (label == "Vendor Two")
             invitation = token()
+            assert c.post(activate, json={"token": invitation, "pin": ""}).status_code == 400
+            assert len(companies_for_email(email)) == (label == "Vendor Two")
             assert c.post(activate, json={"token": invitation, "pin": "1462"}).is_success
             assert c.post(activate, json={"token": invitation, "pin": "4455"}).status_code == 400
             assert emails[-1][0] == email
 
-        first = c.post(login, json={"login": "one@example.test", "pin": "1462"}).json()
-        second = c.post(login, json={"login": "two@example.test", "pin": "1462"}).json()
+        ambiguous = c.post(login, json={"login": "one@example.test", "pin": "1462"}).json()
+        assert ambiguous.get("needPick") and "matches" not in ambiguous
+        first = c.post(login, json={"login": "9876500010", "pin": "1462"}).json()
+        second = c.post(login, json={"login": "9876500011", "pin": "1462"}).json()
+        assert is_independent_workspace(first["gstNo"]) and is_independent_workspace(second["gstNo"])
+        assert len(companies_for_email("one@example.test")) == 2
+        n = len(emails)
+        assert c.post(request, json={"name": "Duplicate", "email": "one@example.test", "phone": "+91 9876500010"}).is_success
+        assert len(emails) == n
         assert first["company"]["withoutGst"] and second["company"]["withoutGst"]
         assert first["gstNo"] != second["gstNo"]
         h1 = {"X-WEOS-Session": first["sessionToken"]}
@@ -70,7 +82,7 @@ def run():
         assert first["gstNo"] not in txt and "TAX-55" in txt and "GST @ 18%" not in txt
         assert c.post(login, json={"login": "+91 9876500010", "pin": "1462"}).is_success
         n = len(emails)
-        no_match = c.post(recovery, json={"identifier": "9876500010", "email": "two@example.test"})
+        no_match = c.post(recovery, json={"identifier": "9876500010", "email": "wrong@example.test"})
         assert no_match.is_success and len(emails) == n
         match = c.post(recovery, json={"identifier": "+91 98765 00010", "email": "one@example.test"})
         assert match.json() == no_match.json() and len(emails) == n + 1
@@ -79,9 +91,10 @@ def run():
         assert res.is_success and res.json()["notificationSent"]
         assert emails[-1][0] == "one@example.test" and emails[-1][-1] == "company-pin-changed"
         assert c.post(reset, json={"token": recovered, "pin": "1234"}).status_code == 400
-        assert c.post(login, json={"login": "one@example.test", "pin": "1462"}).status_code == 401
+        assert c.post(login, json={"login": "9876500010", "pin": "1462"}).status_code == 401
+        assert verify_login_pin(second["gstNo"], "1462")
         assert c.get("/api/projects/" + d["projectId"], headers=h1).status_code == 401
-        assert c.post(login, json={"login": "one@example.test", "pin": "8899"}).is_success
+        assert c.post(login, json={"login": "9876500010", "pin": "8899"}).is_success
         assert c.get("/api/projects/" + d["projectId"], headers=h2).status_code in (401, 403, 404)
     print("PASS: verified signup, isolated workspaces, practical quote/PDF, mobile recovery, PIN-change notice")
 

@@ -1,7 +1,8 @@
-"""Encrypted SMTP transport and branded transactional messages."""
+"""HTTPS or encrypted SMTP for CutList transactional email."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import smtplib
@@ -10,8 +11,13 @@ from email.message import EmailMessage
 from email.headerregistry import Address
 from email.utils import make_msgid
 from html import escape
+from time import monotonic
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 _log = logging.getLogger("weos.company_mail")
+_unavailable_until = 0.0
+_RESEND_URL = "https://api.resend.com/emails"
 
 
 def public_base_url() -> str:
@@ -56,10 +62,66 @@ def smtp_value(name: str) -> str:
 
 
 
+def _resend_config() -> tuple[str, str]:
+    return (
+        (os.environ.get("RESEND_API_KEY") or "").strip(),
+        (os.environ.get("RESEND_FROM_EMAIL") or "").strip(),
+    )
+
+
+def _transport() -> str:
+    requested = (os.environ.get("WEOS_MAIL_TRANSPORT") or "").strip().lower()
+    key, sender = _resend_config()
+    if requested == "resend" or key or sender:
+        return "resend" if key and sender else ""
+    if requested not in {"", "smtp"}:
+        return ""
+    return "smtp" if all(smtp_value(name) for name in ("HOST", "USER", "PASS")) else ""
+
+
 def mail_configured() -> bool:
-    return all(smtp_value(name) for name in ("HOST", "USER", "PASS"))
+    return bool(_transport()) and monotonic() >= _unavailable_until
+
+
+def _transport_down() -> None:
+    global _unavailable_until
+    _unavailable_until = monotonic() + 90
+
+
+def _send_resend(to_email: str, subject: str, body: str, *, purpose: str) -> bool:
+    key, sender = _resend_config()
+    req = Request(_RESEND_URL, data=json.dumps({
+        "from": sender, "to": [to_email], "subject": subject,
+        "text": f"{body}\n\nALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS",
+    }).encode("utf-8"), method="POST", headers={
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+        "User-Agent": "AlluKraft-CutList/1.0",
+    })
+    try:
+        with urlopen(req, timeout=10) as response:
+            result = json.loads(response.read(4096))
+            if not isinstance(result, dict) or not result.get("id"):
+                raise ValueError("Provider did not accept message")
+        _log.info("HTTPS mail accepted purpose=%s", purpose)
+        return True
+    except HTTPError as exc:
+        if exc.code in {401, 403, 429} or exc.code >= 500:
+            _transport_down()
+        _log.warning("HTTPS mail rejected purpose=%s status=%d", purpose, exc.code)
+        return False
+    except (URLError, OSError, ValueError) as exc:
+        _transport_down()
+        _log.warning("HTTPS mail failed purpose=%s error=%s", purpose, type(exc).__name__)
+        return False
+
 
 def send_email(to_email: str, subject: str, body: str, *, purpose: str = "transactional", identity: str = "") -> bool:
+    transport = _transport()
+    if not transport or monotonic() < _unavailable_until:
+        _log.warning("Email delivery unavailable purpose=%s", purpose)
+        return False
+    if transport == "resend":
+        return _send_resend(to_email, subject, body, purpose=purpose)
     host, user, password = (smtp_value(name) for name in ("HOST", "USER", "PASS"))
     from_addr = smtp_value("FROM_EMAIL") or smtp_value("FROM") or user
     from_name = smtp_value("FROM_NAME") or "AlluKraft CutList"
@@ -99,5 +161,7 @@ def send_email(to_email: str, subject: str, body: str, *, purpose: str = "transa
         _log.info("SMTP accepted purpose=%s identity=%s message_id=%s", purpose, identity, msg["Message-ID"])
         return True
     except (OSError, ValueError, smtplib.SMTPException) as exc:
-        _log.warning("SMTP failed purpose=%s identity=%s error=%s", purpose, identity, type(exc).__name__)
+        if not isinstance(exc, (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError)):
+            _transport_down()
+        _log.warning("SMTP failed purpose=%s error=%s", purpose, type(exc).__name__)
         return False

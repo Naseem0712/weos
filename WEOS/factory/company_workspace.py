@@ -51,10 +51,8 @@ def find_companies_for_login(query: str) -> list[dict[str, Any]]:
     if not raw:
         return []
     if "@" in raw:
-        from WEOS.factory.vendor_registration import workspace_for_email
-        key = workspace_for_email(raw)
-        row = load_company_by_gst(key) if key else None
-        return [row] if row else []
+        from WEOS.factory.vendor_registration import companies_for_email
+        return [row for row in companies_for_email(raw) if is_independent_workspace(row.get("gstNo"))]
     gst_q = normalise_gstin(raw)
     digits = re.sub(r"\D", "", raw)
     name_q = re.sub(r"[^a-z0-9]+", "", raw.lower())
@@ -139,6 +137,9 @@ def open_workspace(
     if not gst and login_q:
         matches = find_companies_for_login(login_q)
         if len(matches) > 1:
+            if "@" in login_q or any(is_independent_workspace(m.get("gstNo")) for m in matches):
+                return {"ok": False, "needPick": True,
+                        "message": "Use the mobile number or GSTIN for the company you want to open."}
             return {
                 "ok": False,
                 "needPick": True,

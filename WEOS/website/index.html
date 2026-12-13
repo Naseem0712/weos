@@ -4151,7 +4151,7 @@ function syncRegistrationMode() {
     if (el) el.hidden = hide;
   }
   if (independent) {
-    $('coLoginInstructions').textContent = 'Enter your name, mobile and email. Open the activation link to set your PIN.';
+    $('coLoginInstructions').textContent = 'Use a different mobile for each company that shares an email. Open the activation link and set a PIN to finish signup.';
     $('btnCoGstAuth').textContent = 'Send activation link';
   } else if (creating) {
     $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.';
@@ -20702,7 +20702,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     };
     const ws = await api('/api/company/workspace/open', {method:'POST', body});
     if (ws && ws.needPick) {
-      if ($('coGstErr')) $('coGstErr').textContent = 'More than one company matched — use the full 15-character GSTIN';
+      if ($('coGstErr')) $('coGstErr').textContent = ws.message || 'Use the company’s mobile number or GSTIN.';
       return;
     }
     await applyWorkspacePayload(ws);
