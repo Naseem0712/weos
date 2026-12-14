@@ -21,21 +21,13 @@ _log = logging.getLogger("weos.company_mail")
 _unavailable_until = 0.0
 _RESEND_URL = "https://api.resend.com/emails"
 _MAIL_FOOTER = "ALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS"
-_LOGO_CID = "cutlist-logo"
+# A shared public image keeps the header logo out of the attachment list.
+_MAIL_LOGO_URL = "https://weos.allukraft.com/static/cutlist-icon-192.png"
 
 
-def _cutlist_logo() -> bytes:
-    from WEOS.paths import website_dir
-
-    try:
-        return (website_dir() / "cutlist-icon-192.png").read_bytes()
-    except OSError:
-        return b""
-
-
-def _mail_html(subject: str, body: str, *, logo: bool) -> str:
-    mark = (f'<img src="cid:{_LOGO_CID}" width="44" height="44" alt="CutList" '
-            'style="display:block;border-radius:10px;margin:0 0 12px">' if logo else "")
+def _mail_html(subject: str, body: str) -> str:
+    mark = (f'<img src="{_MAIL_LOGO_URL}" width="44" height="44" alt="CutList" '
+            'style="display:block;border-radius:10px;margin:0 0 12px">')
     paragraphs = "".join(
         ('<p style="margin:0 0 12px"><code style="font-size:24px;padding:6px 12px;background:#eef3f0">'
          + escape(paragraph.strip()) + "</code></p>")
@@ -136,18 +128,12 @@ def _send_resend(
         _, addr = parseaddr(sender)
         if addr:
             sender = f"{label} via CutList <{addr}>"
-    logo = _cutlist_logo()
     payload = {
         "from": sender, "to": [to_email], "subject": subject,
         "text": f"{body}\n\n{_MAIL_FOOTER}",
-        "html": _mail_html(subject, body, logo=bool(logo)),
+        "html": _mail_html(subject, body),
     }
     attachments = []
-    if logo:
-        attachments.append({
-            "filename": "cutlist-logo.png", "content": b64encode(logo).decode("ascii"),
-            "content_id": _LOGO_CID, "content_type": "image/png",
-        })
     if attachment:
         filename, raw = attachment
         attachments.append({"filename": filename, "content": b64encode(raw).decode("ascii"),
@@ -203,12 +189,8 @@ def send_email(
         msg["From"] = Address(display_name=from_name, addr_spec=from_addr)
         msg["Message-ID"] = make_msgid(domain=from_addr.rsplit("@", 1)[-1])
         msg["To"] = to_email
-        logo = _cutlist_logo()
         msg.set_content(f"{body}\n\n{_MAIL_FOOTER}")
-        msg.add_alternative(_mail_html(subject, body, logo=bool(logo)), subtype="html")
-        if logo:
-            msg.get_payload()[-1].add_related(logo, maintype="image", subtype="png",
-                cid=f"<{_LOGO_CID}>", filename="cutlist-logo.png", disposition="inline")
+        msg.add_alternative(_mail_html(subject, body), subtype="html")
         if attachment:
             filename, pdf_bytes = attachment
             msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=filename)
