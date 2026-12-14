@@ -1217,6 +1217,8 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 #cartCopyDesignDialog input{width:100%}
 #cartCopyDesignDialog .copy-wide{grid-column:1/-1}
 #cartCopyDesignDialog .row{flex-wrap:wrap}
+#cartCopyUnpriced[hidden]{display:none!important}
+.quote-line-card .copy-pricing-note{margin:.2rem 0 .35rem;color:#754a17;font-size:.72rem;line-height:1.3}
 @media(max-width:570px){
   #view-cart .cart-lines-panel{inset:.25rem;padding:.65rem}
   .cart-lines-head{align-items:flex-start}
@@ -3150,7 +3152,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <label>Height (mm)<input id="cartCopyH" type="number" inputmode="decimal" step="any" min=".01" required></label>
           <label class="copy-wide">Location<input id="cartCopyLoc" type="text" maxlength="120" placeholder="e.g. First floor bedroom"></label>
         </div>
-        <div class="row"><button class="btn sm" id="cartCopyConfirm" type="submit">Add duplicate</button><button class="btn ghost sm" type="button" id="cartCopyCancel">Cancel</button></div>
+        <div class="row"><button class="btn sm" id="cartCopyConfirm" type="submit">Add duplicate</button><button class="btn ghost sm" id="cartCopyUnpriced" type="submit" hidden>Add without price</button><button class="btn ghost sm" type="button" id="cartCopyCancel">Cancel</button></div>
       </form>
     </dialog>
 
@@ -5026,6 +5028,13 @@ function initCartLayoutChrome() {
   if ($('btnCanvasCustomer')) $('btnCanvasCustomer').onclick = () => $('btnCartContext').click();
   if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
   if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
+  for (const id of ['cartCopyW','cartCopyH','cartCopyLoc']) $(id)?.addEventListener('input', () => {
+    const scope = $('cartCopyDesignDialog')._scope;
+    if (!scope || scope.copyPending) return;
+    scope.unpriced = null;
+    $('cartCopyUnpriced').hidden = true;
+    $('cartCopyStatus').hidden = true;
+  });
   if ($('cartLinesBackdrop')) $('cartLinesBackdrop').onclick = () => setCartLinesOpen(false);
   if ($('btnToggleInspector')) $('btnToggleInspector').onclick = () => setCartInspectorCollapsed(!view.classList.contains('inspector-collapsed'));
   if (!view._quoteLinesEscBound) {
@@ -10988,6 +10997,9 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
   const noWrites = locked ? ' disabled' : '';
   const img = linePreviewIsValid(ln) ? quoteCanvasImgHtml(ln,ln.preview.svg) : '';
   const status = isLineCancelled(ln) ? 'Cancelled' : '';
+  const review = !status && ln.copyPricingReview;
+  const reviewLabel = review?.kind === 'estimate' ? 'Cost estimate · verify before fabrication' :
+    review ? (Number(rateVal) > 0 ? 'Selling rate entered · verify material cost' : 'Price needed · not ready to approve') : '';
   return `<article class="quote-line-card${i===state.selectedLine?' active':''}${status?' cancelled':''}" aria-label="${esc(code+' '+label)}">
     <div class="qlc-top"><span class="qlc-serial">${esc(code)}</span><strong class="qlc-amt">${status ? 'Cancelled' : sale == null ? '—' : money(sale)}</strong></div>
     <button class="qlc-drawing" type="button" data-sel="${i}" aria-label="Edit ${esc(code)}"${noWrites}${!img ? ' data-board-preview="'+i+'"' : ''}>${img || '<small>Drawing unavailable · open in editor</small>'}</button>
@@ -10999,6 +11011,7 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
       <div><dt>Profit markup</dt><dd>${markup}</dd></div>
       ${glass ? '<div class="qlc-wide"><dt>Glass</dt><dd>'+esc(String(glass).replace(/_/g,' '))+'</dd></div>' : ''}
     </dl>
+    ${reviewLabel ? '<p class="copy-pricing-note" title="'+esc((Array.isArray(review.issues) ? review.issues : []).join(' · '))+'">'+reviewLabel+'</p>' : ''}
     <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
     ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary><div class="qlc-pricing">
        <div><label class="l" for="canvasRate${i}">Rate</label><input id="canvasRate${i}" data-ql-rate="${i}" type="number" min="0" step=".1" value="${rateVal === '' ? '' : esc(formatRateInput(rateVal))}"${noActions}></div>
@@ -11071,6 +11084,7 @@ function openCanvasCopy(index) {
   setCanvasCopyBusy(false);
   $('cartCopyStatus').textContent = '';
   $('cartCopyStatus').hidden = true;
+  $('cartCopyUnpriced').hidden = true;
   for (const id of ['cartCopyW','cartCopyH']) $(id).disabled = !canvasCopyCanResize(ln);
   dialog.showModal();
 }
@@ -11100,7 +11114,7 @@ function resizedCanvasCopyDraft(copy, width, height) {
   if ('widthMm' in copy) copy.widthMm = width;
   if ('heightMm' in copy) copy.heightMm = height;
   for (const key of ['preview','designCost','costBreakdown','windowUnitWeight','calculation','lineCalc',
-                     'commercialTotal','sellingAmount','addonsAmount','selling','price','cost','margin']) delete copy[key];
+                     'commercialTotal','sellingAmount','addonsAmount','selling','price','cost','margin','copyPricingReview']) delete copy[key];
   if (copy.options) {
     if ('width' in copy.options) copy.options.width = width;
     if ('height' in copy.options) copy.options.height = height;
@@ -11114,6 +11128,24 @@ function resizedCanvasCopyDraft(copy, width, height) {
   }
   copy.qty = Number(copy.qty ?? copy.quantity ?? 1);
   return copy;
+}
+function resizedCopyPricingChecks(live, copy) {
+  const design = live.designCost || live.cost || {};
+  const warnings = (Array.isArray(design.costIssues) ? design.costIssues : [])
+    .filter(msg=>typeof msg === 'string' && msg.trim());
+  const minimul = copy.product === 'minimul' || copy.sectionSeries === 'minimul';
+  const hard = warnings.find(msg=>/exceeds the largest .*wheel set|selected track rail material is not configured|not configured; these quantities|opening is too small|entered bay dimensions exceed/i.test(msg));
+  const blocked = !!hard || !!design.blockedFinalCost || !!live.cost?.blockedFinalCost ||
+    (minimul && design.costComplete !== true);
+  // A missing weight can coexist with a real per-length rate; an unverified
+  // cut dimension is not itself a missing purchase price. Keep these visible.
+  const advisory = msg=>/^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|Mesh fabric area estimated|Local casement subdivision is an estimate)/i.test(msg);
+  const needRates = warnings.filter(msg=>!advisory(msg));
+  const cost = Number(live.cost?.total);
+  const pricingMissing = !(Number.isFinite(cost) && cost>0) ||
+    (design.costComplete === false && (!warnings.length || needRates.length > 0)) ||
+    (Array.isArray(design.missingMaterialRates) && design.missingMaterialRates.length > 0);
+  return {design,cost,blocked,pricingMissing,warnings,needRates,hard};
 }
 async function submitCanvasCopy(event) {
   event.preventDefault();
@@ -11130,9 +11162,15 @@ async function submitCanvasCopy(event) {
   const resized = canResize && (w !== Number(from.width) || h !== Number(from.height));
   const status = $('cartCopyStatus');
   status.hidden = true;
-  const copy = stampCanvasCopy(from, $('cartCopyLoc').value.trim());
+  const loc = $('cartCopyLoc').value.trim();
+  const unpriced = event.submitter?.id === 'cartCopyUnpriced';
+  const cached = scope.unpriced;
+  $('cartCopyUnpriced').hidden = true;
+  if (unpriced && (!cached || cached.from !== from || cached.w !== w || cached.h !== h || cached.loc !== loc)) return;
+  scope.unpriced = null;
+  const copy = unpriced ? cached.copy : stampCanvasCopy(from, loc);
   try {
-    if (resized) {
+    if (resized && !unpriced) {
       if (!(w>0 && h>0 && Number.isFinite(w) && Number.isFinite(h))) throw new Error('Enter a valid width and height.');
       resizedCanvasCopyDraft(copy, w, h);
       const markup = from.quoteMarkupPct == null || from.quoteMarkupPct === '' ? null : Number(from.quoteMarkupPct);
@@ -11152,25 +11190,36 @@ async function submitCanvasCopy(event) {
         readCanvasEndpoint('/api/preview', previewRequestForLine(copy)).catch(() => null),
       ]);
       if (!scopeOpen() || state.lines[sourceIndex()] !== from || isLineCancelled(from)) return;
-      const design = live.designCost || live.cost || {};
-      const totalCost = Number(live.cost?.total);
-      if (design.blockedFinalCost || live.cost?.blockedFinalCost || design.costComplete === false ||
-          ((copy.product === 'minimul' || copy.sectionSeries === 'minimul') && design.costComplete !== true))
-        throw new Error(blockedWindowPriceStatus(design, 0));
-      if (Number(live.width) !== w || Number(live.height) !== h || Number(live.qty) !== copy.qty ||
-          !Number.isFinite(totalCost) || totalCost <= 0)
-        throw new Error('No confirmed cost for this size. Check the series setup and try again.');
-      if (markup != null) {
-        const billable = lineBillableQty(copy);
-        const newRate = billable > 0 ? roundRate1((totalCost / billable) * (1 + markup/100)) : null;
-        if (!(newRate > 0)) throw new Error('Could not calculate a selling rate for this size.');
-        copy.sellingRate = newRate;
-      }
+      if (Number(live.width) !== w || Number(live.height) !== h || Number(live.qty) !== copy.qty)
+        throw new Error('The calculator did not return these dimensions. Please retry.');
+      const {design,cost,blocked,pricingMissing,warnings,needRates,hard} = resizedCopyPricingChecks(live, copy);
+      if (blocked) throw new Error(hard || warnings[0] || blockedWindowPriceStatus(design, 0));
       if (live.designCost?.ok) copy.designCost = live.designCost;
       copy.costBreakdown = design.breakdown || live.cost?.breakdown || null;
       const weight = live.windowUnitWeight || design.windowUnitWeight;
       if (weight) copy.windowUnitWeight = weight;
       if (drawing?.svg) stampLinePreviewSvg(copy, drawing.svg);
+      if (pricingMissing) {
+        copy.copyPricingReview = {kind:'unpriced',issues:needRates.length ? needRates : warnings};
+        if (markup != null || !(copy.sellingRate > 0)) {
+          copy.sellingRate = null;
+          scope.unpriced = {copy, from, w, h, loc};
+          $('cartCopyUnpriced').hidden = false;
+          const why = needRates.slice(0,2).join(' ') || warnings[0] || 'No complete material cost was returned.';
+          throw new Error(why + ' You can add the design without a selling price and finish pricing later.');
+        }
+        // Keep the vendor's explicit manual rate. Do not pass a partial BOM off
+        // as a verified cost or use it to derive an automatic selling rate.
+        copy.copyPricingReview.kind = 'manual';
+      } else {
+        if (markup != null) {
+          const billable = lineBillableQty(copy);
+          const newRate = billable > 0 ? roundRate1((cost / billable) * (1 + markup/100)) : null;
+          if (!(newRate > 0)) throw new Error('Could not calculate a selling rate for this size.');
+          copy.sellingRate = newRate;
+        }
+        if (design.costComplete === false) copy.copyPricingReview = {kind:'estimate',issues:warnings};
+      }
     }
     const idx = sourceIndex();
     if (idx < 0 || !scopeOpen() || state.lines[idx] !== from) return;
@@ -11188,7 +11237,8 @@ async function submitCanvasCopy(event) {
     const button = $('cartLinesCards')?.querySelector('[data-dup="'+(idx+1)+'"]');
     button?.closest('.quote-line-card')?.scrollIntoView({block:'nearest',inline:'nearest'});
     button?.focus({preventScroll:true});
-    toast('Copied ' + copy.serial + ' beside the original');
+    toast('Copied ' + copy.serial + (copy.copyPricingReview?.kind==='estimate' ? ' · cost estimate; verify before fabrication' :
+      unpriced ? ' · add a selling price before approval' : ' beside the original'));
   } catch (error) {
     if (scopeOpen()) {
       status.textContent = error?.message || 'Could not calculate the copy. Try again.';

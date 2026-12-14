@@ -6,7 +6,7 @@ const app = fs.readFileSync(path.join(__dirname,'website/index.html'),'utf8');
 const cut = (a,b) => app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
 const fields = {
   cartCopyDesignDialog:{open:true,_scope:{projectId:'PRJ-1',session:'work-1',lineId:'saved-1'},close(){this.open=false;}},
-  cartCopyConfirm:{}, cartCopyStatus:{}, 'view-cart':{classList:{contains:k=>k==='lines-open'}},
+  cartCopyConfirm:{}, cartCopyStatus:{}, cartCopyUnpriced:{id:'cartCopyUnpriced'}, 'view-cart':{classList:{contains:k=>k==='lines-open'}},
   cartCopyW:{value:1300}, cartCopyH:{value:1200}, cartCopyLoc:{value:'Bedroom 2'},
 };
 const state = {view:'cart',projectId:'PRJ-1', products:[],lines:[
@@ -84,7 +84,7 @@ vm.runInContext(cut('function quoteCanvasLocked()', 'function renderCart()'),sco
  // Cost failure keeps the modal open and doesn't add an incorrectly priced item.
  const previousCount=state.lines.length;
  fields.cartCopyDesignDialog.open=true;
- scope.readCanvasEndpoint=async()=>({cost:{blockedFinalCost:true,total:0}});
+ scope.readCanvasEndpoint=async (path,line)=>({width:line.width,height:line.height,qty:line.qty,cost:{blockedFinalCost:true,total:0}});
  await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
  assert.equal(state.lines.length,previousCount);
  assert.equal(fields.cartCopyStatus.textContent,'Configuration blocked');
@@ -98,6 +98,39 @@ vm.runInContext(cut('function quoteCanvasLocked()', 'function renderCart()'),sco
  finish();
  await pending;
  assert.equal(state.lines.length,previousCount);
+ // Regress the reported large sliding case: advisory cut checks do not block a valid estimate.
+ const gulf=response=>({width:2900,height:3350,qty:2,cost:{total:120116.2},
+    designCost:{ok:true,costComplete:false,costIssues:[response]}});
+ src.product='35mm_gulf'; src.quoteMarkupPct=30;
+ fields.cartCopyDesignDialog.open=true;
+ fields.cartCopyW.value=2900;
+ fields.cartCopyH.value=3350;
+ scope.readCanvasEndpoint=async (path)=>path==='/api/preview'?{svg:'<svg>2900 × 3350</svg>'}:
+    gulf('Confirm reinforced interlock dimensions and glass bite for S35 Gulf at 5 ft or taller.');
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines[1].sellingRate,78075.5);
+ assert.equal(state.lines[1].copyPricingReview.kind,'estimate');
+ assert.match(vm.runInContext('quoteCanvasCardHtml(state.lines[1],1,false)',scope), /verify before fabrication/);
+ // Genuinely missing reducer rate: preserve manual sale if present; never mark up a partial BOM.
+ scope.readCanvasEndpoint=async (path)=>path==='/api/preview'?{svg:'<svg>2900 × 3350</svg>'}:
+    gulf('Missing profile rate: Glass reducer');
+ src.quoteMarkupPct='';
+ fields.cartCopyDesignDialog.open=true;
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines[1].sellingRate,1200);
+ assert.equal(state.lines[1].copyPricingReview.kind,'manual');
+ src.quoteMarkupPct=25;
+ fields.cartCopyDesignDialog.open=true;
+ const before=state.lines.length;
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines.length,before);
+ assert.equal(fields.cartCopyUnpriced.hidden,false);
+ assert.match(fields.cartCopyStatus.textContent,/Missing profile rate: Glass reducer/);
+ await vm.runInContext("submitCanvasCopy({preventDefault(){},submitter:fields.cartCopyUnpriced})",scope);
+ assert.equal(state.lines.length,before+1);
+ assert.equal(state.lines[1].sellingRate,null);
+ assert.equal(state.lines[1].quoteMarkupPct,25);
+ assert.equal(state.lines[1].copyPricingReview.kind,'unpriced');
  assert.ok(app.includes('cartContextTitle')&&app.includes('cartContextArchitect'));
  console.log('Quote Canvas: real drawing cards, priced metadata, independent duplicates, resize recost workflow, approved lock and customer popup.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
