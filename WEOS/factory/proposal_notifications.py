@@ -12,7 +12,9 @@ _ID = re.compile(r"[0-9a-f]{32}")
 
 def _key(company_gst: str) -> str:
     gst = str(company_gst or "").strip().upper()
-    if not re.fullmatch(r"[A-Z0-9]{15}", gst):
+    from WEOS.factory.company_store import is_independent_workspace
+
+    if not re.fullmatch(r"[A-Z0-9]{15}", gst) and not is_independent_workspace(gst):
         raise ValueError("A valid company workspace is required.")
     return f"proposal-notifications:{gst}"
 
@@ -31,6 +33,7 @@ def _items(payload: Any) -> list[dict[str, Any]]:
                 "id": item_id, "projectId": row.get("projectId"), "quoteId": row.get("quoteId"),
                 "customer": row.get("customer"), "amount": row.get("amount"),
                 "submittedAt": row.get("submittedAt"), "read": row.get("read") is True,
+                **({"event": "approved"} if row.get("event") == "approved" else {}),
             }
     return list(unique.values())
 
@@ -39,8 +42,8 @@ def _summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {"unreadCount": sum(not row["read"] for row in items), "notifications": items}
 
 
-def add_notice(session: Any, doc: Mapping[str, Any], proposal: Mapping[str, Any]) -> None:
-    """Called only in the transaction that first stores the verified proposal."""
+def add_notice(session: Any, doc: Mapping[str, Any], proposal: Mapping[str, Any], *, event: str = "proposal") -> bool:
+    """Idempotently add a notice in the caller’s transaction."""
     from sqlalchemy import select
     from WEOS.db.durable_store import insert_json_if_missing
     from WEOS.db.models import DurableRecord
@@ -57,17 +60,34 @@ def add_notice(session: Any, doc: Mapping[str, Any], proposal: Mapping[str, Any]
         raise RuntimeError("The proposal inbox is unavailable.")
     items = _items(row.payload)
     if any(item["id"] == item_id for item in items):
-        return
+        return False
     # Never use the customer's phone as the display name. Existing projects
     # can have an empty name or a name field populated with a phone number.
     name = str(doc.get("customer") or "").strip()
     name = re.sub(r"(?:[+() .-]*\d){7,}", "", name).strip(" /(),.-") or "Customer"
     item = {
         "id": item_id, "projectId": str(doc["projectId"]), "quoteId": str(proposal["quoteId"]),
-        "customer": name[:160], "amount": float(proposal["amount"]),
+        "customer": name[:160],
+        "amount": float(proposal["amount"]) if proposal.get("amount") is not None else None,
         "submittedAt": str(proposal["submittedAt"]), "read": False,
     }
+    if event == "approved":
+        item["event"] = "approved"
     row.payload = {"notifications": [item, *items][:MAX_NOTIFICATIONS]}
+    return True
+
+
+def add_scanner_approval_notice(doc: Mapping[str, Any]) -> str | None:
+    from hashlib import sha256
+    from WEOS.db.engine import session_scope
+
+    pid, qid, stamp = (str(doc.get(k) or "").strip() for k in ("projectId", "quotationId", "approvedAt"))
+    if not (pid and qid and stamp) or doc.get("approvalSource") != "scanner":
+        return None
+    nid = sha256(f"verified-scanner-approved:{pid}:{qid}".encode()).hexdigest()[:32]
+    with session_scope() as session:
+        saved = add_notice(session, doc, {"id":nid, "quoteId":qid, "submittedAt":stamp}, event="approved")
+    return nid if saved else None
 
 
 def list_notices(company_gst: str) -> dict[str, Any]:

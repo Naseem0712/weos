@@ -85,10 +85,10 @@ self.addEventListener('push', event => {
   if (data.type !== 'new-customer-proposal') return;
   event.waitUntil(Promise.all([
     updateBadge(data.count),
-    self.registration.showNotification('CutList · Customer price request', {
-      body: 'A customer requested a revised amount. Open CutList to review it.',
+    self.registration.showNotification(data.event === 'approved' ? 'CutList · Quote approved' : 'CutList · Customer price request', {
+      body: data.event === 'approved' ? 'A customer approved a quote. Open CutList to view the order.' : 'A customer requested a revised amount. Open CutList to review it.',
       icon: '/static/cutlist-icon-192.png',
-      tag: 'cutlist-proposal',
+      tag: data.event === 'approved' ? 'cutlist-approved' : 'cutlist-proposal',
     }),
   ]));
 });

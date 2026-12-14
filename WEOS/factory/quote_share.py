@@ -1141,6 +1141,11 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         )
     token = esc(record.get("shareToken") or "")
     customer_verified = record.get("customerSessionVerified") is True and not access_restricted
+    customer_confirmation = (
+        '<div class="card" role="status" style="border-color:#81baa6"><h2>Quote approved</h2>'
+        '<p>Congratulations! Your quote has been approved. You can now view your order and payment details below.</p></div>'
+        if customer_verified and record.get("verifiedOrderStatus") == "Approved" else ""
+    )
     decide_bits = []
     if not access_restricted and scan.get("canApprove"):
         decide_bits.append('<button class="btn" type="button" id="scanApprove">Approve quote</button>')
@@ -1158,7 +1163,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     </div>
     {'<div id="scanEmailConfirm" style="display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin:.65rem 0"><button class="btn ghost" type="button" id="scanSendCode">Send email code</button><label><span class="muted">Approval code from email</span><input id="scanApprovalCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" style="display:block;padding:.55rem;border:1px solid var(--line);border-radius:10px" /></label></div>' if scan.get("canApprove") and not customer_verified else ""}
     <div style="margin-top:.45rem">{''.join(decide_bits)}</div>
-    <p class="muted" id="scanDecideMsg" style="margin:.45rem 0 0"></p>
+    <p class="muted" role="status" aria-live="polite" id="scanDecideMsg" style="margin:.45rem 0 0"></p>
   </div>
 <script>
 (function(){{
@@ -1188,6 +1193,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     }}).then(function(r){{ return r.json().then(function(j){{ return {{ok:r.ok, j:j}}; }}); }})
       .then(function(res){{
         if (!res.ok) {{ if (msg) msg.textContent = (res.j && (res.j.detail||res.j.message)) || 'Could not save'; return; }}
+        if (msg && res.j && res.j.decisionMessage) msg.textContent = res.j.decisionMessage;
         location.reload();
       }}).catch(function(e){{ if (msg) msg.textContent = e.message || 'Network error'; }});
   }}
@@ -1479,7 +1485,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         }.get(str(proposal.get("status") or ""), "")
         status_notice = ""
         if display_status:
-            status_notice = f'<p><strong>Requested total: {inr(proposal.get("amount"))} incl. GST</strong><br>{esc(display_status)}</p>'
+            status_notice = f'<p role="status"><strong>Requested total: {inr(proposal.get("amount"))} incl. GST</strong><br>{esc(display_status)}</p>'
         if notice:
             status_notice += f'<p role="status">{esc(notice)}</p>'
         quote_open = not approved and status.lower() in {"active", "draft", "unused"}
@@ -1506,8 +1512,50 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       {"" if customer_verified else '<label>Mobile number saved on this quote<input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required></label>'}
       {proposal_input}
       <button class="btn ghost" type="submit" name="action" value="view" formnovalidate>Check request status</button>
+      <p class="muted" data-submit-status role="status" aria-live="polite"></p>
     </form>
   </section>"""
+            if customer_verified:
+                proposal_html += """
+<script>
+document.addEventListener('submit', async function(event) {
+  const form = event.target;
+  if (!form.matches('#customer-proposal form')) return;
+  event.preventDefault();
+  const buttons = Array.from(form.querySelectorAll('button'));
+  const status = form.querySelector('[data-submit-status]');
+  if (form.dataset.pending) return;
+  const data = new FormData(form);
+  const submitter = event.submitter;
+  const action = submitter && submitter.value === 'view' ? 'view' : 'submit';
+  data.set('action', action);
+  form.dataset.pending = '1';
+  buttons.forEach(function(b) { b.disabled = true; });
+  status.textContent = action === 'view' ? 'Checking request status…' : 'Sending your request…';
+  try {
+    const response = await fetch(form.action.split('#')[0], {method:'POST', credentials:'same-origin', body:data});
+    const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const next = html.querySelector('#customer-proposal');
+    if (!response.ok || !next) {
+      const error = next && next.querySelector('p[role=status]:not([data-submit-status])');
+      status.textContent = error ? error.textContent : 'Could not confirm the request. Check request status before retrying.';
+      return;
+    }
+    const section = form.closest('#customer-proposal');
+    section.replaceChildren(...Array.from(next.childNodes));
+    const confirmation = section.querySelector('p[role=status]:not([data-submit-status])');
+    if (confirmation) {
+      confirmation.tabIndex = -1;
+      confirmation.focus({preventScroll:true});
+    }
+  } catch (_) {
+    status.textContent = 'Connection interrupted. Check request status before sending again.';
+  } finally {
+    delete form.dataset.pending;
+    buttons.forEach(function(b) { b.disabled = false; });
+  }
+});
+</script>"""
 
     pricing_notice = ("""<section class="card section"><h2>Pricing update required</h2>
     <p>This design changed offline. Approval will be available after your supplier updates the price.</p></section>"""
@@ -1599,6 +1647,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
 </head>
 <body>
 <div class="wrap">
+  {customer_confirmation}
   <div class="card section">
     <div class="muted">Live quote · powered by CutList</div>
     <div class="header-bar">

@@ -160,6 +160,8 @@ async def bind_workspace(request: Request, call_next):
                     def log_usage() -> None:
                         try:
                             record_workspace_day(gst)
+                            from WEOS.factory.platform_vendor_activity import record
+                            record(gst, "work")
                         except Exception:
                             _log.warning("CutList daily activity could not be written.")
 
@@ -2964,6 +2966,11 @@ def api_order_account(project_id: str, request: Request, gst: str | None = None,
         _log.warning("Proposal history unavailable")
         account["customerProposal"] = None
         account["customerProposalUnavailable"] = True
+    try:
+        from WEOS.factory.customer_quote_views import view_summary
+        account["customerView"] = view_summary(doc)
+    except Exception:
+        account["customerViewUnavailable"] = True
     return account
 
 
@@ -3977,6 +3984,7 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
     record = build_public_quote_record(ref)
     if not record:
         raise HTTPException(404, detail="Quote not found.", headers=_PUBLIC_QUOTE_HEADERS)
+    _record_verified_quote_view(request, doc, format_name=kind)
     clean = _verified_order_record(doc, record)
     clean["customerSessionVerified"] = True
     return HTMLResponse(render_scan_html(clean, base_url=_public_base_url(request)),
@@ -4064,16 +4072,20 @@ def public_customer_proposal(
                 doc, quote_id=quoteId, quote_updated_at=quoteUpdatedAt, amount=amount, note=note,
                 after_commit=lambda gst, item_id: background_tasks.add_task(_enqueue_customer_proposal_push, gst, item_id),
             )
+            if result.get("status") == "pending":
+                notice = "Special price request sent successfully."
         else:
             raise ValueError("Unknown proposal action.")
+    except HTTPException as exc:
+        notice, code = str(exc.detail), exc.status_code
     except PermissionError as exc:
         notice, code = str(exc), 403
     except ProposalConflict as exc:
         notice, code = str(exc), 409
     except ValueError as exc:
         notice, code = str(exc), 400
-    except Exception:
-        _log.warning("Public customer proposal temporarily unavailable")
+    except Exception as exc:
+        _log.warning("Public customer proposal temporarily unavailable (%s)", type(exc).__name__)
         notice, code = "Special price requests are temporarily unavailable. Try again in a moment.", 503
     record = build_public_quote_record(ref)
     if not record:
@@ -4370,6 +4382,18 @@ def _customer_qr_gate(request: Request):
                         status_code=403, headers=_PUBLIC_QUOTE_HEADERS)
 
 
+def _record_verified_quote_view(request: Request, doc: Mapping[str, Any], *, format_name: str = "") -> None:
+    if request.method != "GET" or not doc.get("companyGst") or format_name not in ("", "html"):
+        return
+    if not _panel_customer(request, doc, required=False):
+        return
+    try:
+        from WEOS.factory.customer_quote_views import record_view
+        record_view(doc)
+    except Exception:
+        _log.warning("Verified quote-view activity unavailable")
+
+
 @app.get("/q/{ref}/customer-panel")
 def public_verified_customer_panel(ref: str, request: Request) -> Response:
     from WEOS.factory.customer_panel_login import render_login
@@ -4381,6 +4405,7 @@ def public_verified_customer_panel(ref: str, request: Request) -> Response:
     record = build_public_quote_record(ref)
     if not record:
         raise HTTPException(404,"Quote not found.")
+    _record_verified_quote_view(request, doc)
     panel = _verified_order_record(doc, record)
     panel["customerSessionVerified"] = True
     return HTMLResponse(render_scan_html(panel, base_url=_public_base_url(request)), headers=_PUBLIC_QUOTE_HEADERS)
@@ -4452,12 +4477,28 @@ class VendorCustomerRequestResolution(BaseModel):
 
 
 def _require_panel_write_origin(request: Request) -> None:
+    # Use the origin actually serving the verified session, not the canonical
+    # link host; it may be a different CutList alias. A no-referrer form
+    # navigation may send Origin: null even when initiated on this same page.
     from urllib.parse import urlsplit
 
-    origin = urlsplit(_public_base_url(request))
-    expected = f"{origin.scheme}://{origin.netloc}"
-    if request.headers.get("Origin") != expected:
+    target = urlsplit(str(request.base_url))
+    expected = f"{target.scheme}://{target.netloc}"
+    origin = request.headers.get("Origin")
+    fetch_site = request.headers.get("Sec-Fetch-Site")
+    if fetch_site not in (None, "same-origin"):
         raise HTTPException(403, "Open the request from your verified CutList customer panel.")
+    if origin == expected or (origin in (None, "null") and fetch_site == "same-origin"):
+        return
+    if origin and fetch_site == "same-origin" and target.scheme == "http":
+        browser = urlsplit(origin)
+        if browser.scheme == "https" and browser.netloc == target.netloc and not browser.path:
+            return  # TLS terminated at the public proxy; browser still attests same-origin.
+    if origin and target.netloc:
+        canonical = urlsplit(_public_base_url(request))
+        if canonical.netloc == target.netloc and canonical.scheme == "https" and origin == f"https://{target.netloc}":
+            return
+    raise HTTPException(403, "Open the request from your verified CutList customer panel.")
 
 
 @app.get("/api/public/quote/{ref}/customer-requests")
@@ -4527,7 +4568,7 @@ def api_vendor_customer_request_resolution(project_id: str, request_id: str, req
 
 
 @app.post("/api/public/quote/{ref}/approve")
-def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
+def api_public_quote_approve(ref: str, request: Request, background_tasks: BackgroundTasks, body: PublicScanDecideBody | None = None) -> dict[str, Any]:
     """QR scanner approve — only within 15 days of generate date."""
     from WEOS.factory.quote_share import apply_scanner_status, build_public_quote_record
 
@@ -4537,7 +4578,7 @@ def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideB
     if verified:
         _require_panel_write_origin(request)
     try:
-        apply_scanner_status(
+        approved_doc = apply_scanner_status(
             ref,
             "approved",
             verified_customer=verified,
@@ -4554,10 +4595,19 @@ def api_public_quote_approve(ref: str, request: Request, body: PublicScanDecideB
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Approval is already committed. A push failure must never turn it into a
+    # false "approval failed" result. The in-app item is independently durable.
+    try:
+        from WEOS.factory.proposal_notifications import add_scanner_approval_notice
+        notice_id = add_scanner_approval_notice(approved_doc)
+        if notice_id:
+            background_tasks.add_task(_enqueue_customer_proposal_push, approved_doc["companyGst"], notice_id)
+    except Exception as exc:
+        _log.warning("Scanner approval notice unavailable (%s)", type(exc).__name__)
     rec = build_public_quote_record(ref)
     if not rec:
         raise HTTPException(status_code=404, detail="Quote not found")
-    return _public_quote_summary(rec)
+    return {**_public_quote_summary(rec), "decisionMessage": "Congratulations! Your quote has been approved."}
 
 
 @app.post("/api/public/quote/{ref}/reject")
@@ -5427,6 +5477,12 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
         )
         if workspace.get("sessionToken"):
             _set_workspace_cookie(response, workspace["sessionToken"])
+        if pin and not session_token and workspace.get("sessionToken") and workspace.get("gstNo"):
+            try:
+                from WEOS.factory.platform_vendor_activity import record
+                record(str(workspace["gstNo"]), "login")
+            except Exception:
+                _log.warning("Could not record workspace sign-in time")
         return workspace
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5618,7 +5674,15 @@ def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("
             "status": company.get("accountStatus") or "active",
         })
     vendors.sort(key=lambda row: (row["name"].casefold(), row["workspaceId"]))
-    return {"vendors": vendors[offset:offset+24], "total": len(vendors), "offset": offset, "limit": 24}
+    page = vendors[offset:offset+24]
+    try:
+        from WEOS.factory.platform_vendor_activity import summaries
+        activity = summaries([row["workspaceId"] for row in page])
+    except Exception:
+        activity = {}
+    for row in page:
+        row["activity"] = activity.get(row["workspaceId"])
+    return {"vendors": page, "total": len(vendors), "offset": offset, "limit": 24}
 
 
 class OwnerWorkspaceAction(BaseModel):

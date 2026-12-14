@@ -2988,7 +2988,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
     <dialog id="quoteDecision" aria-labelledby="quoteDecisionTitle" style="max-width:calc(100% - 2rem);max-height:calc(100dvh - 2rem);width:32rem;border:1px solid var(--line);border-radius:.7rem;color:var(--text)">
       <h2 id="quoteDecisionTitle">Open quote approval</h2>
       <p id="quoteDecisionIdentity"></p>
-      <p id="quoteDecisionQuoted"></p>
+      <p id="quoteDecisionQuoted"></p><p class="muted" id="quoteDecisionCustomerView"></p>
       <p id="quoteDecisionStatus" role="status" aria-live="polite" aria-atomic="true" style="overflow-wrap:anywhere"></p>
       <section id="quoteProposalBox" hidden style="background:#f0f8f5;border:1px solid #b9d9cc;border-radius:.6rem;padding:.7rem;margin:.55rem 0">
         <strong id="quoteProposalSummary"></strong>
@@ -4989,7 +4989,17 @@ async function loadOwnerVendors(offset = 0) {
         () => reviewOwnerVendorAction(row, row.status === 'active' ? 'disable' : 'enable')));
       if (row.status !== 'delete-review') group.append(button('Request deletion review',
         () => reviewOwnerVendorAction(row, 'request-delete')));
-      item.append(title, meta, group);
+      const activity = document.createElement('p');
+      activity.className = 'muted';
+      activity.style.margin = '.2rem 0 .4rem';
+      const seen = iso => Number.isFinite(Date.parse(iso || ''))
+        ? new Date(iso).toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}) + ' IST'
+        : 'Not recorded yet';
+      activity.textContent = 'Last sign-in: ' + seen(row.activity?.lastLoginAt)
+        + ' · Last quote activity: ' + seen(row.activity?.lastActivityAt)
+        + (row.activity?.estimatedActiveMinutes == null ? ''
+          : ' · Today’s estimated active quote time: ' + (row.activity.estimatedActiveMinutes || '<1') + ' min');
+      item.append(title, meta, activity, group);
       rows.append(item);
     }
     if (data.offset > 0) rows.append(button('Previous', () => loadOwnerVendors(Math.max(0,data.offset-data.limit))));
@@ -13217,6 +13227,7 @@ async function openQuoteDecision(pid, context = null, draft = null) {
   setBusy(false);
   $('quoteDecisionIdentity').textContent = '';
   $('quoteDecisionQuoted').textContent = '';
+  if ($('quoteDecisionCustomerView')) $('quoteDecisionCustomerView').textContent = '';
   say('Loading the saved quote…');
   approve.onclick = reject.onclick = total.oninput = tax.oninput = taxMode.onchange = null;
   for (const field of [total, tax]) field.removeAttribute('aria-invalid');
@@ -13249,6 +13260,7 @@ async function openQuoteDecision(pid, context = null, draft = null) {
       return;
     }
     if (context?.proposalOpened && proposalValid) context.proposalOpened();
+    if (context?.approvalOpened && account.approved) context.approvalOpened();
     const proposalPending = !!proposalValid && proposal.status === 'pending' && proposal.quoteUpdatedAt === q.updatedAt
       && !account.approved && q.status !== 'rejected';
     let reviewingProposal = false;
@@ -13257,6 +13269,13 @@ async function openQuoteDecision(pid, context = null, draft = null) {
       draft.quoteId === q.quotationId && draft.updatedAt === q.updatedAt;
     $('quoteDecisionIdentity').textContent = q.customer + ' · ' + q.quotationId + ' · ' + pid + (q.version ? ' · v' + q.version : '');
     $('quoteDecisionQuoted').textContent = 'Saved quote total ' + money(q.totalGrand) + ' · included GST ' + money(q.totalGst);
+    const viewBox = $('quoteDecisionCustomerView');
+    if (viewBox) {
+      const t = Date.parse(account.customerView?.lastVerifiedViewAt || '');
+      viewBox.textContent = account.customerViewUnavailable ? 'Customer view status unavailable'
+        : Number.isFinite(t) ? 'Last viewed after email verification: ' + new Date(t).toLocaleString('en-IN', {dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Kolkata'}) + ' IST'
+        : 'No verified customer view recorded yet';
+    }
     total.value = restore ? draft.total : (terms.approvedAmount ?? q.totalGrand);
     tax.value = restore ? draft.tax : (terms.includedGst ?? q.totalGst);
     taxMode.value = restore ? draft.taxMode : (+tax.value === 0 ? 'none' : 'included');
@@ -23267,8 +23286,16 @@ function proposalNoticeIsCurrent(token, generation) {
   return !!token && token === proposalNoticeScope() && generation === proposalNoticeState.generation;
 }
 function bumpProposalDeviceBadge() {
-  if (!proposalPushController) return;
-  Promise.resolve(proposalPushController.setBadge(proposalNoticeState.unread)).catch(() => {});
+  const count = proposalNoticeState.unread;
+  if (proposalPushController) {
+    Promise.resolve(proposalPushController.setBadge(count)).catch(() => {});
+    return;
+  }
+  // A previously opted-in Home Screen app can resync the badge on launch
+  // before the optional notification settings module is opened.
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try { Promise.resolve(count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.()).catch(() => {}); } catch (_) {}
+  }
 }
 function paintProposalNoticeBadge() {
   const {unread} = proposalNoticeState;
@@ -23282,7 +23309,7 @@ function paintProposalNoticeBadge() {
 function normalizeProposalNotice(row) {
   if (!row || typeof row.id !== 'string' || !row.id || typeof row.projectId !== 'string' || !row.projectId
       || typeof row.quoteId !== 'string' || !row.quoteId || typeof row.customer !== 'string' || !row.customer
-      || !Number.isFinite(row.amount) || row.amount <= 0) return null;
+      || (row.event !== 'approved' && (!Number.isFinite(row.amount) || row.amount <= 0))) return null;
   return row;
 }
 function renderProposalNoticeList() {
@@ -23290,7 +23317,7 @@ function renderProposalNoticeList() {
   const status = $('proposalNoticeStatus');
   const list = $('proposalNoticeList');
   const msg = error || (!loaded ? 'Loading proposals…' :
-    (!rows.length ? 'No customer price proposals yet.' : unread ? unread + ' unread' : 'You’re all caught up.'));
+    (!rows.length ? 'No customer notifications yet.' : unread ? unread + ' unread' : 'You’re all caught up.'));
   if (status.textContent !== msg) status.textContent = msg;
   const focused = document.activeElement;
   const focusKey = focused && list.contains(focused) ? [focused.dataset.noticeId, focused.dataset.noticeAction] : null;
@@ -23302,7 +23329,7 @@ function renderProposalNoticeList() {
     heading.textContent = row.customer + ' · ' + row.quoteId;
     const detail = document.createElement('p');
     const date = new Date(row.submittedAt || '');
-    detail.textContent = 'Proposed ' + money(row.amount) +
+    detail.textContent = (row.event === 'approved' ? 'Customer approved the quote' : 'Proposed ' + money(row.amount)) +
       (Number.isFinite(date.getTime()) ? ' · ' + date.toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short'}) : '') +
       (row.read ? '' : ' · Unread');
     const tools = document.createElement('div');
@@ -23318,7 +23345,7 @@ function renderProposalNoticeList() {
       node.onclick = fn;
       return node;
     };
-    tools.append(button('review','Open proposal', () => openNotifiedProposal(row)));
+    tools.append(button('review',row.event === 'approved' ? 'Open approved quote' : 'Open proposal', () => openNotifiedProposal(row)));
     if (!row.read) {
       const mark = button('read','Mark read', () => markProposalNoticeRead(row));
       mark.disabled = writes.has(row.id);
@@ -23399,9 +23426,9 @@ function openNotifiedProposal(row) {
   void openQuoteDecision(row.projectId, {
     expectedCustomer:row.customer,
     expectedQuoteId:row.quoteId,
-    expectedProposalId:row.proposalId || row.id,
+    ...(row.event === 'approved' ? {} : {expectedProposalId:row.proposalId || row.id}),
     allowed:() => proposalNoticeIsCurrent(token, generation),
-    proposalOpened:() => void markProposalNoticeRead(row),
+    ...((row.event === 'approved') ? {approvalOpened:() => void markProposalNoticeRead(row)} : {proposalOpened:() => void markProposalNoticeRead(row)}),
     updated:() => void refreshProposalNotifications(),
   });
 }
