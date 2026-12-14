@@ -1755,6 +1755,15 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   </div>
                   <label class="quote-supply-toggle"><input id="shPartitionSupply" type="checkbox"> Supply only</label>
                 </div>
+                <details id="partitionExtraWork" hidden style="margin:.4rem 0">
+                  <summary>Extra work</summary>
+                  <div class="quote-rate-grid">
+                    <div><label class="l" for="partitionWorkName">Work</label><input id="partitionWorkName" placeholder="e.g. Divider bending" maxlength="90"></div>
+                    <div><label class="l" for="partitionWorkAmount">₹ / opening</label><input id="partitionWorkAmount" type="number" min="0" step=".01" inputmode="decimal"></div>
+                    <button class="btn ghost sm" id="partitionWorkAdd" type="button">Add charge</button>
+                  </div>
+                  <div id="partitionWorkList"></div>
+                </details>
                 <details class="livebox" id="livePriceBox">
                   <summary><span>Cost &amp; expenses</span><strong id="liveCost">₹ —</strong></summary>
                   <div class="muted" id="liveMeta">Select a product and enter its dimensions.</div>
@@ -2719,6 +2728,45 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track lengths (ft, comma separated)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
                 </details>
               </div>
+              <details id="partitionInfillEditor" class="hidden" style="margin:.45rem 0">
+                <summary>Panel design, dividers &amp; glass</summary>
+                <p class="muted">Select a glass zone. Split it horizontally, vertically, at an angle or with a bend. Decorative trim keeps the same glass pane. Dimensions are percentages of the selected zone, so the design resizes with the quote.</p>
+                <div class="quote-rate-grid">
+                  <div><label class="l" for="infillPanel">Panel</label><select id="infillPanel"></select></div>
+                  <div><label class="l" for="infillZone">Glass zone</label><select id="infillZone"></select></div>
+                </div>
+                <div id="infillZoneList" class="muted" style="margin:.4rem 0;overflow-wrap:anywhere"></div>
+                <details style="margin:.45rem 0"><summary>Place divider or decorative trim</summary>
+                  <div class="quote-rate-grid">
+                    <div><label class="l" for="infillMode">Member</label><select id="infillMode">
+                      <option value="split">Split glass</option><option value="trim">Decorative trim</option><option value="oval">Oval glass insert</option><option value="capsule">Capsule glass insert</option><option value="arch">Glass arch</option>
+                    </select></div>
+                    <div><label class="l" for="infillAxis">Direction</label><select id="infillAxis"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></div>
+                    <div><label class="l" id="infillStartLabel" for="infillStart">Start %</label><input id="infillStart" type="number" min="1" max="99" value="50" inputmode="decimal"></div>
+                    <div><label class="l" id="infillEndLabel" for="infillEnd">End %</label><input id="infillEnd" type="number" min="1" max="99" value="50" inputmode="decimal"></div>
+                    <div><label class="l" for="infillBow">Bend % (±)</label><input id="infillBow" type="number" min="-80" max="80" value="0" inputmode="decimal"></div>
+                    <div><label class="l" for="infillPieces">Stock pieces</label><input id="infillPieces" type="number" min="1" max="12" value="1" inputmode="numeric"></div>
+                    <button class="btn ghost sm" type="button" id="infillAddDivider">Add divider</button>
+                    <button class="btn ghost sm" type="button" id="infillCancelEdit" hidden>Cancel edit</button>
+                  </div>
+                  <small class="muted">Equal start and end = straight. Different values = angle. Bend curves the member between those endpoints. Site templates are required before cutting custom shapes.</small>
+                  <div id="infillDividerList"></div>
+                </details>
+                <details style="margin:.45rem 0"><summary>Glass in this zone</summary>
+                  <div class="quote-rate-grid">
+                    <div><label class="l" for="infillGlassType">Type</label><select id="infillGlassType">
+                      <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="ready_nano">Ready nano</option><option value="custom">Custom texture / glass</option>
+                    </select></div>
+                    <div><label class="l" for="infillGlassMm">Thickness</label><select id="infillGlassMm"></select></div>
+                    <div><label class="l" for="infillGlassColour">Colour</label><select id="infillGlassColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></div>
+                    <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
+                    <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
+                    <div><label class="l" for="infillGlassRate">₹ / billed sq ft</label><input id="infillGlassRate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue rate"></div>
+                    <button class="btn ghost sm" type="button" id="infillApplyGlass">Apply to zone</button>
+                  </div>
+                </details>
+                <button class="btn ghost sm" id="infillResetPanel" type="button">Clear this panel design</button>
+              </details>
               <div id="shLayoutBlock" style="margin:0 0 .45rem;padding:.45rem .5rem;border:1px solid var(--line);border-radius:8px;background:#fff">
                 <div class="rt-row" id="shPresetRow" style="flex-wrap:wrap;margin-top:0">
                   <div class="grow" style="min-width:200px;flex:1 1 240px">
@@ -9890,6 +9938,7 @@ function syncDraftFromLine(ln) {
     setSh('shHinges', sh.hingeCount || sh.hingesPerDoor);
     setSh('shColour', sh.colour);
     $('shPartition').value = sh.partitionConfig || '';
+    state.partitionDesignDraft = structuredClone(sh.partitionDesign || {panels:{},extraWork:[]});
     $('shPartitionGlass').value = sh.partitionGlassFinish || 'none';
     $('shPartitionSupply').checked = !!sh.partitionSupplyOnly;
     $('partSell').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : '';
@@ -11367,7 +11416,7 @@ async function submitCanvasCopy(event) {
       copy.height = h;
       copy.sellingRate = q.sellingPerUnit;
       copy.commercialTotal = q.sellingTotal || null;
-      copy.shower = copy.options.shower = {...draft, partitionSetup:q.partitionSetup};
+      copy.shower = copy.options.shower = {...draft, partitionSetup:q.partitionSetup, partitionDesign:q.partitionDesignSnapshot || draft.partitionDesign};
       copy.options.showerQuote = q;
       copy.windowUnitWeight = q.windowUnitWeight;
       copy.description = `Telescopic ${q.partitionConfig} · ${w}×${h} mm · ${q.glassLabel}`;
@@ -16136,6 +16185,8 @@ function gateUiSizeValid() {
 function syncPartitionRates(partition) {
   const wasPartition = !$('partitionQuoteRates').hidden;
   $('partitionQuoteRates').hidden = !partition;
+  $('partitionExtraWork').hidden = !partition;
+  $('partitionInfillEditor').classList.toggle('hidden', !partition);
   if (!partition && wasPartition) {
     $('partitionPanelDimensions').hidden = true;
     $('liveCostBreak').style.display = 'none';
@@ -17071,6 +17122,170 @@ function loadPartitionGlassRules() {
   }
   return partitionGlassRuleRequest;
 }
+function currentPartitionDesign() {
+  return structuredClone(state.partitionDesignDraft || {panels:{},extraWork:[]});
+}
+function selectedInfill() {
+  return {panel:$('infillPanel').value, zone:$('infillZone').value};
+}
+function renderInfillGlassFields() {
+  const {panel,zone}=selectedInfill();
+  const raw=state.partitionDesignDraft?.panels?.[panel]?.glass?.[zone] || {};
+  $('infillGlassType').value=raw.type || 'inherit';
+  $('infillGlassColour').value=raw.colour || 'clear';
+  $('infillGlassFinish').value=raw.finish || 'none';
+  $('infillGlassName').value=raw.name || '';
+  $('infillGlassRate').value=raw.rate ?? '';
+  syncInfillGlassSize(raw.thickness);
+}
+function syncInfillGlassSize(wanted) {
+  const type=$('infillGlassType').value;
+  const sizes=type==='fluted' ? Object.keys(partitionGlassRules?.flutedColours || {}).map(Number) :
+    (type==='ready_nano' ? [partitionGlassRules?.readyNanoThicknessMm] : partitionGlassRules?.thicknessMm || []);
+  const pick=$('infillGlassMm');
+  const n=Number(wanted || pick.value || $('shPartitionGlassPick').value);
+  pick.replaceChildren(...sizes.map(mm=>new Option(mm+' mm',mm)));
+  pick.value=String(sizes.includes(n) ? n : sizes[0]);
+  $('infillGlassName').disabled=type!=='custom';
+  $('infillGlassFinish').disabled=type==='ready_nano';
+}
+function renderPartitionDesign(q) {
+  const panelPick=$('infillPanel'), zonePick=$('infillZone');
+  const before=panelPick.value, beforeZone=zonePick.value;
+  panelPick.replaceChildren(...q.panels.map(p=>new Option(p.label+' · '+(p.role==='fixed'?'Fixed':'Sliding'),p.label)));
+  if (q.panels.some(p=>p.label===before)) panelPick.value=before;
+  const panel=q.panels.find(p=>p.label===panelPick.value);
+  const zones=panel?.zoneShapes?.map(z=>z.id) || ['1'];
+  zonePick.replaceChildren(...zones.map(z=>new Option('Zone '+z,z)));
+  if (zones.includes(beforeZone)) zonePick.value=beforeZone;
+  if (state.infillEdit?.panel!==panelPick.value) cancelDividerEdit();
+  const zonePanes=q.glassCuts.filter(g=>g.panel===panelPick.value);
+  $('infillZoneList').innerHTML=zonePanes.map(g=>`<div><b>${esc(g.zone)}</b> · ${esc(g.name)}
+    · ${g.widthMm}×${g.heightMm} mm${g.templateRequired ? ' stock blank' : ''} · ${g.billAreaSqft.toFixed(2)} billed sq ft</div>`).join('');
+  const list=state.partitionDesignDraft?.panels?.[panelPick.value]?.dividers || [];
+  $('infillDividerList').innerHTML=list.map((d,i)=>`<div class="quote-service-actions"><span>
+    ${esc(d.zone)} · ${['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert' : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
+    </span><span><button class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
+    <button class="btn ghost sm" data-infill-remove="${i}" type="button">Remove</button></span></div>`).join('');
+  $('partitionWorkList').innerHTML=(q.extraWork||[]).map((w,i)=>`<div class="quote-service-actions"><span>
+    ${esc(w.name)} · ${money(w.amount)}</span><button class="btn ghost sm" type="button" data-part-work-remove="${i}">Remove</button></div>`).join('');
+  renderInfillGlassFields();
+}
+async function editPartitionDesign(change) {
+  if (state.partitionDesignBusy) return false;
+  const old=currentPartitionDesign(), next=structuredClone(old);
+  change(next);
+  state.partitionDesignDraft=next;
+  state.partitionDesignBusy=true;
+  try {
+    const result=await showerCalc();
+    if (!result) {
+      state.partitionDesignDraft=old;
+      if (state.shower?.quote?.partitionConfig) renderPartitionDesign(state.shower.quote);
+      return false;
+    }
+    return true;
+  } finally { state.partitionDesignBusy=false; }
+}
+$('infillPanel').onchange=()=>{ if (state.shower?.quote?.partitionConfig) renderPartitionDesign(state.shower.quote); };
+$('infillZone').onchange=renderInfillGlassFields;
+$('livePreview').addEventListener('click', e=>{
+  if (!$('partitionInfillEditor').open || $('partitionInfillEditor').classList.contains('hidden')) return;
+  const raw=e.target.closest('[data-glass-zone]')?.dataset.glassZone;
+  if (!raw || !state.shower?.quote?.partitionConfig) return;
+  const [num,zone]=raw.split('-');
+  $('infillPanel').value='P'+num;
+  renderPartitionDesign(state.shower.quote);
+  $('infillZone').value=zone;
+  renderInfillGlassFields();
+});
+$('infillGlassType').onchange=()=>{
+  $('infillGlassRate').value='';
+  syncInfillGlassSize();
+};
+$('infillMode').onchange=()=>{
+  const oval=['oval','capsule','arch'].includes($('infillMode').value);
+  $('infillStartLabel').textContent=oval ? 'Insert width %' : 'Start %';
+  $('infillEndLabel').textContent=oval ? 'Insert height %' : 'End %';
+  $('infillAxis').disabled=$('infillBow').disabled=oval;
+};
+function cancelDividerEdit(){
+  state.infillEdit=null;
+  $('infillMode').disabled=false;
+  $('infillAddDivider').textContent='Add divider';
+  $('infillCancelEdit').hidden=true;
+}
+$('infillCancelEdit').onclick=cancelDividerEdit;
+$('infillAddDivider').onclick=async()=>{
+  const {panel,zone}=selectedInfill();
+  if (!panel||!zone) return;
+  const mode=$('infillMode').value, axis=$('infillAxis').value;
+  const start=+$('infillStart').value, end=+$('infillEnd').value, bow=+$('infillBow').value, pieces=+$('infillPieces').value;
+  const edit=state.infillEdit;
+  if (edit?.panel===panel) {
+    if(await editPartitionDesign(next=>Object.assign(next.panels[panel].dividers[edit.index],{axis,start,end,bow,pieces}))) cancelDividerEdit();
+    return;
+  }
+  editPartitionDesign(next=>{
+    const p=next.panels[panel] ||= {glass:{},dividers:[]};
+    p.dividers.push({zone,mode,axis,start,end,bow,pieces});
+    if (mode!=='trim' && p.glass[zone]) {
+      p.glass[zone+'A']=structuredClone(p.glass[zone]);
+      p.glass[zone+'B']=structuredClone(p.glass[zone]);
+      delete p.glass[zone];
+    }
+  });
+};
+$('infillDividerList').onclick=e=>{
+  const edit=e.target.closest('[data-infill-edit]');
+  if (edit) {
+    const {panel}=selectedInfill(), index=Number(edit.dataset.infillEdit);
+    const d=state.partitionDesignDraft?.panels?.[panel]?.dividers?.[index];
+    if(!d) return;
+    state.infillEdit={panel,index};
+    for (const [id,value] of Object.entries({infillMode:d.mode,infillAxis:d.axis,infillStart:d.start,
+      infillEnd:d.end,infillBow:d.bow,infillPieces:d.pieces||1})) $(id).value=value;
+    $('infillMode').onchange();
+    $('infillMode').disabled=true;
+    $('infillAddDivider').textContent='Update divider';
+    $('infillCancelEdit').hidden=false;
+    return;
+  }
+  const btn=e.target.closest('[data-infill-remove]');
+  if (!btn) return;
+  const {panel}=selectedInfill(), i=Number(btn.dataset.infillRemove);
+  cancelDividerEdit();
+  editPartitionDesign(next=>{
+    const p=next.panels[panel], d=p.dividers[i];
+    if (!d) return;
+    const branch=x=>x.startsWith(d.zone+'A')||x.startsWith(d.zone+'B');
+    p.dividers=p.dividers.filter((x,j)=>j!==i&&(d.mode==='trim'||!branch(x.zone)));
+    if (d.mode!=='trim') for(const z of Object.keys(p.glass)) if(branch(z)) delete p.glass[z];
+  });
+};
+$('infillApplyGlass').onclick=()=>{
+  const {panel,zone}=selectedInfill();
+  if (!panel||!zone) return;
+  const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
+    colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
+    rate:$('infillGlassRate').value, name:$('infillGlassName').value};
+  editPartitionDesign(next=>{
+    const p=next.panels[panel] ||= {glass:{},dividers:[]};
+    if (spec.type==='inherit') delete p.glass[zone]; else p.glass[zone]=spec;
+  });
+};
+$('infillResetPanel').onclick=()=>editPartitionDesign(next=>{delete next.panels[selectedInfill().panel];});
+$('partitionWorkAdd').onclick=async()=>{
+  const name=$('partitionWorkName').value.trim(), amount=$('partitionWorkAmount').value;
+  if(!name||amount===''||!Number.isFinite(+amount)||+amount<0) {toast('Enter the work name and charge.');return;}
+  if(await editPartitionDesign(next=>next.extraWork.push({name,amount:+amount}))){
+    $('partitionWorkName').value=$('partitionWorkAmount').value='';
+  }
+};
+$('partitionWorkList').onclick=e=>{
+  const btn=e.target.closest('[data-part-work-remove]');
+  if(btn) editPartitionDesign(next=>next.extraWork.splice(+btn.dataset.partWorkRemove,1));
+};
 function syncPartitionGlassPicker() {
   const picker = $('shPartitionGlassPick'), partition = !!$('shPartition')?.value;
   if (!picker) return;
@@ -17221,7 +17436,7 @@ function showerConfig() {
     const glassColour = registered?.colour || (/(grey|brown|black)/i.exec(id)?.[0]) || 'clear';
     return { ...cfg, widthMm: Number($('shW').value), heightMm: Number($('shH').value), qty: Number($('shQty').value),
       shape: 'straight', operation: 'sliding', frameKind: 'profile', frameless: false,
-      partitionConfig: $('shPartition').value, partitionGlassFinish,
+      partitionConfig: $('shPartition').value, partitionGlassFinish, partitionDesign: currentPartitionDesign(),
       saleUnit: $('partSaleUnit').value,
       manualRatePerUnit: $('partSell').value === '' ? null : Number($('partSell').value),
       partitionSupplyOnly: $('shPartitionSupply').checked,
@@ -17453,9 +17668,10 @@ function renderShowerBom(q) {
   if (q.partitionConfig && $('showerBom')) {
     for (const el of partitionFields()) el.placeholder = q.partitionSetup?.[el.dataset.partitionField] ?? '';
     $('showerBom').innerHTML = `<b>Telescopic ${esc(q.partitionConfig)} · ${q.panelWidthMm} mm panels</b>
-      <div>Glass cut: ${q.glassCuts.map(g => `${esc(g.panel)} ${g.widthMm}×${g.heightMm} mm${g.qty > 1 ? ' × ' + g.qty : ''}`).join(' · ')}</div>
+      <div>Glass cut: ${q.glassCuts.map(g => `${esc(g.panel)}${q.customLayout ? '/' + esc(g.zone) : ''} ${g.widthMm}×${g.heightMm} mm${g.templateRequired ? ' blank' : ''}${g.qty > 1 ? ' × ' + g.qty : ''}`).join(' · ')}</div>
       <div>${q.trackCount} full-width tracks · <b>${q.fixingDepthMm} mm fixing depth</b></div>
       <div class="muted">${esc(q.fixingNote)}</div>
+      ${q.customLayoutChecks?.length ? '<div class="muted">Custom layout: confirm templates and divider joints before cutting.</div>' : ''}
       <div>Glass billed: ${q.glassStockAreaSqft.toFixed(2)} sq ft / set</div>
       ${q.missingRates.length ? '<div class="err">Missing: ' + q.missingRates.map(esc).join(', ') + '</div>' : ''}`;
     return;
@@ -17513,7 +17729,7 @@ async function showerCalc() {
     const res = await api('/api/shower/quote', { method: 'POST', body: cfg });
     if (gen !== _previewGen) return null;
     const q = res.quote || {};
-    state.shower = { cfg: q.partitionConfig ? {...cfg, partitionUserOverrides: cfg.partitionSetup, partitionSetup: q.partitionSetup} : cfg, quote: q };
+    state.shower = { cfg: q.partitionConfig ? {...cfg, partitionUserOverrides: cfg.partitionSetup, partitionSetup: q.partitionSetup, partitionDesign:q.partitionDesignSnapshot || cfg.partitionDesign} : cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · ${q.partitionConfig ? 'Telescopic ' + q.partitionConfig : 'Shower'} · ${q.shape || cfg.shape} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0}`;
     if ($('livePreview') && (!q.partitionConfig || $('livePreview').dataset.partitionSvg !== res.svg ||
         !$('livePreview').querySelector('[data-partition-panel]'))) {
@@ -17540,6 +17756,7 @@ async function showerCalc() {
       state._previewLineId = null;
     }
     renderShowerBom(q);
+    if (q.partitionConfig) renderPartitionDesign(q);
     renderShowerLineSpecs(q, cfg);
     markSpecialPreview();
     applySpecialLivePrice('shower');
@@ -18022,6 +18239,10 @@ document.querySelectorAll('#shFrameBtns [data-sh-frame]').forEach(btn => {
 });
 $('shPartition').addEventListener('change', () => {
   for (const el of partitionFields()) if (el.dataset.partitionField === 'kitRate') el.value = '';
+  const count=$('shPartition').value.split('+').reduce((sum,n)=>sum+Number(n),0);
+  if(count>0&&state.partitionDesignDraft) {
+    state.partitionDesignDraft.panels=Object.fromEntries(Object.entries(state.partitionDesignDraft.panels||{}).filter(([id])=>+id.slice(1)<=count));
+  }
   showerCalc();
 });
 $('shColour').addEventListener('change', () => {

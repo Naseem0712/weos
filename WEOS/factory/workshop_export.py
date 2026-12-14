@@ -133,8 +133,13 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             each, total = pane_areas(pw, ph, pieces)
             if total is None:
                 continue
+            if pane.get("cutAreaMm2"):
+                each = float(pane["cutAreaMm2"]) / 304.8**2
+                total = each * pieces
             line_area += total
-            panes.append([pane.get("position") or f"Pane {i+1}", g.get("name"), f"{n(pw)} × {n(ph)}", n(pieces), n(each), n(total)])
+            template = " · blank / template required" if pane.get("templateRequired") else ""
+            panes.append([pane.get("position") or f"Pane {i+1}", pane.get("name") or g.get("name"),
+                          f"{n(pw)} × {n(ph)}{template}", n(pieces), n(each), n(total)])
         if row.get("partitionGlassBilling"):
             panes.append(["Glass billing stock", g.get("name"), "", "", "",
                           n(float(row["partitionGlassBilling"]) * float(row.get("qty") or 1))])

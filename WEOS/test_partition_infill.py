@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import copy
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from WEOS.factory.shower_engine import compute_shower, shower_svg
+
+
+def example(layout=None, qty=1):
+    return {"partitionConfig":"2+2","widthMm":3500,"heightMm":2250,"qty":qty,
+            "glassThicknessMm":8,"glassId":"partition_fluted_clear",
+            "partitionSetup":{"markupPercent":15},"partitionDesign":layout or {}}
+
+
+def divider(zone="1", axis="horizontal", start=50, end=50, bow=0, mode="split", pieces=1):
+    return dict(zone=zone,axis=axis,start=start,end=end,bow=bow,mode=mode,pieces=pieces)
+
+
+def test_split_mixed_glass_manual_work_and_stock_billing():
+    design = {"panels":{
+        "P1":{"dividers":[divider(start=36,end=36),divider("1B","vertical",60,60)],
+              "glass":{"1A":{"type":"fluted","thickness":6,"colour":"brown"},
+                       "1BA":{"type":"custom","name":"Hammered","rate":290,"thickness":5},
+                       "1BB":{"type":"ready_nano","thickness":10}}},
+        "P2":{"glass":{"1":{"type":"plain","thickness":4,"rate":100}}},
+        "P3":{"dividers":[divider(mode="trim",start=40,end=60,bow=6)]},
+        "P4":{"dividers":[divider(start=30,end=60,bow=-12)]}},
+        "extraWork":[{"name":"Divider bending","amount":550}]}
+    cfg=example(design, qty=2)
+    q=compute_shower(cfg)
+    assert len(q["glassCuts"])==7
+    p1={p["zone"]:p for p in q["glassCuts"] if p["panel"]=="P1"}
+    assert {name:g["thicknessMm"] for name,g in p1.items()}=={"1A":6,"1BA":5,"1BB":10}
+    assert all(p["billAreaSqft"] > 0 for p in q["glassCuts"])
+    assert q["glassStockAreaSqft"] == pytest.approx(sum(p["billAreaSqft"] for p in q["glassCuts"]), abs=.00003)
+    glass_rates=[r["rate"] for r in q["items"] if r["key"].startswith("glass_zone_")]
+    assert sorted(glass_rates)==[100,180,190,250,290]
+    assert next(r for r in q["items"] if r["key"]=="extra_work_1")["amount"]==550
+    assert q["costTotal"]==q["unitCost"]*2
+    assert q["costComplete"] and q["sellingTotal"]>q["costTotal"]
+    assert any(p["templateRequired"] for p in q["glassCuts"])
+    assert len(q["customLayoutChecks"])==3
+    assert q["glassKg"]==pytest.approx(sum(p["cutAreaMm2"]*p["thicknessMm"]*.0000025 for p in q["glassCuts"]),abs=.001)
+    draw=shower_svg(cfg,q)
+    ET.fromstring(draw)
+    assert draw.count('data-custom-divider="1"')==4
+    assert 'data-glass-zone="1-1BA"' in draw
+    hdr=copy.deepcopy(cfg)
+    hdr["partitionSetup"]=q["partitionSetup"]
+    assert compute_shower(hdr)==q
+
+
+@pytest.mark.parametrize('mode',["oval","capsule","arch"])
+def test_inserts_are_two_estimated_zones_not_false_rectangular_cuts(mode):
+    cfg=example({"panels":{"P1":{"dividers":[divider(mode=mode,start=62,end=75,pieces=2)]}}})
+    q=compute_shower(cfg)
+    glass=[g for g in q["glassCuts"] if g["panel"]=="P1"]
+    assert len(glass)==2
+    assert all(g["templateRequired"] for g in glass)
+    assert q["customLayoutChecks"]
+    assert shower_svg(cfg,q).count('data-custom-divider="1"')==2
+    assert sum(g["cutAreaMm2"] for g in glass)<max(g["widthMm"] for g in glass)*max(g["heightMm"] for g in glass)
+
+
+def test_failed_split_never_turns_into_a_sale_price():
+    with pytest.raises(ValueError,match="must cross"):
+        compute_shower(example({"panels":{"P1":{"dividers":[divider(start=40,end=40,bow=78)]}}}))
+
+
+def test_custom_glass_factory_held_and_quote_keeps_breakdown():
+    from WEOS.factory.materials_list import build_quote_materials_list
+    from WEOS.factory.marqt_pdf import _spec_rows
+    from WEOS.factory.project_engine import calculate_line
+    from WEOS.factory.workshop_export import render_workshop_export
+
+    cfg=example({"panels":{"P1":{"dividers":[divider(mode="arch",start=55,end=68,pieces=2)],
+                                "glass":{"1A":{"type":"fluted","thickness":6,"colour":"grey"}}}},
+                 "extraWork":[{"name":"Arch bending","amount":500}]},qty=2)
+    saved={"product":"shower_partition","productType":"shower_partition",
+           "width":3500,"height":2250,"qty":2,"options":{"shower":cfg}}
+    job=calculate_line(saved)
+    assert job["commercialTotal"]==job["options"]["showerQuote"]["sellingTotal"]
+    specs=_spec_rows(job)
+    assert any("Arch bending" in v for _,v in specs)
+    assert any("P1/1A" in v and "6 mm grey fluted" in v for _,v in specs)
+    pack=build_quote_materials_list([saved],include_elevations=True)
+    assert not pack["lines"][0]["geometryVerified"]
+    assert len(pack["glassPanes"])==1   # only the untouched full-height leaves are cut-ready
+    assert len(pack["glassSummary"])==2
+    html=render_workshop_export(pack)
+    assert "blank / template required" in html and "Bent divider (estimate)" in html
+
+
+def test_short_straight_dividers_and_trim_reuse_stock():
+    cfg=example({"panels":{"P1":{"dividers":[divider(start=25,end=25),divider("1B",start=48,end=48),
+                                           divider("1BB",start=42,end=42,mode="trim")]}}})
+    q=compute_shower(cfg)
+    div=next(r for r in q["items"] if r["key"]=="custom_divider")
+    assert div["qty"]==1 and div["amount"]==1550
+    assert len([g for g in q["glassCuts"] if g["panel"]=="P1"])==3

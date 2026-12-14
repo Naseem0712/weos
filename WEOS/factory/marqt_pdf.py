@@ -901,7 +901,18 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
             add("SYSTEM", f"16×45 Telescopic {q['partitionConfig']}")
             add("OPENING", f"{_mm(q.get('widthMm') or w)} × {_mm(q.get('heightMm') or h)} mm")
             add("PANELS", f"{len(q.get('panels') or [])} panels · {_mm(q.get('panelWidthMm'))} mm wide each")
-            add("GLASS", q.get("glassLabel"))
+            if q.get("customLayout"):
+                glass_zones = {}
+                for pane in q.get("glassCuts") or []:
+                    glass_zones.setdefault(pane.get("name"),[]).append(f"{pane['panel']}/{pane['zone']}")
+                for glass_name, zones in glass_zones.items():
+                    add("GLASS", f"{glass_name}: {', '.join(zones)}")
+            else:
+                add("GLASS", q.get("glassLabel"))
+            if q.get("customLayoutChecks"):
+                add("FABRICATION", "Confirm custom templates and divider joints before production.")
+            if q.get("extraWork"):
+                add("EXTRA WORK", ", ".join(work["name"] for work in q["extraWork"]))
             add("FINISH", str(q.get("colour") or "").replace("_", " ").title())
             if q.get("fixingDepthMm"):
                 add("TOP FIXING", f"{q['trackCount']} full-width tracks · {_mm(q['fixingDepthMm'])} mm clear depth")

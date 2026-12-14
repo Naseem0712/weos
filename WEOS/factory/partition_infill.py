@@ -1,0 +1,196 @@
+"""Editable glass zones for 16×45 partitions.
+
+Coordinates are pane-local millimetres internally and percentages in the saved
+design. Profile cuts generated here are estimating lengths; a site template is
+required before issuing custom divider/shape cuts to the workshop.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import split, substring
+
+
+def design_for_partition(raw, labels, number):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ValueError("Invalid panel design")
+    panels = raw.get("panels") or {}
+    if not isinstance(panels, Mapping) or set(panels) - set(labels):
+        raise ValueError("Select a panel in the current layout")
+    clean = {}
+    for label, design in panels.items():
+        if not isinstance(design, Mapping):
+            raise ValueError(f"{label}: invalid panel design")
+        dividers, glass = design.get("dividers") or [], design.get("glass") or {}
+        if (not isinstance(dividers, list) or len(dividers) > 14 or not isinstance(glass, Mapping)
+                or len(glass) > 15 or any(not isinstance(v, Mapping) for v in glass.values())):
+            raise ValueError(f"{label}: too many dividers or invalid glass selection")
+        if dividers or glass:
+            clean[label] = {"dividers": dividers, "glass": glass}
+
+    extras = raw.get("extraWork") or []
+    if not isinstance(extras, list) or len(extras) > 20:
+        raise ValueError("Add up to 20 extra work entries")
+    work = []
+    for item in extras:
+        if not isinstance(item, Mapping):
+            raise ValueError("Invalid extra work entry")
+        name = str(item.get("name") or "").strip()[:90]
+        if not name:
+            raise ValueError("Enter a name for each extra work entry")
+        work.append({"name": name, "amount": number(item.get("amount"), name + " amount")})
+    return clean, work
+
+
+def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite, number, label):
+    """Return physical glass polygons and non-duplicated divider centre lines."""
+    stock = box(frame_x-bite, frame_y-bite, pw-frame_x+bite, ph-frame_y+bite)
+    opening = box(frame_x, frame_y, pw-frame_x, ph-frame_y)
+    half_gap = joint_face/2 - joint_bite
+    zones = {"1": stock}
+    dividers = []
+    for entry in layout["dividers"]:
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{label}: invalid divider")
+        zone = str(entry.get("zone") or "")
+        if zone not in zones:
+            raise ValueError(f"{label}: divider target {zone!r} no longer exists")
+        poly = zones[zone]
+        x0, y0, x1, y1 = poly.bounds
+        w, h = x1-x0, y1-y0
+        mode = entry.get("mode") or "split"
+        axis = entry.get("axis") or "horizontal"
+        a = number(entry.get("start", 50), "start %", 1, 99)/100
+        b = number(entry.get("end", 50), "end %", 1, 99)/100
+        bow = number(entry.get("bow", 0), "bend %", -80, 80)/100
+        if mode in ("oval", "capsule"):
+            rx, ry = w*a/2, h*b/2
+            cx, cy = (x0+x1)/2, (y0+y1)/2
+            if mode == "capsule" and abs(rx-ry) > 1e-7:
+                r = min(rx,ry)
+                spine = ([(cx,cy-ry+r),(cx,cy+ry-r)] if ry > rx else [(cx-rx+r,cy),(cx+rx-r,cy)])
+                path = LineString(LineString(spine).buffer(r,quad_segs=24).exterior.coords)
+            else:
+                path = LineString([(cx+rx*math.cos(i*math.tau/96), cy+ry*math.sin(i*math.tau/96))
+                                   for i in range(96)] + [(cx+rx, cy)])
+            if not poly.contains(path.buffer(joint_face / 2)):
+                raise ValueError(f"{label} {zone}: insert must fit inside the selected glass zone")
+            inner = Polygon(path.coords)
+            parts = [inner.buffer(-half_gap), poly.difference(inner.buffer(half_gap))]
+            centre = path
+        elif mode == "arch":
+            rx, height = w*a/2,h*b
+            ry = min(rx,height)
+            cx, spring = (x0+x1)/2,y1-height+ry
+            path = LineString([(cx-rx,y1+h), *[(cx+rx*math.cos(math.pi+i*math.pi/48),
+                              spring+ry*math.sin(math.pi+i*math.pi/48)) for i in range(49)], (cx+rx,y1+h)])
+            pieces = list(split(poly,path).geoms)
+            centre = path.intersection(poly).intersection(opening)
+            if len(pieces) != 2 or centre.geom_type != "LineString":
+                raise ValueError(f"{label} {zone}: arch must enter and leave through the bottom of the zone")
+            pieces.sort(key=lambda geom:-geom.centroid.y)
+            gap = path.buffer(half_gap,cap_style=2)
+            parts = [piece.difference(gap) for piece in pieces]
+        else:
+            if mode not in ("split", "trim") or axis not in ("horizontal", "vertical"):
+                raise ValueError("Choose a horizontal or vertical divider")
+            if axis == "vertical":
+                points = [(x0+w*((1-t)*a+t*b+bow*4*t*(1-t)),y0+t*h) for t in (i/48 for i in range(49))]
+                normal = (0,1)
+            else:
+                points = [(x0+t*w,y0+h*((1-t)*a+t*b+bow*4*t*(1-t))) for t in (i/48 for i in range(49))]
+                normal = (1,0)
+            # Extend outside the zone so numerical roundoff cannot leave an
+            # apparently uncut edge. The clipped centreline is used for costing.
+            pad = max(w,h)+1
+            line = LineString([(points[0][0]-normal[0]*pad,points[0][1]-normal[1]*pad), *points,
+                               (points[-1][0]+normal[0]*pad,points[-1][1]+normal[1]*pad)])
+            centre = line.intersection(poly).intersection(opening)
+            if centre.length <= joint_face:
+                raise ValueError(f"{label} {zone}: divider is outside the glass")
+            if mode == "trim":
+                parts = None
+            else:
+                pieces = list(split(poly,line).geoms)
+                if len(pieces) != 2:
+                    raise ValueError(f"{label} {zone}: divider must cross the zone once; reduce the bend or change its endpoints")
+                pieces.sort(key=lambda geom:(geom.centroid.x if axis == "vertical" else geom.centroid.y))
+                gap = line.buffer(half_gap, cap_style=2)
+                parts = [piece.difference(gap) for piece in pieces]
+
+        curves = mode in ("oval","capsule","arch") or bow != 0
+        angled = mode in ("split","trim") and a != b
+        segments = list(centre.geoms) if centre.geom_type == "MultiLineString" else [centre]
+        segments = [seg for seg in segments if seg.geom_type == "LineString" and seg.length > 0.1]
+        if not segments:
+            raise ValueError(f"{label} {zone}: no divider length")
+        count = number(entry.get("pieces",1), "divider stock pieces", 1, 12)
+        if count != int(count):
+            raise ValueError("Divider stock pieces must be a whole number")
+        count = int(count)
+        if count > 1:
+            segments = [substring(seg,i/count,(i+1)/count,normalized=True)
+                        for seg in segments for i in range(count)]
+        dividers.append({"zone":zone, "mode":mode, "axis":axis, "curved":curves, "angled":angled,
+                         "segments":[{"path":list(seg.coords), "lengthMm":round(seg.length, 3)} for seg in segments]})
+        if parts is not None:
+            if any(p.geom_type != "Polygon" or p.is_empty or p.area <= 0 or
+                   min(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1]) <= joint_face for p in parts):
+                raise ValueError(f"{label} {zone}: divider leaves a glass zone too small or disconnected")
+            del zones[zone]
+            for suffix, child in zip(("A","B"),parts):
+                zones[zone + suffix] = child
+
+    if set(layout["glass"]) - set(zones):
+        raise ValueError(f"{label}: glass is assigned to a deleted or divided zone")
+    return zones, dividers, opening
+
+
+def stock_bars(lengths, stock, kerf):
+    """Independent first-fit packing for this divider profile and finish."""
+    free = []
+    for n in sorted(lengths, reverse=True):
+        if n > stock + 1e-6:
+            raise ValueError("Custom divider exceeds the stock length. Increase divider stock pieces or select longer stock.")
+        for i,left in enumerate(free):
+            if left + 1e-6 >= n+kerf:
+                free[i] -= n+kerf
+                break
+        else:
+            free.append(stock-n)
+    return len(free)
+
+
+def visible_rings(poly, aperture):
+    clipped = poly.intersection(aperture)
+    geoms = [clipped] if clipped.geom_type == "Polygon" else getattr(clipped,"geoms",[])
+    return [[list(p.exterior.coords), *[list(r.coords) for r in p.interiors]]
+            for p in geoms if p.geom_type == "Polygon" and not p.is_empty]
+
+
+def texture_strokes(rings, *, fluted):
+    """Clip simple CAD strokes to each pane. No SVG patterns required in PDFs."""
+    poly = Polygon(rings[0], rings[1:])
+    if poly.is_empty:
+        return []
+    x0,y0,x1,y1 = poly.bounds
+    w,h = x1-x0,y1-y0
+    step = max(17.0, w/65)
+    out = []
+    if fluted:
+        lines = [LineString([(x0+i*step,y0),(x0+i*step,y1)])
+                 for i in range(1,math.ceil(w/step))]
+    else:
+        step = max(62.0, max(w,h)/25)
+        span = max(w,h)+1
+        lines = [LineString([(x0+d,y1),(x0+d+span,y1-span)])
+                 for d in (i*step for i in range(-math.ceil(h/step),math.ceil(w/step)))]
+    for line in lines:
+        clipped = line.intersection(poly)
+        segments = [clipped] if clipped.geom_type == "LineString" else getattr(clipped,"geoms",[])
+        out.extend(list(seg.coords) for seg in segments if seg.geom_type == "LineString" and seg.length > 0.2)
+    return out

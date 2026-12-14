@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+from copy import deepcopy
 import math
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -147,6 +148,59 @@ def compute_partition(cfg):
     else:
         raise ValueError("Choose a recognised glass finish")
 
+    from WEOS.factory.partition_infill import design_for_partition, design_zones, stock_bars, visible_rings
+
+    glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
+        (f"{thickness:g} mm {fluted_colour} fluted glass" if fluted_colour else
+         str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
+        + (f" + {treatment_labels[treatment]}" if treatment in treatment_rates else ""))
+    default_glass = {"name":glass_label, "thickness":thickness, "rate":glass_rate,
+                     "finish":treatment, "finishRate":treatment_rate, "fluted":bool(fluted_colour), "type":"fluted" if fluted_colour else "plain",
+                     "colour":fluted_colour or cfg.get("glassColour") or "clear"}
+
+    def zone_glass(value):
+        if not value or value.get("type", "inherit") == "inherit":
+            return default_glass
+        mm = number(value.get("thickness"), "zone glass thickness", 1, 100)
+        if mm not in basis["thicknessMm"]:
+            raise ValueError("Use 4, 5, 6, 8 or 10 mm glass for a glass zone")
+        typ = value["type"]
+        colour = str(value.get("colour") or "clear")
+        coat = value.get("finish") or "none"
+        rate = None
+        if typ == "fluted":
+            rate = basis["flutedRates"].get(f"{mm:g}", {}).get(colour)
+            if rate is None:
+                raise ValueError("Choose 6 or 8 mm fluted glass")
+            name = f"{mm:g} mm {colour} fluted glass"
+        elif typ == "ready_nano":
+            if mm != basis["readyNanoThicknessMm"]:
+                raise ValueError("Ready-made nano glass is 10 mm")
+            rate, coat = setting("readyNanoRate"), "none"
+            name = f"{mm:g} mm ready-made nano-coated glass"
+        elif typ == "plain":
+            name = f"{mm:g} mm {colour} toughened glass"
+        elif typ == "custom":
+            p = str(value.get("name") or "").strip()[:65]
+            if not p:
+                raise ValueError("Enter a name for custom glass")
+            name = f"{mm:g} mm {p}"
+        else:
+            raise ValueError("Select a recognised glass type")
+        if colour not in ("clear", "grey", "black", "brown"):
+            raise ValueError("Select a recognised glass colour")
+        if coat != "none" and coat not in treatment_rates:
+            raise ValueError("Select a recognised glass treatment")
+        if value.get("rate") not in ("",None):
+            rate = number(value["rate"], name + " rate")
+        elif value.get("effectiveRate") is not None:
+            rate = number(value["effectiveRate"], name + " saved rate")
+        finish_rate = (number(value["effectiveFinishRate"],name+" saved finish rate")
+                       if value.get("effectiveFinishRate") is not None else treatment_rates.get(coat,0))
+        return {"name":name + (" + " + treatment_labels[coat] if coat != "none" else ""),
+                "thickness":mm, "rate":rate, "finish":coat, "finishRate":finish_rate,
+                "fluted":typ == "fluted", "colour":colour, "type":typ}
+
     rows, panes, cuts, panels, missing = [], [], [], [], []
     glass_area = 0.0
     def row(key, label, count, unit, rate):
@@ -172,6 +226,27 @@ def compute_partition(cfg):
         if cfg.get("doorSide") == "left":
             roles.reverse()
 
+    layouts, extra_work = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
+    frozen_layouts = deepcopy(layouts)
+    glass_groups = {}
+    custom_divider_segments = []
+    custom_connectors = 0
+    custom_hold = []
+    kerf = setting("dividerStockKerfMm")
+    def add_pane(panel_name, zone_name, gw, gh, pc, spec, *, nominal_area=None, shape_cut=False):
+        nonlocal glass_area
+        bill_w = ceil_stock(gw, glass_widths, f"{panel_name} {zone_name} glass width (mm)")
+        bill_h = ceil_stock(gh, glass_heights, f"{panel_name} {zone_name} glass height (mm)")
+        bills = pc * bill_w * bill_h / SQMM_PER_SQFT
+        glass_area += bills
+        group = (spec["name"],spec["rate"],spec["finish"],spec["finishRate"])
+        glass_groups[group] = glass_groups.get(group,0)+bills
+        panes.append(dict(panel=panel_name, zone=zone_name, widthMm=gw, heightMm=gh, width_mm=gw, height_mm=gh,
+                          billingWidthMm=bill_w, billingHeightMm=bill_h, billAreaSqft=round(bills,5),
+                          cutAreaMm2=round(nominal_area if nominal_area is not None else gw*gh,3),
+                          thicknessMm=spec["thickness"], thickness_mm=spec["thickness"],
+                          qty=pc, quantity=pc, name=spec["name"], spec=spec["name"], templateRequired=shape_cut))
+
     dividers = 0
     for i, role in enumerate(roles, 1):
         name = f"P{i}"
@@ -180,13 +255,50 @@ def compute_partition(cfg):
         gh = cut(ph - 2 * rail_face + 2 * bite)
         if gh <= 0 or ph > profile_stock:
             raise ValueError("Panel height does not fit inside the opening and configured profile stock")
-        bill_h = ceil_stock(gh, glass_heights, "Glass height (mm)")
         panel = dict(label=name, role=role, type=role, widthMm=pw, heightMm=ph, bottomGapMm=gap)
         panels.append(panel)
         profile(f"Vertical profile ({face:g}×{depth:g} mm)", ph, 2, name, angle=45)
         profile("Top / bottom panel profile", pw, 2, name, angle=45, collar_square=True)
 
+        layout = layouts.get(name)
         divider = pw - 2 * face + 2 * bite > glass_widths[-1]
+        if layout:
+            if divider and not layout["dividers"]:
+                layout = {**layout, "dividers":[{"zone":"1","axis":"vertical","start":50,"end":50}]}
+            zones, guides, aperture = design_zones(layout,pw,ph,face,rail_face,bite,divider_face,divider_bite,number,name)
+            panel["hasDivider"] = False
+            panel["zoneShapes"] = []
+            panel["customDividers"] = guides
+            if guides:
+                custom_hold.append(f"{name}: verify custom divider joints, dimensions and glass templates before cutting.")
+            for zone_id, poly in zones.items():
+                x0,y0,x1,y1 = poly.bounds
+                rectangular = poly.equals_exact(poly.envelope, 1e-7) or abs(poly.area-poly.envelope.area)<.01
+                # A shaped pane is billed on its enclosing stock rectangle, not polygon area.
+                # Report a deliberately rounded-up blank and never represent it as a finished cut.
+                gw = cut(x1-x0) if rectangular else math.ceil(x1-x0-1e-8)
+                zz_h = cut(y1-y0) if rectangular else math.ceil(y1-y0-1e-8)
+                selection = layout["glass"].get(zone_id)
+                spec = zone_glass(selection)
+                if selection and selection.get("type","inherit") != "inherit":
+                    saved = frozen_layouts[name]["glass"][zone_id]
+                    saved.update(effectiveRate=spec["rate"],effectiveFinishRate=spec["finishRate"])
+                add_pane(name,zone_id,gw,zz_h,1,spec,nominal_area=None if rectangular else poly.area,
+                         shape_cut=not rectangular)
+                panel["zoneShapes"].append({"id":zone_id,"rings":visible_rings(poly,aperture),
+                                             "colour":spec["colour"],"fluted":spec["fluted"],
+                                             "texture":spec["type"]=="custom", "finish":spec["finish"]})
+            for guide in guides:
+                if guide["mode"] not in ("oval","capsule"):
+                    custom_connectors += basis["connectorsPerDivider"]
+                for seg in guide["segments"]:
+                    length = seg["lengthMm"]
+                    custom_divider_segments.append(length)
+                    kind = "Bent" if guide["curved"] else ("Angled" if guide["angled"] else "Straight")
+                    cuts.append(dict(profile=f"{kind} divider (estimate)", length_mm=length,
+                                     quantity=1, panel=f"{name} · {guide['zone']}", angle="Verify joints/template",
+                                     cut_angle=None, templateRequired=True, total_length_mm=length))
+            continue
         if divider:
             dividers += 1
             # Divider terminates against the inside faces of the horizontal members.
@@ -196,24 +308,35 @@ def compute_partition(cfg):
         gw = cut(inside + bite + (divider_bite if divider else bite))
         if gw <= 0:
             raise ValueError("Glass width must be positive")
-        bill_w = ceil_stock(gw, glass_widths, "Glass width after divider (mm)")
-        pc = 2 if divider else 1
-        glass_area += pc * bill_w * bill_h / SQMM_PER_SQFT
-        panes.append(dict(panel=name, widthMm=gw, heightMm=gh, width_mm=gw, height_mm=gh,
-                          billingWidthMm=bill_w, billingHeightMm=bill_h,
-                          thicknessMm=thickness, thickness_mm=thickness, qty=pc, quantity=pc))
+        add_pane(name,"1",gw,gh,2 if divider else 1,default_glass)
+        if layouts and not divider:
+            default_zones, _, aperture = design_zones({"dividers":[],"glass":{}},pw,ph,face,rail_face,bite,
+                                                     divider_face,divider_bite,number,name)
+            panel["zoneShapes"] = [{"id":"1","rings":visible_rings(default_zones["1"],aperture),
+                                    "colour":default_glass["colour"],"fluted":default_glass["fluted"],
+                                    "texture":False,"finish":default_glass["finish"]}]
     profile("Top track · full width", track_span, track_count, "Opening")
     row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
     row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
+    row("custom_divider", "Custom divider – billed stock bars", stock_bars(custom_divider_segments, profile_stock, kerf), "pc", divider_rate)
     row("gi", "Heavy-duty GI corner connector", n * basis["cornersPerPanel"], "pc", corner_rate)
-    row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"], "pc", divider_connector_rate)
+    row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"] + custom_connectors, "pc", divider_connector_rate)
     row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
     row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
     rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
-    row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
-    if treatment_rate:
-        row("glass_finish", treatment_labels[treatment], glass_area, "sqft", treatment_rate)
+    if not layouts:
+        row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
+        if treatment_rate:
+            row("glass_finish", treatment_labels[treatment], glass_area, "sqft", treatment_rate)
+    else:
+        for i,(key_spec, bill) in enumerate(glass_groups.items(),1):
+            glass_name, material_rate, coat, coat_rate = key_spec
+            row(f"glass_zone_{i}", glass_name + " – billed stock", bill, "sqft", material_rate)
+            if coat_rate:
+                row(f"glass_finish_zone_{i}", treatment_labels[coat] + " – " + glass_name, bill, "sqft", coat_rate)
+    for i,item in enumerate(extra_work,1):
+        row(f"extra_work_{i}", item["name"], 1, "set", item["amount"])
     row("labour", "Making – stock glass area", glass_area, "sqft", labour)
     if not cfg.get("partitionSupplyOnly"):
         row("installation", "Installation", 1, "set", install)
@@ -241,23 +364,23 @@ def compute_partition(cfg):
                     dividerRate=divider_rate, trackRatePerFt=track_rate, cornerRate=corner_rate,
                     dividerConnectorRate=divider_connector_rate, kitRate=kit_rate, labourPerSqft=labour,
                     installationPerSet=install, markupPercent=markup, trackSpanMm=track_span,
-                    laneDepthMm=depth_per_lane, **masses)
+                    laneDepthMm=depth_per_lane, dividerStockKerfMm=kerf, **masses)
     snapshot["readyNanoRate" if treatment == "ready_nano" else "glassRate"] = glass_rate
     if treatment in treatment_rates:
         snapshot["glassFinishRate"] = treatment_rate
-    glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
-        (f"{thickness:g} mm {fluted_colour} fluted glass" if fluted_colour else
-         str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
-        + (f" + {treatment_labels[treatment]}" if treatment in treatment_rates else ""))
-    for pane in panes:
-        pane["name"] = pane["spec"] = glass_label
+    distinct = list(dict.fromkeys(pane["name"] for pane in panes))
+    if layouts and len(distinct) != 1:
+        glass_label = "Mixed glass · " + " / ".join(distinct)
+    elif layouts and distinct:
+        glass_label = distinct[0]
     # Installed weight uses cut lengths and cut glass area, not purchase slabs/bars.
     density = masses["glassDensityKgM3"]
-    glass_kg = sum(g["qty"] * g["widthMm"] * g["heightMm"] for g in panes) * thickness * density / 1e9
+    glass_kg = sum(g["qty"] * g["cutAreaMm2"] * g["thicknessMm"] for g in panes) * density / 1e9
     alu_kg = (sum(2 * p["heightMm"] * masses["verticalStockKg"]
                   + 2 * p["widthMm"] * masses["horizontalStockKg"]
                   + (cut(p["heightMm"] - 2 * rail_face) * masses["dividerStockKg"] if p["hasDivider"] else 0)
                   for p in panels) / profile_stock
+              + sum(custom_divider_segments) * masses["dividerStockKg"] / profile_stock
               + track_span / MM_PER_FT * track_count * masses["trackKgPerFt"])
     hardware_kg = n * basis["cornersPerPanel"] * masses["cornerConnectorKg"] + masses["hardwareKgPerSet"]
     unit_weight = dict(aluminiumKg=round(alu_kg, 4), glassKg=round(glass_kg, 4),
@@ -277,12 +400,14 @@ def compute_partition(cfg):
                 unitCost=unit_cost, costTotal=round(unit_cost * qty, 2), costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
-                fixingNote=fixing_note, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
+                fixingNote=fixing_note, customLayout=bool(layouts), customLayoutChecks=custom_hold,
+                extraWork=extra_work, partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
                 costPerSqft=round(unit_cost / area, 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
 
 def partition_svg(q):
     """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
+    from WEOS.factory.partition_infill import texture_strokes
     from WEOS.factory.shower_engine import (
         _d_handle_on_glass, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
         shower_pull_geometry,
@@ -351,6 +476,31 @@ def partition_svg(q):
         for a,bx,d,e in ((x,sa,x+m,sa+m),(xx,sa,xx-m,sa+m),(x,sb,x+m,sb-m),(xx,sb,xx-m,sb-m)):
             out.append(f'<path d="M{a:.2f},{bx:.2f}L{d:.2f},{e:.2f}"'
                        ' fill="none" stroke="#111" stroke-width=".65" data-miter="45"/>')
+        r_mm = b["horizontalFaceMm"]
+        ys = (gb-gt)/(p["heightMm"]-2*r_mm)
+        def path_mm(points, close=False):
+            return "M" + " L".join(f"{x+pt[0]*s:.2f},{gt+(pt[1]-r_mm)*ys:.2f}" for pt in points) + (" Z" if close else "")
+        for z in p.get("zoneShapes",[]):
+            palette = {"clear":"#ecf6fc", "grey":"#aebcc8", "brown":"#c9aa91", "black":"#86929d"}
+            for rings in z["rings"]:
+                d = " ".join(path_mm(ring,True) for ring in rings)
+                colour = palette.get(z["colour"], palette["clear"])
+                if z["colour"] == "clear":
+                    colour = "#d7e0e4" if z["finish"] == "frosting" else ("#d4e9ec" if z["texture"] else colour)
+                out.append(f'<path d="{d}" fill="{colour}" fill-rule="evenodd" data-glass-zone="{i+1}-{z["id"]}"/>')
+                if z["fluted"] or z["texture"]:
+                    hatch = " ".join(path_mm(seg) for seg in texture_strokes(rings,fluted=z["fluted"]))
+                    if hatch:
+                        out.append(f'<path d="{hatch}" fill="none" stroke="#87a0ae" stroke-opacity=".52" stroke-width=".36"'
+                                   ' pointer-events="none" data-zone-texture="1"/>')
+        for guide in p.get("customDividers",[]):
+            for seg in guide["segments"]:
+                d = path_mm(seg["path"])
+                stroke_w = max(.65,b["dividerFaceMm"]*s)
+                out.append(f'<path d="{d}" fill="none" stroke="#111" stroke-width="{stroke_w+.48:.2f}"'
+                           ' stroke-linejoin="round" data-custom-divider="1"/>'
+                           f'<path d="{d}" fill="none" stroke="#ececef" stroke-width="{stroke_w:.2f}"'
+                           ' stroke-linejoin="round"/>')
         if p["hasDivider"]:
             d = b["dividerFaceMm"]*s
             out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')

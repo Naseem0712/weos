@@ -27,6 +27,7 @@
   },
   "cornerRate": 100, "cornersPerPanel": 4,
   "dividerConnectorRate": 30, "connectorsPerDivider": 4,
+  "dividerStockKerfMm": 3,
   "labourPerSqft": 150, "installationPerSet": 1000,
   "glassFinishRates": {"frosting": 50, "nr": 180, "nano_coating": 150, "extra_clear": 80},
   "readyNanoThicknessMm": 10, "readyNanoRate": 250,

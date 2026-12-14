@@ -198,7 +198,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                  "pcs": c["quantity"], "cutLengthM": c["length_mm"]/1000, "ends": c["angle"]}
                 for c in q["cuts"]]
         for r in q["items"]:
-            if r["key"] in ("vertical", "horizontal", "divider", "track"):
+            if r["key"] in ("vertical", "horizontal", "divider", "custom_divider", "track"):
                 length = r["stockLengthFt"] if r["key"] == "track" else b["profileStockMm"] / 304.8
                 mats.append({"kind": "section_total", "name": r["label"],
                              "stock": f"{length:g} ft",
@@ -211,11 +211,13 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                 "hardware": [{"name": r["label"], "qty": r["qty"], "unit": r["unit"]}
                              for r in q["items"] if r["key"] in ("gi", "divider_connector", "sliding_kit")],
                 "glass": {"name": q["glassLabel"], "areaSft": q["glassStockAreaSqft"],
-                          "panes": [{**g, "position": g["panel"]} for g in q["glassCuts"]],
+                          "panes": [{**g, "position": (f"{g['panel']} / {g['zone']}" if q["customLayout"] else g["panel"])}
+                                    for g in q["glassCuts"]], "partitionZones": q["customLayout"],
                           "glassKgPerWindow": q["glassKg"]},
                 "partitionGlassBilling": q["glassStockAreaSqft"],
                 "designCost": q["costTotal"] if q["costComplete"] else None,
-                "elevationData": draw, "geometryVerified": True, "incomplete": []}
+                "elevationData": draw, "geometryVerified": not q["customLayoutChecks"],
+                "incomplete": q["customLayoutChecks"]}
 
     product: dict[str, Any] = {}
     pid = product_id_of(line) if line else None
@@ -744,7 +746,20 @@ def build_quote_materials_list(
         gname = _str(g.get("name"))
         if g.get("glazingUnit"):
             gname = f"{gname} ({g['glazingUnit']})"
-        if gname and gname != "—":
+        if g.get("partitionZones"):
+            for pane in g.get("panes") or []:
+                name = pane["name"]
+                slot = glass_roll.setdefault(name.lower(), {"name":name, "areaSft":0.0, "unit":"sft"})
+                slot["areaSft"] += _f(pane.get("billAreaSqft")) * lq
+                if pane.get("templateRequired"):
+                    # A curved or angled blank is not a cut-ready rectangular pane.
+                    continue
+                w,h = _f(pane.get("widthMm")),_f(pane.get("heightMm"))
+                entry = pane_roll.setdefault((name,w,h), {"name":name,"widthMm":w,"heightMm":h,
+                                                              "pieces":0,"items":set()})
+                entry["pieces"] += lq * _f(pane.get("qty"),1)
+                entry["items"].add(row["serial"])
+        elif gname and gname != "—":
             slot = glass_roll.setdefault(gname.lower(), {"name": gname, "areaSft": 0.0, "unit": "sft"})
             slot["areaSft"] = _f(slot["areaSft"]) + _f(g.get("areaSft")) * lq
             for pane in g.get("panes") or []:

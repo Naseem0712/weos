@@ -429,6 +429,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             for check in c50["checks"]:
                 paragraph(check)
         section_rows = []
+        partition_quote = obj(line_opts.get("showerQuote"))
+        if partition_quote.get("customLayoutChecks"):
+            paragraph("HOLD – custom divider dimensions and shaped glass need a confirmed workshop template.")
         for shape in (c50["cuts"] if c50 else rows(design.get("profiles")) if verified_minimul else []):
             source_side = desc(shape.get("sides") or shape.get("use") or shape.get("role")).replace("_", " ")
             side = sides.get(source_side.lower(), source_side)
@@ -449,6 +452,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 section_rows.append(join(desc(cut.get("side") or cut.get("position")), profile,
                                          f"{n} pcs x {length} mm" if n and length else "",
                                          f"Angle: {angle} deg" if angle else "",
+                                         "Estimate – verify template" if cut.get("templateRequired") else "",
                                          "Projecting collar: square (90 deg)" if cut.get("collarSquare") else ""))
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
@@ -488,7 +492,14 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 each, total = pane_areas(pw, ph, n or line_qty)
                 if total is not None:
                     total_area += total
-                    glass_rows.append(join(desc(pane.get("name")), f"{pw} x {ph} mm",
+                    if pane.get("cutAreaMm2"):
+                        total_area -= total
+                        each = float(pane["cutAreaMm2"]) / 304.8**2
+                        total = each * float(n or line_qty)
+                        total_area += total
+                    glass_rows.append(join(desc(pane.get("panel") or ""), desc(pane.get("zone") or ""),
+                                           desc(pane.get("name")), f"{pw} x {ph} mm",
+                                           "Stock blank – template required" if pane.get("templateRequired") else "",
                                            f"{th} mm thick" if th else "", f"Listed qty {n}" if n else "",
                                            f"{each:.3f} sq ft/pc", f"{total:.3f} sq ft"))
         if total_area:
