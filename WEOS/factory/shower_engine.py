@@ -189,6 +189,9 @@ def format_shower_description(q: Mapping[str, Any] | None = None, cfg: Mapping[s
         thk = q.get("glassThicknessMm") or cfg.get("glassThicknessMm")
         col = q.get("glassColour") or cfg.get("glassColour") or ""
         glass = " ".join(str(x) for x in (f"{thk} mm" if thk else "", col) if x).strip()
+    if q.get("partitionConfig"):
+        return " · ".join(str(x) for x in ("Glass Partition Systems", f"Telescopic {q['partitionConfig']}",
+                          f"{mm_n(w)}×{mm_n(h)} mm", glass, _s(q.get("colour")).replace("_", " ")) if x)
     bits = ["Shower partition", shape, op, f"{mm_n(w)}×{mm_n(h)} mm"]
     if _s(q.get("layout") or cfg.get("layout")).lower() in ("panels", "custom", "run"):
         parts = q.get("panels") if isinstance(q.get("panels"), list) else cfg.get("panels")
@@ -476,6 +479,10 @@ def _custom_operation(panels: list[Mapping[str, Any]]) -> str:
 
 
 def compute_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    if cfg and cfg.get("partitionConfig"):
+        from WEOS.factory.glass_partition_engine import compute_partition
+
+        return compute_partition(cfg)
     cfg = dict(cfg or {})
     width_mm = _f(cfg.get("widthMm") or cfg.get("width"), 1200.0)
     height_mm = _f(cfg.get("heightMm") or cfg.get("height"), 2000.0)
@@ -1197,6 +1204,10 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
 def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
+    if q.get("partitionConfig"):
+        from WEOS.factory.glass_partition_engine import partition_svg
+
+        return partition_svg(q)
     if _s((q or {}).get("layout") or (cfg or {}).get("layout")).lower() in ("panels", "custom", "run"):
         return shower_panels_svg(cfg, q)
     panels = list(q.get("panels") or [])

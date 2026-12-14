@@ -1,0 +1,89 @@
+"""Regression fixtures from the factory's dimensioned 16×45 example."""
+import unittest
+from xml.etree import ElementTree
+
+from WEOS.factory.shower_engine import compute_shower, shower_svg
+
+
+class GlassPartitionTest(unittest.TestCase):
+    def fixture(self, key="1+1", setup=None, **params):
+        return dict(partitionConfig=key, widthMm=1500, heightMm=2130, glassThicknessMm=10,
+                    partitionSetup=setup or {}, **params)
+
+    def test_example_and_all_layouts(self):
+        expected = {"1+1": (756, 2, 4500), "1+2": (509, 3, 7500), "1+3": (386, 4, 9500),
+                    "1+4": (312, 5, 12000), "1+5": (262, 6, 14500), "2+2": (382, 4, 12000)}
+        for key, (width, count, rate) in expected.items():
+            with self.subTest(key=key):
+                cfg = self.fixture(key)
+                q = compute_shower(cfg)
+                self.assertEqual(len(q["panels"]), count)
+                self.assertTrue(all(p["widthMm"] == width and p["heightMm"] == 2036 for p in q["panels"]))
+                self.assertEqual([g["heightMm"] for g in q["glassCuts"]], [1988]*count)
+                self.assertEqual(next(i for i in q["items"] if i["key"] == "sliding_kit")["amount"], rate)
+                ElementTree.fromstring(shower_svg(cfg, q))
+        q = compute_shower(self.fixture())
+        self.assertEqual([(g["widthMm"], g["billingWidthMm"], g["billingHeightMm"]) for g in q["glassCuts"]],
+                         [(736, 762, 2440)]*2)
+        self.assertAlmostEqual(q["glassStockAreaSqft"], 40.02625, places=3)
+        self.assertEqual(q["missingRates"], ["Glass – stock billing area"])
+        self.assertIsNone(q["sellingPerUnit"])
+
+    def test_editable_and_qty(self):
+        cfg = self.fixture(setup={"fixedBottomGapMm": 0, "glassRate": 87, "kitRate": 4321,
+                                  "markupPercent": 15, "labourPerSqft": 0, "verticalRate": 1600},
+                           qty=3, partitionSupplyOnly=True)
+        q = compute_shower(cfg)
+        rows = {r["key"]: r for r in q["items"]}
+        self.assertEqual([p["heightMm"] for p in q["panels"]], [2048, 2036])
+        self.assertEqual(rows["vertical"]["amount"], 6400)
+        self.assertEqual(rows["sliding_kit"]["amount"], 4321)
+        self.assertEqual(rows["labour"]["amount"], 0)
+        self.assertNotIn("installation", rows)
+        self.assertEqual(q["costTotal"], round(q["unitCost"] * 3, 2))
+        self.assertEqual(q["sellingTotal"], round(q["unitCost"] * 1.15, 2) * 3)
+        self.assertEqual(compute_shower({**cfg, "partitionSetup": q["partitionSetup"]}), q)
+
+    def test_divider_uses_one_edge_at_7(self):
+        # Lower the configured max sheet width to exercise divider on normal stock.
+        q = compute_shower(self.fixture(setup={"glassWidthStockMm": [304.8, 457.2]}))
+        self.assertEqual([g["qty"] for g in q["glassCuts"]], [2, 2])
+        self.assertEqual([g["widthMm"] for g in q["glassCuts"]], [367, 367])
+        self.assertEqual(next(r for r in q["items"] if r["key"] == "divider_connector")["qty"], 8)
+
+    def test_nano_no_added_finish_charge(self):
+        q = compute_shower(self.fixture(partitionGlassFinish="ready_nano"))
+        rows = {r["key"]: r for r in q["items"]}
+        self.assertEqual(rows["glass"]["rate"], 250)
+        self.assertNotIn("glass_finish", rows)
+
+    def test_conditional_stock_and_legacy(self):
+        with self.assertRaisesRegex(ValueError, "largest configured stock"):
+            compute_shower(self.fixture(setup={"trackStockFt": [1]}))
+        q = compute_shower(dict(widthMm=1500, heightMm=2130, operation="hinged"))
+        self.assertNotIn("partitionConfig", q)
+
+    def test_cart_and_workshop(self):
+        from WEOS.factory.materials_list import build_quote_materials_list
+        from WEOS.factory.project_engine import calculate_line
+        from WEOS.factory.workshop_export import render_workshop_export
+
+        cfg = self.fixture(setup={"glassRate": 80, "markupPercent": 20}, qty=2)
+        expected = compute_shower(cfg)
+        saved = {"lineId":"part-1", "product":"shower_partition", "productType":"shower_partition",
+                 "width":1500, "height":2130, "qty":2, "commercialTotal":expected["sellingTotal"],
+                 "options":{"shower": cfg}}
+        job = calculate_line(saved)
+        self.assertEqual(job["commercialTotal"], expected["sellingTotal"])
+        self.assertEqual(job["glass"][0]["qty"], 2)
+        self.assertEqual(job["cutList"][0]["quantity"], 4)
+        pack = build_quote_materials_list([saved], customer="Test workshop", include_elevations=True)
+        self.assertTrue(pack["lines"][0]["geometryVerified"])
+        self.assertEqual(pack["glassPanes"][0]["pieces"], 4)
+        html = render_workshop_export(pack)
+        for label in ("1988", "2036", "Sliding hardware kit 1+1", "Glass billing stock"):
+            self.assertIn(label, html)
+
+
+if __name__ == "__main__":
+    unittest.main()

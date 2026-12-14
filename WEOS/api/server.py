@@ -1435,7 +1435,7 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
         from WEOS.factory.shower_engine import compute_shower, ensure_shower_dims, shower_svg
 
         raw = dict(body or {})
-        cfg = ensure_shower_dims(
+        cfg = raw if raw.get("partitionConfig") else ensure_shower_dims(
             raw,
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
             height=float(raw.get("height") or raw.get("heightMm") or 0) or None,

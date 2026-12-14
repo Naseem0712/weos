@@ -1001,8 +1001,15 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
         cfg["glassLabel"] = str(line.get("glass")).replace("_", " ")
     if line.get("saleUnit") and not cfg.get("saleUnit"):
         cfg["saleUnit"] = line.get("saleUnit")
+    partition = bool(cfg.get("partitionConfig"))
+    if partition:
+        cfg["qty"] = line.get("qty") or line.get("quantity") or cfg.get("qty") or 1
+        if line.get("width") is not None:
+            cfg["widthMm"] = line["width"]
+        if line.get("height") is not None:
+            cfg["heightMm"] = line["height"]
     # Cart selling rate is the commercial override when the designer didn't set manual.
-    if cfg.get("manualRatePerUnit") in (None, "") and line.get("sellingRate") not in (None, ""):
+    if not partition and cfg.get("manualRatePerUnit") in (None, "") and line.get("sellingRate") not in (None, ""):
         cfg["sellingRate"] = line.get("sellingRate")
     q = compute_shower(cfg)
     qty = int(line.get("qty") or line.get("quantity") or 1)
@@ -1031,7 +1038,7 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
         "sellingAmount": subtotal,
         "qty": qty,
     }
-    return {
+    result = {
         "lineId": line.get("lineId") or uuid.uuid4().hex[:8],
         "product": str(line.get("product") or line.get("productId") or "shower_partition"),
         "productType": "shower_partition",
@@ -1077,6 +1084,19 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
         "note": "Shower partition — selling rate × billed unit (sft/opening).",
         **({"designPhoto": dict(line["designPhoto"])} if isinstance(line.get("designPhoto"), Mapping) else {}),
     }
+
+    if partition:
+        result.update(
+            materials=[{**c, "quantity": c["quantity"] * qty, "side": c["panel"]}
+                       for c in q["cuts"]],
+            cutList=[{**c, "quantity": c["quantity"] * qty, "side": c["panel"]}
+                     for c in q["cuts"]],
+            glass=[{**g, "qty": g["qty"] * qty, "width": g["widthMm"], "height": g["heightMm"]}
+                   for g in q["glassCuts"]],
+            weight={"glassKg": round(q["glassKg"] * qty, 3), "totalKg": None},
+        )
+        result["price"].update(unitTotal=round(subtotal / qty, 2), markupPercent=q["partitionSetup"]["markupPercent"])
+    return result
 
 
 def _ventilator_line_result(line: Mapping[str, Any], *, include_preview: bool = True) -> dict[str, Any]:

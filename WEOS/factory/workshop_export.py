@@ -67,7 +67,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     for item in lines:
         for m in item.get("materials") or []:
             if m.get("kind") == "section_total" and m.get("stock") and m.get("pcs"):
-                special_bars.append([item["serial"], m.get("name"), m["stock"], n(m["pcs"]), n(m.get("purchaseKg"))])
+                count = float(m["pcs"]) * float(item.get("qty") or 1) if m.get("partitionStock") else m["pcs"]
+                special_bars.append([item["serial"], m.get("name"), m["stock"], n(count), n(m.get("purchaseKg"))])
     hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
     glass = [[g.get("name"), n(g.get("areaSft"))] for g in pack.get("glassSummary") or []]
     panes_for_order = [[g.get("name"), f"{n(g.get('widthMm'))} × {n(g.get('heightMm'))}",
@@ -134,6 +135,9 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                 continue
             line_area += total
             panes.append([pane.get("position") or f"Pane {i+1}", g.get("name"), f"{n(pw)} × {n(ph)}", n(pieces), n(each), n(total)])
+        if row.get("partitionGlassBilling"):
+            panes.append(["Glass billing stock", g.get("name"), "", "", "",
+                          n(float(row["partitionGlassBilling"]) * float(row.get("qty") or 1))])
         if line_area:
             panes.append(["Glass total", g.get("name"), "", "", "", n(line_area)])
         for m in row.get("materials") or []:

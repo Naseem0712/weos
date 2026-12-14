@@ -1,0 +1,28 @@
+{
+  "profileFaceMm": 16, "profileDepthMm": 45, "horizontalFaceMm": 30,
+  "glassBiteMm": 6, "dividerBiteMm": 7, "dividerFaceMm": 16,
+  "overlapMm": 16, "movementGapMm": 3, "topTrackMm": 45, "hardwareAllowanceMm": 37,
+  "slidingBottomGapMm": 12, "fixedBottomGapMm": 12, "cutStepMm": 1,
+  "profileStockMm": 3048, "trackStockFt": [8, 10, 12, 15], "trackRatePerFt": 130,
+  "glassHeightStockMm": [1828.8, 2440],
+  "glassWidthStockMm": [304.8, 457.2, 609.6, 762, 914.4, 1066.8, 1219.2, 1371.6, 1524, 1828.8],
+  "thicknessMm": [4, 5, 6, 8, 10],
+  "finishes": {
+    "matt_black": {"vertical": 1550, "horizontal": 1850, "divider": 1550},
+    "brush_gold": {"vertical": 1850, "horizontal": 2250, "divider": 1850},
+    "rose_gold": {"vertical": 1850, "horizontal": 2250, "divider": 1850}
+  },
+  "kits": {
+    "1+1": {"rate": 4500, "fixed": 1, "sliding": 1},
+    "1+2": {"rate": 7500, "fixed": 1, "sliding": 2},
+    "1+3": {"rate": 9500, "fixed": 1, "sliding": 3},
+    "1+4": {"rate": 12000, "fixed": 1, "sliding": 4},
+    "1+5": {"rate": 14500, "fixed": 1, "sliding": 5},
+    "2+2": {"rate": 12000, "fixed": 2, "sliding": 2, "centre": true}
+  },
+  "cornerRate": 100, "cornersPerPanel": 4,
+  "dividerConnectorRate": 30, "connectorsPerDivider": 4,
+  "labourPerSqft": 150, "installationPerSet": 1000,
+  "glassFinishRates": {"frosting": 50, "nr": 180, "nano_coating": 150},
+  "readyNanoThicknessMm": 10, "readyNanoRate": 250
+}

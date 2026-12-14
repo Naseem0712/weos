@@ -180,6 +180,43 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
     from WEOS.factory.design_cost import compute_design_cost
     from WEOS.factory.quote_item_snapshot import product_id_of
 
+    opts = line.get("options") or {}
+    cfg = opts.get("shower") if isinstance(opts, Mapping) else None
+    if isinstance(cfg, Mapping) and cfg.get("partitionConfig"):
+        from base64 import b64encode
+        from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
+
+        try:
+            q = compute_partition({**cfg, "widthMm": line.get("width") or cfg.get("widthMm"),
+                                  "heightMm": line.get("height") or cfg.get("heightMm"),
+                                  "qty": line.get("qty") or cfg.get("qty") or 1})
+        except ValueError as exc:
+            return {"product": "Glass Partition Systems", "qty": _f(line.get("qty"), 1),
+                    "geometryVerified": False, "incomplete": [str(exc)], "glass": {}}
+        b = q["partitionSetup"]
+        mats = [{"kind": "profile", "name": c["profile"], "sides": c["panel"],
+                 "pcs": c["quantity"], "cutLengthM": c["length_mm"]/1000, "ends": c["angle"]}
+                for c in q["cuts"]]
+        for r in q["items"]:
+            if r["key"] in ("vertical", "horizontal", "divider", "track"):
+                length = r["qty"] if r["key"] == "track" else b["profileStockMm"] / 304.8
+                mats.append({"kind": "section_total", "name": r["label"],
+                             "stock": f"{length:g} ft",
+                             "pcs": 1 if r["key"] == "track" else r["qty"], "partitionStock": True,
+                             "unit": "bars"})
+        draw = (("data:image/svg+xml;base64," + b64encode(partition_svg(q).encode()).decode())
+                if include_elevations else None)
+        return {"product": f"Telescopic {q['partitionConfig']} · Glass Partition Systems",
+                "colour": _colour_label(line), "qty": q["qty"], "materials": mats,
+                "hardware": [{"name": r["label"], "qty": r["qty"], "unit": r["unit"]}
+                             for r in q["items"] if r["key"] in ("gi", "divider_connector", "sliding_kit")],
+                "glass": {"name": q["glassLabel"], "areaSft": q["glassStockAreaSqft"],
+                          "panes": [{**g, "position": g["panel"]} for g in q["glassCuts"]],
+                          "glassKgPerWindow": q["glassKg"]},
+                "partitionGlassBilling": q["glassStockAreaSqft"],
+                "designCost": q["costTotal"] if q["costComplete"] else None,
+                "elevationData": draw, "geometryVerified": True, "incomplete": []}
+
     product: dict[str, Any] = {}
     pid = product_id_of(line) if line else None
     if pid:

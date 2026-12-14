@@ -1,0 +1,271 @@
+"""16×45 glass-partition fabrication and commercial schedule.
+
+Use the catalogue defaults only when a saved quote has no override. Each quote
+line snapshots its effective setup so a future price change doesn't rewrite it.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+import json
+import math
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+MM_PER_FT = 304.8
+SQMM_PER_SQFT = MM_PER_FT ** 2
+
+
+@lru_cache(maxsize=1)
+def partition_catalogue():
+    return json.loads((Path(__file__).resolve().parents[1] / "seed_data/glass_partition.json").read_text())
+
+
+def compute_partition(cfg):
+    basis = partition_catalogue()
+    overrides = cfg.get("partitionSetup") or {}
+    if not isinstance(overrides, dict):
+        raise ValueError("Invalid glass partition setup")
+
+    def number(raw, label, minimum=0, maximum=1e8):
+        try:
+            n = float(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"Enter {label}") from None
+        if not math.isfinite(n) or not minimum <= n <= maximum:
+            raise ValueError(f"Invalid {label}")
+        return n
+
+    def setting(key, default=None, **limits):
+        val = overrides.get(key)
+        if val is None or val == "":
+            val = basis.get(key, default)
+        return None if val is None else number(val, key, **limits)
+
+    def stocks(key):
+        raw = overrides.get(key)
+        if not raw:
+            raw = basis[key]
+        if isinstance(raw, str):
+            raw = raw.split(",")
+        if not isinstance(raw, list) or len(raw) > 50:
+            raise ValueError(f"Invalid {key}")
+        return sorted(set(number(x, key, minimum=1) for x in raw))
+
+    def ceil_stock(size, options, label):
+        for stock in options:
+            if stock + 1e-6 >= size:
+                return stock
+        raise ValueError(f"{label}: {size:g} exceeds the largest configured stock")
+
+    key = cfg["partitionConfig"]
+    kit = basis["kits"].get(key) if isinstance(key, str) else None
+    if not kit:
+        raise ValueError("Choose a supported glass partition configuration")
+    w = number(cfg.get("widthMm"), "opening width", 1, 30000)
+    h = number(cfg.get("heightMm"), "opening height", 1, 12000)
+    qty = number(cfg.get("qty", 1), "quantity", 1, 10000)
+    if qty != int(qty):
+        raise ValueError("Quantity must be a whole number")
+    qty = int(qty)
+    face = setting("profileFaceMm", minimum=1)
+    depth = setting("profileDepthMm", minimum=1)
+    rail_face = setting("horizontalFaceMm", minimum=1)
+    divider_face = setting("dividerFaceMm", minimum=1)
+    bite = setting("glassBiteMm")
+    divider_bite = setting("dividerBiteMm")
+    if bite >= min(face, rail_face) or 2 * divider_bite >= divider_face:
+        raise ValueError("Glass insertion must fit inside the profile face")
+    overlap = setting("overlapMm")
+    movement = setting("movementGapMm")
+    header = setting("topTrackMm", minimum=1)
+    allowance = setting("hardwareAllowanceMm")
+    moving_gap = setting("slidingBottomGapMm")
+    fixed_gap = setting("fixedBottomGapMm")
+    step = setting("cutStepMm", minimum=0.01, maximum=10)
+    cut = lambda n: round(math.floor((n + 1e-8) / step) * step, 4)
+    profile_stock = setting("profileStockMm", minimum=1)
+    track_stocks = stocks("trackStockFt")
+    glass_heights = stocks("glassHeightStockMm")
+    glass_widths = stocks("glassWidthStockMm")
+
+    n = kit["fixed"] + kit["sliding"]
+    raw_w = ((w - movement) / 2 + overlap) / 2 if kit.get("centre") else (
+        w - movement + overlap * kit["sliding"]
+    ) / n
+    pw = cut(raw_w)
+    if pw <= 2 * face or (pw <= overlap and not kit.get("centre")):
+        raise ValueError("Opening is too narrow for this panel layout")
+    if 2 * pw > profile_stock:
+        raise ValueError("Both horizontal cuts must fit on one configured stock length")
+
+    finish = cfg.get("colour") or "matt_black"
+    defaults = basis["finishes"].get(str(finish), {})
+    vertical_rate = setting("verticalRate", defaults.get("vertical"))
+    horizontal_rate = setting("horizontalRate", defaults.get("horizontal"))
+    divider_rate = setting("dividerRate", defaults.get("divider"))
+    track_rate = setting("trackRatePerFt")
+    corner_rate = setting("cornerRate")
+    divider_connector_rate = setting("dividerConnectorRate")
+    kit_rate = setting("kitRate", kit["rate"])
+    labour = setting("labourPerSqft")
+    install = setting("installationPerSet")
+    markup = setting("markupPercent", 0, maximum=10000)
+    track_span = setting("trackSpanMm", w, minimum=1)
+    track_ft = ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
+    thickness = number(cfg.get("glassThicknessMm"), "glass thickness", 1, 100)
+    if thickness not in basis["thicknessMm"]:
+        raise ValueError("Glass thickness is not supported by this partition system")
+    treatment = cfg.get("partitionGlassFinish") or "none"
+    treatment_rates = basis["glassFinishRates"]
+    if treatment == "ready_nano":
+        if thickness != basis["readyNanoThicknessMm"]:
+            raise ValueError("Ready-made nano-coated glass requires 10 mm glass")
+        glass_rate = setting("readyNanoRate")
+        treatment_rate = 0
+    elif treatment == "none" or treatment in treatment_rates:
+        glass_rate = setting("glassRate")
+        treatment_rate = setting("glassFinishRate", treatment_rates.get(treatment, 0))
+    else:
+        raise ValueError("Choose a recognised glass finish")
+
+    rows, panes, cuts, panels, missing = [], [], [], [], []
+    glass_area = 0.0
+    def row(key, label, count, unit, rate):
+        if not count:
+            return
+        if rate is None:
+            missing.append(label)
+        rows.append(dict(key=key, label=label, qty=round(count, 4), unit=unit, rate=rate,
+                         amount=None if rate is None else round(count * rate, 2)))
+
+    def profile(label, length, count, panel, ends="90° / 90°"):
+        cuts.append(dict(profile=label, length_mm=length, quantity=count, panel=panel,
+                         angle=ends, total_length_mm=round(length * count, 4)))
+
+    if kit.get("centre"):
+        roles = ["fixed", "sliding", "sliding", "fixed"]
+    else:
+        roles = ["fixed"] + ["sliding"] * kit["sliding"]
+        if cfg.get("doorSide") == "left":
+            roles.reverse()
+
+    dividers = 0
+    for i, role in enumerate(roles, 1):
+        name = f"P{i}"
+        gap = fixed_gap if role == "fixed" else moving_gap
+        ph = cut(h - header - allowance - gap)
+        gh = cut(ph - 2 * rail_face + 2 * bite)
+        if gh <= 0 or ph > profile_stock:
+            raise ValueError("Panel height does not fit inside the opening and configured profile stock")
+        bill_h = ceil_stock(gh, glass_heights, "Glass height (mm)")
+        panel = dict(label=name, role=role, type=role, widthMm=pw, heightMm=ph, bottomGapMm=gap)
+        panels.append(panel)
+        profile(f"Vertical profile ({face:g}×{depth:g} mm)", ph, 2, name)
+        profile("Top / bottom panel profile", pw, 2, name)
+
+        divider = pw - 2 * face + 2 * bite > glass_widths[-1]
+        if divider:
+            dividers += 1
+            # Divider terminates against the inside faces of the horizontal members.
+            profile("Vertical glass divider", cut(ph - 2 * rail_face), 1, name)
+        panel["hasDivider"] = divider
+        inside = (pw - 2 * face - (divider_face if divider else 0)) / (2 if divider else 1)
+        gw = cut(inside + bite + (divider_bite if divider else bite))
+        if gw <= 0:
+            raise ValueError("Glass width must be positive")
+        bill_w = ceil_stock(gw, glass_widths, "Glass width after divider (mm)")
+        pc = 2 if divider else 1
+        glass_area += pc * bill_w * bill_h / SQMM_PER_SQFT
+        panes.append(dict(panel=name, widthMm=gw, heightMm=gh, width_mm=gw, height_mm=gh,
+                          billingWidthMm=bill_w, billingHeightMm=bill_h,
+                          thicknessMm=thickness, thickness_mm=thickness, qty=pc, quantity=pc))
+    profile("Top sliding track", track_span, 1, "Opening")
+    row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
+    row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
+    row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
+    row("gi", "Heavy-duty GI corner connector", n * basis["cornersPerPanel"], "pc", corner_rate)
+    row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"], "pc", divider_connector_rate)
+    row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
+    row("track", "Top sliding track – full stock", track_ft, "ft", track_rate)
+    row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
+    if treatment_rate:
+        row("glass_finish", {"frosting":"Frosting","nr":"NR","nano_coating":"Nano coating"}[treatment], glass_area, "sqft", treatment_rate)
+    row("labour", "Making – stock glass area", glass_area, "sqft", labour)
+    if not cfg.get("partitionSupplyOnly"):
+        row("installation", "Installation", 1, "set", install)
+    unit_cost = round(sum(r["amount"] or 0 for r in rows), 2)
+    area = w * h / SQMM_PER_SQFT
+    sale_unit = "opening" if cfg.get("saleUnit") == "opening" else "sqft"
+    billing = qty * (1 if sale_unit == "opening" else area)
+    manual = cfg.get("manualRatePerUnit")
+    rate = None
+    if manual not in (None, ""):
+        rate = number(manual, "selling rate")
+        selling = round(rate * billing, 2)
+    elif not missing and markup:
+        unit_sell = round(unit_cost * (1 + markup / 100), 2)
+        rate = round(unit_sell / (1 if sale_unit == "opening" else area), 6)
+        selling = round(unit_sell * qty, 2)
+    else:
+        selling = 0
+    snapshot = dict(profileFaceMm=face, profileDepthMm=depth, horizontalFaceMm=rail_face,
+                    dividerFaceMm=divider_face, glassBiteMm=bite, dividerBiteMm=divider_bite,
+                    overlapMm=overlap, movementGapMm=movement, topTrackMm=header, hardwareAllowanceMm=allowance,
+                    slidingBottomGapMm=moving_gap, fixedBottomGapMm=fixed_gap, cutStepMm=step,
+                    profileStockMm=profile_stock, trackStockFt=track_stocks, glassHeightStockMm=glass_heights,
+                    glassWidthStockMm=glass_widths, verticalRate=vertical_rate, horizontalRate=horizontal_rate,
+                    dividerRate=divider_rate, trackRatePerFt=track_rate, cornerRate=corner_rate,
+                    dividerConnectorRate=divider_connector_rate, kitRate=kit_rate, labourPerSqft=labour,
+                    installationPerSet=install, markupPercent=markup, trackSpanMm=track_span)
+    snapshot["readyNanoRate" if treatment == "ready_nano" else "glassRate"] = glass_rate
+    if treatment in treatment_rates:
+        snapshot["glassFinishRate"] = treatment_rate
+    glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
+        str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100]
+        + (f" + { {'frosting':'frosting','nr':'NR','nano_coating':'nano coating'}[treatment]}" if treatment in treatment_rates else ""))
+    for pane in panes:
+        pane["name"] = pane["spec"] = glass_label
+    return dict(partitionConfig=key, partitionSetup=snapshot, shape="straight", operation="sliding",
+                frameKind="profile", doorSide=cfg.get("doorSide") or "right",
+                widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
+                panels=panels, footprint=dict(kind="straight", frontMm=w),
+                colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
+                glassColour=cfg.get("glassColour"), glassStockAreaSqft=round(glass_area, 5),
+                areaSqft=round(area, 5), glassCuts=panes, cuts=cuts, items=rows, missingRates=missing,
+                unitCost=unit_cost, costTotal=round(unit_cost * qty, 2), costComplete=not missing,
+                saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
+                glassKg=round(sum(g["qty"] * g["widthMm"] * g["heightMm"] for g in panes) * thickness * 2.5e-6, 3))
+
+
+def partition_svg(q):
+    w, h = q["widthMm"], q["heightMm"]
+    b = q["partitionSetup"]
+    face = b["profileFaceMm"]
+    gap = b["movementGapMm"]
+    s = min(600 / w, 350 / h)
+    W, H = w * s, h * s
+    x0, y0 = 35, 17
+    scale_face = max(1, face * s)
+    tracks = min(q["partitionSetup"]["trackSpanMm"] * s, W)
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W+70:.3f} {H+72:.3f}" width="{W+70:.3f}" height="{H+72:.3f}">',
+           f'<rect x="{x0}" y="{y0}" width="{tracks:.3f}" height="{b["topTrackMm"]*s:.3f}" fill="#f5f6f7" stroke="#343d48"/>']
+    positions = []
+    for i, p in enumerate(q["panels"]):
+        pw, ph = p["widthMm"] * s, p["heightMm"] * s
+        x = x0 + i * (pw - b["overlapMm"] * s)
+        if q["partitionConfig"] == "2+2" and i >= 2:
+            x += (b["overlapMm"] + gap) * s
+        y = y0 + H - (p["bottomGapMm"] * s) - ph
+        positions.append((p["role"] != "fixed", i, x, y, pw, ph, p))
+    for moving, i, x, y, pw, ph, p in sorted(positions):
+        fill = "#edf6fb" if moving else "#f5f9fb"
+        out.append(f'<g aria-label="{escape(p["label"])}"><rect x="{x:.3f}" y="{y:.3f}" width="{pw:.3f}" height="{ph:.3f}" fill="#fff" stroke="#26313b"/>')
+        rf = max(1, b["horizontalFaceMm"] * s)
+        out.append(f'<rect x="{x+scale_face:.3f}" y="{y+rf:.3f}" width="{max(.1,pw-2*scale_face):.3f}" height="{max(.1,ph-2*rf):.3f}" fill="{fill}" stroke="#536574" stroke-width=".65"/>')
+        if p["hasDivider"]:
+            d = max(1, b["dividerFaceMm"] * s)
+            out.append(f'<rect x="{x+(pw-d)/2:.3f}" y="{y+rf:.3f}" width="{d:.3f}" height="{ph-2*rf:.3f}" fill="white" stroke="#536574"/>')
+        out.append(f'<text x="{x+pw/2:.3f}" y="{y+ph*.83:.3f}" text-anchor="middle" font-size="8">{"S" if moving else "F"}{i+1}</text></g>')
+    out.append(f'<path d="M {x0} {y0+H+12:.3f} h {W:.3f} m {-W:.3f} -4 v 8 m {W:.3f} -8 v 8" fill="none" stroke="#536574" stroke-width=".65"/>')
+    out.append(f'<text x="{x0+W/2:.3f}" y="{y0+H+30:.3f}" text-anchor="middle" font-size="10">{w:g} × {h:g} mm · {q["partitionConfig"]}</text></svg>')
+    return "".join(out)
