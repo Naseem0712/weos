@@ -4749,6 +4749,7 @@ function setCartLinesOpen(open) {
   if (!view) return;
   view.classList.toggle('lines-open', !!open);
   if ($('cartLinesPanel')) $('cartLinesPanel').inert = !open;
+  if (!open && $('cartLinesCards')) $('cartLinesCards').replaceChildren();
   const btn = $('btnToggleQuoteLines');
   if (btn) btn.setAttribute('aria-pressed', open ? 'true' : 'false');
   const bd = $('cartLinesBackdrop');
@@ -10722,8 +10723,11 @@ function quoteCanvasStorageUrl(svg) {
   if (!/<svg[^>]*\sxmlns=/.test(raw)) raw = raw.replace(/<svg(?=\s|>)/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(raw);
 }
+const quoteCanvasImageCache = new WeakMap();
 function quoteCanvasImgHtml(ln, svg) {
-  const src = quoteCanvasStorageUrl(svg);
+  const cached = quoteCanvasImageCache.get(ln);
+  const src = cached && cached.svg === svg ? cached.src : quoteCanvasStorageUrl(svg);
+  if (src && cached?.svg !== svg) quoteCanvasImageCache.set(ln,{svg,src});
   return src ? '<img alt="'+esc(cartLineProductLabel(ln))+' drawing" loading="lazy" decoding="async" src="'+esc(src)+'">' : '';
 }
 function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
@@ -10968,7 +10972,7 @@ function renderCart() {
   $('cartBody').innerHTML = html;
   // Quote line cards panel — click card to load line onto canvas
   const cardsHost = $('cartLinesCards');
-  if (cardsHost) {
+  if (cardsHost && $('view-cart')?.classList.contains('lines-open')) {
     const locked = quoteCanvasLocked();
     const newBtn = $('btnCanvasNewDesign');
     if (newBtn) newBtn.disabled = locked;
@@ -11065,7 +11069,7 @@ function renderCart() {
     updateLiveCartTotal();
   });
   const cardRoot = $('cartLinesCards');
-  if (cardRoot) {
+  if (cardRoot && $('view-cart')?.classList.contains('lines-open')) {
     const triggerCartBtn = (attr, value) => {
       const btn = $('cartBody') && $('cartBody').querySelector('[' + attr + '="' + value + '"]');
       if (btn) btn.click();

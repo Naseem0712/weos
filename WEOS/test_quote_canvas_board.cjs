@@ -23,6 +23,7 @@ const scope = {
 vm.createContext(scope);
 vm.runInContext(cut('function quoteCanvasLocked()', 'function renderCart()'),scope);
 (async()=>{
+ assert.equal(vm.runInContext("quoteCanvasImgHtml(state.lines[0],undefined)",scope),"");
  const src = state.lines[0];
  src.preview = {svg:'<svg viewBox="0 0 100 100"><rect width="50" height="50"/></svg>'};
  const html = vm.runInContext('quoteCanvasCardHtml(state.lines[0],0,false)',scope);
