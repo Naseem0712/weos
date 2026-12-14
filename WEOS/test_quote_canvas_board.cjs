@@ -7,7 +7,7 @@ const cut = (a,b) => app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
 const fields = {
   cartCopyDesignDialog:{open:true,_scope:{projectId:'PRJ-1',session:'work-1',lineId:'saved-1'},close(){this.open=false;}},
   cartCopyConfirm:{}, cartCopyStatus:{}, cartCopyUnpriced:{id:'cartCopyUnpriced'}, 'view-cart':{classList:{contains:k=>k==='lines-open'}},
-  cartCopyW:{value:1300}, cartCopyH:{value:1200}, cartCopyLoc:{value:'Bedroom 2'},
+  cartCopyW:{value:1300}, cartCopyH:{value:1200}, cartCopyQty:{value:2}, cartCopyLoc:{value:'Bedroom 2'},
 };
 const state = {view:'cart',projectId:'PRJ-1', products:[],lines:[
   {lineId:'saved-1',serialIndex:4,product:'S35',system:'sliding',width:1300,height:1200,qty:2,glass:'6mm toughened',locationName:'Bedroom 1',quoteMarkupPct:26,sellingRate:1200,options:{hardware:{wheel:'steel'}}},
@@ -131,6 +131,29 @@ vm.runInContext(cut('function quoteCanvasLocked()', 'function renderCart()'),sco
  assert.equal(state.lines[1].sellingRate,null);
  assert.equal(state.lines[1].quoteMarkupPct,25);
  assert.equal(state.lines[1].copyPricingReview.kind,'unpriced');
+ // Same dimensions, a newly chosen Qty: price request and line total use
+ // that Qty, but the original weight/drawing remain independent.
+ fields.cartCopyDesignDialog.open=true;
+ fields.cartCopyW.value=src.width; fields.cartCopyH.value=src.height;
+ fields.cartCopyQty.value=3; src.quoteMarkupPct=25;
+ scope.readCanvasEndpoint=async(path,line)=>{
+   assert.equal(path,'/api/quote/live'); // No second elevation for a qty-only copy.
+   assert.equal(line.qty,3);
+   return {width:line.width,height:line.height,qty:3,cost:{total:3000},
+     designCost:{ok:true,costComplete:true},windowUnitWeight:{totalKg:22}};
+ };
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines[1].qty,3);
+ assert.equal(state.lines[1].sellingRate,1250);
+ assert.equal(state.lines[1].sellingAmount,3750);
+ assert.equal(state.lines[1].windowUnitWeight.totalKg,22);
+ assert.equal(src.qty,2);
+ fields.cartCopyDesignDialog.open=true;
+ fields.cartCopyQty.value=1.5;
+ const validCount=state.lines.length;
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines.length,validCount);
+ assert.match(fields.cartCopyStatus.textContent,/whole quantity/);
  assert.ok(app.includes('cartContextTitle')&&app.includes('cartContextArchitect'));
  console.log('Quote Canvas: real drawing cards, priced metadata, independent duplicates, resize recost workflow, approved lock and customer popup.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

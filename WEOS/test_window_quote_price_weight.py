@@ -46,7 +46,7 @@ class WindowQuotePricingTest(TestCase):
         import fitz
         pdf = render_marqt_pdf({}, {"customer": "Fixture", "lines": [{**payload, "sellingRate":800, "designCost":design}]})
         with fitz.open(stream=pdf, filetype="pdf") as doc:
-            self.assertIn("Known weight per window (partial):", "".join(p.get_text() for p in doc))
+            self.assertIn("Unit weight: ≥", "".join(p.get_text() for p in doc))
 
     def test_per_unit_mass_uses_cut_panes_and_used_profile_and_not_stock(self):
         panes = [{"widthMm":1000, "heightMm":1000}, {"widthMm":500, "heightMm":1000}]
@@ -67,7 +67,7 @@ class WindowQuotePricingTest(TestCase):
         }]}
         pdf = render_marqt_pdf({}, payload)
         with fitz.open(stream=pdf, filetype="pdf") as doc:
-            self.assertIn("Est. weight per window: 22.35 kg", "".join(p.get_text() for p in doc))
+            self.assertIn("Unit weight: 22.35 kg · Total weight: 67.05 kg", "".join(p.get_text() for p in doc))
 
     def test_quote_pdf_print_modes_and_quantity_weight(self):
         import fitz
@@ -95,8 +95,16 @@ class WindowQuotePricingTest(TestCase):
         self.assertIn(f"{customer_line_amount(line) / 36:,.2f}".replace(",", ""), units.replace(",", ""))
         self.assertEqual(re.search(r"Grand Total\s*[^\n]+", rates).group(0), re.search(r"Grand Total\s*[^\n]+", units).group(0))
         for printed in (rates, units):
-            self.assertIn("Line weight (36 units): 1,017.72 kg", printed)
-            self.assertIn("Known line weight (10 units): 109.10 kg", printed)
-            self.assertNotIn("Line weight (500 units)", printed)
-            self.assertIn("Known window/door weight (partial) (46 units, unpacked): 1,126.82 kg", printed)
-            self.assertIn("Weight data incomplete for 10 of 46 units.", printed)
+            self.assertIn("Unit weight: 28.27 kg · Total weight: 1,017.72 kg", printed)
+            self.assertIn("Unit weight: ≥10.91 kg · Total weight: ≥109.10 kg", printed)
+            self.assertNotIn("Total weight: 15,000.00 kg", printed)
+            self.assertIn("Total weight (unpacked): ≥1,126.82 kg", printed)
+            self.assertNotIn("Weight data incomplete", printed)
+
+
+    def test_weight_caption_requires_valid_qty_and_does_not_round_up_partial(self):
+        from WEOS.factory.window_weight import window_weight_caption
+        line = {"qty": 2, "windowUnitWeight": {"knownSubtotalKg": 52.066}}
+        self.assertEqual(window_weight_caption(line), "Unit weight: ≥52.06 kg · Total weight: ≥104.13 kg")
+        self.assertEqual(window_weight_caption({**line, "qty": 0}), "")
+        self.assertEqual(window_weight_caption({**line, "cancelled": True}), "")

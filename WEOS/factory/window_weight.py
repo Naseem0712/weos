@@ -1,6 +1,6 @@
 """Installed window mass and quote rollup; excludes transport packaging."""
 from collections.abc import Mapping
-from math import isfinite
+from math import floor, isfinite
 
 from WEOS.factory.line_addons import is_line_cancelled
 from WEOS.factory.line_kind import line_world
@@ -31,6 +31,28 @@ def unit_weight_for_line(line):
         design = line.get("designCost")
         weight = design.get("windowUnitWeight") if isinstance(design, Mapping) else None
     return weight if isinstance(weight, Mapping) else {}
+
+
+def format_weight_kg(kg, *, partial=False):
+    # A partial figure is a lower bound, not a rounded-up total.
+    value = floor(kg * 100 + 1e-8) / 100 if partial else kg
+    return f"{'≥' if partial else ''}{value:,.2f} kg"
+
+
+def window_weight_caption(line):
+    """One compact line. Compute line weight from the raw unit snapshot."""
+    if is_line_cancelled(line):
+        return ""
+    qty = _positive(line.get("qty", line.get("quantity", 1)))
+    if not qty or not qty.is_integer():
+        return ""
+    weights = unit_weight_for_line(line)
+    total = _positive(weights.get("totalKg"))
+    kg = total or _positive(weights.get("knownSubtotalKg"))
+    if kg is None or not isfinite(kg * qty):
+        return ""
+    return (f"Unit weight: {format_weight_kg(kg, partial=total is None)} · "
+            f"Total weight: {format_weight_kg(kg * qty, partial=total is None)}")
 
 
 def project_window_weight(lines):

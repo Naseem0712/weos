@@ -1213,7 +1213,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 .quote-line-card.board-empty{grid-column:1/-1;max-width:38rem;padding:1.1rem}
 #cartCopyDesignDialog{width:min(calc(100% - 1.1rem),440px);border:1px solid #d9e5df;border-radius:14px;padding:1rem;color:var(--text)}
 #cartCopyDesignDialog::backdrop{background:#17282080}
-#cartCopyDesignDialog .copy-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.64rem;margin:.7rem 0}
+#cartCopyDesignDialog .copy-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.64rem;margin:.7rem 0}
 #cartCopyDesignDialog input{width:100%}
 #cartCopyDesignDialog .copy-wide{grid-column:1/-1}
 #cartCopyDesignDialog .row{flex-wrap:wrap}
@@ -3136,6 +3136,8 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                   </table>
                 </div>
               </details>
+              <button class="btn sm" type="button" id="btnCanvasSave">Save Quote</button>
+              <button class="btn ghost sm" type="button" id="btnCanvasExport">Export PDF</button>
             </div>
           </footer>
         </aside>
@@ -3150,6 +3152,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         <div class="copy-fields">
           <label>Width (mm)<input id="cartCopyW" type="number" inputmode="decimal" step="any" min=".01" required></label>
           <label>Height (mm)<input id="cartCopyH" type="number" inputmode="decimal" step="any" min=".01" required></label>
+          <label>Qty<input id="cartCopyQty" type="number" inputmode="numeric" min="1" step="1" value="1" required></label>
           <label class="copy-wide">Location<input id="cartCopyLoc" type="text" maxlength="120" placeholder="e.g. First floor bedroom"></label>
         </div>
         <div class="row"><button class="btn sm" id="cartCopyConfirm" type="submit">Add duplicate</button><button class="btn ghost sm" id="cartCopyUnpriced" type="submit" hidden>Add without price</button><button class="btn ghost sm" type="button" id="cartCopyCancel">Cancel</button></div>
@@ -5026,9 +5029,21 @@ function initCartLayoutChrome() {
     scheduleLivePrice();
   };
   if ($('btnCanvasCustomer')) $('btnCanvasCustomer').onclick = () => $('btnCartContext').click();
+  if ($('btnCanvasSave')) $('btnCanvasSave').onclick = async () => {
+    const button = $('btnCanvasSave');
+    if (button.disabled || state.manualQuoteSaving || quoteCanvasLocked()) return;
+    button.disabled = true;
+    setButtonBusy(button,true,'Saving…');
+    try { await saveQuoteManual(); }
+    finally {
+      setButtonBusy(button,false);
+      button.disabled = quoteCanvasLocked() || !(state.lines || []).some(ln=>ln && !isLineCancelled(ln));
+    }
+  };
+  if ($('btnCanvasExport')) $('btnCanvasExport').onclick = () => $('linkCust').click();
   if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
   if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
-  for (const id of ['cartCopyW','cartCopyH','cartCopyLoc']) $(id)?.addEventListener('input', () => {
+  for (const id of ['cartCopyW','cartCopyH','cartCopyQty','cartCopyLoc']) $(id)?.addEventListener('input', () => {
     const scope = $('cartCopyDesignDialog')._scope;
     if (!scope || scope.copyPending) return;
     scope.unpriced = null;
@@ -6637,9 +6652,10 @@ function updateWindowLoadSummary(lines) {
   }
   node.hidden = !count;
   node.textContent = !count ? '' : sum > 0
-    ? (incomplete ? 'Partial window/door weight: ' : 'Estimated window/door weight: ') + sum.toFixed(2) + ' kg' +
-      (incomplete ? ' · ' + incomplete + ' item(s) incomplete' : '') + ' · excludes packing and racks'
-    : 'Window/door weight pending · ' + incomplete + ' item(s) need calculation';
+    ? `Total weight (unpacked): ${incomplete ? '≥' : ''}${(incomplete ? Math.floor(sum*100+1e-8)/100 : sum).toFixed(2)} kg`
+    : 'Total weight: —';
+  node.title = incomplete ? 'Some parts have no weight data. Shown weight excludes packing and racks.' :
+    'Excludes packing and racks.';
 }
 function updateLiveCartTotal() {
   let sum = 0, any = false;
@@ -10545,7 +10561,7 @@ function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value) {
   }
   const bound = complete ? '' : '≥ ';
   const displayKg = n => (complete ? n : Math.floor(n * 100) / 100).toFixed(2);
-  const label = `Unit ${bound}${displayKg(kg)} kg · Qty ${qty}: ${bound}${displayKg(kg * qty)} kg`;
+  const label = `Unit weight: ${bound}${displayKg(kg)} kg · Total weight: ${bound}${displayKg(kg * qty)} kg`;
   if (node.textContent !== label) node.textContent = label;
   node.title = complete ? '' : 'Known weight only; some components have no weight data.';
   if (node.hidden) node.hidden = false;
@@ -11129,6 +11145,8 @@ function openCanvasCopy(index) {
   dialog._scope = {projectId:state.projectId, session:savedSessionToken(), lineId:ln.lineId};
   $('cartCopyW').value = ln.width || '';
   $('cartCopyH').value = ln.height || '';
+  $('cartCopyQty').value = '1';
+  $('cartCopyQty').disabled = false;
   $('cartCopyLoc').value = ln.locationName || ln.positionName || '';
   $('cartCopyLoc').disabled = false;
   $('cartCopyHint').textContent = 'Copy ' + designSerialLabel(index,ln).split(' · ')[0] +
@@ -11212,17 +11230,27 @@ async function submitCanvasCopy(event) {
   const canResize = canvasCopyCanResize(from);
   const w = Number($('cartCopyW').value), h = Number($('cartCopyH').value);
   const resized = canResize && (w !== Number(from.width) || h !== Number(from.height));
+  const qty = Number($('cartCopyQty').value);
+  const oldQty = Number(from.qty ?? from.quantity ?? 1);
+  const qtyChanged = qty !== oldQty;
   const status = $('cartCopyStatus');
   status.hidden = true;
   const loc = $('cartCopyLoc').value.trim();
   const unpriced = event.submitter?.id === 'cartCopyUnpriced';
   const cached = scope.unpriced;
   $('cartCopyUnpriced').hidden = true;
-  if (unpriced && (!cached || cached.from !== from || cached.w !== w || cached.h !== h || cached.loc !== loc)) return;
+  if (unpriced && (!cached || cached.from !== from || cached.w !== w || cached.h !== h || cached.qty !== qty || cached.loc !== loc)) return;
   scope.unpriced = null;
   const copy = unpriced ? cached.copy : stampCanvasCopy(from, loc);
   try {
-    if (resized && !unpriced) {
+    if (!Number.isSafeInteger(qty) || qty < 1) throw new Error('Enter a whole quantity of 1 or more.');
+    copy.qty = qty;
+    if ('quantity' in copy) copy.quantity = qty;
+    if (copy.options) {
+      if ('qty' in copy.options) copy.options.qty = qty;
+      if ('quantity' in copy.options) copy.options.quantity = qty;
+    }
+    if (canResize && (resized || qtyChanged) && !unpriced) {
       if (!(w>0 && h>0 && Number.isFinite(w) && Number.isFinite(h))) throw new Error('Enter a valid width and height.');
       resizedCanvasCopyDraft(copy, w, h);
       const markup = from.quoteMarkupPct == null || from.quoteMarkupPct === '' ? null : Number(from.quoteMarkupPct);
@@ -11236,10 +11264,11 @@ async function submitCanvasCopy(event) {
       delete request.quoteMarkupPct;
       scope.copyPending = true;
       setCanvasCopyBusy(true);
-      for (const id of ['cartCopyW','cartCopyH','cartCopyLoc']) $(id).disabled = true;
+      for (const id of ['cartCopyW','cartCopyH','cartCopyQty','cartCopyLoc']) $(id).disabled = true;
       const [live, drawing] = await Promise.all([
         readCanvasEndpoint('/api/quote/live', request),
-        readCanvasEndpoint('/api/preview', previewRequestForLine(copy)).catch(() => null),
+        !resized && linePreviewIsValid(from) ? Promise.resolve(from.preview) :
+          readCanvasEndpoint('/api/preview', previewRequestForLine(copy)).catch(() => null),
       ]);
       if (!scopeOpen() || state.lines[sourceIndex()] !== from || isLineCancelled(from)) return;
       if (Number(live.width) !== w || Number(live.height) !== h || Number(live.qty) !== copy.qty)
@@ -11255,7 +11284,7 @@ async function submitCanvasCopy(event) {
         copy.copyPricingReview = {kind:'unpriced',issues:needRates.length ? needRates : warnings};
         if (markup != null || !(copy.sellingRate > 0)) {
           copy.sellingRate = null;
-          scope.unpriced = {copy, from, w, h, loc};
+          scope.unpriced = {copy, from, w, h, qty, loc};
           $('cartCopyUnpriced').hidden = false;
           const why = needRates.slice(0,2).join(' ') || warnings[0] || 'No complete material cost was returned.';
           throw new Error(why + ' You can add the design without a selling price and finish pricing later.');
@@ -11272,6 +11301,18 @@ async function submitCanvasCopy(event) {
         }
         if (design.costComplete === false) copy.copyPricingReview = {kind:'estimate',issues:warnings};
       }
+    } else if (!canResize && qtyChanged && !unpriced) {
+      // Specialty designer reports can contain an old line total. Same-size
+      // copies keep the original commercial unit price, not that old total.
+      const unitAmount = oldQty > 0 ? (lineProductAmount(from) || 0) / oldQty : 0;
+      const rate = Number(copy.sellingRate ?? copy.selling?.sellingRate);
+      clearLinePriceStamp(copy);
+      if (rate > 0) copy.sellingRate = rate;
+      else if (unitAmount > 0) {
+        copy.sellingRate = unitAmount;
+        copy.saleUnit = 'opening';
+      }
+      if (linePreviewIsValid(from)) stampLinePreviewSvg(copy,from.preview.svg);
     }
     const idx = sourceIndex();
     if (idx < 0 || !scopeOpen() || state.lines[idx] !== from) return;
@@ -11301,6 +11342,7 @@ async function submitCanvasCopy(event) {
     if (dlg._scope === scope) {
       setCanvasCopyBusy(false);
       for (const id of ['cartCopyW','cartCopyH']) $(id).disabled = !canResize;
+      $('cartCopyQty').disabled = false;
       $('cartCopyLoc').disabled = false;
     }
   }
@@ -11395,6 +11437,9 @@ function renderCart() {
     const locked = quoteCanvasLocked();
     const newBtn = $('btnCanvasNewDesign');
     if (newBtn) newBtn.disabled = locked;
+    const hasProducts = state.lines.some(ln=>ln && !isLineCancelled(ln));
+    if ($('btnCanvasSave')) $('btnCanvasSave').disabled = locked || !hasProducts || !!state.manualQuoteSaving;
+    if ($('btnCanvasExport')) $('btnCanvasExport').disabled = !hasProducts;
     let cards = locked ? '<div class="quote-line-card board-empty">Approved or closed quote. Designs are read-only.</div>' : '';
     if (!visible.length && !importedRows.length) {
       cards += '<div class="quote-line-card board-empty"><strong>No designs on this quote yet</strong><div class="qlc-meta">Choose New design to add your first product.</div></div>';

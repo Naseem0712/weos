@@ -393,18 +393,11 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 _log.debug("factory elevation unavailable", exc_info=True)
             if drawn:
                 y -= drawing_h + 10
-                from WEOS.factory.window_weight import unit_weight_for_line
+                from WEOS.factory.window_weight import window_weight_caption
 
-                weight = unit_weight_for_line(line) or obj(design.get("windowUnitWeight"))
-                if weight:
-                    total = weight.get("totalKg")
-                    known = weight.get("knownSubtotalKg")
-                    if isinstance(total, (int, float)) and total > 0:
-                        paragraph(f"Est. weight per window: {total:.2f} kg")
-                    elif isinstance(known, (int, float)):
-                        paragraph(f"Known weight per window (partial): {known:.2f} kg")
-                    else:
-                        paragraph("Est. weight per window: pending")
+                caption = window_weight_caption(line)
+                if caption:
+                    paragraph(caption)
             else:
                 paragraph("Elevation unavailable for this item.")
         else:

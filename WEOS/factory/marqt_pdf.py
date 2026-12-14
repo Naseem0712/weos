@@ -1468,23 +1468,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
-        from WEOS.factory.window_weight import unit_weight_for_line
+        from WEOS.factory.window_weight import window_weight_caption
 
-        weight = unit_weight_for_line(line) or None
-        total_kg = weight.get("totalKg") if isinstance(weight, Mapping) else None
-        weight_label = (f"Est. weight per window: {total_kg:.2f} kg" if isinstance(total_kg, (int, float)) and total_kg > 0
-                        else f"Known weight per window (partial): {weight['knownSubtotalKg']:.2f} kg"
-                        if isinstance(weight, Mapping) and isinstance(weight.get("knownSubtotalKg"), (int, float))
-                        else "Est. weight per window: pending" if isinstance(weight, Mapping) else "")
-        # Keep each figure explicit: the first is for one window, the second
-        # is for the entire line. Missing parts never count as zero weight.
-        weight_lines = [weight_label] if weight_label else []
-        if weight and not line_cancelled and qty > 1:
-            if isinstance(total_kg, (int, float)) and total_kg > 0:
-                weight_lines.append(f"Line weight ({qty} units): {total_kg * qty:,.2f} kg")
-            elif isinstance(weight.get("knownSubtotalKg"), (int, float)):
-                weight_lines.append(f"Known line weight ({qty} units): {weight['knownSubtotalKg'] * qty:,.2f} kg")
-        weight_height = 12 * len(weight_lines)
+        weight_caption = window_weight_caption(line)
+        weight_height = 12 if weight_caption else 0
         item_draw_h += weight_height
         item_draw_w = item_spec_width if full_page else draw_w
         combined_height = item_draw_h + specs_height if full_page else max(item_draw_h, specs_height)
@@ -1513,11 +1500,13 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
 
-        if weight_lines:
-            set_font(c, 8, bold=True)
+        if weight_caption:
+            font = set_font(c, 8, bold=True)
+            measured = c.stringWidth(weight_caption, font, 8)
+            if measured > item_draw_w - 8:
+                set_font(c, 8 * (item_draw_w - 8) / measured, bold=True)
             c.setFillColorRGB(0.27, 0.31, 0.34)
-            for j, weight_text in enumerate(weight_lines):
-                c.drawCentredString(M + item_draw_w / 2, drawing_bottom + weight_height - 9 - 12 * j, weight_text)
+            c.drawCentredString(M + item_draw_w / 2, drawing_bottom + 3, weight_caption)
 
         if full_page:
             y = drawing_bottom - 5
@@ -1678,21 +1667,17 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         y -= 16
     else:
         y -= 4
-    from WEOS.factory.window_weight import project_window_weight
+    from WEOS.factory.window_weight import format_weight_kg, project_window_weight
 
     load = project_window_weight(lines)
     if load["knownKg"] is not None:
-        if y < bottom_limit + (50 if load["incompleteQty"] else 38):
+        if y < bottom_limit + 38:
             y = next_items_page()
         c.setFillColorRGB(0, 0, 0)
         set_font(c, 8)
-        label = "Known window/door weight (partial)" if load["incompleteQty"] else "Estimated total window/door weight"
-        c.drawString(M, y, f"{label} ({load['qty']} units, unpacked): {load['knownKg']:,.2f} kg")
-        y -= 12
-        if load["incompleteQty"]:
-            c.drawString(M, y, f"Weight data incomplete for {load['incompleteQty']} of {load['qty']} units.")
-            y -= 12
-        y -= 3
+        c.drawString(M, y, "Total weight (unpacked): " +
+                     format_weight_kg(load["knownKg"], partial=bool(load["incompleteQty"])))
+        y -= 15
     if y < bottom_limit + 12:
         y = next_items_page()
     set_font(c, 12, bold=True)
