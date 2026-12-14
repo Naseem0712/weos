@@ -451,6 +451,23 @@ def draw_line_elevation(
     except Exception:
         pass
 
+    # A telescopic plan has installation dimensions a reference photo cannot
+    # show. Always keep the calculated design and plan on its quote sheet.
+    if is_shower_cart_line(line):
+        options = line.get("options") or {}
+        q = options.get("showerQuote") or {}
+        cfg = options.get("shower") or line.get("shower") or {}
+        if q.get("partitionConfig") or cfg.get("partitionConfig"):
+            try:
+                from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
+
+                if not (q.get("partitionSetup") and q.get("panels")):
+                    q = compute_partition(cfg)
+                if _draw_canvas_svg(c, partition_svg(q), x, y, box_w, box_h):
+                    return True
+            except (KeyError, ValueError, TypeError):
+                _log.warning("Telescopic quote plan could not be rebuilt", exc_info=True)
+
     photo_raw, _photo_ct = _line_design_photo_bytes(line, project_id=project_id)
     if photo_raw:
         try:
@@ -904,7 +921,10 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
             if q.get("customLayout"):
                 glass_zones = {}
                 for pane in q.get("glassCuts") or []:
-                    glass_zones.setdefault(pane.get("name"),[]).append(f"{pane['panel']}/{pane['zone']}")
+                    name = pane.get("name")
+                    if pane.get("specialWork"):
+                        name = f"{name} + {pane['specialWork']}"
+                    glass_zones.setdefault(name,[]).append(f"{pane['panel']}/{pane['zone']}")
                 for glass_name, zones in glass_zones.items():
                     add("GLASS", f"{glass_name}: {', '.join(zones)}")
             else:
@@ -1340,15 +1360,20 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     show_group_headers = len({line_quote_group(line) for line in lines}) > 1
     last_quote_group = None
 
-    from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line, is_pergola_cart_line
+    from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line, is_pergola_cart_line, is_shower_cart_line
 
     previous_full_page = False
+    previous_partition_page = False
     for idx, line in enumerate(lines):
         pergola_line = is_pergola_cart_line(line)
-        full_page = is_gate_cart_line(line) or is_louver_cart_line(line) or pergola_line
+        options = line.get("options") or {}
+        partition_line = bool(((options.get("shower") or line.get("shower") or {}).get("partitionConfig") or
+                               (options.get("showerQuote") or {}).get("partitionConfig")) and is_shower_cart_line(line))
+        full_page = is_gate_cart_line(line) or is_louver_cart_line(line) or pergola_line or partition_line
         if y < page_top and (full_page or previous_full_page):
             y = next_items_page()
         previous_full_page = full_page
+        previous_partition_page = partition_line
         item_spec_width = W - 2 * M if full_page else spec_width
         item_spec_x = M if full_page else col_spec
         gname = line_quote_group(line)
@@ -1438,7 +1463,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                     details.append(format_amount(money_text(addon["amount"])))
                 spec_rows.append(("+ " + addon_label(addon), " · ".join(details)))
 
-        if full_page:
+        if full_page and not partition_line:
             gate = line.get("gate") or (line.get("options") or {}).get("gateQuote") or {}
             actual_weight = (gate.get("weight") or {}).get("totalKg") or (line.get("weight") or {}).get("totalKg")
             spec_rows = [(label, value) for label, value in spec_rows if label not in ("WEIGHT", "DIMS", "THICKNESS", "CHARGE", "AREA")]
@@ -1467,6 +1492,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if notes and notes != gate.get("description") and ("NOTE", notes) not in spec_rows:
                 spec_rows.append(("NOTE", notes))
 
+        if partition_line:
+            spec_rows.insert(2, ("AREA", f"{_area_sqft(w, h):.2f} sq ft per unit · {area:.2f} sq ft total"))
         if pergola_line:
             from WEOS.factory.pergola_engine import calculate
             pg = line.get("pergola")
@@ -1498,6 +1525,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         commercial_h = 29
         specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
+        if partition_line:
+            item_draw_h = min((page_top-bottom_limit)*.49, max(210,page_top-bottom_limit-len(heading)*13-specs_height-46))
         from WEOS.factory.window_weight import window_weight_caption
 
         weight_caption = window_weight_caption(line)
@@ -1589,7 +1618,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 part = parts[index]
                 prefix = f"{label}:" if label and first_part else ""
                 x = spec_x
-                c.setFillColorRGB(0.05, 0.08, 0.14)
+                if partition_line and label in ("SITE REQUIREMENT","FABRICATION"):
+                    c.setFillColorRGB(0.69,0.09,0.09)
+                else:
+                    c.setFillColorRGB(0.05, 0.08, 0.14)
                 if prefix and part.startswith(prefix):
                     set_font(c, 8.5, bold=True)
                     c.drawString(x, y, prefix)
@@ -1609,7 +1641,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         y -= 14
 
     # Totals block
-    if y < bottom_limit + 84:
+    if previous_partition_page or y < bottom_limit + 84:
         set_font(c, 7)
         c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")

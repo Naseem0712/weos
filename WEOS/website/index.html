@@ -368,6 +368,24 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   position:absolute;inset:auto 0 0;text-align:center;font-size:.78rem;
   line-height:1.2;padding:.2rem .45rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
+#view-cart .partition-canvas-tools{position:relative;flex:0 0 auto;min-width:0;margin:0 0 .35rem;padding:.3rem .45rem;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;font-size:.75rem}
+.partition-canvas-tools summary{cursor:pointer}
+.partition-canvas-tools [hidden]{display:none!important}
+.draft-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:.35rem;margin:.35rem 0}
+.draft-toolbar label{display:grid;flex:1 1 105px;min-width:0}
+.draft-toolbar :is(input,select){width:100%;min-width:0}
+.draft-toolbar .btn{white-space:normal}
+#draftAmounts{font-weight:650;color:#27394d;flex:1 1 190px;align-self:center}
+.draft-price label{flex:0 1 120px}
+#livePreview [data-partition-panel]{cursor:crosshair}
+#view-cart .cart-preview:has(#partitionCanvasTools:not([hidden])) .design-canvas-frame{padding-bottom:0}
+#view-cart .cart-preview:has(#partitionCanvasTools:not([hidden])) #windowUnitWeight{position:static;flex:none;pointer-events:none}
+@media(max-width:1000px){
+  #view-cart .cart-workspace:has(#partitionCanvasTools[open]:not([hidden])){grid-template-rows:auto auto}
+  #view-cart .cart-preview.design-stage:has(#partitionCanvasTools[open]:not([hidden])){height:auto;container-type:inline-size}
+  #view-cart .cart-preview:has(#partitionCanvasTools[open]:not([hidden])) .design-canvas-frame{height:clamp(270px,47svh,390px);flex:none}
+}
+@media(max-width:700px){.draft-toolbar :is(input,select){font-size:16px;min-height:36px}}
 #view-cart .design-canvas-frame{position:relative;padding-bottom:1.4rem;overflow-anchor:none}
 #view-cart :is(.inspector-sticky,#lineSpecs,#liveCostBreak,#liveCostParts){overflow-anchor:none}
 @media(max-width:700px){
@@ -1683,9 +1701,37 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
         </div>
         <div class="cart-workspace">
           <div class="panel cart-preview design-stage">
+            <details id="partitionCanvasTools" class="partition-canvas-tools" hidden>
+              <summary><b>Draw on canvas</b> <span class="muted" id="draftSelected">Select a door</span></summary>
+              <div class="draft-toolbar">
+                <label>Scope<select id="draftScope"><option value="panel">Selected door</option><option value="opening">Whole opening</option></select></label>
+                <label>Tool<select id="draftTool"><option value="select">Select door / glass</option><option value="path">Click a path</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="capsule">Capsule</option><option value="arch">Full-span arch</option></select></label>
+                <button id="draftNew" class="btn ghost sm" type="button">New path</button>
+                <button id="draftUndo" class="btn ghost sm" type="button">Undo point / last shape</button>
+              </div>
+              <div id="draftParameters" class="draft-toolbar" hidden>
+                <label id="draftXLabel">X from left (mm)<input id="draftX" type="number" step="1" inputmode="decimal"></label>
+                <label>Y above bottom (mm)<input id="draftY" type="number" step="1" inputmode="decimal"></label>
+                <label id="draftWidthLabel">Length / width (mm)<input id="draftLength" type="number" min="1" value="200" inputmode="decimal"></label>
+                <label id="draftTurnLabel">Turn (°)<input id="draftTurn" type="number" min="-180" max="180" value="0" inputmode="decimal"></label>
+                <label id="draftRiseLabel">Height (mm)<input id="draftRise" type="number" min="1" value="350" inputmode="decimal"></label>
+                <label id="draftBendLabel">Segment<select id="draftBend"><option value="line">Straight</option><option value="curve">Curved bend</option></select></label>
+                <button id="draftPoint" class="btn ghost sm" type="button">Add point</button>
+                <button id="draftSegment" class="btn ghost sm" type="button">Add segment</button>
+              </div>
+              <div class="draft-toolbar">
+                <button id="draftGlass" class="btn ghost sm" type="button">Edit selected glass</button>
+                <label>Copy to<select id="draftTarget"></select></label>
+                <button id="draftCopy" class="btn ghost sm" type="button">Copy door design</button>
+                <button id="draftMirror" class="btn ghost sm" type="button">Mirror door design</button>
+              </div>
+              <div id="draftStatus" class="muted" aria-live="polite"></div>
+              <div class="draft-toolbar draft-price"><div id="draftAmounts" class="muted" aria-live="polite"></div>
+                <label>Profit % on cost<input id="draftMarkup" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></label>
+              </div>
+            </details>
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
-            <div id="partitionPanelDimensions" class="muted window-unit-weight" hidden></div>
             <div id="windowUnitWeight" class="muted window-unit-weight" hidden></div>
           </div>
           </div>
@@ -2755,7 +2801,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   <small class="muted">Equal start and end = straight. Different values = angle. Bend curves the member between those endpoints. Site templates are required before cutting custom shapes.</small>
                   <div id="infillDividerList"></div>
                 </details>
-                <details style="margin:.45rem 0"><summary>Glass in this zone</summary>
+                <details id="infillGlassDetails" style="margin:.45rem 0"><summary>Glass in this zone</summary>
                   <div class="quote-rate-grid">
                     <div><label class="l" for="infillGlassType">Type</label><select id="infillGlassType">
                       <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="ready_nano">Ready nano</option><option value="custom">Custom texture / glass</option>
@@ -2765,7 +2811,8 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                     <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
                     <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
                     <div><label class="l" for="infillGlassRate">₹ / billed sq ft</label><input id="infillGlassRate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue rate"></div>
-                    <button class="btn ghost sm" type="button" id="infillApplyGlass">Apply to zone</button>
+                    <div><label class="l" for="infillGlassSpecialName">Special work name</label><input id="infillGlassSpecialName" maxlength="65" placeholder="e.g. Etched pattern"></div>
+                    <div><label class="l" for="infillGlassSpecialRate">Extra ₹ / billed sq ft</label><input id="infillGlassSpecialRate" type="number" min="0" step=".01" inputmode="decimal"></div>
                   </div>
                 </details>
                 <button class="btn ghost sm" id="infillResetPanel" type="button">Clear this panel design</button>
@@ -9473,7 +9520,7 @@ function applyProductWorld(opts) {
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
   if (world !== 'window') renderWindowUnitWeight(null);
-  $('partitionPanelDimensions').hidden = true;
+  $('partitionCanvasTools').hidden = true;
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
   const bulk = $('bulkSizesBox');
@@ -9942,6 +9989,7 @@ function syncDraftFromLine(ln) {
     setSh('shColour', sh.colour);
     $('shPartition').value = sh.partitionConfig || '';
     state.partitionDesignDraft = structuredClone(sh.partitionDesign || {panels:{},extraWork:[]});
+    canvasDraft=null;
     $('shPartitionGlass').value = sh.partitionGlassFinish || 'none';
     $('shPartitionSupply').checked = !!sh.partitionSupplyOnly;
     $('partSell').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : '';
@@ -16192,7 +16240,7 @@ function syncPartitionRates(partition) {
   $('partitionExtraWork').hidden = !partition;
   $('partitionInfillEditor').classList.toggle('hidden', !partition);
   if (!partition && wasPartition) {
-    $('partitionPanelDimensions').hidden = true;
+    $('partitionCanvasTools').hidden = true;
     $('liveCostBreak').style.display = 'none';
     $('liveCostRows').replaceChildren();
     $('lineCostRate').textContent = '₹ —';
@@ -17134,7 +17182,10 @@ function selectedInfill() {
 }
 function renderInfillGlassFields() {
   const {panel,zone}=selectedInfill();
-  const raw=state.partitionDesignDraft?.panels?.[panel]?.glass?.[zone] || {};
+  const glass=state.partitionDesignDraft?.panels?.[panel]?.glass || {};
+  const raw=Array.from({length:zone.length},(_,i)=>zone.slice(0,zone.length-i)).map(z=>glass[z]).find(Boolean) || {};
+  $('infillGlassSpecialRate').value=raw.surchargeRate ?? '';
+  $('infillGlassSpecialName').value=raw.surchargeName || '';
   $('infillGlassType').value=raw.type || 'inherit';
   $('infillGlassColour').value=raw.colour || 'clear';
   $('infillGlassFinish').value=raw.finish || 'none';
@@ -17168,19 +17219,19 @@ function renderPartitionDesign(q) {
     · ${g.widthMm}×${g.heightMm} mm${g.templateRequired ? ' stock blank' : ''} · ${g.billAreaSqft.toFixed(2)} billed sq ft</div>`).join('');
   const list=state.partitionDesignDraft?.panels?.[panelPick.value]?.dividers || [];
   $('infillDividerList').innerHTML=list.map((d,i)=>`<div class="quote-service-actions"><span>
-    ${esc(d.zone)} · ${['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert' : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
-    </span><span><button class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
+    ${esc(d.zone || 'Canvas')} · ${d.mode==='path' ? 'Drawn path' : ['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert' : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
+    </span><span><button ${d.mode==='path' || d.widthMm ? 'hidden' : ''} class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
     <button class="btn ghost sm" data-infill-remove="${i}" type="button">Remove</button></span></div>`).join('');
   $('partitionWorkList').innerHTML=(q.extraWork||[]).map((w,i)=>`<div class="quote-service-actions"><span>
     ${esc(w.name)} · ${money(w.amount)} ${w.billing==='package' ? 'once' : '/ opening'}</span><button class="btn ghost sm" type="button" data-part-work-remove="${i}">Remove</button></div>`).join('');
   renderInfillGlassFields();
 }
 async function editPartitionDesign(change) {
-  if (state.partitionDesignBusy) return false;
+  if (state.partitionDesignBusy) { await state.partitionDesignBusy; return editPartitionDesign(change); }
   const old=currentPartitionDesign(), next=structuredClone(old);
   change(next);
   state.partitionDesignDraft=next;
-  state.partitionDesignBusy=true;
+  let release; state.partitionDesignBusy=new Promise(resolve=>{release=resolve;});
   try {
     const result=await showerCalc();
     if (!result) {
@@ -17189,20 +17240,245 @@ async function editPartitionDesign(change) {
       return false;
     }
     return true;
-  } finally { state.partitionDesignBusy=false; }
+  } finally { state.partitionDesignBusy=false; release(); }
 }
-$('infillPanel').onchange=()=>{ if (state.shower?.quote?.partitionConfig) renderPartitionDesign(state.shower.quote); };
-$('infillZone').onchange=renderInfillGlassFields;
-$('livePreview').addEventListener('click', e=>{
-  if (!$('partitionInfillEditor').open || $('partitionInfillEditor').classList.contains('hidden')) return;
-  const raw=e.target.closest('[data-glass-zone]')?.dataset.glassZone;
-  if (!raw || !state.shower?.quote?.partitionConfig) return;
-  const [num,zone]=raw.split('-');
-  $('infillPanel').value='P'+num;
+$('infillPanel').onchange=()=>{ canvasDraft=null; if (state.shower?.quote?.partitionConfig) {renderPartitionDesign(state.shower.quote);renderCanvasDraft(state.shower.quote);} };
+$('infillZone').onchange=()=>{renderInfillGlassFields(); if(state.shower?.quote?.partitionConfig)renderCanvasDraft(state.shower.quote);};
+let canvasDraft=null;
+const dnum=id=>$(id).value==='' ? null : Number($(id).value);
+function draftStatus(text) { $('draftStatus').textContent=text; }
+function draftScope(){return $('draftTool').value==='arch' ? 'opening' : $('draftScope').value;}
+function draftCurrent(){
+  const {panel,zone}=selectedInfill(), q=state.shower?.quote;
+  return {panel,zone,q,opening:draftScope()==='opening',leaf:q?.panels?.find(p=>p.label===panel)};
+}
+function formatDraftToolbar(){
+  const tool=$('draftTool').value, path=tool==='path', capsule=tool==='capsule', arch=tool==='arch', select=tool==='select';
+  $('draftParameters').hidden=select;
+  $('draftScope').disabled=arch||capsule;
+  for(const id of ['draftTurnLabel','draftBendLabel','draftSegment','draftNew']) $(id).hidden=!path;
+  $('draftRiseLabel').hidden=!(capsule||arch);
+  $('draftXLabel').firstChild.textContent=arch||capsule?'Centre X from left (mm)':'X from left (mm)';
+  $('draftWidthLabel').hidden=select;
+  $('draftPoint').textContent=path?'Add point':capsule?'Place capsule':arch?'Draw arch':'Draw divider';
+  if(!select) draftStatus(path?'Click a start, then click more points. Or use mm, turn and length below.':
+    arch?'Click for the arch centre; width and rise are in mm. Spring height is measured from the floor.':
+    'Click on the canvas to place it, or enter exact mm offsets.');
+}
+function renderCanvasDraft(q) {
+  const {panel,zone}=selectedInfill();
+  $('draftSelected').textContent=panel ? `${panel} · Glass ${zone||'1'}`:'Select a door';
+  const dest=$('draftTarget'), previous=dest.value;
+  dest.replaceChildren(...q.panels.filter(p=>p.label!==panel).map(p=>new Option(p.label,p.label)));
+  if([...dest.options].some(opt=>opt.value===previous))dest.value=previous;
+  $('draftAmounts').textContent=(q.costComplete ? 'Cost '+money(q.costPerSqft)+' / sq ft' : 'Cost incomplete: add missing rates')+
+    (q.sellingPerSqft!=null ? ' · Sell '+money(q.sellingPerSqft)+' / sq ft' : '')+
+    (q.profitTotal!=null ? ' · Profit '+money(q.profitTotal) : '');
+  if(document.activeElement!==$('draftMarkup')) $('draftMarkup').value=$('partMarkup').value;
+  const svg=$('livePreview').querySelector('svg[data-draft-frame]');
+  svg?.querySelectorAll('[data-draft-focus]').forEach(el=>el.remove());
+  const poly=svg?.querySelector(`[data-glass-zone="${Number(panel.slice(1))}-${CSS.escape(zone)}"]`);
+  if(poly) {
+    const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+    line.setAttribute('d',poly.getAttribute('d'));
+    for(const [k,v] of Object.entries({'data-draft-focus':'1','fill':'none','stroke':'#1562a5','stroke-width':'.8',
+      'stroke-dasharray':'2 1','pointer-events':'none'}))line.setAttribute(k,v);
+    poly.closest('g').append(line);
+  }
+}
+function chooseDraft(e, editGlass){
+  const host=e.target.closest('[data-partition-panel]');
+  if(!host) return false;
+  const panel='P'+host.dataset.partitionPanel;
+  const hit=e.target.closest('[data-glass-zone]')?.dataset.glassZone.split('-')[1] || '1';
+  $('infillPanel').value=panel;
   renderPartitionDesign(state.shower.quote);
-  $('infillZone').value=zone;
+  if([...$('infillZone').options].some(opt=>opt.value===hit))$('infillZone').value=hit;
   renderInfillGlassFields();
+  renderCanvasDraft(state.shower.quote);
+  if(editGlass && e.target.closest('[data-glass-zone]')){
+    $('partitionInfillEditor').open=true;
+    $('infillGlassDetails').open=true;
+  }
+  return true;
+}
+function canvasXY(e,opening) {
+  const svg=$('livePreview').querySelector('svg[data-draft-frame]');
+  const inv=svg?.getScreenCTM()?.inverse();
+  if(!inv)return null;
+  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(inv);
+  const panel=e.target.closest('[data-draft-panel]');
+  if(!opening&&!panel)return null;
+  const [x,y,s,ys=s,face=0]=(opening?svg.dataset.draftFrame:panel.dataset.draftPanel).split(' ').map(Number);
+  const q=state.shower.quote;
+  const member=panel ? q.panels[Number(panel.dataset.partitionPanel)-1] : null;
+  const frame=q.partitionSetup||{};
+  const snap=(value,edges,threshold)=>{
+    if(e.altKey) return Math.round(value);
+    const best=edges.filter(Number.isFinite).sort((a,b)=>Math.abs(a-value)-Math.abs(b-value))[0];
+    return Number.isFinite(best)&&Math.abs(best-value)<=threshold ? Math.round(best):Math.round(value);
+  };
+  const rawX=(pt.x-x)/s,rawY=(y-face*s-pt.y)/ys+face;
+  if($('draftTool').value==='capsule'||$('draftTool').value==='arch')return [Math.round(rawX),Math.round(rawY)];
+  const f=frame.profileFaceMm||0, r=frame.horizontalFaceMm||0;
+  const nearX=opening ? [0,q.widthMm,...q.panels.flatMap(p=>[p.xMm+f,p.xMm+p.widthMm-f])] :
+    [0,f,member.widthMm-f,member.widthMm];
+  const nearY=opening ? [0,q.heightMm,...q.panels.flatMap(p=>[p.bottomGapMm+r,p.bottomGapMm+p.heightMm-r])] :
+    [0,r,member.heightMm-r,member.heightMm];
+  return [snap(rawX,nearX,Math.min(25,5/Math.abs(s*svg.getScreenCTM().a))),
+          snap(rawY,nearY,Math.min(25,5/Math.abs(ys*svg.getScreenCTM().d)))];
+}
+function boundDraft(point,ctx) {
+  const w=ctx.opening?ctx.q.widthMm:ctx.leaf?.widthMm,h=ctx.opening?ctx.q.heightMm:ctx.leaf?.heightMm;
+  return Number.isFinite(w)&&Number.isFinite(h)&&point[0]>=0&&point[0]<=w&&point[1]>=0&&point[1]<=h;
+}
+function storeDraftMember(entry, ctx, index=null) {
+  const check=()=>state.shower?.quote?.partitionConfig===ctx.q.partitionConfig;
+  if(!check())return Promise.resolve(false);
+  return editPartitionDesign(next=>{
+    const data=ctx.opening ? (next.assemblyPaths ||= []) : ((next.panels[ctx.panel] ||= {dividers:[],glass:{}}).dividers);
+    if(!ctx.opening && next.panels[ctx.panel].mirrored){
+      entry=structuredClone(entry);
+      if(entry.points)entry.points=entry.points.map(([x,y])=>[ctx.leaf.widthMm-x,y]);
+      if(entry.xMm!=null)entry.xMm=ctx.leaf.widthMm-entry.xMm;
+    }
+    if(index===null)data.push(entry);
+    else data[index]=entry;
+  });
+}
+async function addPathPoints(points,ctx){
+  const same=canvasDraft?.scope===(ctx.opening?'opening':ctx.panel);
+  if(!same)canvasDraft={scope:ctx.opening?'opening':ctx.panel,points:[],index:null,steps:[]};
+  const draft=canvasDraft;
+  if(draft.busy)return;
+  const joined=draft.points.concat(points);
+  if(joined.length>120){draftStatus('Start a new path after 120 points.');return;}
+  const last=joined.at(-1);
+  if(joined.length>1 && Math.hypot(last[0]-joined.at(-2)[0],last[1]-joined.at(-2)[1])<.1)return;
+  if(joined.length===1){
+    draft.points=joined;draft.steps=[1];
+    draftStatus(`Start: ${last[0]}, ${last[1]} mm. Click or enter your next point.`);return;
+  }
+  const current=currentPartitionDesign();
+  const index=draft.index ?? (ctx.opening ? current.assemblyPaths?.length||0 : current.panels[ctx.panel]?.dividers.length||0);
+  draft.busy=true;
+  try {
+    if(await storeDraftMember({mode:'path',points:joined,pieces:1},ctx,draft.index)){
+      draft.index=index; draft.points=joined;draft.steps.push(points.length);
+      draftStatus(`Endpoint ${last.map(Math.round).join(', ')} mm. Continue drawing or start a new path.`);
+    }
+  } finally { draft.busy=false; }
+}
+async function placeDraftAt(point,ctx) {
+  if(!ctx.q||!boundDraft(point,ctx)){draftStatus('Choose a point within the drawing.');return;}
+  const tool=$('draftTool').value,[x,y]=point,length=dnum('draftLength'),rise=dnum('draftRise');
+  $('draftX').value=x;$('draftY').value=y;
+  if(tool==='path')return addPathPoints([point],ctx);
+  if(!(length>0)){draftStatus('Enter a length or width in mm.');return;}
+  if(tool==='capsule'){
+    if(!(rise>0)){draftStatus('Enter the capsule height.');return;}
+    return storeDraftMember({mode:'capsule',zone:ctx.zone,start:50,end:50,widthMm:length,heightMm:rise,xMm:x,yMm:y,pieces:1},ctx);
+  }
+  let points;
+  if(tool==='arch'){
+    const half=length/2;
+    if(!(rise>0)||x-half<0||x+half>ctx.q.widthMm||y+rise>ctx.q.heightMm){
+      draftStatus('Arch width and rise must fit inside the opening.');return;
+    }
+    // One continuous design, broken at the physical door frames. A spring of
+    // zero makes the two legs end at the floor; otherwise they extend to it.
+    points=[[x-half,0],...Array.from({length:61},(_,i)=>[x-half*Math.cos(Math.PI*i/60),y+rise*Math.sin(Math.PI*i/60)]),[x+half,0]];
+    points=points.filter((p,i)=>!i||Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1])>.001);
+  } else {
+    const end=tool==='vertical'?[x, y+length]:[x+length,y];
+    if(!boundDraft(end,ctx)){draftStatus('That member ends outside the selected scope.');return;}
+    points=[point,end];
+  }
+  await storeDraftMember({mode:'path',points,pieces:1},ctx);
+}
+$('livePreview').addEventListener('click', e=>{
+  const q=state.shower?.quote;
+  if(!q?.partitionConfig||$('partitionCanvasTools').hidden)return;
+  const tool=$('partitionCanvasTools').open?$('draftTool').value:'select';
+  if(tool==='select'){
+    if(chooseDraft(e,true))$('partitionCanvasTools').open=true;
+    return;
+  }
+  if(tool==='capsule')$('draftScope').value='panel';
+  const opening=draftScope()==='opening';
+  if(!opening && (canvasDraft?.index==null || tool!=='path')) {
+    if(!chooseDraft(e,false))return;
+  } else if(!opening && ('P'+e.target.closest('[data-partition-panel]')?.dataset.partitionPanel)!==selectedInfill().panel) {
+    draftStatus('Choose Whole opening to continue across doors.');return;
+  }
+  const point=canvasXY(e,opening);
+  if(point)placeDraftAt(point,draftCurrent());
 });
+for(const id of ['draftScope','draftTool']) $(id).onchange=()=>{
+  canvasDraft=null;
+  if($('draftTool').value==='capsule')$('draftScope').value='panel';
+  formatDraftToolbar();
+};
+$('partitionCanvasTools').ontoggle=()=>{
+  if($('partitionCanvasTools').open)formatDraftToolbar();
+};
+$('draftNew').onclick=()=>{canvasDraft=null;formatDraftToolbar();};
+$('draftPoint').onclick=()=>{
+  const x=dnum('draftX'), y=dnum('draftY');
+  if(x==null||y==null){draftStatus('Enter X and Y offsets or tap the canvas.');return;}
+  placeDraftAt([x,y],draftCurrent());
+};
+$('draftSegment').onclick=()=>{
+  const ctx=draftCurrent(), draft=canvasDraft, length=dnum('draftLength'), turn=(dnum('draftTurn')||0)*Math.PI/180;
+  if(!draft?.points?.length || !(length>0)||Math.abs(turn)>Math.PI){draftStatus('Place a start first, then enter length and a turn between −180° and 180°.');return;}
+  const last=draft.points.at(-1), prior=draft.points.at(-2);
+  const angle=prior?Math.atan2(last[1]-prior[1],last[0]-prior[0]):0;
+  const curve=$('draftBend').value==='curve'&&Math.abs(turn)>.00001;
+  const points=curve?Array.from({length:Math.ceil(Math.abs(turn)/(Math.PI/30))},(_,i)=>{
+    const n=Math.ceil(Math.abs(turn)/(Math.PI/30)), theta=angle+turn*(i+1)/n, r=length/turn;
+    return [last[0]+r*(Math.sin(theta)-Math.sin(angle)),last[1]+r*(Math.cos(angle)-Math.cos(theta))];
+  }):[[last[0]+length*Math.cos(angle+turn),last[1]+length*Math.sin(angle+turn)]];
+  if(points.some(p=>!boundDraft(p,ctx))){draftStatus('This segment goes outside the drawing.');return;}
+  addPathPoints(points,ctx);
+};
+$('draftUndo').onclick=async()=>{
+  const ctx=draftCurrent(), d=canvasDraft;
+  if(!ctx.q||d?.busy)return;
+  if(d?.points?.length > 1 && d.steps.length>2){
+    const points=d.points.slice(0,-d.steps.at(-1));
+    if(await storeDraftMember({mode:'path',points,pieces:1},ctx,d.index)){d.points=points;d.steps.pop();}
+    return;
+  }
+  if(d?.points?.length===1){canvasDraft=null;draftStatus('Start point removed.');return;}
+  await editPartitionDesign(next=>{
+    const data=ctx.opening?next.assemblyPaths:next.panels[ctx.panel]?.dividers;
+    if(data?.length)data.splice(d?.index ?? data.length-1,1);
+    const reset=ctx.opening?Object.values(next.panels):[next.panels[ctx.panel]];
+    for(const p of reset) if(p) {
+      const remaining=p.dividers.some(m=>m.mode!=='path');
+      if(!remaining)for(const z of Object.keys(p.glass))if(z!=='1')delete p.glass[z];
+    }
+  });
+  canvasDraft=null;draftStatus('Last shape removed.');
+};
+$('draftGlass').onclick=()=>{
+  $('partitionInfillEditor').open=true;$('infillGlassDetails').open=true;
+  $('infillGlassDetails').scrollIntoView({block:'nearest',behavior:'smooth'});
+};
+function copyDraftDoor(mirror){
+  const {panel}=selectedInfill(), dest=$('draftTarget').value;
+  const current=currentPartitionDesign();
+  if(!dest || !current.panels[panel]){draftStatus('Choose a door with a local design to copy.');return;}
+  if(current.panels[dest]&&!window.confirm(`Replace the local design on ${dest}?`))return;
+  canvasDraft=null;
+  editPartitionDesign(next=>{
+    const src=structuredClone(next.panels[panel]);
+    if(mirror)src.mirrored=!src.mirrored;
+    next.panels[dest]=src;
+  });
+}
+$('draftCopy').onclick=()=>copyDraftDoor(false);
+$('draftMirror').onclick=()=>copyDraftDoor(true);
 $('infillGlassType').onchange=()=>{
   $('infillGlassRate').value='';
   syncInfillGlassSize();
@@ -17262,22 +17538,30 @@ $('infillDividerList').onclick=e=>{
   editPartitionDesign(next=>{
     const p=next.panels[panel], d=p.dividers[i];
     if (!d) return;
-    const branch=x=>x.startsWith(d.zone+'A')||x.startsWith(d.zone+'B');
+    const branch=x=>!!d.zone && x.startsWith(d.zone) && x.length>d.zone.length;
     p.dividers=p.dividers.filter((x,j)=>j!==i&&(d.mode==='trim'||!branch(x.zone)));
-    if (d.mode!=='trim') for(const z of Object.keys(p.glass)) if(branch(z)) delete p.glass[z];
+    if (d.mode!=='trim') for(const z of Object.keys(p.glass)) if(branch(z) || (d.mode==='path' && z!=='1')) delete p.glass[z];
   });
 };
-$('infillApplyGlass').onclick=()=>{
+let zoneGlassTimer;
+for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
+                 'infillGlassName','infillGlassSpecialName','infillGlassSpecialRate']) $(id).addEventListener('input',()=>{
   const {panel,zone}=selectedInfill();
   if (!panel||!zone) return;
-  const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
-    colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
-    rate:$('infillGlassRate').value, name:$('infillGlassName').value};
-  editPartitionDesign(next=>{
-    const p=next.panels[panel] ||= {glass:{},dividers:[]};
-    if (spec.type==='inherit') delete p.glass[zone]; else p.glass[zone]=spec;
-  });
-};
+  clearTimeout(zoneGlassTimer);
+  zoneGlassTimer=setTimeout(()=>{
+    if (selectedInfill().panel!==panel || selectedInfill().zone!==zone) return;
+    const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
+      colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
+      rate:$('infillGlassRate').value, name:$('infillGlassName').value,
+      surchargeName:$('infillGlassSpecialName').value.trim(),surchargeRate:$('infillGlassSpecialRate').value};
+    if((spec.type==='custom' && !spec.name.trim()) || (spec.surchargeRate!=='' && !spec.surchargeName)) return;
+    editPartitionDesign(next=>{
+      const p=next.panels[panel] ||= {glass:{},dividers:[]};
+      p.glass[zone]=spec;
+    });
+  },285);
+});
 $('infillResetPanel').onclick=()=>editPartitionDesign(next=>{delete next.panels[selectedInfill().panel];});
 $('partitionWorkKind').onchange=()=>{
   $('partitionWorkNameWrap').hidden=$('partitionWorkKind').value!=='custom';
@@ -17746,9 +18030,8 @@ async function showerCalc() {
       $('livePreview').dataset.partitionSvg = q.partitionConfig ? res.svg || '' : '';
     }
     renderWindowUnitWeight(q.partitionConfig ? q.windowUnitWeight : null, q.qty);
-    $('partitionPanelDimensions').hidden = !q.partitionConfig;
-    if (q.partitionConfig) $('partitionPanelDimensions').textContent =
-      `Panel width: ${q.panelWidthMm} mm each · Fixing depth: ${q.fixingDepthMm} mm`;
+    $('partitionCanvasTools').hidden = !q.partitionConfig;
+
     const selSh = state.lines[state.selectedLine];
     const drawn = {
       product: (selSh && isShowerCartLine(selSh) && (selSh.product || selSh.productId)) || 'shower_partition',
@@ -17765,7 +18048,7 @@ async function showerCalc() {
       state._previewLineId = null;
     }
     renderShowerBom(q);
-    if (q.partitionConfig) renderPartitionDesign(q);
+    if (q.partitionConfig) { renderPartitionDesign(q); renderCanvasDraft(q); }
     renderShowerLineSpecs(q, cfg);
     markSpecialPreview();
     applySpecialLivePrice('shower');
@@ -18247,6 +18530,7 @@ document.querySelectorAll('#shFrameBtns [data-sh-frame]').forEach(btn => {
   };
 });
 $('shPartition').addEventListener('change', () => {
+  canvasDraft=null;
   for (const el of partitionFields()) if (el.dataset.partitionField === 'kitRate') el.value = '';
   const count=$('shPartition').value.split('+').reduce((sum,n)=>sum+Number(n),0);
   if(count>0&&state.partitionDesignDraft) {
@@ -18266,7 +18550,9 @@ $('shPartitionGlass').addEventListener('change', () => {
 function schedulePartitionPrice() {
   clearTimeout(state._partitionPriceTimer);
   state._partitionPriceTimer = setTimeout(() => {
-    if (isShowerMode() && $('shPartition').value) showerCalc();
+    if (isShowerMode() && $('shPartition').value) {
+      if(state.partitionDesignBusy) schedulePartitionPrice(); else showerCalc();
+    }
   }, 180);
 }
 for (const el of partitionFields()) {
@@ -18275,6 +18561,10 @@ for (const el of partitionFields()) {
     schedulePartitionPrice();
   });
 }
+$('draftMarkup').addEventListener('input', () => {
+  $('partMarkup').value=$('draftMarkup').value;
+  $('partMarkup').dispatchEvent(new Event('input'));
+});
 $('partSell').addEventListener('input', () => {
   if ($('partSell').value !== '') $('partMarkup').value = '';
   schedulePartitionPrice();

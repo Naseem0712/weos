@@ -160,14 +160,17 @@ def compute_partition(cfg):
 
     def zone_glass(value):
         if not value or value.get("type", "inherit") == "inherit":
-            return default_glass
+            spec = dict(default_glass)
+            if not value:
+                return spec
+            return zone_surcharge(value,spec)
         mm = number(value.get("thickness"), "zone glass thickness", 1, 100)
         if mm not in basis["thicknessMm"]:
             raise ValueError("Use 4, 5, 6, 8 or 10 mm glass for a glass zone")
         typ = value["type"]
         colour = str(value.get("colour") or "clear")
         coat = value.get("finish") or "none"
-        rate = None
+        rate = glass_rate if mm == thickness and typ == "plain" and not fluted_colour and treatment != "ready_nano" else None
         if typ == "fluted":
             rate = basis["flutedRates"].get(f"{mm:g}", {}).get(colour)
             if rate is None:
@@ -197,9 +200,18 @@ def compute_partition(cfg):
             rate = number(value["effectiveRate"], name + " saved rate")
         finish_rate = (number(value["effectiveFinishRate"],name+" saved finish rate")
                        if value.get("effectiveFinishRate") is not None else treatment_rates.get(coat,0))
-        return {"name":name + (" + " + treatment_labels[coat] if coat != "none" else ""),
+        return zone_surcharge(value, {"name":name + (" + " + treatment_labels[coat] if coat != "none" else ""),
                 "thickness":mm, "rate":rate, "finish":coat, "finishRate":finish_rate,
-                "fluted":typ == "fluted", "colour":colour, "type":typ}
+                "fluted":typ == "fluted", "colour":colour, "type":typ})
+
+    def zone_surcharge(value,spec):
+        charge = value.get("surchargeRate")
+        if charge in (None,""):
+            return spec
+        name = str(value.get("surchargeName") or "").strip()[:65]
+        if not name:
+            raise ValueError("Name the special glass work")
+        return {**spec, "surchargeName":name, "surchargeRate":number(charge,"special glass rate")}
 
     rows, panes, cuts, panels, missing = [], [], [], [], []
     glass_area = 0.0
@@ -226,7 +238,7 @@ def compute_partition(cfg):
         if cfg.get("doorSide") == "left":
             roles.reverse()
 
-    layouts, extra_work = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
+    layouts, extra_work, assembly_paths = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
     frozen_layouts = deepcopy(layouts)
     glass_groups = {}
     custom_divider_segments = []
@@ -239,13 +251,14 @@ def compute_partition(cfg):
         bill_h = ceil_stock(gh, glass_heights, f"{panel_name} {zone_name} glass height (mm)")
         bills = pc * bill_w * bill_h / SQMM_PER_SQFT
         glass_area += bills
-        group = (spec["name"],spec["rate"],spec["finish"],spec["finishRate"])
+        group = (spec["name"],spec["rate"],spec["finish"],spec["finishRate"],spec.get("surchargeName"),spec.get("surchargeRate"))
         glass_groups[group] = glass_groups.get(group,0)+bills
         panes.append(dict(panel=panel_name, zone=zone_name, widthMm=gw, heightMm=gh, width_mm=gw, height_mm=gh,
                           billingWidthMm=bill_w, billingHeightMm=bill_h, billAreaSqft=round(bills,5),
                           cutAreaMm2=round(nominal_area if nominal_area is not None else gw*gh,3),
                           thicknessMm=spec["thickness"], thickness_mm=spec["thickness"],
-                          qty=pc, quantity=pc, name=spec["name"], spec=spec["name"], templateRequired=shape_cut))
+                          qty=pc, quantity=pc, name=spec["name"], spec=spec["name"], templateRequired=shape_cut,
+                          **({"specialWork":spec["surchargeName"]} if spec.get("surchargeName") else {})))
 
     dividers = 0
     for i, role in enumerate(roles, 1):
@@ -255,17 +268,21 @@ def compute_partition(cfg):
         gh = cut(ph - 2 * rail_face + 2 * bite)
         if gh <= 0 or ph > profile_stock:
             raise ValueError("Panel height does not fit inside the opening and configured profile stock")
-        panel = dict(label=name, role=role, type=role, widthMm=pw, heightMm=ph, bottomGapMm=gap)
+        panel_x = (i-1)*(pw-overlap) + (overlap+movement if kit.get("centre") and i>=3 else 0)
+        panel = dict(label=name, xMm=panel_x, role=role, type=role, widthMm=pw, heightMm=ph, bottomGapMm=gap)
         panels.append(panel)
         profile(f"Vertical profile ({face:g}×{depth:g} mm)", ph, 2, name, angle=45)
         profile("Top / bottom panel profile", pw, 2, name, angle=45, collar_square=True)
 
         layout = layouts.get(name)
+        assembly = [{**entry,"points":[[x-panel_x,y-gap] for x,y in entry["points"]]} for entry in assembly_paths]
+        if assembly and layout is None:
+            layout = {"dividers":[],"glass":{}}
         divider = pw - 2 * face + 2 * bite > glass_widths[-1]
         if layout:
             if divider and not layout["dividers"]:
                 layout = {**layout, "dividers":[{"zone":"1","axis":"vertical","start":50,"end":50}]}
-            zones, guides, aperture = design_zones(layout,pw,ph,face,rail_face,bite,divider_face,divider_bite,number,name)
+            zones, guides, aperture = design_zones(layout,pw,ph,face,rail_face,bite,divider_face,divider_bite,number,name,assembly)
             panel["hasDivider"] = False
             panel["zoneShapes"] = []
             panel["customDividers"] = guides
@@ -278,10 +295,12 @@ def compute_partition(cfg):
                 # Report a deliberately rounded-up blank and never represent it as a finished cut.
                 gw = cut(x1-x0) if rectangular else math.ceil(x1-x0-1e-8)
                 zz_h = cut(y1-y0) if rectangular else math.ceil(y1-y0-1e-8)
-                selection = layout["glass"].get(zone_id)
+                zone_parent = next((zone_id[:k] for k in range(len(zone_id),0,-1)
+                                    if zone_id[:k] in layout["glass"]), None)
+                selection = layout["glass"].get(zone_parent)
                 spec = zone_glass(selection)
                 if selection and selection.get("type","inherit") != "inherit":
-                    saved = frozen_layouts[name]["glass"][zone_id]
+                    saved = frozen_layouts[name]["glass"][zone_parent]
                     saved.update(effectiveRate=spec["rate"],effectiveFinishRate=spec["finishRate"])
                 add_pane(name,zone_id,gw,zz_h,1,spec,nominal_area=None if rectangular else poly.area,
                          shape_cut=not rectangular)
@@ -325,16 +344,18 @@ def compute_partition(cfg):
     row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
     row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
     rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
-    if not layouts:
+    if not (layouts or assembly_paths):
         row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
         if treatment_rate:
             row("glass_finish", treatment_labels[treatment], glass_area, "sqft", treatment_rate)
     else:
         for i,(key_spec, bill) in enumerate(glass_groups.items(),1):
-            glass_name, material_rate, coat, coat_rate = key_spec
+            glass_name, material_rate, coat, coat_rate, special_work, special_rate = key_spec
             row(f"glass_zone_{i}", glass_name + " – billed stock", bill, "sqft", material_rate)
             if coat_rate:
                 row(f"glass_finish_zone_{i}", treatment_labels[coat] + " – " + glass_name, bill, "sqft", coat_rate)
+            if special_work:
+                row(f"glass_special_zone_{i}", special_work + " – " + glass_name, bill, "sqft", special_rate)
     for i,item in enumerate(extra_work,1):
         pack = item.get("billing") == "package"
         row(f"extra_work_{i}", item["name"], 1, "package" if pack else "set", item["amount"])
@@ -380,9 +401,9 @@ def compute_partition(cfg):
     if treatment in treatment_rates:
         snapshot["glassFinishRate"] = treatment_rate
     distinct = list(dict.fromkeys(pane["name"] for pane in panes))
-    if layouts and len(distinct) != 1:
+    if (layouts or assembly_paths) and len(distinct) != 1:
         glass_label = "Mixed glass · " + " / ".join(distinct)
-    elif layouts and distinct:
+    elif (layouts or assembly_paths) and distinct:
         glass_label = distinct[0]
     # Installed weight uses cut lengths and cut glass area, not purchase slabs/bars.
     density = masses["glassDensityKgM3"]
@@ -411,8 +432,9 @@ def compute_partition(cfg):
                 unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
-                fixingNote=fixing_note, customLayout=bool(layouts), customLayoutChecks=custom_hold,
-                extraWork=extra_work, partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
+                fixingNote=fixing_note, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
+                extraWork=extra_work, partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,**({"assemblyPaths":assembly_paths} if assembly_paths else {})}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
+                profitTotal=round(selling-total_cost,2) if rate is not None and not missing else None,
                 costPerSqft=round(total_cost / (area * qty), 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
 
@@ -440,6 +462,7 @@ def partition_svg(q):
     collar = b["horizontalCollarMm"]*s
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {overall_w:.2f} {overall_h:.2f}"'
            f' width="{overall_w:.2f}" height="{overall_h:.2f}" data-model-system="shower" font-family="sans-serif"'
+           f' data-draft-frame="{x0:g} {y1:g} {s:.8f}"'
            f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="0 0 {overall_w:.2f} {H+67:.2f}">',
            f'<title>Glass partition {escape(q["partitionConfig"])} · {w:g} × {h:g} mm</title>',
            '<defs><marker id="shArrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
@@ -477,9 +500,9 @@ def partition_svg(q):
         m = min(tf, rf-collar)
         fill = "#e9f5fb" if moving else "#f3f8fb"
         out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
-                   f' data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
+                   f' data-draft-panel="{x:.6f} {yy:.6f} {s:.8f} {(ph-2*rf)/(p["heightMm"]-2*b["horizontalFaceMm"]):.8f} {b["horizontalFaceMm"]:g}" data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
                    f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
-                   f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65"/>')
+                   f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65" data-glass-zone="{i+1}-1"/>')
         if collar:
             for cy in (y,sb):
                 out.append(f'<rect x="{gx:.2f}" y="{cy:.2f}" width="{gr-gx:.2f}" height="{collar:.2f}"'
@@ -593,6 +616,10 @@ def partition_svg(q):
         tick = plan_y + 8 + lane*4
         out.append(f'<rect x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'
                    f' stroke="#405260" stroke-width=".5" fill="{"#dbeefb" if moving else "#f3f8fb"}"/>')
-    out.append(f'<text x="{x0:.2f}" y="{plan_y+37:.2f}" fill="#334155" font-size="8">'
+    plan_end = plan_y+9+(q["trackCount"]-1)*4
+    depth_x = x0+tw+9
+    out.append(f'<path d="M{depth_x-2:.2f},{plan_y+9:.2f}h4 m-2,0 V{plan_end:.2f} m-2,0 h4"'
+               ' fill="none" stroke="#334155" stroke-width=".65" data-fixing-depth-dimension="1"/>')
+    out.append(f'<text x="{x0:.2f}" y="{plan_y+42:.2f}" fill="#334155" font-size="8">'
                f'Panel width: {q["panelWidthMm"]:g} mm each</text>')
     return "".join(out)+"</g></svg>"

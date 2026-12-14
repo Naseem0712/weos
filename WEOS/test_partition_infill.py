@@ -121,3 +121,66 @@ def test_design_and_bending_package_charged_once(qty):
     assert manual["sellingTotal"] == base_manual["sellingTotal"] + 1750
     assert manual["sellingPerUnit"] == round((600*qty+1750)/qty,6)
     assert compute_shower({**cfg,"partitionSetup":{}})["sellingPerUnit"] is None
+
+
+def test_canvas_path_full_span_arch_stock_snapshot_extra_rate_and_profit():
+    import math
+    from WEOS.factory.glass_partition_engine import compute_partition
+    design = {"assemblyPaths":[{"points":[[0,750],[1200,750]]},
+                                {"points":[[226,0], *[[600-374*math.cos(i*math.pi/40),420+420*math.sin(i*math.pi/40)] for i in range(41)],[974,0]]}],
+              "panels":{"P2":{"glass":{"1":{"type":"inherit","surchargeName":"Art etching","surchargeRate":30}}}}}
+    cfg = {**example(design,qty=2),"partitionConfig":"1+2","widthMm":1200,"heightMm":2000}
+    q = compute_partition(cfg)
+    assert q["fixingDepthMm"]==150
+    assert all(p.get("customDividers") for p in q["panels"])
+    assert all(len(p["zoneShapes"])>=2 for p in q["panels"])
+    assert any(g["templateRequired"] for g in q["glassCuts"])
+    special=[r for r in q["items"] if r["key"].startswith("glass_special_zone_")]
+    assert sum(r["totalAmount"] for r in special)==pytest.approx(
+        sum(g["billAreaSqft"]*2*30 for g in q["glassCuts"] if g.get("specialWork")=="Art etching"),abs=.02)
+    assert q["profitTotal"]==pytest.approx(q["sellingTotal"]-q["costTotal"],abs=.01)
+    assert compute_partition({**cfg,"partitionDesign":q["partitionDesignSnapshot"]})==q
+    draw=shower_svg(cfg,q)
+    assert 'Fixing depth 150 mm' in draw and 'data-fixing-depth-dimension="1"' in draw
+    assert len(ET.fromstring(draw).findall('.//{http://www.w3.org/2000/svg}g[@data-partition-panel]'))==3
+
+
+def test_precise_capsule_local_bent_path_and_mirror_preserve_zone_glass():
+    row={"mode":"capsule","zone":"1","widthMm":160,"heightMm":680,"xMm":175,"yMm":440}
+    line={"mode":"path","points":[[16,1000],[116,1000],[180,1100],[192,1142]]}
+    local={"dividers":[row,line],"glass":{"1A":{"type":"fluted","thickness":6,"colour":"brown"}}}
+    cfg=example({"panels":{"P1":local,"P2":{**copy.deepcopy(local),"mirrored":True}}})
+    q=compute_shower(cfg)
+    a,b=q["panels"][:2]
+    for ag,bg in zip(a["customDividers"],b["customDividers"]):
+        for sa,sb in zip(ag["segments"],bg["segments"]):
+            assert sa["lengthMm"]==sb["lengthMm"]
+            for (ax,ay),(bx,by) in zip(sa["path"],sb["path"],strict=True):
+                assert ax+bx==pytest.approx(q["panelWidthMm"])
+                assert ay==by
+    zones={p["panel"]:p for p in q["glassCuts"] if p["zone"]=="1A"}
+    assert zones["P1"]["name"]==zones["P2"]["name"]=="6 mm brown fluted glass"
+
+
+def test_partition_quote_page_is_dedicated_with_red_site_requirements(tmp_path):
+    fitz = pytest.importorskip("pymupdf")
+    from WEOS.factory.marqt_pdf import render_marqt_pdf
+    from WEOS.factory.project_engine import calculate_line
+    cfg={**example({"assemblyPaths":[{"points":[[0,700],[1200,900]]}]}),
+         "partitionConfig":"1+2","widthMm":1200,"heightMm":2000}
+    part=calculate_line({"product":"shower_partition","productType":"shower_partition","width":1200,
+                         "height":2000,"qty":1,"locationName":"Reception partition","options":{"shower":cfg}})
+    dummy={"product":"fixed_window","productType":"fixed","width":1000,"height":800,"qty":1,
+           "locationName":"Other room dummy","commercialTotal":999}
+    data=render_marqt_pdf({},{"lines":[dummy,part,dummy],"customer":"Test customer","projectName":"Canvas QA",
+                             "quoteNumber":"TEST-CANVAS"})
+    (tmp_path/"quote.pdf").write_bytes(data)
+    doc=fitz.open(stream=data,filetype="pdf")
+    sheets=[p for p in doc if "SITE REQUIREMENT" in p.get_text()]
+    assert len(sheets)==1
+    page=sheets[0]
+    raw=page.get_text()
+    assert "150 mm clear depth" in raw and "Other room dummy" not in raw and "Grand Total" not in raw
+    spans=[s for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]
+    assert next(s["color"] for s in spans if "SITE REQUIREMENT" in s["text"]) == 0xB01717
+    assert page.get_drawings()

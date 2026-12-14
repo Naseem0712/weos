@@ -9,7 +9,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from shapely.geometry import LineString, Polygon, box
+from shapely.affinity import scale
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import split, substring
 
 
@@ -27,10 +28,10 @@ def design_for_partition(raw, labels, number):
             raise ValueError(f"{label}: invalid panel design")
         dividers, glass = design.get("dividers") or [], design.get("glass") or {}
         if (not isinstance(dividers, list) or len(dividers) > 14 or not isinstance(glass, Mapping)
-                or len(glass) > 15 or any(not isinstance(v, Mapping) for v in glass.values())):
+                or len(glass) > 30 or any(not isinstance(v, Mapping) for v in glass.values())):
             raise ValueError(f"{label}: too many dividers or invalid glass selection")
         if dividers or glass:
-            clean[label] = {"dividers": dividers, "glass": glass}
+            clean[label] = {"dividers": dividers, "glass": glass, **({"mirrored":True} if design.get("mirrored") is True else {})}
 
     extras = raw.get("extraWork") or []
     if not isinstance(extras, list) or len(extras) > 20:
@@ -48,10 +49,82 @@ def design_for_partition(raw, labels, number):
         amount = round(number(item.get("amount"), name + " amount"), 2)
         work.append({"name": name, "amount": amount,
                      **({"billing": "package"} if billing == "package" else {})})
-    return clean, work
+    assembly = raw.get("assemblyPaths") or []
+    if not isinstance(assembly, list) or len(assembly) > 14:
+        raise ValueError("Use up to 14 full-opening paths")
+    return clean, work, [draft_path(entry, number) for entry in assembly]
 
 
-def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite, number, label):
+def draft_path(entry, number):
+    if not isinstance(entry, Mapping):
+        raise ValueError("Invalid drawn path")
+    points = entry.get("points")
+    if not isinstance(points, list) or not 2 <= len(points) <= 120:
+        raise ValueError("A drawn member needs 2–120 points")
+    if any(not isinstance(pt, list) or len(pt) != 2 for pt in points):
+        raise ValueError("Each point needs X and Y offsets in mm")
+    clean = [[number(pt[0], "X offset", -30000, 30000),
+              number(pt[1], "Y offset", -30000, 30000)] for pt in points]
+    line = LineString(clean)
+    if not line.is_simple or line.length <= 0:
+        raise ValueError("Draw a path without crossing itself")
+    pieces = number(entry.get("pieces", 1), "stock pieces", 1, 12)
+    if pieces != int(pieces):
+        raise ValueError("Stock pieces must be a whole number")
+    return {"mode":"path", "points":clean, "pieces":int(pieces)}
+
+
+def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, *, assembly=False):
+    data = draft_path(entry, number)
+    line = LineString([(x, ph-y) for x, y in data["points"]])
+    # Extend only near a sash edge, to include the glazing pocket. A genuinely
+    # dangling endpoint stays a trim member until it reaches glass/frame.
+    def extend(points, dist):
+        a,b = points[0],next((p for p in points[1:] if p != points[0]), points[0])
+        length = math.dist(a,b)
+        return (a[0]+dist*(a[0]-b[0])/length,a[1]+dist*(a[1]-b[1])/length) if length else a
+    for zone, pane in list(zones.items()):
+        clipped = line.intersection(pane).intersection(opening)
+        pieces = [clipped] if clipped.geom_type == "LineString" else getattr(clipped,"geoms",[])
+        pieces = [p for p in pieces if p.geom_type == "LineString" and p.length > .5]
+        if not pieces:
+            continue
+        if data["pieces"] > 1:
+            pieces = [substring(seg,i/data["pieces"],(i+1)/data["pieces"],normalized=True)
+                      for seg in pieces for i in range(data["pieces"])]
+        guides.append({"zone":zone,"mode":"path","axis":"free","curved":len(data["points"]) > 2,
+                       "angled":True, "segments":[{"path":list(p.coords),"lengthMm":round(p.length,3)} for p in pieces]})
+        coords = list(line.coords)
+        for at, direction in ((0,1),(-1,-1)):
+            point = Point(coords[at])
+            if point.distance(pane.boundary) <= 10 and (point.distance(opening.boundary) <= 10 or
+                                                        point.distance(pane.boundary) < .25):
+                if direction == 1:
+                    coords = [extend(coords,16), *coords]
+                else:
+                    coords.append(extend(coords[::-1],16))
+        cutter = LineString(coords)
+        parts = list(split(pane,cutter).geoms)
+        if len(parts) == 1:
+            continue
+        parts.sort(key=lambda p:(round(p.centroid.x, 5), p.centroid.y))
+        slot = cutter.buffer(gap, cap_style=2)
+        clean = [p.difference(slot) for p in parts]
+        if len(parts) > 8 or any(p.geom_type != "Polygon" or p.is_empty or
+                   min(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1]) <= face for p in clean):
+            if assembly:
+                # A continuation grazing a stile must not make a tiny pane.
+                # Keep as decorative trim in that leaf and hold for template.
+                continue
+            raise ValueError("Path leaves a glass zone too small; move it away from the edge")
+        del zones[zone]
+        for i,p in enumerate(clean):
+            zones[zone+chr(65+i)] = p
+        if len(zones)>30:
+            raise ValueError("Use up to 30 glass zones per panel")
+
+
+def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite, number, label, assembly=()):
     """Return physical glass polygons and non-duplicated divider centre lines."""
     stock = box(frame_x-bite, frame_y-bite, pw-frame_x+bite, ph-frame_y+bite)
     opening = box(frame_x, frame_y, pw-frame_x, ph-frame_y)
@@ -61,6 +134,9 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
     for entry in layout["dividers"]:
         if not isinstance(entry, Mapping):
             raise ValueError(f"{label}: invalid divider")
+        if entry.get("mode") == "path":
+            _apply_draft_path(zones,dividers,entry,pw,ph,opening,joint_face,half_gap,number)
+            continue
         zone = str(entry.get("zone") or "")
         if zone not in zones:
             raise ValueError(f"{label}: divider target {zone!r} no longer exists")
@@ -73,8 +149,14 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
         b = number(entry.get("end", 50), "end %", 1, 99)/100
         bow = number(entry.get("bow", 0), "bend %", -80, 80)/100
         if mode in ("oval", "capsule"):
-            rx, ry = w*a/2, h*b/2
-            cx, cy = (x0+x1)/2, (y0+y1)/2
+            if entry.get("widthMm") is not None:
+                rx = number(entry["widthMm"], "insert width", joint_face, 15000)/2
+                ry = number(entry.get("heightMm"), "insert height", joint_face, 15000)/2
+                cx = number(entry.get("xMm"),"centre from left",0,pw)
+                cy = ph-number(entry.get("yMm"),"centre from bottom",0,ph)
+            else:
+                rx, ry = w*a/2, h*b/2
+                cx, cy = (x0+x1)/2, (y0+y1)/2
             if mode == "capsule" and abs(rx-ry) > 1e-7:
                 r = min(rx,ry)
                 spine = ([(cx,cy-ry+r),(cx,cy+ry-r)] if ry > rx else [(cx-rx+r,cy),(cx+rx-r,cy)])
@@ -150,8 +232,18 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
             for suffix, child in zip(("A","B"),parts):
                 zones[zone + suffix] = child
 
-    if set(layout["glass"]) - set(zones):
-        raise ValueError(f"{label}: glass is assigned to a deleted or divided zone")
+    if layout.get("mirrored"):
+        zones = {label:scale(p,xfact=-1,origin=(pw/2,0)) for label,p in zones.items()}
+        for guide in dividers:
+            for segment in guide["segments"]:
+                segment["path"] = [(pw-x,y) for x,y in segment["path"]]
+    for entry in assembly:
+        _apply_draft_path(zones,dividers,entry,pw,ph,opening,joint_face,half_gap,number,assembly=True)
+    # A former zone is a valid parent default when a new path divides it.
+    if not assembly and not any(e.get("mode")=="path" for e in layout["dividers"]) and (
+        any(not any(z.startswith(old) for z in zones) for old in layout["glass"])
+    ):
+        raise ValueError(f"{label}: glass is assigned to a deleted zone")
     return zones, dividers, opening
 
 
