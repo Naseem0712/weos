@@ -71,6 +71,7 @@ self.addEventListener('fetch', event => {
   })());
 });
 const target = '/?notifications=1';
+const noticeId = id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) ? id : '';
 const type = 'cutlist-open-notifications';
 async function updateBadge(count) {
   if (!Number.isInteger(count) || count < 0) return;
@@ -93,21 +94,24 @@ self.addEventListener('push', event => {
     ['Customer price request','A customer requested a revised amount. Open CutList to review it.','cutlist-proposal'];
   event.waitUntil(Promise.all([
     updateBadge(data.count),
-    self.registration.showNotification('CutList · ' + title, {body, icon:'/static/cutlist-icon-192.png',tag}),
+    self.registration.showNotification('CutList · ' + title, {body, icon:'/static/cutlist-icon-192.png',tag, data:{noticeId:noticeId(data.noticeId)}}),
   ]));
 });
 self.addEventListener('notificationclick', event => {
+  const id = noticeId(event.notification.data?.noticeId);
+  const destination = id ? target + '&notice=' + encodeURIComponent(id) : target;
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
     const app = windows.find(window => {
-      const url = new URL(window.url); return url.origin === self.location.origin && url.pathname === '/';
+      const url = new URL(window.url);
+      return url.origin === self.location.origin && url.pathname === '/' && !url.searchParams.has('scan');
     });
     if (app) {
-      try { await app.focus(); app.postMessage({type}); }
-      catch (_) { await self.clients.openWindow(target); }
+      try { await app.focus(); app.postMessage({type, ...(id ? {noticeId:id} : {})}); }
+      catch (_) { await self.clients.openWindow(destination); }
     } else {
-      await self.clients.openWindow(target);
+      await self.clients.openWindow(destination);
     }
   })());
 });

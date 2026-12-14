@@ -2,7 +2,7 @@
 const fs=require('node:fs'); const vm=require('node:vm'); const assert=require('node:assert/strict');
 const origin='https://weos.example';
 const listeners={}; const notices=[], badges=[], focused=[], opened=[], messages=[];
-let windows=[{url:origin+'/',focus:()=>focused.push(true),postMessage:data=>messages.push(data.type)}];
+let windows=[{url:origin+'/',focus:()=>focused.push(true),postMessage:data=>messages.push(JSON.parse(JSON.stringify(data)))}];
 const self={
  location:{origin},
  navigator:{setAppBadge:n=>badges.push(n), clearAppBadge:()=>badges.push(0)},
@@ -47,12 +47,26 @@ async function navigate(path,method='GET',mode='navigate'){
  assert.equal(notices.length,1);
  assert.doesNotMatch(JSON.stringify(notices),/185000/);
  await dispatch('notificationclick',{notification:{close(){}}});
- assert.deepEqual(focused,[true]);assert.deepEqual(messages,['cutlist-open-notifications']);
+ assert.deepEqual(focused,[true]);assert.deepEqual(messages,[{type:'cutlist-open-notifications'}]);
  windows=[];
  await dispatch('notificationclick',{notification:{close(){}}});
  assert.deepEqual(opened,['/?notifications=1']);
  await dispatch('push',{data:{json:()=>({type:'new-customer-proposal',count:0})}});
  assert.deepEqual(badges,[3,0]);
+ const id='a'.repeat(32);
+ await dispatch('push',{data:{json:()=>({type:'new-customer-proposal',event:'approved',count:1,noticeId:id,customer:'Private'})}});
+ const payload=notices.at(-1)[1].data;
+ assert.equal(payload.noticeId,id);
+ assert.doesNotMatch(JSON.stringify(notices),/Private/);
+ windows=[{url:origin+'/?scan=no',focus:()=>{throw Error('Should not focus public quote');}},
+          {url:origin+'/',focus:()=>focused.push(true),postMessage:data=>messages.push(JSON.parse(JSON.stringify(data)))}];
+ await dispatch('notificationclick',{notification:{data:payload,close(){}}});
+ assert.deepEqual(messages.at(-1),{type:'cutlist-open-notifications',noticeId:id});
+ windows.length=1;
+ await dispatch('notificationclick',{notification:{data:payload,close(){}}});
+ assert.equal(opened.at(-1),'/?notifications=1&notice='+id);
+ await dispatch('notificationclick',{notification:{data:{noticeId:'//example.org'},close(){}}});
+ assert.equal(opened.at(-1),'/?notifications=1');
 
  await dispatch('install',{});
  assert.equal(cacheWrites.length,3);

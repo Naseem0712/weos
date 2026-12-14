@@ -213,6 +213,7 @@ def enqueue_proposal_push(company_gst: str, notification_id: str) -> None:
         private = _vapid_pair()["private"]
         # Only the authenticated app displays names, quotes, notes and amounts.
         message = json.dumps({"type": "new-customer-proposal", "count": unread_count(company_gst),
+                              "noticeId": notice["id"],
                               **({"event": notice["event"]} if notice.get("event") in {"approved","amount-question","missing-payment"} else {})}, separators=(",", ":"))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda device: _send_one(device, message, private), devices))
