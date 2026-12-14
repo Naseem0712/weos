@@ -387,13 +387,16 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #draftAmounts{font-weight:650;color:#27394d;flex:1 1 190px;align-self:center}
 .draft-price label{flex:0 1 120px}
 #livePreview [data-partition-panel]{cursor:crosshair}
-#view-cart .cart-preview:has(#partitionCanvasTools:not([hidden])) .design-canvas-frame{padding-bottom:0}
-#view-cart .cart-preview:has(#partitionCanvasTools:not([hidden])) #windowUnitWeight{position:static;flex:none;pointer-events:none}
-@media(max-width:1000px){
-  #view-cart .cart-workspace:has(#partitionCanvasTools[open]:not([hidden])){grid-template-rows:auto auto}
-  #view-cart .cart-preview.design-stage:has(#partitionCanvasTools[open]:not([hidden])){height:auto;container-type:inline-size}
-  #view-cart .cart-preview:has(#partitionCanvasTools[open]:not([hidden])) .design-canvas-frame{height:clamp(270px,47svh,390px);flex:none}
-}
+#livePreview :is(.cad-profile-selected,.cad-profile-guide,.cad-profile-hit){fill:none;vector-effect:non-scaling-stroke}
+#livePreview .cad-profile-selected{stroke:#097691;stroke-width:2px;pointer-events:none}
+#livePreview .cad-profile-guide{stroke:#097691;stroke-width:1.1px;stroke-dasharray:4 3;pointer-events:none}
+#livePreview .cad-profile-label{fill:#084858;stroke:#fff;stroke-width:2px;paint-order:stroke;font:600 8px system-ui;pointer-events:none}
+#livePreview .cad-profile-hit{stroke:transparent;stroke-width:24px;pointer-events:stroke;touch-action:none;cursor:grab}
+#livePreview .cad-profile-mark{fill:#097691;stroke:white;pointer-events:none}
+#livePreview .cad-profile-grip{fill:white;stroke:#097691;stroke-width:2px;pointer-events:none}
+#livePreview .cad-profile-grip-hit{cursor:move;touch-action:none}
+#partitionCanvasTools:has(#draftProfileTools:not([hidden])) #draftStatus{min-height:2.45em;line-height:1.22}
+@media(max-width:700px){#partitionCanvasTools:has(#draftProfileTools:not([hidden])) #draftStatus{min-height:3.66em}}
 @media(max-width:700px){.draft-toolbar :is(input,select){font-size:16px;min-height:36px}}
 #view-cart .design-canvas-frame{position:relative;padding-bottom:1.4rem;overflow-anchor:none}
 #view-cart :is(.inspector-sticky,#lineSpecs,#liveCostBreak,#liveCostParts){overflow-anchor:none}
@@ -1710,41 +1713,6 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
         </div>
         <div class="cart-workspace">
           <div class="panel cart-preview design-stage">
-            <details id="partitionCanvasTools" class="partition-canvas-tools" hidden>
-              <summary><b>Draw on canvas</b> <span class="muted" id="draftSelected">Select a door</span></summary>
-              <div class="draft-toolbar">
-                <label>Scope<select id="draftScope"><option value="panel">Selected door</option><option value="opening">Whole opening</option></select></label>
-                <label>Tool<select id="draftTool"><option value="select">Select door / glass</option><option value="path">Click a path</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="capsule">Capsule</option><option value="arch">Full-span arch</option><option value="measure">Mark dimensions</option></select></label>
-                <button id="draftNew" class="btn ghost sm" type="button">New path</button>
-                <button id="draftUndo" class="btn ghost sm" type="button">Undo point / last shape</button>
-              </div>
-              <div id="draftDimensionTools" class="draft-toolbar" hidden>
-                <label>Measure<select id="dimAxis"><option value="aligned">Point to point</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
-                <button id="dimNew" class="btn ghost sm" type="button">New dimension</button>
-                <button id="dimRemove" class="btn ghost sm" type="button" disabled>Remove selected dimension</button>
-                <span id="dimHiddenStatus" class="muted"></span>
-              </div>
-              <div id="draftParameters" class="draft-toolbar" hidden>
-                <label id="draftXLabel">X from left (mm)<input id="draftX" type="number" step="1" inputmode="decimal"></label>
-                <label>Y above bottom (mm)<input id="draftY" type="number" step="1" inputmode="decimal"></label>
-                <label id="draftWidthLabel">Length / width (mm)<input id="draftLength" type="number" min="1" value="200" inputmode="decimal"></label>
-                <label id="draftTurnLabel">Turn (°)<input id="draftTurn" type="number" min="-180" max="180" value="0" inputmode="decimal"></label>
-                <label id="draftRiseLabel">Height (mm)<input id="draftRise" type="number" min="1" value="350" inputmode="decimal"></label>
-                <label id="draftBendLabel">Segment<select id="draftBend"><option value="line">Straight</option><option value="curve">Curved bend</option></select></label>
-                <button id="draftPoint" class="btn ghost sm" type="button">Add point</button>
-                <button id="draftSegment" class="btn ghost sm" type="button">Add segment</button>
-              </div>
-              <div class="draft-toolbar">
-                <button id="draftGlass" class="btn ghost sm" type="button">Edit selected glass</button>
-                <label>Copy to<select id="draftTarget"></select></label>
-                <button id="draftCopy" class="btn ghost sm" type="button">Copy door design</button>
-                <button id="draftMirror" class="btn ghost sm" type="button">Mirror door design</button>
-              </div>
-              <div id="draftStatus" class="muted" aria-live="polite"></div>
-              <div class="draft-toolbar draft-price"><div id="draftAmounts" class="muted" aria-live="polite"></div>
-                <label>Profit % on cost<input id="draftMarkup" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></label>
-              </div>
-            </details>
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
             <div id="windowUnitWeight" class="muted window-unit-weight" hidden></div>
@@ -2773,6 +2741,45 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   </select>
                 </label>
               </div>
+            <details id="partitionCanvasTools" class="partition-canvas-tools" hidden>
+              <summary><b>Drawing tools</b> <span class="muted" id="draftSelected">Select a door</span></summary>
+              <div class="draft-toolbar">
+                <label>Scope<select id="draftScope"><option value="panel">Selected door</option><option value="opening">Whole opening</option></select></label>
+                <label>Tool<select id="draftTool"><option value="select">Select door / glass</option><option value="profile">Two-point profile</option><option value="mirrorArch">Mirrored arch · 3 points</option><option value="path">Click a path</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="capsule">Capsule</option><option value="arch">Full-span arch</option><option value="measure">Mark dimensions</option></select></label>
+                <button id="draftNew" class="btn ghost sm" type="button">New path</button>
+                <button id="draftUndo" class="btn ghost sm" type="button">Undo point / last shape</button>
+              </div>
+              <div id="draftProfileTools" class="draft-toolbar" hidden>
+                <button id="draftProfileNew" class="btn ghost sm" type="button">New profile</button>
+                <button id="draftProfileRemove" class="btn ghost sm" type="button" disabled>Remove selected profile</button>
+              </div>
+              <div id="draftDimensionTools" class="draft-toolbar" hidden>
+                <label>Measure<select id="dimAxis"><option value="aligned">Point to point</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+                <button id="dimNew" class="btn ghost sm" type="button">New dimension</button>
+                <button id="dimRemove" class="btn ghost sm" type="button" disabled>Remove selected dimension</button>
+                <span id="dimHiddenStatus" class="muted"></span>
+              </div>
+              <div id="draftParameters" class="draft-toolbar" hidden>
+                <label id="draftXLabel">X from left (mm)<input id="draftX" type="number" step="1" inputmode="decimal"></label>
+                <label>Y above bottom (mm)<input id="draftY" type="number" step="1" inputmode="decimal"></label>
+                <label id="draftWidthLabel">Length / width (mm)<input id="draftLength" type="number" min="1" value="200" inputmode="decimal"></label>
+                <label id="draftTurnLabel">Turn (°)<input id="draftTurn" type="number" min="-180" max="180" value="0" inputmode="decimal"></label>
+                <label id="draftRiseLabel">Height (mm)<input id="draftRise" type="number" min="1" value="350" inputmode="decimal"></label>
+                <label id="draftBendLabel">Segment<select id="draftBend"><option value="line">Straight</option><option value="curve">Curved bend</option></select></label>
+                <button id="draftPoint" class="btn ghost sm" type="button">Add point</button>
+                <button id="draftSegment" class="btn ghost sm" type="button">Add segment</button>
+              </div>
+              <div class="draft-toolbar">
+                <button id="draftGlass" class="btn ghost sm" type="button">Edit selected glass</button>
+                <label>Copy to<select id="draftTarget"></select></label>
+                <button id="draftCopy" class="btn ghost sm" type="button">Copy door design</button>
+                <button id="draftMirror" class="btn ghost sm" type="button">Mirror door design</button>
+              </div>
+              <div id="draftStatus" class="muted" aria-live="polite"></div>
+              <div class="draft-toolbar draft-price"><div id="draftAmounts" class="muted" aria-live="polite"></div>
+                <label>Profit % on cost<input id="draftMarkup" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></label>
+              </div>
+            </details>
               <div id="shPartitionSetup" class="hidden">
                 <div class="rt-row" style="flex-wrap:wrap">
                   <label class="grow">Glass finish
@@ -17262,29 +17269,34 @@ $('infillZone').onchange=()=>{renderInfillGlassFields(); if(state.shower?.quote?
 let canvasDraft=null;
 const dnum=id=>$(id).value==='' ? null : Number($(id).value);
 function draftStatus(text) { $('draftStatus').textContent=text; }
-function draftScope(){return $('draftTool').value==='arch' ? 'opening' : $('draftScope').value;}
+function draftScope(){return ['arch','mirrorArch'].includes($('draftTool').value) ? 'opening' : $('draftScope').value;}
 function draftCurrent(){
   const {panel,zone}=selectedInfill(), q=state.shower?.quote;
   return {panel,zone,q,opening:draftScope()==='opening',leaf:q?.panels?.find(p=>p.label===panel)};
 }
 function formatDraftToolbar(){
   const tool=$('draftTool').value, path=tool==='path', capsule=tool==='capsule', arch=tool==='arch', select=tool==='select';
-  const measure=tool==='measure';
-  $('draftParameters').hidden=select||measure;
+  const measure=tool==='measure',profile=['profile','mirrorArch'].includes(tool);
+  $('draftParameters').hidden=select||measure||profile;
+  $('draftProfileTools').hidden=!profile;
+  $('draftProfileNew').textContent=tool==='mirrorArch'?'New arch':'New profile';
   $('draftDimensionTools').hidden=!measure;
-  $('draftUndo').hidden=measure;
+  $('draftUndo').hidden=measure||profile;
   if(measure){
     if(state.previewDims===false){state.previewDims=true;syncPreviewDimsUi();}
     draftStatus('Tap two points. Then drag the dimension line to place it.');
   }
   renderDimensionTools();
-  $('draftScope').disabled=arch||capsule||measure;
+  $('draftScope').disabled=arch||capsule||measure||tool==='mirrorArch';
   for(const id of ['draftTurnLabel','draftBendLabel','draftSegment','draftNew']) $(id).hidden=!path;
   $('draftRiseLabel').hidden=!(capsule||arch);
   $('draftXLabel').firstChild.textContent=arch||capsule?'Centre X from left (mm)':'X from left (mm)';
   $('draftWidthLabel').hidden=select;
   $('draftPoint').textContent=path?'Add point':capsule?'Place capsule':arch?'Draw arch':'Draw divider';
-  if(!select&&!measure) draftStatus(path?'Click a start, then click more points. Or use mm, turn and length below.':
+  if(profile)draftStatus(tool==='mirrorArch'?'Tap left foot, spring height, then arch high point. Both sides mirror.':
+    'Tap two endpoints. Drag the middle to move, or an endpoint to rotate or resize.');
+  renderProfileDraft();
+  if(!select&&!measure&&!profile) draftStatus(path?'Click a start, then click more points. Or use mm, turn and length below.':
     arch?'Click for the arch centre; width and rise are in mm. Spring height is measured from the floor.':
     'Click on the canvas to place it, or enter exact mm offsets.');
 }
@@ -17299,6 +17311,7 @@ function renderCanvasDraft(q) {
     (q.profitTotal!=null ? ' · Profit '+money(q.profitTotal) : '');
   if(document.activeElement!==$('draftMarkup')) $('draftMarkup').value=$('partMarkup').value;
   renderDimensionTools();
+  renderProfileDraft();
   const svg=$('livePreview').querySelector('svg[data-draft-frame]');
   svg?.querySelectorAll('[data-draft-focus]').forEach(el=>el.remove());
   const poly=svg?.querySelector(`[data-glass-zone="${Number(panel.slice(1))}-${CSS.escape(zone)}"]`);
@@ -17601,11 +17614,246 @@ function finishDimensionDrag(e, cancelled=false){
 }
 $('livePreview').addEventListener('pointerup',e=>finishDimensionDrag(e));
 $('livePreview').addEventListener('pointercancel',e=>finishDimensionDrag(e,true));
+const profileDraft = {points:[],selected:null,drag:null,skip:0,fresh:false};
+function activeProfileTool(){return $('partitionCanvasTools').open && ['profile','mirrorArch'].includes($('draftTool').value);}
+function newProfileDraft(){
+  profileDraft.points=[];profileDraft.selected=null;profileDraft.drag=null;profileDraft.fresh=true;
+  renderProfileDraft();
+}
+const profileRound=n=>Math.round(n*10)/10;
+function profileScene(){
+  const svg=$('livePreview').querySelector('svg[data-draft-frame]'),ctx=draftCurrent();
+  if(!activeProfileTool()||!svg||!ctx.q?.partitionConfig)return null;
+  const panel=ctx.opening?null:svg.querySelector('[data-partition-panel="'+Number(ctx.panel.slice(1))+'"]');
+  if(!ctx.opening&&(!panel||!ctx.leaf))return null;
+  const [x,y,s,ys=s,r=0]=dimPair(ctx.opening?svg.dataset.draftFrame:panel.dataset.draftPanel);
+  const key=[state.selectedLine,ctx.q.partitionConfig,ctx.q.widthMm,ctx.q.heightMm,ctx.opening?'opening':ctx.panel].join(':');
+  const data=state.partitionDesignDraft;
+  const rows=(ctx.opening?data?.assemblyPaths:data?.panels?.[ctx.panel]?.dividers)||[];
+  const mirrored=!ctx.opening&&data?.panels?.[ctx.panel]?.mirrored;
+  const w=ctx.opening?ctx.q.widthMm:ctx.leaf.widthMm,h=ctx.opening?ctx.q.heightMm:ctx.leaf.heightMm;
+  return {svg,ctx,key,w,h,toSvg:([a,b])=>[x+a*s,y-r*s-(b-r)*ys],
+    fromSvg:p=>[(p.x-x)/s,(y-r*s-p.y)/ys+r],
+    entries:rows.flatMap((row,i)=>{
+      const arch=row.cadKind==='mirrorArch' && row.points?.length===63;
+      if(row.mode!=='path'||(!arch&&row.points?.length!==2))return [];
+      if(arch!==($('draftTool').value==='mirrorArch'))return [];
+      const points=row.points.map(([a,b])=>[mirrored?w-a:a,b]);
+      if(!points.every(p=>boundDraft(p,ctx)))return [];
+      const grips=arch?[points[0],points[1],points[31],points[61],points[62]]:points;
+      return [{i,points,grips,arch,pieces:row.pieces||1}];
+    })};
+}
+function archProfilePoints(g){
+  const [[lx,bottom],[,spring],[ax,top],,[rx]]=g;
+  const rise=top-spring;
+  return [g[0],...Array.from({length:61},(_,i)=>{
+    const t=Math.PI*i/60;
+    return [profileRound(ax-Math.cos(t)*(i<=30?ax-lx:rx-ax)),profileRound(spring+rise*Math.sin(t))];
+  }),g[4]];
+}
+function profileElement(parent,name,attrs){
+  const el=document.createElementNS(dimensionNS,name);
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+  parent.append(el);
+  return el;
+}
+function profilePath(scene,points){
+  return points.map((p,i)=>(i?'L':'M')+scene.toSvg(p).join(',')).join('');
+}
+function profileGuide(layer,scene,p){
+  const [x,y]=p, left=x<=scene.w/2, bottom=y<=scene.h/2;
+  profileElement(layer,'path',{d:profilePath(scene,[[left?0:scene.w,y],p,[x,bottom?0:scene.h]]),class:'cad-profile-guide'});
+  const [sx,sy]=scene.toSvg(p);
+  profileElement(layer,'text',{x:sx+(left?5:-5),y:sy+(y>scene.h*.8?14:-8),'text-anchor':left?'start':'end',class:'cad-profile-label'})
+    .textContent=`${left?'L':'R'} ${profileRound(left?x:scene.w-x)} · ${bottom?'B':'T'} ${profileRound(bottom?y:scene.h-y)} mm`;
+}
+function renderProfileDraft(activePoint=null,hover=null){
+  const svg=$('livePreview').querySelector('svg[data-draft-frame]');
+  svg?.querySelector('[data-profile-overlay]')?.remove();
+  const scene=profileScene();if(!scene)return;
+  if(profileDraft.key!==scene.key){
+    profileDraft.key=scene.key;profileDraft.points=[];profileDraft.selected=null;profileDraft.fresh=false;profileDraft.skip=0;
+  }
+  const layer=profileElement(svg,'g',{'data-profile-overlay':'1','aria-hidden':'true'});
+  const visible=(points,cls)=>profileElement(layer,'path',{d:profilePath(scene,points),class:cls});
+  const grip=(point,i,idx)=>{
+    const [cx,cy]=scene.toSvg(point);
+    const m=scene.svg.getScreenCTM();
+    const r=9/Math.max(.1,Math.hypot(m?.a||1,m?.b||0));
+    profileElement(layer,'circle',{cx,cy,r,fill:'transparent',class:'cad-profile-grip-hit','data-profile-index':idx,'data-profile-handle':i});
+    profileElement(layer,'circle',{cx,cy,r:3,class:'cad-profile-grip'});
+  };
+  for(const entry of scene.entries){
+    const active=profileDraft.selected===entry.i;
+    const drag=active&&profileDraft.drag?.draft;
+    const points=drag?.points||entry.points;
+    if(active)visible(points,'cad-profile-selected');
+    if(!profileDraft.fresh&&!profileDraft.points.length){
+      visible(points,'cad-profile-hit').dataset.profileIndex=entry.i;
+      if(active)(drag?.grips||entry.grips).forEach((p,i)=>grip(p,i,entry.i));
+    }
+  }
+  const ps=profileDraft.points;
+  if(ps.length||hover){
+    if($('draftTool').value==='profile'){
+      if(ps.length===1&&hover)visible([ps[0],hover],'cad-profile-guide');
+      ps.forEach(p=>profileElement(layer,'circle',{cx:scene.toSvg(p)[0],cy:scene.toSvg(p)[1],r:3,class:'cad-profile-mark'}));
+    }else if(ps.length){
+      const [x,b]=ps[0],rx=scene.w-x,sp=ps[1]?.[1]??Math.max(b,hover?.[1]??b);
+      visible([[x,b],[x,sp]],'cad-profile-guide');visible([[rx,b],[rx,sp]],'cad-profile-guide');
+      if(ps.length===2&&hover&&hover[0]>x&&hover[0]<rx&&hover[1]>sp)
+        visible(archProfilePoints([[x,b],[x,sp],hover,[rx,sp],[rx,b]]),'cad-profile-guide');
+      for(const p of [[x,b],[rx,b],...(ps.length===2?[[x,sp],[rx,sp]]:[])]){
+        const [cx,cy]=scene.toSvg(p);
+        profileElement(layer,'circle',{cx,cy,r:3,class:'cad-profile-mark'});
+      }
+    }
+  }
+  if(activePoint||hover)profileGuide(layer,scene,activePoint||hover);
+  $('draftProfileRemove').disabled=profileDraft.selected===null;
+}
+function profilePointer(e,scene,inv){
+  const [x,y]=scene.fromSvg(new DOMPoint(e.clientX,e.clientY).matrixTransform(inv));
+  const clamp=(v,max)=>Math.min(max,Math.max(0,v));
+  return [profileRound(clamp(x,scene.w)),profileRound(clamp(y,scene.h))];
+}
+function profileTap(e){
+  if(performance.now()<profileDraft.skip||state.partitionDesignBusy||e.target.closest('[data-partition-plan]'))return;
+  if(e.target.closest('[data-profile-index]'))return;
+  if($('draftTool').value==='profile'&&draftScope()==='panel'){
+    const panel=e.target.closest('[data-partition-panel]');
+    if(!panel)return;
+    if('P'+panel.dataset.partitionPanel!==selectedInfill().panel){
+      if(profileDraft.points.length){draftStatus('Finish this profile on the same door, or choose Whole opening.');return;}
+      chooseDraft(e,false);
+    }
+  }
+  const scene=profileScene();if(!scene)return;
+  const p=canvasXY(e,scene.ctx.opening);
+  if(!p||!boundDraft(p,scene.ctx))return;
+  const ps=profileDraft.points,arch=$('draftTool').value==='mirrorArch';
+  if(!ps.length){
+    if(arch&&p[0]>=scene.w/2-2){draftStatus('Place the first mark on the left half. The right mark mirrors it.');return;}
+    profileDraft.selected=null;profileDraft.points=[p];profileDraft.fresh=false;
+    draftStatus(arch?'Now mark the spring height. Both sides will match.':'Now tap the second endpoint.');
+    return renderProfileDraft(p);
+  }
+  if(arch&&ps.length===1){
+    if(p[1]<ps[0][1]+1){draftStatus('Mark the spring above the first point.');return;}
+    ps.push([ps[0][0],p[1]]);draftStatus('Now tap the high point of the arch. Tap near centre to snap to it.');
+    return renderProfileDraft(ps[1]);
+  }
+  let points;
+  if(arch){
+    const [x,b]=ps[0],sp=ps[1][1],rx=scene.w-x;
+    if(Math.abs(p[0]-scene.w/2)<Math.min(35,(rx-x)*.12))p[0]=scene.w/2;
+    if(p[0]<=x+1||p[0]>=rx-1||p[1]<sp+1){draftStatus('Place the high point above the spring and between the side marks.');return;}
+    points=archProfilePoints([[x,b],[x,sp],p,[rx,sp],[rx,b]]);
+  }else{
+    if(Math.hypot(p[0]-ps[0][0],p[1]-ps[0][1])<1){draftStatus('Pick two different endpoints.');return;}
+    points=[ps[0],p];
+  }
+  const i=scene.ctx.opening?(state.partitionDesignDraft?.assemblyPaths?.length||0):
+    (state.partitionDesignDraft?.panels?.[scene.ctx.panel]?.dividers?.length||0);
+  profileDraft.points=[];
+  storeDraftMember({mode:'path',points,pieces:1,...(arch?{cadKind:'mirrorArch'}:{})},scene.ctx).then(ok=>{
+    if(ok)profileDraft.selected=i;
+    draftStatus(ok?'Drag the profile to move it, or drag a point to reshape it.':'Profile not added. Check the preview error and try a different position.');
+    renderProfileDraft();
+  });
+}
+$('livePreview').addEventListener('pointerdown',e=>{
+  if(e.button!==0||state.partitionDesignBusy||!activeProfileTool())return;
+  const hit=e.target.closest('[data-profile-index]'),scene=hit&&profileScene(),m=scene?.svg.getScreenCTM();
+  const entry=scene?.entries.find(r=>r.i===Number(hit.dataset.profileIndex));
+  if(!entry||!m)return;
+  e.preventDefault();
+  const inv=m.inverse(),start=profilePointer(e,scene,inv);
+  profileDraft.selected=entry.i;
+  profileDraft.drag={id:e.pointerId,scene,entry,inv,start,handle:hit.dataset.profileHandle,draft:null};
+  $('livePreview').setPointerCapture(e.pointerId);
+  renderProfileDraft(start);
+});
+$('livePreview').addEventListener('pointermove',e=>{
+  const d=profileDraft.drag;
+  if(!d){
+    if(!activeProfileTool()||!profileDraft.points.length||e.pointerType==='touch'||e.target.closest('[data-partition-plan]'))return;
+    const scene=profileScene(),m=scene?.svg.getScreenCTM();
+    if(m)renderProfileDraft(null,profilePointer(e,scene,m.inverse()));
+    return;
+  }
+  if(d.id!==e.pointerId)return;
+  e.preventDefault();
+  const {scene,entry,start}=d, p=profilePointer(e,scene,d.inv);
+  const clamp=(v,a,b)=>profileRound(Math.max(a,Math.min(b,v)));
+  if(Math.hypot(p[0]-start[0],p[1]-start[1])<.5&&!d.draft)return;
+  let grips=entry.grips.map(g=>g.slice()),hint=p;
+  if(d.handle===undefined){
+    const xs=entry.points.map(g=>g[0]),ys=entry.points.map(g=>g[1]);
+    const dx=clamp(p[0]-start[0],-Math.min(...xs),scene.w-Math.max(...xs));
+    const dy=clamp(p[1]-start[1],-Math.min(...ys),scene.h-Math.max(...ys));
+    grips=grips.map(([x,y])=>[profileRound(x+dx),profileRound(y+dy)]);
+    hint=[start[0]+dx,start[1]+dy];
+  }else{
+    const i=Number(d.handle);
+    if(!entry.arch)grips[i]=p;
+    else if(i===2){
+      const axis=(grips[0][0]+grips[4][0])/2;
+      grips[2]=[clamp(Math.abs(p[0]-axis)<12?axis:p[0],grips[0][0]+1,grips[4][0]-1),
+                clamp(p[1],grips[1][1]+1,scene.h)];
+    } else {
+      const [left,bottom]=grips[0],[right]=grips[4],spring=grips[1][1],axis=(left+right)/2;
+      const max=Math.min(axis,scene.w-axis),min=Math.abs(grips[2][0]-axis)+1;
+      const half=clamp(i<2?axis-p[0]:p[0]-axis,min,max);
+      const b=i===0||i===4?clamp(p[1],0,spring-1):bottom;
+      const sp=i===1||i===3?clamp(p[1],bottom+1,grips[2][1]-1):spring;
+      grips=[[axis-half,b],[axis-half,sp],grips[2],[axis+half,sp],[axis+half,b]];
+    }
+    hint=grips[i];
+  }
+  if(!entry.arch&&Math.hypot(grips[0][0]-grips[1][0],grips[0][1]-grips[1][1])<1)return;
+  d.draft={points:entry.arch?archProfilePoints(grips):grips,grips};
+  renderProfileDraft(hint);
+});
+function finishProfileDrag(e,cancelled=false){
+  const d=profileDraft.drag;if(!d||d.id!==e.pointerId)return;
+  profileDraft.drag=null;profileDraft.skip=performance.now()+220;
+  if($('livePreview').hasPointerCapture(e.pointerId))$('livePreview').releasePointerCapture(e.pointerId);
+  if(cancelled||!d.draft||profileScene()?.key!==d.scene.key||profileScene()?.svg!==d.scene.svg){
+    renderProfileDraft();return;
+  }
+  storeDraftMember({mode:'path',points:d.draft.points,pieces:d.entry.pieces,
+                    ...(d.entry.arch?{cadKind:'mirrorArch'}:{})},d.scene.ctx,d.entry.i).then(ok=>{
+    draftStatus(ok?'Position saved. Mark dimensions separately if needed.':'Position not saved. The previous drawing is unchanged.');
+    renderProfileDraft();
+  });
+}
+$('livePreview').addEventListener('pointerup',e=>finishProfileDrag(e));
+$('livePreview').addEventListener('pointercancel',e=>finishProfileDrag(e,true));
+$('livePreview').addEventListener('lostpointercapture',e=>finishProfileDrag(e,true));
+$('draftProfileNew').onclick=()=>{
+  newProfileDraft();
+  draftStatus($('draftTool').value==='mirrorArch'?'Tap a starting point on the left. Its partner is mirrored.':'Tap the first endpoint of the new profile.');
+};
+$('draftProfileRemove').onclick=()=>{
+  const scene=profileScene(),i=profileDraft.selected;
+  if(i===null||!scene||state.partitionDesignBusy)return;
+  editPartitionDesign(next=>{
+    const rows=scene.ctx.opening?next.assemblyPaths:next.panels[scene.ctx.panel]?.dividers;
+    rows?.splice(i,1);
+  }).then(ok=>{
+    if(ok)newProfileDraft();
+    draftStatus(ok?'Selected profile removed.':'Profile could not be removed. The previous drawing is unchanged.');
+  });
+};
+
 $('livePreview').addEventListener('click', e=>{
   const q=state.shower?.quote;
   if(!q?.partitionConfig||$('partitionCanvasTools').hidden)return;
   const tool=$('partitionCanvasTools').open?$('draftTool').value:'select';
   if(tool==='measure')return markDimensionPoint(e);
+  if(activeProfileTool())return profileTap(e);
   if(tool==='select'){
     if(chooseDraft(e,true))$('partitionCanvasTools').open=true;
     return;
@@ -17623,12 +17871,13 @@ $('livePreview').addEventListener('click', e=>{
 for(const id of ['draftScope','draftTool']) $(id).onchange=()=>{
   canvasDraft=null;
   resetDimensionSelection();
+  profileDraft.points=[];profileDraft.selected=null;profileDraft.fresh=false;profileDraft.skip=0;
   if($('draftTool').value==='capsule')$('draftScope').value='panel';
   formatDraftToolbar();
 };
 $('partitionCanvasTools').ontoggle=()=>{
   if($('partitionCanvasTools').open)formatDraftToolbar();
-  else resetDimensionSelection();
+  else {resetDimensionSelection();renderProfileDraft();}
 };
 $('draftNew').onclick=()=>{canvasDraft=null;formatDraftToolbar();};
 $('draftPoint').onclick=()=>{

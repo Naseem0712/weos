@@ -71,7 +71,8 @@ def draft_path(entry, number):
     pieces = number(entry.get("pieces", 1), "stock pieces", 1, 12)
     if pieces != int(pieces):
         raise ValueError("Stock pieces must be a whole number")
-    return {"mode":"path", "points":clean, "pieces":int(pieces)}
+    return {"mode":"path", "points":clean, "pieces":int(pieces),
+            **({"cadKind":"mirrorArch"} if entry.get("cadKind") == "mirrorArch" and len(clean) == 63 else {})}
 
 
 def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, *, assembly=False):

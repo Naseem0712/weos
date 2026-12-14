@@ -230,3 +230,28 @@ def test_custom_dimension_prints_on_dedicated_pdf(tmp_path):
     page=next(p for p in doc if "SITE REQUIREMENT" in p.get_text())
     out=page.get_text()
     assert ("500 mm" in out or "500 mm" in ''.join(out.splitlines())) and "720 mm" in out and "150 mm" in out
+
+
+def test_draggable_profile_and_mirrored_arch_pass_through_cost_and_saved_design():
+    import math
+    cfg = {**example(), "partitionConfig": "1+2", "widthMm": 2700, "heightMm": 2200}
+    base = compute_shower(cfg)
+    points = [[290, 130], *[[round(1350-1060*math.cos(i*math.pi/60), 1),
+                            round(1080+700*math.sin(i*math.pi/60), 1)] for i in range(61)], [2410, 130]]
+    arch = {"mode": "path", "cadKind": "mirrorArch", "points": points, "pieces": 1}
+    straight = {"mode": "path", "points": [[300, 800], [860, 1115]], "pieces": 1}
+    cfg["partitionDesign"] = {"assemblyPaths": [straight, arch]}
+    q = compute_shower(cfg)
+    assert q["partitionDesignSnapshot"]["assemblyPaths"] == [straight, arch]
+    assert q["costTotal"] > base["costTotal"]
+    assert all(p.get("customDividers") for p in q["panels"])
+    assert compute_shower({**cfg, "partitionDesign": q["partitionDesignSnapshot"]}) == q
+    svg = shower_svg(cfg, q)
+    assert svg.count('data-custom-divider="1"') >= 4
+    assert 'data-profile-overlay' not in svg  # editor-only handles never print
+    moved = copy.deepcopy(cfg)
+    moved["partitionDesign"]["assemblyPaths"][0]["points"] = [[300, 800], [880, 1300]]
+    changed = compute_shower(moved)
+    assert changed["partitionDesignSnapshot"]["assemblyPaths"][1] == arch
+    assert shower_svg(moved, changed) != svg
+    assert any(p["templateRequired"] for p in changed["glassCuts"])
