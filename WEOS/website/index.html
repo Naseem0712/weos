@@ -3889,7 +3889,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 
 <dialog id="customerUpdateDialog" aria-labelledby="customerUpdateHeading" style="width:min(540px,calc(100% - 24px));max-height:88dvh;overflow:auto;box-sizing:border-box">
   <h3 id="customerUpdateHeading">Email customer update</h3>
-  <p class="muted">Nothing is sent automatically. Save amount changes first, then review the email below.</p>
+  <p class="muted">This email is sent only when you tap Send. Save amount changes first, then review the email below.</p>
   <form id="customerUpdateForm">
     <label class="l" for="customerUpdateKind">Update type</label>
     <select id="customerUpdateKind">
@@ -18763,9 +18763,9 @@ function renderMasterLedger(wrap){
         · Qty ${esc(row.qty)} · ${money(row.amount)}${row.gstAmount ? ' (GST '+money(row.gstAmount)+')' : ''}
         ${[...(row.attachment ? [row.attachment] : []),...(row.photos || [])].map(file=>` · ${esc(file.filename)}`).join('')}</li>`).join('')
     }</ul></div>` : ''}
-    <details id="mlExtras" open style="margin:.65rem 0">
+    <details id="mlExtras" style="margin:.65rem 0">
       <summary><strong>Add extra work</strong></summary>
-      <p class="muted">The approved quote stays unchanged. This item is recorded separately in the order balance. No email is sent automatically.</p>
+      <p class="muted">The approved quote stays unchanged. This item is recorded separately in the order balance. Only customers who enabled email alerts receive an update.</p>
       <form id="mlExtrasForm" class="ledger-entry">
         <label class="ledger-field">Product / work <input name="title" required maxlength="120" placeholder="e.g. Additional windows"></label>
         <label class="ledger-field">Qty <input name="qty" type="number" min=".01" step=".01" required value="1"></label>
@@ -18989,8 +18989,10 @@ function renderMasterLedger(wrap){
         toast(savedMessage);
         await loadMasterLedger({projectId:masterTarget.pid});
         if (state.view === 'master' && savedSessionToken() === masterSession &&
-            $('mlExtrasStatus') && $('mlExtrasForm')?.dataset.projectId === masterTarget.pid)
+            $('mlExtrasStatus') && $('mlExtrasForm')?.dataset.projectId === masterTarget.pid) {
+          $('mlExtras').open = true; // They explicitly opened and submitted this form.
           $('mlExtrasStatus').textContent = savedMessage;
+        }
       } catch(e) { if (masterTargetCurrent(extras)) feedback.textContent = e.message; }
       finally { submit.disabled = false; }
     };

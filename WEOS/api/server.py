@@ -2865,6 +2865,7 @@ def api_cancel_approved_order(project_id: str, body: OrderCancelBody, request: R
 def api_project_approve(
     project_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     body: QuoteApproveBody | None = None,
     gst: str | None = None,
 ) -> dict[str, Any]:
@@ -2926,6 +2927,7 @@ def api_project_approve(
         }
     except Exception as exc:
         result["remnantStock"] = {"ok": False, "error": str(exc)}
+    _queue_order_alert(background_tasks, doc, "approved", "approved")
     return result
 
 
@@ -3144,7 +3146,7 @@ class CustomerProposalDecisionBody(BaseModel):
 
 @app.post("/api/projects/{project_id}/customer-proposal/{proposal_id}/decision")
 def api_customer_proposal_decision(
-    project_id: str, proposal_id: str, body: CustomerProposalDecisionBody, request: Request,
+    project_id: str, proposal_id: str, body: CustomerProposalDecisionBody, request: Request, background_tasks: BackgroundTasks,
 ) -> dict[str, Any]:
     from WEOS.factory.customer_proposal import ProposalConflict, decide_proposal
 
@@ -3158,6 +3160,7 @@ def api_customer_proposal_decision(
     except Exception as exc:
         _log.warning("Customer proposal decision temporarily unavailable")
         raise HTTPException(503, detail="Proposal service temporarily unavailable. Refresh and try again.") from exc
+    _queue_order_alert(background_tasks, doc, "proposal", proposal_id)
     result = {"ok": True, "customerProposal": proposal}
     if proposal["status"] == "accepted":
         # Approval pins the workshop snapshot. The old remnant writer is a
@@ -3267,7 +3270,7 @@ def api_order_terms(project_id: str, body: OrderTermsBody, request: Request, gst
 
 
 @app.post("/api/projects/{project_id}/order-adjustments")
-def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Request) -> dict[str, Any]:
+def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Request, background_tasks: BackgroundTasks) -> dict[str, Any]:
     import re
     from datetime import datetime
     from uuid import UUID
@@ -3295,12 +3298,13 @@ def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Re
         record_addition(project_id, row, approved_total=prepare_terms(doc, doc.get("orderTerms") or {})["approvedAmount"])
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+    _queue_order_alert(background_tasks, doc, "extra", str(entry_id))
     return _project_order_account(doc, strict_quote=True)
 
 
 @app.post("/api/projects/{project_id}/order-quote-attachments")
 async def api_add_supplemental_quote(
-    project_id: str, request: Request, file: UploadFile | None = File(None), quoteId: str = Form(...),
+    project_id: str, request: Request, background_tasks: BackgroundTasks, file: UploadFile | None = File(None), quoteId: str = Form(...),
     title: str = Form(...), amount: str = Form(...), requestId: str = Form(...),
     qty: str = Form("1", max_length=12), size: str = Form("", max_length=120),
     note: str = Form("", max_length=500),
@@ -3363,6 +3367,7 @@ async def api_add_supplemental_quote(
                         blob=raw,photo_blobs=photo_blobs)
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from exc
+    _queue_order_alert(background_tasks, doc, "extra", str(entry_id))
     return _project_order_account(doc,strict_quote=True)
 
 
@@ -3409,7 +3414,7 @@ def api_download_vendor_supplemental_quote(project_id: str, adjustment_id: str, 
 
 
 @app.post("/api/projects/{project_id}/order-additions")
-def api_order_addition(project_id: str, body: OrderAdditionBody, request: Request, gst: str | None = None) -> dict[str, Any]:
+def api_order_addition(project_id: str, body: OrderAdditionBody, request: Request, background_tasks: BackgroundTasks, gst: str | None = None) -> dict[str, Any]:
     from uuid import UUID
     from WEOS.factory.ledger_store import CONFIRMED_STATUSES
     from WEOS.factory.order_account import money, order_date, record_addition
@@ -3432,6 +3437,7 @@ def api_order_addition(project_id: str, body: OrderAdditionBody, request: Reques
         record_addition(project_id, row)
     except ValueError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
+    _queue_order_alert(background_tasks, doc, "extra", str(entry_id))
     return _project_order_account(doc)
 
 
@@ -4560,6 +4566,84 @@ def _require_panel_write_origin(request: Request) -> None:
     raise HTTPException(403, "Open the request from your verified CutList customer panel.")
 
 
+class CustomerAlertSettingsBody(BaseModel):
+    enabled: bool
+    last6: str = Field(pattern=r"^[0-9]{6}$")
+    name: str = Field("", max_length=100)
+    mobile: str = Field("", max_length=24)
+    email: str = Field("", max_length=250)
+    role: str = Field("other",max_length=16)
+
+
+@app.get("/api/public/quote/{ref}/order-alerts")
+def api_customer_alert_settings(ref: str, request: Request) -> dict[str, Any]:
+    from WEOS.factory.customer_order_alerts import settings
+
+    doc = _panel_quote(ref)
+    _panel_customer(request, doc)
+    return settings(doc)
+
+
+@app.post("/api/public/quote/{ref}/order-alerts")
+def api_save_customer_alert_settings(ref: str, request: Request, body: CustomerAlertSettingsBody) -> dict[str, Any]:
+    from WEOS.factory.customer_order_alerts import save
+    from WEOS.factory.quote_share import _customer_phone_for_doc, _verify_last6
+
+    _require_panel_write_origin(request)
+    doc = _panel_quote(ref)
+    _panel_customer(request, doc)
+    _limit_pin_attempts(request, "customer-alert-options", str(doc["projectId"]), limit=5)
+    try:
+        _verify_last6(_customer_phone_for_doc(doc), body.last6)
+        return save(doc, enabled=body.enabled, name=body.name, phone=body.mobile, email=body.email, role=body.role)
+    except PermissionError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(503, detail="Alert preferences are temporarily unavailable. Try again.") from exc
+
+
+@app.get("/order-alerts/contact/{purpose}/{token}")
+def customer_alert_contact_confirmation(purpose: Literal["confirm","remove"], token: str) -> HTMLResponse:
+    from WEOS.factory.customer_order_alerts import _read_token
+
+    try:
+        _read_token(token,purpose)
+    except ValueError as exc:
+        raise HTTPException(404,detail=str(exc),headers=_PUBLIC_QUOTE_HEADERS) from exc
+    label = "Confirm alert emails" if purpose == "confirm" else "Stop alert emails"
+    # Link scanners can open this page but only an explicit form submit changes settings.
+    return HTMLResponse('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
+                        'content="width=device-width, initial-scale=1"><title>CutList order alerts</title>'
+                        '<main><h1>CutList order alerts</h1><p>This changes email alerts only, not access to the quote.</p>'
+                        f'<form method="post"><button type="submit">{label}</button></form></main></html>',
+                        headers=_PUBLIC_QUOTE_HEADERS)
+
+
+@app.post("/order-alerts/contact/{purpose}/{token}")
+def customer_alert_contact_update(purpose: Literal["confirm","remove"], token: str, request: Request) -> HTMLResponse:
+    from WEOS.factory.customer_order_alerts import contact_token_action
+
+    _require_panel_write_origin(request)
+    try:
+        contact_token_action(token,purpose)
+    except ValueError as exc:
+        raise HTTPException(409,detail=str(exc),headers=_PUBLIC_QUOTE_HEADERS) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503,detail="Try again shortly.",headers=_PUBLIC_QUOTE_HEADERS) from exc
+    message = "You’ll receive order alerts by email." if purpose == "confirm" else "This email will no longer receive order alerts."
+    return HTMLResponse(f'<!doctype html><html lang="en"><meta charset="utf-8"><title>CutList order alerts</title>'
+                        f'<main><h1>{message}</h1></main></html>',headers=_PUBLIC_QUOTE_HEADERS)
+
+
+def _queue_order_alert(background_tasks: BackgroundTasks, doc, kind: str, event_id) -> None:
+    from WEOS.factory.customer_order_alerts import send_event
+
+    if event_id:
+        background_tasks.add_task(send_event, dict(doc), kind, str(event_id))
+
+
 @app.get("/api/public/quote/{ref}/customer-requests")
 def api_verified_customer_requests(ref: str, request: Request) -> dict[str, Any]:
     from WEOS.factory.customer_panel_requests import list_requests
@@ -4615,7 +4699,7 @@ def api_vendor_customer_requests(project_id: str, request: Request, quote_id: st
 
 @app.post("/api/projects/{project_id}/customer-requests/{request_id}")
 def api_vendor_customer_request_resolution(project_id: str, request_id: str, request: Request,
-                                           body: VendorCustomerRequestResolution, quote_id: str) -> dict[str, Any]:
+                                           body: VendorCustomerRequestResolution, quote_id: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
     from WEOS.factory.customer_panel_requests import resolve_request
 
     _, doc = _require_owned_project(project_id, request, None)
@@ -4627,6 +4711,7 @@ def api_vendor_customer_request_resolution(project_id: str, request_id: str, req
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+    _queue_order_alert(background_tasks, doc, "request", request_id)
     return {"ok": True, "request": result, "message": "Request responded to. No ledger entries were changed."}
 
 
@@ -4667,6 +4752,7 @@ def api_public_quote_approve(ref: str, request: Request, background_tasks: Backg
             background_tasks.add_task(_enqueue_customer_proposal_push, approved_doc["companyGst"], notice_id)
     except Exception as exc:
         _log.warning("Scanner approval notice unavailable (%s)", type(exc).__name__)
+    _queue_order_alert(background_tasks, approved_doc, "approved", "approved")
     rec = build_public_quote_record(ref)
     if not rec:
         raise HTTPException(status_code=404, detail="Quote not found")
@@ -6207,7 +6293,7 @@ def api_customer_ledger(customer: str, request: Request, gst: str | None = None)
 
 
 @app.post("/api/customers/{customer}/advances")
-def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request, gst: str | None = None) -> dict[str, Any]:
+def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request, background_tasks: BackgroundTasks, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import require_company_gst
     from WEOS.factory.ledger_store import add_advance
 
@@ -6219,6 +6305,7 @@ def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request,
     qid = str(payload.get("quoteId") or "").strip()
     if pid:
         _require_owned_project(pid, request)
+    linked = None
     if pid and qid:
         try:
             from WEOS.factory.project_store import _belongs_to_company, load_project
@@ -6291,6 +6378,8 @@ def api_add_customer_advance(customer: str, body: AdvanceBody, request: Request,
                 created["projectStatus"] = st or "approved"
         except Exception:
             _log.debug("advance approve-status stamp skipped for %s", pid, exc_info=True)
+    if linked and float(created.get("amount") or 0) > 0 and str(created.get("quoteId") or "") == str(linked.get("quotationId") or ""):
+        _queue_order_alert(background_tasks, linked, "payment", created.get("id"))
     return created
 
 
@@ -6311,7 +6400,7 @@ def api_delete_customer_advance(customer: str, advance_id: int, request: Request
 
 
 @app.post("/api/projects/{project_id}/master-advances")
-def api_master_advance(project_id: str, body: AdvanceBody, request: Request, gst: str | None = Query(None)) -> dict[str, Any]:
+def api_master_advance(project_id: str, body: AdvanceBody, request: Request, background_tasks: BackgroundTasks, gst: str | None = Query(None)) -> dict[str, Any]:
     """Record an advance against one quote on this Master Ledger job only."""
     from WEOS.factory.company_workspace import require_company_gst
 
@@ -6358,6 +6447,10 @@ def api_master_advance(project_id: str, body: AdvanceBody, request: Request, gst
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if row and row.get("kind") == "weos" and float(created.get("amount") or 0) > 0:
+        _, doc = _require_owned_project(project_id, request, gst)
+        if selected_no == str(doc.get("quotationId") or doc.get("quoteNumber") or ""):
+            _queue_order_alert(background_tasks, doc, "payment", created.get("id"))
     created["ledger"] = build_master_ledger(project_id=project_id, company_gst=gst).get("ledger")
     return created
 

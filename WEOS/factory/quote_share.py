@@ -1482,6 +1482,71 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   document.addEventListener('visibilitychange',checkForReplies);
 }})();
 </script>"""
+    alerts_html = ""
+    if customer_verified and record.get("shareToken"):
+        from urllib.parse import quote as encode_alert_ref
+        alerts_endpoint = "/api/public/quote/" + encode_alert_ref(str(record["shareToken"]), safe="") + "/order-alerts"
+        alerts_html = f"""
+  <details class="card section" id="orderEmailAlerts" data-endpoint="{esc(alerts_endpoint)}">
+    <summary><strong>Email alerts</strong></summary>
+    <p class="muted">Get order updates at your registered email. Optionally add one alert contact. They cannot open, approve or change this quote.</p>
+    <form class="proposal-form" id="orderEmailAlertForm">
+      <p>Registered email: <strong id="orderAlertPrimary"></strong></p>
+      <label><span><input type="checkbox" name="enabled" style="width:auto"> Receive email alerts</span></label>
+      <fieldset id="orderAlertContact" style="min-width:0;border:1px solid var(--line);border-radius:8px">
+        <legend>Additional alert contact (optional)</legend>
+        <label>Role <select name="role"><option value="customer">Customer</option><option value="architect">Architect</option><option value="site">Site contact</option><option value="accounts">Accounts</option><option value="other" selected>Other</option></select></label>
+        <label>Name <input name="name" maxlength="100" autocomplete="off"></label>
+        <label>Mobile <input name="mobile" type="tel" maxlength="24" autocomplete="off"></label>
+        <label>Email <input name="email" type="email" maxlength="250" autocomplete="off"></label>
+        <p class="muted" id="orderAlertContactState"></p>
+      </fieldset>
+      <label>Last 6 digits of your saved mobile <input name="last6" required pattern="[0-9]{{6}}" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <button class="btn" type="submit" disabled>Save alert settings</button>
+    </form>
+    <p id="orderAlertFeedback" role="status" aria-live="polite"></p>
+  </details>
+  <script>
+  (()=>{{
+    const box=document.getElementById('orderEmailAlerts'),form=document.getElementById('orderEmailAlertForm');
+    const msg=document.getElementById('orderAlertFeedback'), fields=form.elements, button=form.querySelector('button');
+    const contact=document.getElementById('orderAlertContact'), indicator=document.getElementById('orderAlertContactState');
+    let loaded=false, loading=false;
+    function render(data) {{
+      document.getElementById('orderAlertPrimary').textContent=data.registeredEmail;
+      fields.enabled.checked=data.enabled;
+      const extra=data.contact || {{}};
+      fields.name.value=extra.name || ''; fields.mobile.value=extra.phone || '';
+      fields.email.value=extra.email || ''; fields.role.value=extra.role || 'other';
+      contact.disabled=!fields.enabled.checked;
+      indicator.textContent=extra.email ? (extra.confirmed ? 'Alert copy active.' : 'Waiting for the contact to accept the email invitation.') :
+        'Leave these fields blank to get alerts only at your registered email.';
+    }}
+    box.addEventListener('toggle', async()=>{{
+      if(!box.open || loading || loaded) return;
+      loading=true; msg.textContent='Loading alert settings…';
+      try {{
+        const r=await fetch(box.dataset.endpoint,{{cache:'no-store'}});
+        const data=await r.json(); if(!r.ok) throw new Error(data.detail || 'Could not load settings.');
+        render(data); loaded=true; button.disabled=false; msg.textContent='';
+      }} catch(e) {{msg.textContent=e.message;}} finally {{loading=false;}}
+    }});
+    fields.enabled.onchange=()=>{{contact.disabled=!fields.enabled.checked;}};
+    form.onsubmit=async event=>{{
+      event.preventDefault(); if(button.disabled || !loaded) return;
+      const body=Object.fromEntries(new FormData(form));
+      body.enabled=fields.enabled.checked;
+      button.disabled=true; msg.textContent='Saving alerts…';
+      try {{
+        const r=await fetch(box.dataset.endpoint,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+        const data=await r.json();
+        if(!r.ok) throw new Error(typeof data.detail==='string'?data.detail:'Check the mobile digits and contact details.');
+        render(data); fields.last6.value=''; msg.textContent=data.message;
+      }} catch(e) {{msg.textContent=e.message;}} finally {{button.disabled=false;}}
+    }};
+  }})();
+  </script>
+"""
     products_html = ""
     if show_design:
         products_html = f"""
@@ -1704,6 +1769,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   {access_notice}
   {account_html}
   {request_html}
+  {alerts_html}
   {approval_card}
   {products_html}
   {advances_html}
