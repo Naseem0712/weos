@@ -55,7 +55,7 @@ def clean_request(kind: str, *, amount: str = "", paid_on: str = "", mode: str =
     raise ValueError("Unsupported customer request.")
 
 
-def add_pending(doc: Mapping[str, Any], request: dict[str, Any], *, expected_revision: str) -> dict[str, Any]:
+def add_pending(doc: Mapping[str, Any], request: dict[str, Any], *, expected_revision: str, notify_vendor: bool = False):
     from WEOS.db.durable_store import mutate_json
 
     rev = str(doc.get("updatedAt") or "").strip()
@@ -66,9 +66,10 @@ def add_pending(doc: Mapping[str, Any], request: dict[str, Any], *, expected_rev
             "createdAt":datetime.now(timezone.utc).isoformat(),
             "status":"seen" if request.get("kind") == "amount-read" else "pending"}
     selected = item
+    notice_id = None
 
     def add(previous, _session):
-        nonlocal selected
+        nonlocal selected, notice_id
         row = dict(previous or {})
         items = list(row.get("requests", []))
         for existing in items:
@@ -79,10 +80,15 @@ def add_pending(doc: Mapping[str, Any], request: dict[str, Any], *, expected_rev
         if len(items) >= MAX_ITEMS:
             raise ValueError("Request limit reached. Please contact the vendor.")
         row["requests"] = [item, *items]
+        if notify_vendor and item["status"] == "pending":
+            from WEOS.factory.proposal_notifications import add_notice
+            if add_notice(_session, doc, {"id":item["id"], "quoteId":doc.get("quotationId") or doc["quoteNumber"],
+                         "submittedAt":item["createdAt"]}, event=item["kind"]):
+                notice_id = item["id"]
         return row
 
     mutate_json(key, KIND, add, create=True)
-    return selected
+    return (selected, notice_id) if notify_vendor else selected
 
 
 def list_requests(doc: Mapping[str, Any]) -> list[dict[str, Any]]:

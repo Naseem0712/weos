@@ -88,7 +88,8 @@ def prepare_terms(doc: Mapping[str, Any], raw: Mapping[str, Any]) -> dict[str, A
     return terms
 
 
-def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any = None, blob: bytes | None = None) -> None:
+def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any = None, blob: bytes | None = None,
+                    photo_blobs: list[bytes] | None = None) -> None:
     from sqlalchemy import select, update
     from WEOS.db.durable_store import insert_json_if_missing
     from WEOS.db.engine import init_db, session_scope
@@ -125,6 +126,10 @@ def record_addition(project_id: str, row: dict[str, Any], *, approved_total: Any
             entry.blob_content_type = attachment["contentType"]
             entry.blob_filename = attachment["filename"]
         session.add(entry)
+        for index, (meta, data) in enumerate(zip(row.get("photos") or [], photo_blobs or [], strict=True), 1):
+            session.add(DurableRecord(key=f"order-addition-photo:{project_id}:{row['id']}:{index}",
+                        kind="order_addition_photo", payload={}, blob=data,
+                        blob_content_type=meta["contentType"], blob_filename=meta["filename"]))
         session.flush()
 
 
@@ -271,7 +276,17 @@ def account_rows(account: Mapping[str, Any]) -> list[tuple[str, str]]:
     for row in a["additions"]:
         if row.get("adjustmentKind"):
             direction = "Deduction" if row["adjustmentKind"] == "deduction" else "Charge"
-            rows.append((f"{direction}: {row['productType']}", f"{row['date']} · {money_text(row['amount'])}"))
+            parts = [str(row["date"])]
+            if "gstAmount" in row:  # Itemized work entered in Master Ledger.
+                parts.append(f"Qty {row['qty']:g}")
+                if row.get("size"):
+                    parts.append(row["size"])
+                if row.get("gstAmount"):
+                    parts.append(f"GST included {money_text(row['gstAmount'])}")
+                if row.get("note"):
+                    parts.append(row["note"])
+            parts.append(money_text(row["amount"]))
+            rows.append((f"{direction}: {row['productType']}", " · ".join(parts)))
         else:
             rows.append((f"Added: {row['productType']}", f"{row['date']} · {row['size']} · Qty {row['qty']:g} × {money_text(row['rate'])} · {money_text(row['amount'])}" + (f" · {row['note']}" if row.get('note') else '')))
     for row in a["payments"]:

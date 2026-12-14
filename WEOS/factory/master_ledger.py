@@ -126,9 +126,10 @@ def _cart_quote_row(doc: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     pid = str(doc.get("projectId") or "").strip()
     try:
-        ver = int(doc.get("approvedVersion") or doc.get("version") or 1)
+        current_ver = int(doc.get("version") or 1)
+        ver = int(doc.get("approvedVersion") or current_ver)
     except (TypeError, ValueError):
-        ver = 1
+        ver = current_ver = 1
     status = str(doc.get("status") or "draft")
     return {
         "id": f"cart:{pid}" if pid else "cart",
@@ -138,6 +139,7 @@ def _cart_quote_row(doc: Mapping[str, Any]) -> dict[str, Any] | None:
         "name": doc.get("name"),
         "status": status,
         "version": ver,
+        "currentVersion": current_ver,
         "versionLabel": f"v{ver}" + (" · approved" if status.strip().lower() == "approved" else ""),
         "lineCount": len(lines),
         "totalTaxable": _money(money.get("totalTaxable")),
@@ -379,10 +381,14 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
     value = 0.0
     disc_cut = 0.0
     net_adjustments = 0.0
+    adjustment_gst = 0.0
     signed_amount = 0.0
     legacy_review: list[str] = []
+    order_adjustments = []
     for d in docs:
         account = _signed_ledger_value(d)
+        if account is not None and len(docs) == 1:
+            order_adjustments = account["additions"]
         if account is not None and package_money_for_doc(d).get("quoteCount"):
             # Old external quotes lack an explicit included-in-deal marker.
             # Never silently drop those amounts or add them to a signed deal twice.
@@ -395,6 +401,7 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
             signed_amount += signed
             value += _money(account["total"])
             net_adjustments += _money(account["addedTotal"])
+            adjustment_gst += sum(_money(row.get("gstAmount")) for row in account["additions"])
             taxable += round(signed - signed_gst, 2)
             gst_amt += signed_gst
             deal = account.get("deal") or {}
@@ -448,6 +455,7 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
         "advances": advances,
         "advanceCount": len(advances),
         "legacyBalanceReview": legacy_review,
+        "orderAdjustments": order_adjustments,
         "quoteDiscount": seed.get("quoteDiscount") if isinstance(seed.get("quoteDiscount"), Mapping) else {"mode": "off"},
         "totals": {
             "totalTaxable": taxable,
@@ -462,6 +470,7 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
             "discountAmount": round(disc_cut, 2),
             "approvedAmount": round(signed_amount, 2),
             "netAdjustments": round(net_adjustments, 2),
+            "adjustmentGst": round(adjustment_gst, 2),
             "currency": "INR",
         },
         "asOf": datetime.now(timezone.utc).isoformat(),

@@ -3212,6 +3212,26 @@ def api_cutlist_push_register(body: CutListPushSubscription, request: Request) -
     return {"ok": True}
 
 
+@app.post("/api/push/test")
+def api_cutlist_push_test(body: CutListPushRemove, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.cutlist_push import test_device_alert
+
+    gst = require_company_gst(request)
+    token = str(request.headers.get("X-WEOS-Session") or "").strip()
+    if not token:
+        raise HTTPException(401, detail="Sign in to your company workspace.")
+    _limit_pin_attempts(request, "cutlist-device-test", gst, limit=3,
+                        message="Too many test alerts. Wait five minutes.")
+    try:
+        delivered = test_device_alert(gst, token, body.endpoint)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    if not delivered:
+        raise HTTPException(502, detail="The push provider did not accept the test. Re-enable device alerts and try again.")
+    return {"ok": True, "message": "Test accepted. If nothing appears, check notifications for this installed app in device settings."}
+
+
 @app.delete("/api/push/subscription")
 def api_cutlist_push_remove(body: CutListPushRemove, request: Request) -> dict[str, Any]:
     from WEOS.factory.company_workspace import require_company_gst
@@ -3280,11 +3300,17 @@ def api_order_adjustment(project_id: str, body: OrderAdjustmentBody, request: Re
 
 @app.post("/api/projects/{project_id}/order-quote-attachments")
 async def api_add_supplemental_quote(
-    project_id: str, request: Request, file: UploadFile = File(...), quoteId: str = Form(...),
+    project_id: str, request: Request, file: UploadFile | None = File(None), quoteId: str = Form(...),
     title: str = Form(...), amount: str = Form(...), requestId: str = Form(...),
+    qty: str = Form("1", max_length=12), size: str = Form("", max_length=120),
+    note: str = Form("", max_length=500),
+    taxMode: Literal["off", "include", "exclude"] = Form("off"),
+    taxPercent: str = Form("18", max_length=6),
+    photos: list[UploadFile] | None = File(None),
 ) -> dict[str, Any]:
     import re
     from datetime import datetime
+    from hashlib import sha256
     from uuid import UUID
     from WEOS.factory.ledger_store import CONFIRMED_STATUSES
     from WEOS.factory.order_account import IST, money, prepare_terms, record_addition
@@ -3302,18 +3328,45 @@ async def api_add_supplemental_quote(
         value = money(amount)
         if value <= 0:
             raise ValueError("Enter a positive final amount.")
-        raw = await file.read(MAX_FILE + 1)
-        attachment = validated_quote_file(raw, file.filename or "")
+        if not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,2})?", qty) or money(qty) <= 0:
+            raise ValueError("Enter a positive quantity, up to two decimals.")
+        if taxMode != "off" and (not re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,2})?", taxPercent)
+                                 or not 0 < money(taxPercent) <= 28):
+            raise ValueError("Enter the GST percentage, up to 28%.")
+        tax_rate = 0 if taxMode == "off" else money(taxPercent)
+        gst = money(value * tax_rate / (100 + tax_rate if taxMode == "include" else 100))
+        total = value + gst if taxMode == "exclude" else value
+        raw = await file.read(MAX_FILE + 1) if file else None
+        attachment = validated_quote_file(raw, file.filename or "") if file else None
+        photos = photos or []
+        if len(photos) > 4:
+            raise ValueError("Choose up to four photos.")
+        total_bytes = len(raw or b"")
+        photo_meta, photo_blobs = [], []
+        for photo in photos:
+            image = await photo.read(MAX_FILE + 1 - total_bytes)
+            total_bytes += len(image)
+            if total_bytes > MAX_FILE:
+                raise ValueError("Keep the PDF / Excel and photos below 8 MB in total.")
+            if photo.content_type not in {"image/jpeg","image/png","image/webp"}:
+                raise ValueError("Choose JPG, PNG, or WebP photos.")
+            filename, data, mime = _sanitize_customer_progress_media(image, photo.filename or "", photo.content_type)
+            photo_meta.append({"filename":filename,"contentType":mime,"size":len(data),"sha256":sha256(data).hexdigest()})
+            photo_blobs.append(data)
         row = {"id":entry_id, "adjustmentKind":"charge", "quoteId":qid,"productType":title,
-               "size":"", "qty":1,"rate":float(value),"amount":float(value),"date":datetime.now(IST).date().isoformat(),
-               "note":"Supplemental quote attachment","attachment":attachment}
-        record_addition(project_id,row,approved_total=prepare_terms(doc,doc.get("orderTerms") or {})["approvedAmount"],blob=raw)
+               "size":size.strip(), "qty":float(money(qty)), "rate":float(money(total / money(qty))),
+               "amount":float(total),"date":datetime.now(IST).date().isoformat(),"note":note.strip(),
+               "gstAmount":float(gst), "gstPercent":float(tax_rate),
+               **({"attachment":attachment} if attachment else {}),
+               **({"photos":photo_meta} if photo_meta else {})}
+        record_addition(project_id,row,approved_total=prepare_terms(doc,doc.get("orderTerms") or {})["approvedAmount"],
+                        blob=raw,photo_blobs=photo_blobs)
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from exc
     return _project_order_account(doc,strict_quote=True)
 
 
-def _supplemental_quote_download(doc, adjustment_id: str):
+def _supplemental_quote_download(doc, adjustment_id: str, photo: int = 0):
     from uuid import UUID
     from WEOS.db.durable_store import get_blob, get_json
 
@@ -3324,7 +3377,13 @@ def _supplemental_quote_download(doc, adjustment_id: str):
     key = f"order-addition:{doc['projectId']}:{aid}"
     meta = get_json(key) or {}
     qid = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
-    if not isinstance(meta, dict) or meta.get("quoteId") != qid or not meta.get("attachment"):
+    if not isinstance(meta, dict) or meta.get("quoteId") != qid:
+        raise HTTPException(404,"Attachment not found.")
+    if photo:
+        if photo < 1 or photo > len(meta.get("photos") or []):
+            raise HTTPException(404,"Attachment not found.")
+        key = f"order-addition-photo:{doc['projectId']}:{aid}:{photo}"
+    elif not meta.get("attachment"):
         raise HTTPException(404,"Attachment not found.")
     item = get_blob(key)
     if not item:
@@ -3337,16 +3396,16 @@ def _supplemental_quote_download(doc, adjustment_id: str):
 
 
 @app.get("/q/{ref}/order-quote-attachments/{adjustment_id}")
-def api_download_customer_supplemental_quote(ref: str, adjustment_id: str, request: Request) -> Response:
+def api_download_customer_supplemental_quote(ref: str, adjustment_id: str, request: Request, photo: int = 0) -> Response:
     doc = _panel_quote(ref)
     _panel_customer(request, doc)
-    return _supplemental_quote_download(doc,adjustment_id)
+    return _supplemental_quote_download(doc,adjustment_id,photo)
 
 
 @app.get("/api/projects/{project_id}/order-quote-attachments/{adjustment_id}")
-def api_download_vendor_supplemental_quote(project_id: str, adjustment_id: str, request: Request) -> Response:
+def api_download_vendor_supplemental_quote(project_id: str, adjustment_id: str, request: Request, photo: int = 0) -> Response:
     _, doc = _require_owned_project(project_id, request, None)
-    return _supplemental_quote_download(doc,adjustment_id)
+    return _supplemental_quote_download(doc,adjustment_id,photo)
 
 
 @app.post("/api/projects/{project_id}/order-additions")
@@ -4507,11 +4566,13 @@ def api_verified_customer_requests(ref: str, request: Request) -> dict[str, Any]
 
     doc = _panel_quote(ref)
     _panel_customer(request, doc)
-    return {"ok": True, "revision": str(doc.get("updatedAt") or ""), "requests": list_requests(doc)}
+    account = _project_order_account(doc, strict_quote=True)
+    return {"ok": True, "revision": str(doc.get("updatedAt") or ""), "requests": list_requests(doc),
+            "orderTotal": account["total"], "adjustmentCount": len(account["additions"])}
 
 
 @app.post("/api/public/quote/{ref}/customer-requests")
-def api_verified_customer_request_submit(ref: str, request: Request, body: VerifiedCustomerRequestBody) -> dict[str, Any]:
+def api_verified_customer_request_submit(ref: str, request: Request, body: VerifiedCustomerRequestBody, background_tasks: BackgroundTasks) -> dict[str, Any]:
     from WEOS.factory.customer_panel_requests import add_pending, clean_request
 
     _require_panel_write_origin(request)
@@ -4532,7 +4593,9 @@ def api_verified_customer_request_submit(ref: str, request: Request, body: Verif
                 raise ValueError("The order adjustment changed. Refresh and review the new total.")
             item["seenTotal"] = str(current_total)
             item["seenAdjustmentCount"] = number_of_adjustments
-        saved = add_pending(doc, item, expected_revision=body.reviewedRevision)
+        saved, notice_id = add_pending(doc, item, expected_revision=body.reviewedRevision, notify_vendor=True)
+        if notice_id:
+            background_tasks.add_task(_enqueue_customer_proposal_push, doc["companyGst"], notice_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True, "request": saved, "message": (

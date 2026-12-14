@@ -159,5 +159,11 @@ export function configureCutListPush({api, session}) {
     return {available:supported(), enabled:false, message:'Device alerts are off.'};
   }
 
-  return {enable, disable, setBadge, status, disconnectForLogout:disable};
+  async function testAlert() {
+    const token = session();
+    if (!(await status()).enabled || token !== session() || !boundEndpoint)
+      throw new Error('Enable alerts on this device first.');
+    return api('/api/push/test', {method:'POST',body:{endpoint:boundEndpoint},timeoutMs:10000});
+  }
+  return {enable, disable, setBadge, status, testAlert, disconnectForLogout:disable};
 }

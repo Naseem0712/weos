@@ -67,6 +67,22 @@ def run():
         inbox=other.get(notices).json()
         assert inbox["unreadCount"]==2 and inbox["notifications"][0]["event"]=="approved",inbox
         assert len(push_log)==2
+        request_path = action+"/customer-requests"
+        rev = buyer.get(request_path).json()["revision"]
+        request_body = {"kind":"missing-payment","amount":"50","paidOn":"2026-01-01",
+                        "mode":"upi","reviewedRevision":rev}
+        question = buyer.post(request_path,json=request_body,headers={"Origin":host})
+        assert question.is_success,question.text
+        assert buyer.post(request_path,json=request_body,headers={"Origin":host}).is_success
+        inbox = other.get(notices).json()
+        assert len(push_log)==3 and inbox["notifications"][0]["event"]=="missing-payment",inbox
+        assert owner.get(notices).json()["unreadCount"]==0
+        rid = question.json()["request"]["id"]
+        vendor_route = f"/api/projects/{doc['projectId']}/customer-requests/{rid}"
+        assert other.post(vendor_route,params={"quote_id":doc["quotationId"]},
+                          json={"status":"resolved","reply":"Recorded separately."}).is_success
+        assert buyer.get(request_path).json()["requests"][0]["vendorReply"]=="Recorded separately."
+        assert len(mail_log)==1   # The OTP only, never automatic customer email.
         assert "9876500020" not in str(inbox)
         assert _key("CLW"+"A"*32).endswith("CLW"+"A"*32)
         assert other.get("/api/platform/vendors").status_code==404

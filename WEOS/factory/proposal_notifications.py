@@ -7,6 +7,7 @@ from typing import Any
 
 _KIND = "proposal_notifications"
 MAX_NOTIFICATIONS = 200
+_INFO_EVENTS = {"approved", "amount-question", "missing-payment"}
 _ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -33,7 +34,7 @@ def _items(payload: Any) -> list[dict[str, Any]]:
                 "id": item_id, "projectId": row.get("projectId"), "quoteId": row.get("quoteId"),
                 "customer": row.get("customer"), "amount": row.get("amount"),
                 "submittedAt": row.get("submittedAt"), "read": row.get("read") is True,
-                **({"event": "approved"} if row.get("event") == "approved" else {}),
+                **({"event": row["event"]} if row.get("event") in _INFO_EVENTS else {}),
             }
     return list(unique.values())
 
@@ -71,8 +72,8 @@ def add_notice(session: Any, doc: Mapping[str, Any], proposal: Mapping[str, Any]
         "amount": float(proposal["amount"]) if proposal.get("amount") is not None else None,
         "submittedAt": str(proposal["submittedAt"]), "read": False,
     }
-    if event == "approved":
-        item["event"] = "approved"
+    if event in _INFO_EVENTS:
+        item["event"] = event
     row.payload = {"notifications": [item, *items][:MAX_NOTIFICATIONS]}
     return True
 

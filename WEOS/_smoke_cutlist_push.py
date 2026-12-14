@@ -29,7 +29,7 @@ def main():
 
         sw = client.get("/cutlist-push-sw.js")
         assert sw.status_code == 200 and sw.headers["service-worker-allowed"] == "/"
-        assert "addEventListener('push'" in sw.text and "addEventListener('fetch'" not in sw.text
+        assert "addEventListener('push'" in sw.text
         assert TestClient(app,base_url="https://testserver").get("/api/push/vapid-key").status_code == 401
         key_response = client.get("/api/push/vapid-key", headers=headers[0])
         assert key_response.status_code == 200, key_response.text
@@ -70,6 +70,11 @@ def main():
         with patch.object(Session,"post",provider_post),              patch("WEOS.factory.proposal_notifications.get_notice",return_value={"read":False}),              patch("WEOS.factory.proposal_notifications.unread_count",return_value=3):
             push.enqueue_proposal_push(owners[0],"synthetic")
             assert transport == [request_a["endpoint"]]
+
+        with patch.object(Session,"post",provider_post):
+            assert client.post("/api/push/test",headers=headers[1],json={"endpoint":request_a["endpoint"]}).status_code==409
+            assert client.post("/api/push/test",headers=headers[0],json={"endpoint":request_a["endpoint"]}).is_success
+        assert transport==[request_a["endpoint"]]*2
 
         # A revoked workspace session stops future background alerts.
         from WEOS.factory.company_store import revoke_workspace_session

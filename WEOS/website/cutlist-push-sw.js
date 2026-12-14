@@ -83,13 +83,17 @@ self.addEventListener('push', event => {
   let data = {};
   try { data = event.data?.json() || {}; } catch (_) {}
   if (data.type !== 'new-customer-proposal') return;
+  const alerts = {
+    approved: ['Quote approved','A customer approved a quote. Open CutList to view the order.','cutlist-approved'],
+    'amount-question': ['Order question','A customer asked about an order. Open CutList to reply.','cutlist-order-request'],
+    'missing-payment': ['Payment question','A customer reported a missing payment. Open CutList to review it.','cutlist-order-request'],
+    test: ['Test notification','Device alerts are working on this device.','cutlist-test'],
+  };
+  const [title, body, tag] = Object.hasOwn(alerts,data.event) ? alerts[data.event] :
+    ['Customer price request','A customer requested a revised amount. Open CutList to review it.','cutlist-proposal'];
   event.waitUntil(Promise.all([
     updateBadge(data.count),
-    self.registration.showNotification(data.event === 'approved' ? 'CutList · Quote approved' : 'CutList · Customer price request', {
-      body: data.event === 'approved' ? 'A customer approved a quote. Open CutList to view the order.' : 'A customer requested a revised amount. Open CutList to review it.',
-      icon: '/static/cutlist-icon-192.png',
-      tag: data.event === 'approved' ? 'cutlist-approved' : 'cutlist-proposal',
-    }),
+    self.registration.showNotification('CutList · ' + title, {body, icon:'/static/cutlist-icon-192.png',tag}),
   ]));
 });
 self.addEventListener('notificationclick', event => {

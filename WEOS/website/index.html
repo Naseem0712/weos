@@ -223,7 +223,14 @@ h1{font-family:var(--serif);font-size:clamp(1.5rem,2.5vw,2rem);margin:0;letter-s
   align-items:center;
 }
 @media(max-width:700px){
-  .ledger-entry{grid-template-columns:1fr}
+  .ledger-entry{grid-template-columns:minmax(0,1fr)}
+  /* Safari zooms smaller fields on focus. Keep normal native keyboard panning,
+     but never reposition the editing panel when the viewport shrinks. */
+  #view-master :is(input,select,textarea), #view-customers :is(input,select,textarea),
+  #customerUpdateDialog :is(input,select,textarea), #cpRequestsDialog textarea {
+    font-size:16px;max-width:100%;box-sizing:border-box;scroll-margin-block:12px
+  }
+  #view-master, #view-customers {overflow-anchor:none}
 }
 label.l{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 .25rem}
 input,select{width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:10px;background:#fff}
@@ -851,7 +858,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
  body:has(#view-cart:not(.hidden)) .top .sub{display:none}
  body:has(#view-cart:not(.hidden)) .top #enginePill{grid-column:3}
  body:has(#view-cart:not(.hidden)) #proposalNoticeButton{display:inline-flex;align-items:center;justify-content:center;min-height:36px;gap:4px;white-space:nowrap}
-#proposalNoticeButton[hidden],#proposalNoticeCount[hidden],#proposalPushAction[hidden]{display:none!important}
+#proposalNoticeButton[hidden],#proposalNoticeCount[hidden],#proposalPushAction[hidden],#proposalPushTest[hidden],#mlExtraTax[hidden]{display:none!important}
 #proposalNoticeButton svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #proposalNoticeCount{border-radius:999px;background:#0a5a48;color:#fff;min-width:19px;padding:.05rem .3rem;text-align:center;font-size:.71rem}
 #proposalNoticeDialog{width:min(500px,calc(100% - 16px));max-height:90dvh;overflow:auto;border:1px solid #c6d7ce;border-radius:14px;padding:14px;background:#fff;color:#17352c}
@@ -1184,6 +1191,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <div class="proposal-notice-tools">
         <button type="button" class="btn ghost sm" id="proposalNoticeRefresh">Refresh</button>
         <button type="button" class="btn ghost sm" id="proposalPushAction" hidden>Enable device alerts</button>
+        <button type="button" class="btn ghost sm" id="proposalPushTest" hidden>Send test alert</button>
       </div>
       <p class="muted" id="proposalPushStatus" role="status"></p>
       <p class="muted" id="proposalNoticeStatus" role="status" aria-live="polite"></p>
@@ -18734,7 +18742,41 @@ function renderMasterLedger(wrap){
         <td><button class="btn ghost sm" type="button" data-ml-proj="${esc(p.projectId)}">Open project</button></td>
       </tr>`).join('')
     }</tbody></table></div>` : '';
-  const discountBox = scope === 'project' ? `
+  const savedQuote = scope === 'project' && quotes.find(q => q.kind === 'weos' &&
+    String(q.projectId || '') === String(led.projectId || '') && q.quotationId);
+  const status = String(savedQuote?.status || '').toLowerCase();
+  const approvedOrder = ['approved','accepted','confirmed','finalized','ordered','order','won'].includes(status);
+  const closedOrder = ['cancelled','canceled','rejected','archived'].includes(status);
+  const communication = savedQuote && !['rejected','archived'].includes(status) ? `
+    <div class="row" style="gap:.45rem;flex-wrap:wrap;margin-bottom:.65rem">
+      <button class="btn ghost sm" id="btnMlEmailCustomer" type="button">Email customer</button>
+      ${approvedOrder ? '<button class="btn ghost sm" id="btnMlCustomerRequests" type="button">Customer requests</button>' : ''}
+    </div>` : '';
+  const approvedExtras = approvedOrder ? `
+    ${led.orderAdjustments?.length ? `<div class="muted"><strong>Order adjustments</strong><ul>${
+      led.orderAdjustments.map(row => `<li>${esc(row.productType)}${row.size ? ' · '+esc(row.size) : ''}
+        · Qty ${esc(row.qty)} · ${money(row.amount)}${row.gstAmount ? ' (GST '+money(row.gstAmount)+')' : ''}
+        ${[...(row.attachment ? [row.attachment] : []),...(row.photos || [])].map(file=>` · ${esc(file.filename)}`).join('')}</li>`).join('')
+    }</ul></div>` : ''}
+    <details id="mlExtras" open style="margin:.65rem 0">
+      <summary><strong>Add extra work</strong></summary>
+      <p class="muted">The approved quote stays unchanged. This item is recorded separately in the order balance. No email is sent automatically.</p>
+      <form id="mlExtrasForm" class="ledger-entry">
+        <label class="ledger-field">Product / work <input name="title" required maxlength="120" placeholder="e.g. Additional windows"></label>
+        <label class="ledger-field">Qty <input name="qty" type="number" min=".01" step=".01" required value="1"></label>
+        <label class="ledger-field">Size <input name="size" maxlength="120" placeholder="Optional"></label>
+        <label class="ledger-field">Total for all pieces ₹ <input name="amount" type="number" min=".01" step=".01" required></label>
+        <label class="ledger-field">GST <select name="taxMode"><option value="off">GST off</option><option value="include">GST included</option><option value="exclude">GST extra</option></select></label>
+        <label class="ledger-field" id="mlExtraTax" hidden>GST % <input name="taxPercent" type="number" min=".01" max="28" step=".01" value="18" disabled></label>
+        <label class="ledger-field">Note <input name="note" maxlength="500" placeholder="Optional"></label>
+        <label class="ledger-field">PDF / Excel <input name="file" type="file" accept=".pdf,.xlsx"></label>
+        <label class="ledger-field">Photos <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+        <div class="ledger-actions"><span id="mlExtrasFileStatus" role="status"></span></div>
+        <div class="ledger-actions"><button class="btn sm" type="submit">Add to order</button></div>
+      </form>
+      <p id="mlExtrasStatus" role="status" aria-live="polite"></p>
+    </details>` : '';
+  const discountBox = scope === 'project' && !approvedOrder && !closedOrder ? `
     <strong style="font-size:.88rem">Site discount on this quote</strong>
     <p class="muted" style="margin:.15rem 0 .35rem;font-size:.75rem">Percent, fix amount, or GST off — updates this saved quote’s value (versions stay on the same quote number).</p>
     <div class="row" style="gap:.45rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.7rem">
@@ -18750,7 +18792,7 @@ function renderMasterLedger(wrap){
       <div><label class="l">Amount ₹</label><input id="mlDiscAmt" type="number" min="0" step="0.01" value="${esc(disc.amount||0)}" style="width:110px"/></div>
       <button class="btn sm" id="btnMlDiscSave" type="button">Save discount</button>
     </div>` : '';
-  const outsideBox = scope === 'project' ? `
+  const outsideBox = approvedOrder ? approvedExtras : closedOrder ? '' : scope === 'project' ? `
     <strong style="font-size:.88rem">Add outside / finalized quote</strong>
     <p class="muted" style="margin:.15rem 0 .4rem;font-size:.75rem">Existing CutList cart quotes stay. Add a quote made outside this app — PDF and photos optional.</p>
     <div class="row" style="gap:.45rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.35rem">
@@ -18770,8 +18812,9 @@ function renderMasterLedger(wrap){
     </div>
     <div class="row" style="gap:.45rem;flex-wrap:wrap;align-items:center;margin-bottom:.7rem">
       <div class="grow"><label class="l">Note</label><input id="mlOutNote" placeholder="optional"/></div>
-      <label class="btn ghost sm" style="margin:0">Quote PDF<input id="mlOutPdf" type="file" accept=".pdf,application/pdf" hidden/></label>
-      <label class="btn ghost sm" style="margin:0">Photos<input id="mlOutPhotos" type="file" accept="image/*" multiple hidden/></label>
+      <label class="grow">Quote PDF <input id="mlOutPdf" type="file" accept=".pdf,application/pdf"/></label>
+      <label class="grow">Photos <input id="mlOutPhotos" type="file" accept="image/*" multiple/></label>
+      <span id="mlOutsideFileStatus" role="status"></span>
       <button class="btn sm" id="btnMlOutsideSave" type="button">Add to this project</button>
       <button class="btn ghost sm" id="btnMlOutsideSetup" type="button">Open in Project Settings</button>
     </div>` : '<p class="muted" style="font-size:.78rem;margin:0 0 .7rem">Open a project to add an outside quote or site discount. Record an advance below after selecting that project.</p>';
@@ -18787,7 +18830,8 @@ function renderMasterLedger(wrap){
       <div class="kpi"><label class="l">Closing balance</label><div class="big" style="font-size:1.05rem">${money(t.closingBalance != null ? t.closingBalance : t.balance)}</div></div>
       ${Number(t.netAdjustments) ? `<div class="kpi"><label class="l">Net order adjustments</label><div class="big" style="font-size:1.05rem">${money(t.netAdjustments)}</div></div>` : ''}
       <div class="kpi"><label class="l">Taxable before adjustments</label><div class="big" style="font-size:1.05rem">${money(t.totalTaxable)}</div></div>
-      <div class="kpi"><label class="l">GST</label><div class="big" style="font-size:1.05rem">${money(t.gstAmount != null ? t.gstAmount : t.totalGst)}</div></div>
+      <div class="kpi"><label class="l">Quote GST</label><div class="big" style="font-size:1.05rem">${money(t.gstAmount != null ? t.gstAmount : t.totalGst)}</div></div>
+      ${Number(t.adjustmentGst) ? `<div class="kpi"><label class="l">GST on extras</label><div class="big" style="font-size:1.05rem">${money(t.adjustmentGst)}</div></div>` : ''}
     </div>
     ${projectsTable}
     ${discountBox}
@@ -18803,6 +18847,7 @@ function renderMasterLedger(wrap){
         <td>${mlFiles(q)}</td>
       </tr>`).join('') : '<tr><td colspan="6" class="muted">No quotes on this job yet</td></tr>'
     }</tbody></table></div>
+    ${communication}
     ${outsideBox}
     <strong style="font-size:.88rem">Record advance</strong>
     <p class="muted" style="margin:.15rem 0 .4rem;font-size:.75rem">Search client → select <strong>project</strong> → quote (or Any on that project) → amount → mode. The advance reduces this project’s balance, not any other project’s balance.</p>
@@ -18878,11 +18923,83 @@ function renderMasterLedger(wrap){
       await loadMasterLedger({ projectId: pid });
     } catch (e) { toast(e.message); }
   };
+  const masterSession = savedSessionToken();
+  const masterTargetCurrent = anchor => state.view === 'master' && anchor?.isConnected &&
+    masterSession && savedSessionToken() === masterSession;
+  const masterTarget = savedQuote && {pid:savedQuote.projectId, qid:savedQuote.quotationId,
+    version:Number(savedQuote.currentVersion || savedQuote.version || 1)};
+  const emailCustomer = $('btnMlEmailCustomer');
+  if (emailCustomer && masterTarget) emailCustomer.onclick = () => showCustomerUpdate({
+    ...masterTarget, masterCurrent:() => masterTargetCurrent(emailCustomer),
+  }, closedOrder ? 'cancellation' : 'amount');
+  const customerRequests = $('btnMlCustomerRequests');
+  if (customerRequests && masterTarget) customerRequests.onclick = () =>
+    void showCustomerRequests(masterTarget, () => masterTargetCurrent(customerRequests));
+  const extras = $('mlExtrasForm');
+  if (extras && masterTarget) {
+    const gst = extras.elements.taxMode, tax = extras.elements.taxPercent;
+    gst.onchange = () => { $('mlExtraTax').hidden = tax.disabled = gst.value === 'off'; };
+    const fileState = $('mlExtrasFileStatus');
+    const refreshFiles = () => {
+      const selected = [...extras.elements.file.files,...extras.elements.photos.files];
+      fileState.textContent = selected.length ? 'Selected, not uploaded: ' + selected.map(file=>file.name).join(', ') : '';
+    };
+    extras.elements.file.onchange = extras.elements.photos.onchange = refreshFiles;
+    extras.onsubmit = async event => {
+      event.preventDefault();
+      const submit = extras.querySelector('button'), feedback = $('mlExtrasStatus');
+      if (submit.disabled || !masterTargetCurrent(extras)) return;
+      const data = new FormData(extras), file = data.get('file');
+      if (data.get('amount') <= 0 || !String(data.get('title')).trim()) {
+        feedback.textContent = 'Enter a product and a positive total amount.'; return;
+      }
+      const photos = Array.from(extras.elements.photos.files);
+      if (photos.length > 4 || photos.reduce((sum, photo)=>sum+photo.size,file?.size || 0) > 8*1024*1024) {
+        feedback.textContent = 'Choose up to four photos and one PDF / Excel file, 8 MB total.'; return;
+      }
+      if (!file?.size) data.delete('file');
+      if (!photos.length) data.delete('photos');
+      const count = photos.length + (file?.size ? 1 : 0);
+      const fingerprint = JSON.stringify([...data.entries()].map(([key,value]) =>
+        [key, typeof value === 'string' ? value : [value.name,value.size,value.lastModified]]));
+      if (extras.request?.fingerprint !== fingerprint) extras.request = {fingerprint,id:crypto.randomUUID()};
+      data.set('quoteId',masterTarget.qid);
+      data.set('requestId',extras.request.id);
+      submit.disabled = true;
+      feedback.textContent = count ? 'Uploading ' + count + (count === 1 ? ' file' : ' files') + ' and saving extra work…' : 'Saving extra work…';
+      try {
+        const result = await api('/api/projects/' + encodeURIComponent(masterTarget.pid) + '/order-quote-attachments',
+          {method:'POST',body:data});
+        if (!masterTargetCurrent(extras)) return;
+        extras.reset(); extras.request = null; refreshFiles();
+        const savedMessage = 'Extra work saved' + (count ? ' · ' + count + (count === 1 ? ' file uploaded' : ' files uploaded') : '') +
+          '. The approved quote was not changed.';
+        toast(savedMessage);
+        await loadMasterLedger({projectId:masterTarget.pid});
+        if (state.view === 'master' && savedSessionToken() === masterSession &&
+            $('mlExtrasStatus') && $('mlExtrasForm')?.dataset.projectId === masterTarget.pid)
+          $('mlExtrasStatus').textContent = savedMessage;
+      } catch(e) { if (masterTargetCurrent(extras)) feedback.textContent = e.message; }
+      finally { submit.disabled = false; }
+    };
+    extras.dataset.projectId = masterTarget.pid;
+  }
+  const outPdf = $('mlOutPdf'), outPhotos = $('mlOutPhotos'), outStatus = $('mlOutsideFileStatus');
+  if (outPdf && outPhotos && outStatus) outPdf.onchange = outPhotos.onchange = () => {
+    const names = [...outPdf.files,...outPhotos.files].map(file=>file.name);
+    outStatus.textContent = names.length ? 'Selected, not uploaded: ' + names.join(', ') : '';
+  };
   if ($('btnMlOutsideSetup')) $('btnMlOutsideSetup').onclick = () => goAddOutsideQuote(pid);
   if ($('btnMlOutsideSave')) $('btnMlOutsideSave').onclick = async () => {
     const amount = +(($('mlOutAmt') && $('mlOutAmt').value) || 0);
     if (!(amount > 0)) { toast('Enter the outside quote amount'); return; }
     if (!pid) { toast('Save or open a project first'); return; }
+    const button = $('btnMlOutsideSave'), pdf = outPdf?.files?.[0], photos = [...(outPhotos?.files || [])];
+    const files = [...(pdf ? [[pdf,'quote']] : []),...photos.map(ph=>[ph,'photo'])];
+    if (button.disabled) return;
+    button.disabled = true;
+    let saved = false, uploaded = 0;
+    if (outStatus) outStatus.textContent = files.length ? 'Saving and uploading…' : 'Saving outside quote…';
     try {
       const qs = withGstQuery({});
       const gstMode = ($('mlOutGst') && $('mlOutGst').value) || 'exclude';
@@ -18902,21 +19019,18 @@ function renderMasterLedger(wrap){
         },
       });
       const qid = res && res.quote && res.quote.id;
-      if (qid) {
-        const pdf = $('mlOutPdf') && $('mlOutPdf').files && $('mlOutPdf').files[0];
-        const photos = $('mlOutPhotos') && $('mlOutPhotos').files ? Array.from($('mlOutPhotos').files) : [];
-        if (pdf) {
-          const fd = new FormData(); fd.append('file', pdf);
-          const fqs = withGstQuery({}); fqs.set('kind', 'quote');
-          await api('/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(qid)+'/file?'+fqs.toString(), { method:'POST', body: fd });
-        }
-        for (const ph of photos) {
-          const fd = new FormData(); fd.append('file', ph);
-          const fqs = withGstQuery({}); fqs.set('kind', 'photo');
-          await api('/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(qid)+'/file?'+fqs.toString(), { method:'POST', body: fd });
-        }
+      if (!qid) throw new Error('The server did not confirm an outside quote ID. Refresh before retrying.');
+      saved = true;
+      for (const [file, kind] of files) {
+        if (!masterTargetCurrent(button)) break;
+        const fd = new FormData(); fd.append('file', file);
+        const fqs = withGstQuery({}); fqs.set('kind',kind);
+        await api('/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(qid)+'/file?'+fqs.toString(), {method:'POST',body:fd});
+        uploaded++;
+        if (masterTargetCurrent(button) && outStatus) outStatus.textContent = 'Uploaded ' + uploaded + ' of ' + files.length;
       }
-      toast('Outside quote added to this project');
+      if (!masterTargetCurrent(button)) return;
+      toast('Outside quote saved' + (uploaded ? ' · '+uploaded+' file(s) uploaded' : ''));
       if (String(pid) === String(state.projectId || '')) {
         try {
           const fresh = await api('/api/projects/'+encodeURIComponent(pid));
@@ -18924,7 +19038,13 @@ function renderMasterLedger(wrap){
         } catch (_) {}
       }
       await loadMasterLedger({ projectId: pid });
-    } catch (e) { if ($('mlErr')) $('mlErr').textContent = e.message; toast(e.message); }
+    } catch (e) {
+      if (!masterTargetCurrent(button)) return;
+      const msg = saved ? 'Outside quote saved. ' + uploaded + ' of ' + files.length +
+        ' files confirmed. Open Project Settings to add missing files without creating another quote. ' + e.message : e.message;
+      if (outStatus) outStatus.textContent = msg;
+      toast(msg);
+    } finally { button.disabled = saved; }
   };
   if ($('btnMlAdvAdd')) $('btnMlAdvAdd').onclick = async () => {
     const qid = ($('mlAdvQuote') && $('mlAdvQuote').value) || '';
@@ -18973,7 +19093,10 @@ function renderMasterLedger(wrap){
     } catch (e) { if ($('mlErr')) $('mlErr').textContent = e.message; toast(e.message); }
   };
 }
+let masterLedgerLoad = 0;
 async function loadMasterLedger(opts){
+  const queryRun = ++masterLedgerLoad, session = savedSessionToken();
+  const current = () => masterLedgerLoad === queryRun && session === savedSessionToken() && state.view === 'master';
   const o = opts || {};
   if ($('mlErr')) $('mlErr').textContent = '';
   const qs = withGstQuery({});
@@ -18981,12 +19104,14 @@ async function loadMasterLedger(opts){
   if (o.q) qs.set('q', o.q);
   try {
     const wrap = await api('/api/ledger/master?'+qs.toString());
+    if (!current()) return;
     renderMasterLedger(wrap);
     const led = wrap && wrap.ledger;
     if (led && led.projectId && led.projectId !== state.projectId) {
       // Keep search results isolated; do not silently swap the open cart.
     }
   } catch (e) {
+    if (!current()) return;
     if ($('mlErr')) $('mlErr').textContent = e.message;
     if ($('mlBody')) $('mlBody').innerHTML = '';
   }
@@ -22132,7 +22257,7 @@ $('btnCpAdjustment')?.addEventListener('click', async () => {
   if (!selected) { toast('Select the saved quote first.'); return; }
   const box = $('cpSimpleAdjustment');
   box.open = true;
-  box.scrollIntoView({block:'nearest',behavior:'smooth'});
+  box.scrollIntoView({block:'nearest',behavior:'instant'});
   $('cpSimpleAdjustmentRows').replaceChildren();
   $('cpSimpleAdjustmentStatus').textContent = 'Loading this quote…';
   try {
@@ -22144,7 +22269,7 @@ $('btnCpAdjustment')?.addEventListener('click', async () => {
       return;
     }
     renderSimpleAdjustmentRows(account);
-    $('cpSimpleAdjustmentForm').elements.reason.focus();
+    if (!matchMedia('(pointer:coarse)').matches) $('cpSimpleAdjustmentForm').elements.reason.focus({preventScroll:true});
   } catch (e) { $('cpSimpleAdjustmentStatus').textContent = e.message; }
 });
 $('cpSimpleAdjustmentForm')?.addEventListener('submit', async event => {
@@ -22382,6 +22507,7 @@ $('btnCpDecision').onclick = () => {
 };
 let customerUpdateContext = null, customerUpdateRevision = 0;
 function customerEmailSelectionMatches(t) {
+  if (t.masterCurrent) return t.session === savedSessionToken() && t.masterCurrent();
   const now = selectedCustomerLedgerQuote();
   return !!(now && state.view === 'customers' && t.session === savedSessionToken() &&
     now.scope === t.scope && now.pid === t.pid && now.qid === t.qid && now.version === t.version);
@@ -22411,15 +22537,13 @@ async function loadCustomerUpdatePreview() {
     if (revision === customerUpdateRevision && customerEmailSelectionMatches(t)) status.textContent = err.message;
   }
 }
-$('btnCpRequests')?.addEventListener('click', async () => {
-  const selected = selectedCustomerLedgerQuote();
+async function showCustomerRequests(selected, isCurrent, opened) {
   if (!selected) return;
   const dialog = $('cpRequestsDialog'), status = $('cpRequestsStatus'), rows = $('cpRequestsRows');
   const path = '/api/projects/' + encodeURIComponent(selected.pid) + '/customer-requests';
   const query = '?quote_id=' + encodeURIComponent(selected.qid);
   function stillCurrent() {
-    const s = selectedCustomerLedgerQuote();
-    return !!s && s.pid === selected.pid && s.qid === selected.qid && s.scope === selected.scope && dialog.open;
+    return isCurrent() && dialog.open;
   }
   async function load() {
     status.textContent = 'Loading this quote…';
@@ -22428,6 +22552,7 @@ $('btnCpRequests')?.addEventListener('click', async () => {
       const data = await api(path + query);
       if (!stillCurrent()) return;
       status.textContent = data.requests.length ? '' : 'No requests on this quote.';
+      if (opened) { opened(); opened = null; }
       for (const entry of data.requests) {
         const item = document.createElement('section'), title = document.createElement('strong');
         const labels = {'missing-payment':'Missing payment','amount-question':'Amount question','amount-read':'Adjustment seen'};
@@ -22464,16 +22589,25 @@ $('btnCpRequests')?.addEventListener('click', async () => {
   }
   if (!dialog.open) dialog.showModal();
   await load();
+}
+$('btnCpRequests')?.addEventListener('click', () => {
+  const selected = selectedCustomerLedgerQuote();
+  if (!selected) return;
+  void showCustomerRequests(selected, () => {
+    const now = selectedCustomerLedgerQuote();
+    return !!now && now.pid === selected.pid && now.qid === selected.qid && now.scope === selected.scope;
+  });
 });
-$('btnCpCustomerEmail')?.addEventListener('click', () => {
-  const t = selectedCustomerLedgerQuote();
+function showCustomerUpdate(t, kind) {
   if (!t) return;
   const dialog = $('customerUpdateDialog');
   $('customerUpdateForm').reset();
+  if (kind) $('customerUpdateKind').value = kind;
   customerUpdateContext = {...t,session:savedSessionToken()};
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   void loadCustomerUpdatePreview();
-});
+}
+$('btnCpCustomerEmail')?.addEventListener('click', () => showCustomerUpdate(selectedCustomerLedgerQuote()));
 $('customerUpdateKind')?.addEventListener('change', loadCustomerUpdatePreview);
 $('customerUpdateClose')?.addEventListener('click', () => $('customerUpdateDialog').close());
 $('customerUpdateDialog')?.addEventListener('close', () => {
@@ -22692,7 +22826,7 @@ async function renderCustomerQuotes(quotes, scope) {
     }
     paintCustomerLedgerScope();
     const box = $('cpLedgerEntry');
-    if (box && box.scrollIntoView) box.scrollIntoView({behavior:'smooth', block:'center'});
+    if (box && box.scrollIntoView) box.scrollIntoView({behavior:'instant', block:'nearest'});
   });
   $('cpQuotes').querySelectorAll('[data-reuse-q]').forEach(b => b.onclick = async () => {
     const d = await api('/api/projects/'+b.dataset.reuseQ+'/duplicate', {method:'POST'});
@@ -23309,7 +23443,7 @@ function paintProposalNoticeBadge() {
 function normalizeProposalNotice(row) {
   if (!row || typeof row.id !== 'string' || !row.id || typeof row.projectId !== 'string' || !row.projectId
       || typeof row.quoteId !== 'string' || !row.quoteId || typeof row.customer !== 'string' || !row.customer
-      || (row.event !== 'approved' && (!Number.isFinite(row.amount) || row.amount <= 0))) return null;
+      || (!['approved','amount-question','missing-payment'].includes(row.event) && (!Number.isFinite(row.amount) || row.amount <= 0))) return null;
   return row;
 }
 function renderProposalNoticeList() {
@@ -23329,7 +23463,9 @@ function renderProposalNoticeList() {
     heading.textContent = row.customer + ' · ' + row.quoteId;
     const detail = document.createElement('p');
     const date = new Date(row.submittedAt || '');
-    detail.textContent = (row.event === 'approved' ? 'Customer approved the quote' : 'Proposed ' + money(row.amount)) +
+    const label = {'approved':'Customer approved the quote','amount-question':'Customer asked about an adjustment',
+      'missing-payment':'Customer reported a missing payment'}[row.event] || 'Proposed ' + money(row.amount);
+    detail.textContent = label +
       (Number.isFinite(date.getTime()) ? ' · ' + date.toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short'}) : '') +
       (row.read ? '' : ' · Unread');
     const tools = document.createElement('div');
@@ -23345,7 +23481,7 @@ function renderProposalNoticeList() {
       node.onclick = fn;
       return node;
     };
-    tools.append(button('review',row.event === 'approved' ? 'Open approved quote' : 'Open proposal', () => openNotifiedProposal(row)));
+    tools.append(button('review',row.event === 'approved' ? 'Open approved quote' : row.event ? 'Open customer requests' : 'Open proposal', () => openNotifiedProposal(row)));
     if (!row.read) {
       const mark = button('read','Mark read', () => markProposalNoticeRead(row));
       mark.disabled = writes.has(row.id);
@@ -23423,6 +23559,11 @@ function openNotifiedProposal(row) {
   const token = proposalNoticeScope(), generation = proposalNoticeState.generation;
   if (!proposalNoticeIsCurrent(token, generation)) return;
   $('proposalNoticeDialog').close();
+  if (['amount-question','missing-payment'].includes(row.event)) {
+    void showCustomerRequests({pid:row.projectId,qid:row.quoteId},
+      () => proposalNoticeIsCurrent(token,generation), () => void markProposalNoticeRead(row));
+    return;
+  }
   void openQuoteDecision(row.projectId, {
     expectedCustomer:row.customer,
     expectedQuoteId:row.quoteId,
@@ -23452,7 +23593,7 @@ function syncProposalNotificationScope() {
   clearTimeout(st.timer);
   Object.assign(st, {timer:0, unread:0, rows:[], pending:null, loaded:false, error:'', writes:new Set()});
   $('proposalPushStatus').replaceChildren();
-  $('proposalPushAction').hidden = true;
+  $('proposalPushAction').hidden = $('proposalPushTest').hidden = true;
   if ($('proposalNoticeDialog').open) $('proposalNoticeDialog').close();
   renderProposalNoticeList();
   paintProposalNoticeBadge();
@@ -23463,7 +23604,13 @@ function syncProposalNotificationScope() {
     url.searchParams.delete('notifications');
     history.replaceState(history.state, '', url);
     openProposalNotifications();
-  } else void refreshProposalNotifications();
+  } else {
+    void refreshProposalNotifications();
+    try {
+      if (localStorage.getItem('cutlist.push.opted-in') === 'yes')
+        getProposalPushController().then(controller => controller.status()).catch(() => {});
+    } catch (_) {}
+  }
   if (navigator.serviceWorker && window.Notification?.permission === 'granted') void getProposalPushController().catch(() => {});
 }
 function getProposalPushController() {
@@ -23476,10 +23623,10 @@ function getProposalPushController() {
   return proposalPushImport;
 }
 function initProposalPushControls() {
-  const button = $('proposalPushAction'), note = $('proposalPushStatus');
+  const button = $('proposalPushAction'), test = $('proposalPushTest'), note = $('proposalPushStatus');
   const token = proposalNoticeScope(), generation = proposalNoticeState.generation;
   const current = () => proposalNoticeIsCurrent(token, generation) && $('proposalNoticeDialog').open;
-  button.hidden = true;
+  button.hidden = test.hidden = true;
   note.textContent = '';
   async function sync(controller) {
     const info = await controller.status();
@@ -23487,6 +23634,17 @@ function initProposalPushControls() {
     const available = info?.available ?? info?.supported ?? false;
     const enabled = !!info?.enabled;
     button.hidden = !available;
+    test.hidden = !enabled;
+    test.onclick = async () => {
+      if (!current() || test.disabled) return;
+      test.disabled = true;
+      note.textContent = 'Sending a test to this device…';
+      try {
+        const result = await controller.testAlert();
+        if (current()) note.textContent = result.message;
+      } catch(error) { if (current()) note.textContent = error.message; }
+      finally { test.disabled = false; }
+    };
     button.disabled = false;
     button.textContent = enabled ? 'Disable device alerts' : 'Enable device alerts';
     note.textContent = info?.message || '';

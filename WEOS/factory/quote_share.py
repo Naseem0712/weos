@@ -1364,10 +1364,13 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
                 for addition in account["additions"]:
                     att = addition.get("attachment") or {}
                     aid = str(addition.get("id") or "")
-                    if not att or not re.fullmatch(r"[a-f0-9-]{36}", aid):
+                    if not re.fullmatch(r"[a-f0-9-]{36}", aid):
                         continue
                     url = f"/q/{quote(str(record.get('shareToken') or ''), safe='')}/order-quote-attachments/{aid}"
-                    supplemental.append(f'<li><a href="{esc(url)}">{esc(addition.get("productType"))} · {esc(att.get("filename"))}</a></li>')
+                    if att:
+                        supplemental.append(f'<li><a href="{esc(url)}">{esc(addition.get("productType"))} · {esc(att.get("filename"))}</a></li>')
+                    for index, photo in enumerate(addition.get("photos") or [], 1):
+                        supplemental.append(f'<li><a href="{esc(url)}?photo={index}">{esc(addition.get("productType"))} · {esc(photo.get("filename"))}</a></li>')
                 if supplemental:
                     entries += '<h3>Uploaded quotes and documents</h3><ul>' + "".join(supplemental) + '</ul>'
 
@@ -1411,7 +1414,10 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       <button class="btn" type="submit">Send question to vendor</button>
     </form>
     {'<button class="btn ghost" id="amountSeen" type="button">Mark adjustments as seen</button>' if account["additions"] else ""}
-    <p id="customerRequestMsg" role="status"></p><ul id="customerRequestList"></ul>
+    <p id="customerRequestMsg" role="status"></p>
+    <p id="customerReplyStatus" role="status" hidden></p>
+    <a class="btn ghost" id="customerOrderRefresh" href="" hidden>Refresh order balance</a>
+    <ul id="customerRequestList"></ul>
   </section>
 <script>
 (function() {{
@@ -1419,16 +1425,32 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   const msg = document.getElementById('customerRequestMsg');
   const list = document.getElementById('customerRequestList');
   const labels = {{'missing-payment':'Missing payment','amount-question':'Amount question','amount-read':'Adjustments seen'}};
+  let checking = false, lastRequests = '';
   async function reloadRequests() {{
-    const r = await fetch(section.dataset.endpoint);
+    if (checking || document.hidden) return;
+    checking = true;
+    try {{
+    const r = await fetch(section.dataset.endpoint, {{cache:'no-store'}});
     if (!r.ok) return;
-    const data = await r.json(); list.replaceChildren();
+    const data = await r.json();
+    const refresh = document.getElementById('customerOrderRefresh');
+    if (data.adjustmentCount !== Number(section.dataset.adjustments) || data.orderTotal !== Number(section.dataset.total))
+      refresh.hidden = false;
+    const next = JSON.stringify(data.requests);
+    if (lastRequests === next) return;
+    lastRequests = next;
+    const replyStatus = document.getElementById('customerReplyStatus');
+    const replies = data.requests.filter(item => item.closedAt).length;
+    replyStatus.hidden = !replies;
+    replyStatus.textContent = replies ? 'Vendor responded to ' + replies + (replies === 1 ? ' request.' : ' requests.') : '';
+    list.replaceChildren();
     for (const item of data.requests) {{
       const node = document.createElement('li');
       node.textContent = [labels[item.kind],item.amount ? '₹'+item.amount : null,item.status,
                           item.question,item.vendorReply].filter(Boolean).join(' · ');
       list.append(node);
     }}
+    }} finally {{ checking = false; }}
   }}
   async function send(kind, details, button) {{
     button.disabled = true;
@@ -1454,7 +1476,10 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   }}
   const seen = document.getElementById('amountSeen');
   if (seen) seen.onclick = () => send('amount-read',{{}},seen);
-  reloadRequests().catch(() => {{}});
+  const checkForReplies = () => reloadRequests().catch(() => {{}});
+  checkForReplies();
+  window.setInterval(checkForReplies,45000);
+  document.addEventListener('visibilitychange',checkForReplies);
 }})();
 </script>"""
     products_html = ""

@@ -154,7 +154,7 @@ def _subscribed_devices(gst: str) -> list[dict]:
                                     .order_by(DurableRecord.updated_at.desc()).limit(_MAX_DEVICES)).all())
 
 
-def _send_one(device: dict, message: str, private: str) -> None:
+def _send_one(device: dict, message: str, private: str) -> bool:
     from pywebpush import WebPushException, webpush
     import requests
 
@@ -171,6 +171,7 @@ def _send_one(device: dict, message: str, private: str) -> None:
                 data=message, vapid_private_key=private, vapid_claims={"sub": _CONTACT},
                 ttl=3600, timeout=4, requests_session=request,
             )
+        return True
     except WebPushException as exc:
         if exc.response is not None and exc.response.status_code in (404, 410):
             try:
@@ -178,9 +179,24 @@ def _send_one(device: dict, message: str, private: str) -> None:
             except Exception:
                 _LOG.warning("Expired device notification could not be retired")
         else:
-            _LOG.warning("Vendor device notification delivery was not confirmed")
+            _LOG.warning("Vendor push provider did not accept alert (HTTP %s)",
+                         exc.response.status_code if exc.response is not None else "unknown")
     except Exception:
         _LOG.warning("Vendor device notification delivery failed")
+    return False
+
+
+def test_device_alert(gst: str, token: str, endpoint: str) -> bool:
+    from WEOS.db.durable_store import get_json
+    from WEOS.factory.company_store import hash_session_token
+    from WEOS.factory.proposal_notifications import unread_count
+
+    device = get_json(_sub_key(_provider_endpoint(endpoint)))
+    if (not isinstance(device, dict) or device.get("gst") != gst
+            or device.get("sessionHash") != hash_session_token(token, gst)):
+        raise ValueError("This device is not registered for your current sign-in. Re-enable alerts here.")
+    message = json.dumps({"type":"new-customer-proposal", "event":"test", "count":unread_count(gst)})
+    return _send_one(device, message, _vapid_pair()["private"])
 
 
 def enqueue_proposal_push(company_gst: str, notification_id: str) -> None:
@@ -197,7 +213,7 @@ def enqueue_proposal_push(company_gst: str, notification_id: str) -> None:
         private = _vapid_pair()["private"]
         # Only the authenticated app displays names, quotes, notes and amounts.
         message = json.dumps({"type": "new-customer-proposal", "count": unread_count(company_gst),
-                              **({"event": "approved"} if notice.get("event") == "approved" else {})}, separators=(",", ":"))
+                              **({"event": notice["event"]} if notice.get("event") in {"approved","amount-question","missing-payment"} else {})}, separators=(",", ":"))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda device: _send_one(device, message, private), devices))
     except Exception:
