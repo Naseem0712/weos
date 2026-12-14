@@ -1225,6 +1225,56 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
   .cart-lines-foot{max-height:31dvh;overflow:auto}
 }
 
+/* Product review uses the viewport; detailed totals never squeeze the drawing grid. */
+#proposalNoticeButton:not([hidden]){position:relative;display:inline-grid;place-items:center;flex:none;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;box-sizing:border-box}
+#proposalNoticeLabel,#proposalNoticeButton[hidden],#proposalNoticeCount[hidden]{display:none!important}
+#proposalNoticeButton svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#proposalNoticeCount{position:absolute;top:-3px;right:-4px;pointer-events:none;min-width:16px;line-height:15px;padding:0 3px;font-size:.65rem;background:#a73531;color:#fff;border-radius:12px}
+#view-cart .cart-lines-backdrop,#view-cart .cart-lines-panel{position:fixed}
+#view-cart .cart-lines-backdrop{z-index:60}
+#view-cart .cart-lines-panel{z-index:61;gap:.5rem;box-sizing:border-box;max-height:none}
+#view-cart .cart-lines-panel:not([inert]){inset:max(.45rem,env(safe-area-inset-top)) max(.45rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.45rem,env(safe-area-inset-left))}
+#view-cart .cart-lines-cards{flex:1 1 0%;min-height:0}
+#view-cart .quote-line-card .qlc-drawing{box-sizing:border-box}
+#view-cart .cart-lines-foot{position:relative;flex:0 0 auto;max-height:none;overflow:visible;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:.4rem .65rem;padding:.45rem .6rem;border:1px solid #dce6df;border-radius:10px;background:#fff}
+#view-cart .cart-lines-sticky{display:flex;flex:1 1 auto;justify-content:flex-start;gap:.25rem .55rem;padding:0;color:#23483c;background:none}
+#view-cart .cart-lines-sticky .cls-sub{margin:0}
+#view-cart .cart-lines-sticky .cls-total{font-size:.98rem;margin-left:auto}
+.board-foot-tools{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.board-foot-tools summary{cursor:pointer;padding:.3rem .45rem;border-radius:6px;color:#235b4a;font-size:.76rem;font-weight:650;white-space:nowrap}
+.board-foot-tools summary:hover,.board-foot-tools details[open]>summary{background:#e6f1ec}
+.board-foot-drawer{position:absolute;inset:auto 0 calc(100% + .4rem);z-index:2;max-height:min(55dvh,28rem);overflow:auto;overscroll-behavior:contain;padding:.65rem;border:1px solid #dce6df;border-radius:10px;background:#fff;box-shadow:0 8px 25px #14271e24}
+.board-foot-drawer .cart-commercial-totals{margin-top:0}
+.board-foot-drawer #quoteWindowLoad{margin:.5rem 0 0;font-size:.75rem}
+.board-foot-drawer table{font-size:.78rem}
+.board-foot-drawer input{padding:.25rem .3rem;font-size:.75rem;border-radius:6px}
+@media(min-width:701px){
+  #view-cart .cart-lines-panel{padding:.65rem .75rem}
+  #view-cart .cart-lines-head{padding:.1rem .2rem}
+  #view-cart .cart-lines-head .board-kicker{display:none}
+  #view-cart .cart-lines-head .btn{min-height:36px}
+  #view-cart .cart-lines-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+  #proposalNoticeButton:not([hidden]){width:34px;height:34px;min-width:34px;min-height:34px}
+  #coLoginFold[data-auth="guest"] .co-auth-card{min-height:20rem}
+  #coLoginFold[data-auth="guest"] .co-auth-form,#coLoginFold[data-auth="guest"] .co-auth-story{padding:clamp(.95rem,2.1vw,1.65rem)}
+  #coLoginFold[data-auth="guest"] .co-auth-title{margin:.45rem 0 .2rem}
+  #coLoginFold[data-auth="guest"] .co-login-help{margin-bottom:.55rem}
+  #coLoginFold[data-auth="guest"] :is(.co-login-layout,.co-login-primary,.co-login-secondary){gap:.45rem .6rem}
+  #coLoginFold[data-auth="guest"] input:not([type=checkbox]){min-height:40px;padding:.4rem .6rem}
+  #coLoginFold[data-auth="guest"][data-mode="create"] :is(.co-login-primary,.co-login-secondary){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #coLoginFold[data-auth="guest"][data-mode="create"] .co-login-primary{grid-template-columns:minmax(0,1fr) minmax(76px,100px)}
+  #coLoginFold[data-auth="guest"] :is(#coGstErr,#coGstStatus):empty{display:none}
+  #coLoginFold[data-auth="guest"][data-mode="create"] #coNoGstWrap{grid-column:1/-1;padding:.32rem .45rem}
+  #coLoginFold[data-auth="guest"][data-mode="create"] #coGuestTaxId:not([hidden]){grid-column:1/-1}
+  #coLoginFold[data-auth="guest"][data-mode="create"] .co-login-actions{grid-column:auto;align-self:end}
+  #coLoginFold[data-auth="guest"][data-mode="create"] #btnCoGstAuth{min-height:40px;white-space:normal}
+}
+@media(max-width:570px){
+  .board-foot-tools summary{padding:.28rem .36rem}
+  #view-cart .cart-lines-foot{gap:.24rem .35rem}
+  #view-cart .cart-lines-sticky{flex-basis:100%}
+  #view-cart .cart-lines-sticky .cls-total{font-size:.9rem}
+}
 </style>
 </head>
 <body>
@@ -3041,28 +3091,31 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             </div>
           </div>
           <div class="cart-lines-cards" id="cartLinesCards"></div>
-          <div class="cart-lines-table-fold">
-            <details>
-              <summary>Table edit (W × H × Qty × Rate)</summary>
-              <div style="overflow:auto;margin-top:.8rem">
-            <table>
-              <thead><tr><th>#</th><th>Product</th><th>Size</th><th>Qty</th><th>Rate ₹</th><th>Options</th><th>Amount</th><th></th></tr></thead>
-              <tbody id="cartBody"></tbody>
-            </table>
-          </div>
-            </details>
-          </div>
-          <div class="cart-lines-foot">
-            <div id="cartCommercialTotals" class="cart-commercial-totals"></div>
-            <p id="quoteWindowLoad" class="muted" hidden></p>
-            <div class="cart-lines-sticky" id="cartLinesSticky">
-              <div>
-                <div class="cls-items" id="cartStickyItems">0 items</div>
-                <div class="cls-sub" id="cartStickySub">Quote total</div>
-              </div>
-              <div class="cls-total" id="cartTotal">₹ —</div>
+          <footer class="cart-lines-foot">
+            <div class="cart-lines-sticky" id="cartLinesSticky" aria-label="Quote summary">
+              <span class="cls-items" id="cartStickyItems">0 items</span>
+              <span class="cls-sub" id="cartStickySub"></span>
+              <strong class="cls-total" id="cartTotal">₹ —</strong>
             </div>
-          </div>
+            <div class="board-foot-tools">
+              <details name="quote-canvas-tools">
+                <summary>Totals</summary>
+                <div class="board-foot-drawer">
+                  <div id="cartCommercialTotals" class="cart-commercial-totals"></div>
+                  <p id="quoteWindowLoad" class="muted" hidden></p>
+                </div>
+              </details>
+              <details name="quote-canvas-tools">
+                <summary title="Edit width, height, quantity and rate">Table edit</summary>
+                <div class="board-foot-drawer">
+                  <table>
+                    <thead><tr><th>#</th><th>Product</th><th>Size</th><th>Qty</th><th>Rate ₹</th><th>Options</th><th>Amount</th><th></th></tr></thead>
+                    <tbody id="cartBody"></tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </footer>
         </aside>
       </div>
     </section>
@@ -6593,8 +6646,8 @@ function updateLiveCartTotal() {
   }
   if ($('cartStickySub')) {
     $('cartStickySub').textContent = br && br.totalAreaSqft
-      ? `Total amount · ${br.totalAreaSqft} sft`
-      : 'Total amount';
+      ? `· ${br.totalAreaSqft} sft${br.gstAmount ? ` · GST ${money(br.gstAmount)}` : ``}`
+      : (br?.gstAmount ? `Incl. GST ${money(br.gstAmount)}` : '');
   }
   renderCommercialTotalsPanel();
 }
