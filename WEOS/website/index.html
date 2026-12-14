@@ -3144,6 +3144,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
       <form id="cartCopyDesignForm">
         <h2 id="cartCopyHeading">Duplicate design</h2>
         <p class="muted" id="cartCopyHint"></p>
+        <p id="cartCopyStatus" class="muted" role="status" aria-live="polite" hidden></p>
         <div class="copy-fields">
           <label>Width (mm)<input id="cartCopyW" type="number" inputmode="decimal" step="any" min=".01" required></label>
           <label>Height (mm)<input id="cartCopyH" type="number" inputmode="decimal" step="any" min=".01" required></label>
@@ -5025,13 +5026,12 @@ function initCartLayoutChrome() {
   if ($('btnCanvasCustomer')) $('btnCanvasCustomer').onclick = () => $('btnCartContext').click();
   if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
   if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
-  for (const id of ['cartCopyW','cartCopyH']) $(id)?.addEventListener('input', updateCanvasCopyLabel);
   if ($('cartLinesBackdrop')) $('cartLinesBackdrop').onclick = () => setCartLinesOpen(false);
   if ($('btnToggleInspector')) $('btnToggleInspector').onclick = () => setCartInspectorCollapsed(!view.classList.contains('inspector-collapsed'));
   if (!view._quoteLinesEscBound) {
     view._quoteLinesEscBound = true;
     document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && view.classList.contains('lines-open')) setCartLinesOpen(false);
+      if (ev.key === 'Escape' && view.classList.contains('lines-open') && !document.querySelector('dialog[open]')) setCartLinesOpen(false);
     });
   }
 }
@@ -11065,66 +11065,143 @@ function openCanvasCopy(index) {
   $('cartCopyW').value = ln.width || '';
   $('cartCopyH').value = ln.height || '';
   $('cartCopyLoc').value = ln.locationName || ln.positionName || '';
-  $('cartCopyHint').textContent = 'Copies '+designSerialLabel(index,ln).split(' · ')[0]+' with the same design, rates and markup. The original stays unchanged.';
+  $('cartCopyLoc').disabled = false;
+  $('cartCopyHint').textContent = 'Copy ' + designSerialLabel(index,ln).split(' · ')[0] +
+    ' into this quote. A new size recalculates cost using the same markup, or keeps a manually entered rate.';
+  setCanvasCopyBusy(false);
+  $('cartCopyStatus').textContent = '';
+  $('cartCopyStatus').hidden = true;
   for (const id of ['cartCopyW','cartCopyH']) $(id).disabled = !canvasCopyCanResize(ln);
-  updateCanvasCopyLabel();
   dialog.showModal();
 }
-function updateCanvasCopyLabel() {
-  const ln = state.lines.find(l=>l.lineId===$('cartCopyDesignDialog')._scope?.lineId);
-  const resized = ln && (Number($('cartCopyW').value)!==Number(ln.width) || Number($('cartCopyH').value)!==Number(ln.height));
-  $('cartCopyConfirm').textContent = resized && canvasCopyCanResize(ln) ? 'Review resized copy' : 'Add duplicate';
+function setCanvasCopyBusy(busy) {
+  const button = $('cartCopyConfirm');
+  button.disabled = busy;
+  setButtonBusy(button, busy, 'Calculating copy…');
+  if (!busy) button.textContent = 'Add duplicate';
+}
+function stampCanvasCopy(from, location) {
+  const copy = structuredClone(from);
+  copy.displayName = cartLineProductLabel(from);
+  for (const key of ['id','lineId','serialIndex','serial','serialLabel','changeFlag','designPhoto','itemSnapshot','item_snapshot']) delete copy[key];
+  copy.locationName = copy.positionName = location || null;
+  if (copy.options) {
+    delete copy.options.designPhoto;
+    Object.assign(copy.options,{locationName:copy.locationName,positionName:copy.positionName});
+  }
+  return copy;
+}
+function resizedCanvasCopyDraft(copy, width, height) {
+  copy.product = copy.product || copy.productId;
+  copy.system = copy.system || copy.options?.system ||
+    systemForProduct((state.products || []).find(p=>p.id === copy.product) || {id:copy.product,productType:copy.productType}) || 'sliding';
+  copy.width = width;
+  copy.height = height;
+  if ('widthMm' in copy) copy.widthMm = width;
+  if ('heightMm' in copy) copy.heightMm = height;
+  for (const key of ['preview','designCost','costBreakdown','windowUnitWeight','calculation','lineCalc',
+                     'commercialTotal','sellingAmount','addonsAmount','selling','price','cost','margin']) delete copy[key];
+  if (copy.options) {
+    if ('width' in copy.options) copy.options.width = width;
+    if ('height' in copy.options) copy.options.height = height;
+    if ('widthMm' in copy.options) copy.options.widthMm = width;
+    if ('heightMm' in copy.options) copy.options.heightMm = height;
+    for (const key of ['designCost','costBreakdown','windowUnitWeight','preview','calculation','lineCalc']) delete copy.options[key];
+  }
+  // Legacy lines can keep their geometry in options rather than on the line.
+  for (const key of ['partitions','casementLayout','casementPanels','handleOverrides','grid','sectionSizes','sectionSeries','windowServiceRates']) {
+    if (copy[key] == null && copy.options?.[key] != null) copy[key] = copy.options[key];
+  }
+  copy.qty = Number(copy.qty ?? copy.quantity ?? 1);
+  return copy;
 }
 async function submitCanvasCopy(event) {
   event.preventDefault();
   const dlg = $('cartCopyDesignDialog'), scope = dlg._scope;
-  if (!scope || scope.projectId !== state.projectId || scope.session !== savedSessionToken() || quoteCanvasLocked()) return dlg.close();
-  const i = state.lines.findIndex(l=>l.lineId===scope.lineId), from = state.lines[i];
+  const scopeOpen = () => dlg.open && dlg._scope === scope && scope.projectId === state.projectId &&
+    scope.session === savedSessionToken() && state.view === 'cart' && !quoteCanvasLocked() &&
+    $('view-cart').classList.contains('lines-open');
+  if (!scope || !scopeOpen() || scope.copyPending) return;
+  const sourceIndex = () => state.lines.findIndex(l=>l.lineId===scope.lineId);
+  const from = state.lines[sourceIndex()];
   if (!from || isLineCancelled(from)) return dlg.close();
-  const loc = $('cartCopyLoc').value.trim();
+  const canResize = canvasCopyCanResize(from);
   const w = Number($('cartCopyW').value), h = Number($('cartCopyH').value);
-  const resized = canvasCopyCanResize(from) && (w!==Number(from.width) || h!==Number(from.height));
-  if (resized && !(w>0 && h>0 && Number.isFinite(w) && Number.isFinite(h))) return;
-  if (!resized) {
-    const dupe = structuredClone(from);
-    delete dupe.lineId;
-    delete dupe.id;
-    delete dupe.changeFlag;
-    // IDs for project-attached photos do not belong to the copied line.
-    delete dupe.designPhoto;
-    if (dupe.options) delete dupe.options.designPhoto;
-    dupe.locationName = dupe.positionName = loc || null;
-    if (dupe.options) {dupe.options.locationName=loc || null;dupe.options.positionName=loc || null;}
-    const serial = quoteCanvasNextSerial();
-    dupe.serialIndex = serial;
-    stampSerialSlot(dupe,serial);
-    state.lines.splice(i+1,0,ensureLineId(dupe));
-    dlg.close();
-    invalidatePdfCache(); renderCart(); scheduleSave();
-    toast('Copied '+dupe.serial+' beside the original');
-    return;
-  }
-  dlg.close(); setCartLinesOpen(false); setCartInspectorCollapsed(false);
-  beginLineEdit(i);
+  const resized = canResize && (w !== Number(from.width) || h !== Number(from.height));
+  const status = $('cartCopyStatus');
+  status.hidden = true;
+  const copy = stampCanvasCopy(from, $('cartCopyLoc').value.trim());
   try {
-    await restoreCartLineOntoCanvas(from);
-    if (scope.projectId !== state.projectId || scope.session !== savedSessionToken() || editingTargetIndex()!==i) return;
-    state.editingLineId = null;
-    state.selectedLine = null;
-    state.quoteCanvasCopyAnchor = {projectId:scope.projectId,lineId:scope.lineId};
-    $('lineW').value = w; $('lineH').value = h;
-    $('lineLocation').value = loc;
-    if (from.quoteMarkupPct != null && from.quoteMarkupPct !== '') {
-      $('lineProfitPct').value = from.quoteMarkupPct;
-      $('lineSellRate').value = '';
+    if (resized) {
+      if (!(w>0 && h>0 && Number.isFinite(w) && Number.isFinite(h))) throw new Error('Enter a valid width and height.');
+      resizedCanvasCopyDraft(copy, w, h);
+      const markup = from.quoteMarkupPct == null || from.quoteMarkupPct === '' ? null : Number(from.quoteMarkupPct);
+      if (markup != null && (!Number.isFinite(markup) || markup < 0))
+        throw new Error('The original has an invalid markup. Edit it before duplicating.');
+      const originalRate = Object.prototype.hasOwnProperty.call(from,'sellingRate') ? from.sellingRate : from.selling?.sellingRate;
+      copy.sellingRate = markup == null && originalRate != null && originalRate !== '' ? Number(originalRate) : null;
+      if (copy.sellingRate != null && (!Number.isFinite(copy.sellingRate) || copy.sellingRate < 0)) copy.sellingRate = null;
+      const request = {...copy, lookupSavedRate:false};
+      // The calculator returns unmarked cost; apply saved markup exactly once below.
+      delete request.quoteMarkupPct;
+      scope.copyPending = true;
+      setCanvasCopyBusy(true);
+      for (const id of ['cartCopyW','cartCopyH','cartCopyLoc']) $(id).disabled = true;
+      const [live, drawing] = await Promise.all([
+        readCanvasEndpoint('/api/quote/live', request),
+        readCanvasEndpoint('/api/preview', previewRequestForLine(copy)).catch(() => null),
+      ]);
+      if (!scopeOpen() || state.lines[sourceIndex()] !== from || isLineCancelled(from)) return;
+      const design = live.designCost || live.cost || {};
+      const totalCost = Number(live.cost?.total);
+      if (design.blockedFinalCost || live.cost?.blockedFinalCost || design.costComplete === false ||
+          ((copy.product === 'minimul' || copy.sectionSeries === 'minimul') && design.costComplete !== true))
+        throw new Error(blockedWindowPriceStatus(design, 0));
+      if (Number(live.width) !== w || Number(live.height) !== h || Number(live.qty) !== copy.qty ||
+          !Number.isFinite(totalCost) || totalCost <= 0)
+        throw new Error('No confirmed cost for this size. Check the series setup and try again.');
+      if (markup != null) {
+        const billable = lineBillableQty(copy);
+        const newRate = billable > 0 ? roundRate1((totalCost / billable) * (1 + markup/100)) : null;
+        if (!(newRate > 0)) throw new Error('Could not calculate a selling rate for this size.');
+        copy.sellingRate = newRate;
+      }
+      if (live.designCost?.ok) copy.designCost = live.designCost;
+      copy.costBreakdown = design.breakdown || live.cost?.breakdown || null;
+      const weight = live.windowUnitWeight || design.windowUnitWeight;
+      if (weight) copy.windowUnitWeight = weight;
+      if (drawing?.svg) stampLinePreviewSvg(copy, drawing.svg);
     }
-    state._lastUnitCost = null;
-    state.livePriceResolved = null;
-    syncAddButton();
-    refreshPreview(); scheduleLivePrice();
-    $('lineW').focus();
-    toast('Review the new size and price, then tap Add copy to quote.');
-  } catch (error) { clearLineEdit(); toast(error.message || 'Could not open the copy'); }
+    const idx = sourceIndex();
+    if (idx < 0 || !scopeOpen() || state.lines[idx] !== from) return;
+    const serial = quoteCanvasNextSerial();
+    copy.serialIndex = serial;
+    stampSerialSlot(copy,serial);
+    const added = ensureLineId(copy);
+    state.lines.splice(idx + 1, 0, added);
+    if (Number.isInteger(state.selectedLine) && state.selectedLine > idx) state.selectedLine++;
+    stampLineAmount(added);
+    dlg.close();
+    invalidatePdfCache();
+    renderCart();
+    scheduleSave();
+    const button = $('cartLinesCards')?.querySelector('[data-dup="'+(idx+1)+'"]');
+    button?.closest('.quote-line-card')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    button?.focus({preventScroll:true});
+    toast('Copied ' + copy.serial + ' beside the original');
+  } catch (error) {
+    if (scopeOpen()) {
+      status.textContent = error?.message || 'Could not calculate the copy. Try again.';
+      status.hidden = false;
+    }
+  } finally {
+    scope.copyPending = false;
+    if (dlg._scope === scope) {
+      setCanvasCopyBusy(false);
+      for (const id of ['cartCopyW','cartCopyH']) $(id).disabled = !canResize;
+      $('cartCopyLoc').disabled = false;
+    }
+  }
 }
 function renderCart() {
   state.lines = hydrateCartLines(state.lines);

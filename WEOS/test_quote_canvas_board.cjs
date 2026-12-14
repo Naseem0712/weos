@@ -5,18 +5,21 @@ const path = require('node:path');
 const app = fs.readFileSync(path.join(__dirname,'website/index.html'),'utf8');
 const cut = (a,b) => app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
 const fields = {
-  cartCopyDesignDialog:{_scope:{projectId:'PRJ-1',session:'work-1',lineId:'saved-1'},close(){}},
+  cartCopyDesignDialog:{open:true,_scope:{projectId:'PRJ-1',session:'work-1',lineId:'saved-1'},close(){this.open=false;}},
+  cartCopyConfirm:{}, cartCopyStatus:{}, 'view-cart':{classList:{contains:k=>k==='lines-open'}},
   cartCopyW:{value:1300}, cartCopyH:{value:1200}, cartCopyLoc:{value:'Bedroom 2'},
 };
-const state = {projectId:'PRJ-1', products:[],lines:[
+const state = {view:'cart',projectId:'PRJ-1', products:[],lines:[
   {lineId:'saved-1',serialIndex:4,product:'S35',system:'sliding',width:1300,height:1200,qty:2,glass:'6mm toughened',locationName:'Bedroom 1',quoteMarkupPct:26,sellingRate:1200,options:{hardware:{wheel:'steel'}}},
   {lineId:'saved-2',serialIndex:7,product:'C50',system:'casement',width:900,height:1200,qty:1},
 ]};
+let newId=0;
 const scope = {
   assert,state,fields,structuredClone,$:id=>fields[id],toast(){},savedSessionToken:()=> 'work-1',
   renderCart(){},scheduleSave(){},invalidatePdfCache(){},productWorldOf:()=> 'window',linePreviewIsValid:ln=>!!ln.preview?.svg,
+  setButtonBusy(){},stampLineAmount(ln){ln.sellingAmount=ln.sellingRate*ln.qty;},
   isLineCancelled:ln=>!!ln.cancelled,designSerialLabel:(i,ln)=>'W'+((ln.serialIndex??i)+1),
-  stampSerialSlot:(ln,index)=>{ln.serial='W'+(index+1);ln.serialIndex=index;},ensureLineId:ln=>(ln.lineId ||= 'copy-1',ln),
+  stampSerialSlot:(ln,index)=>{ln.serial='W'+(index+1);ln.serialIndex=index;},ensureLineId:ln=>(ln.lineId ||= 'copy-'+(++newId),ln),
   cartLineProductLabel:ln=>ln.product,lineAreaSqft:()=>33.58,lineLiveAmount:()=>36800,lineProductAmount:()=>36800,
   money:v=>'₹ '+v,formatRateInput:String,esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[c])),
 };
@@ -39,20 +42,62 @@ vm.runInContext(cut('function quoteCanvasLocked()', 'function renderCart()'),sco
  assert.match(locked,/data-dup="0" disabled/);
  await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
  assert.equal(state.lines.length,3);
- // Resizing starts a new copy in the existing editor and does not modify the quote.
+ // Resize and price directly from Quote Canvas, without touching the editor.
+ const requests=[];
  Object.assign(scope,{
-    setCartLinesOpen(){},setCartInspectorCollapsed(){},beginLineEdit(i){state.editingLineId=state.lines[i].lineId;},
-    restoreCartLineOntoCanvas:async()=>{},editingTargetIndex:()=>0,syncAddButton(){},refreshPreview(){},scheduleLivePrice(){},
+    previewRequestForLine:line=>({width:line.width,height:line.height}),
+    stampLinePreviewSvg:(line,svg)=>line.preview={svg},
+    roundRate1:n=>Math.round(n*10)/10, lineBillableQty:ln=>ln.qty,
+    blockedWindowPriceStatus:()=> 'Configuration blocked',
+    readCanvasEndpoint:async(path,line)=>{
+       requests.push({path,line});
+       if (path==='/api/preview') return {svg:'<svg>new dimensions</svg>'};
+       return {width:line.width,height:line.height,qty:line.qty,cost:{total:2400},
+          designCost:{ok:true,costComplete:true},windowUnitWeight:{totalKg:45}};
+    },
  });
- Object.assign(fields,{
-    lineW:{focus(){}},lineH:{},lineLocation:{},lineProfitPct:{},lineSellRate:{value:1200},
- });
- state.quoteCanvasStatus=null; fields.cartCopyW.value=1550; fields.cartCopyH.value=1450;
+ state.quoteCanvasStatus=null;
+ fields.cartCopyDesignDialog.open=true;
+ fields.cartCopyW.value=1550; fields.cartCopyH.value=1450;
+ fields.cartCopyLoc.value='Bedroom 3';
+ src.designCost={total:999}; src.windowUnitWeight={totalKg:25};
  await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
- assert.equal(state.lines.length,3); assert.equal(src.width,1300);
- assert.equal(fields.lineW.value,1550);assert.equal(fields.lineH.value,1450);
- assert.equal(fields.lineProfitPct.value,26);assert.equal(fields.lineSellRate.value,'');
- assert.equal(state.editingLineId,null);assert.equal(state.quoteCanvasCopyAnchor.lineId,'saved-1');
+ const resized = state.lines[1];
+ assert.equal(resized.width,1550); assert.equal(resized.height,1450);
+ assert.equal(resized.locationName,'Bedroom 3'); assert.equal(resized.quoteMarkupPct,26);
+ assert.equal(resized.sellingRate,1512); assert.equal(resized.windowUnitWeight.totalKg,45);
+ assert.match(resized.preview.svg,/new dimensions/);
+ assert.equal(src.sellingRate,1200); assert.equal(src.width,1300);
+ assert.equal(requests[0].line.lookupSavedRate,false);
+ assert.equal(requests[0].line.designCost,undefined);
+ assert.equal(requests[0].line.quoteMarkupPct,undefined);
+ assert.equal(requests.length,2);
+ assert.ok(!fields.cartCopyDesignDialog.open);
+ // No automatic markup is invented from a manually priced window.
+ src.quoteMarkupPct='';
+ fields.cartCopyDesignDialog.open=true;
+ fields.cartCopyW.value=1650;
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines[1].sellingRate,1200);
+ assert.equal(state.lines[1].width,1650);
+ assert.equal(state.lines[1].quoteMarkupPct,'');
+ // Cost failure keeps the modal open and doesn't add an incorrectly priced item.
+ const previousCount=state.lines.length;
+ fields.cartCopyDesignDialog.open=true;
+ scope.readCanvasEndpoint=async()=>({cost:{blockedFinalCost:true,total:0}});
+ await vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ assert.equal(state.lines.length,previousCount);
+ assert.equal(fields.cartCopyStatus.textContent,'Configuration blocked');
+ assert.ok(fields.cartCopyDesignDialog.open);
+ // Cancelled in-flight copies also must not mutate the quote later.
+ let finish;
+ scope.readCanvasEndpoint=async (path,line)=>path==='/api/preview'?{}:
+   await new Promise(resolve=>finish=()=>resolve({width:line.width,height:line.height,qty:line.qty,cost:{total:2400}}));
+ const pending=vm.runInContext('submitCanvasCopy({preventDefault(){}})',scope);
+ fields.cartCopyDesignDialog.close();
+ finish();
+ await pending;
+ assert.equal(state.lines.length,previousCount);
  assert.ok(app.includes('cartContextTitle')&&app.includes('cartContextArchitect'));
  console.log('Quote Canvas: real drawing cards, priced metadata, independent duplicates, resize recost workflow, approved lock and customer popup.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
