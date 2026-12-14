@@ -40,6 +40,28 @@ class GlassPartitionTest(unittest.TestCase):
         self.assertEqual(q["missingRates"], ["Glass – stock billing area"])
         self.assertIsNone(q["sellingPerUnit"])
 
+    def test_drawing_overlap_keeps_floor_gap_and_arrows_point_to_fixed(self):
+        tags = {"s": "http://www.w3.org/2000/svg"}
+        examples = (("1+4", "right", [0,10,20,30,40], ["left"]*4),
+                    ("1+4", "left", [40,30,20,10,0], ["right"]*4),
+                    ("2+2", "right", [0,10,10,0], ["left","right"]))
+        for key, side, steps, arrows in examples:
+            cfg = self.fixture(key, doorSide=side)
+            q = compute_shower(cfg)
+            svg = ElementTree.fromstring(shower_svg(cfg, q))
+            panels = sorted(svg.findall('.//s:g[@data-partition-panel]', tags),
+                            key=lambda n:int(n.attrib["data-partition-panel"]))
+            self.assertEqual([int(n.get("data-overlap-step-mm")) for n in panels], steps)
+            self.assertEqual({n.get("data-floor-gap-mm") for n in panels}, {"12"})
+            self.assertEqual([a.get("data-arrow-dir") for n in panels
+                              for a in n.findall('.//s:line[@data-arrow]', tags)], arrows)
+            pulls = svg.findall('.//s:g[@data-d-handle-size-mm]', tags)
+            self.assertEqual(len(pulls), 2 if key == "2+2" else 1)
+            self.assertTrue(all(p.get("data-d-handle-size-mm") == "65×200" and
+                                p.get("data-handle-from-floor-mm") == "1000" for p in pulls))
+            self.assertTrue(all(p["heightMm"] == 2036 for p in q["panels"]))
+            self.assertTrue(all(g["heightMm"] == 1988 for g in q["glassCuts"]))
+
     def test_editable_and_qty(self):
         cfg = self.fixture(setup={"fixedBottomGapMm": 0, "glassRate": 87, "kitRate": 4321,
                                   "markupPercent": 15, "labourPerSqft": 0, "verticalRate": 1600},

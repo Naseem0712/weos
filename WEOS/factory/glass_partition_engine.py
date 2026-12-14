@@ -248,10 +248,12 @@ def partition_svg(q):
     """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
     from WEOS.factory.shower_engine import (
         _d_handle_on_glass, _open_arrow, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
+        shower_pull_geometry,
     )
 
     w, h = q["widthMm"], q["heightMm"]
     b = q["partitionSetup"]
+    look = partition_catalogue()["drawing"]
     face, overlap = b["profileFaceMm"], b["overlapMm"]
     centre = q["partitionConfig"] == "2+2"
     track = b["trackSpanMm"]
@@ -271,33 +273,38 @@ def partition_svg(q):
            '<path d="M0,0 L6,3 L0,6 Z" fill="#0b3d7a"/></marker></defs>']
     # Cover seam is the same graphical proportion as the legacy shower, not a
     # second length deduction from the measured header thickness.
-    _sliding_header_svg(out, x0, y0, tw, track_h*.72, track_h*.28, stroke, sw)
+    header = []
+    _sliding_header_svg(header, x0, y0, tw, track_h*.72, track_h*.28, stroke, sw)
     roles = q["panels"]
+    fixed = [j for j, leaf in enumerate(roles) if leaf["role"] == "fixed"]
     positions = []
     for i, p in enumerate(roles):
         pw, ph = p["widthMm"]*s, p["heightMm"]*s
         x = x0 + i*(pw-overlap*s)
         if centre and i >= 2:
             x += (overlap+b["movementGapMm"])*s
-        y = y1-p["bottomGapMm"]*s-ph
         moving = p["role"] != "fixed"
-        # Paint fixed leaves behind; within each sliding bank, paint the lead
-        # leaf last so the stile/joint behind its overlap doesn't show through.
+        stop = min(fixed, key=lambda j: abs(i-j))
+        bank_order = abs(i-stop)
+        lift_mm = bank_order * look["overlapStepMm"]
+        yy = y1-p["bottomGapMm"]*s
+        # Only the illustrated top is raised to expose each lap. Actual
+        # bottom clearances, panel sizes, and factory cuts are untouched.
+        y = yy-ph-lift_mm*s
+        toward_left = stop < i
         lead = (i in (1,2)) if centre else (i == (0 if q["doorSide"] == "left" else len(roles)-1))
-        order = (i if not centre else (i if i < 2 else len(roles)-1-i))
-        if not centre and q["doorSide"] == "left":
-            order = len(roles)-1-i
-        positions.append((moving, order, i, x, y, pw, ph, lead, p))
+        positions.append((moving, bank_order, i, x, y, pw, yy, lead, p, toward_left, lift_mm))
 
     fittings = []
-    for moving, _, i, x, y, pw, ph, lead, p in sorted(positions):
-        xx, yy = x+pw, y+ph
+    for moving, _, i, x, y, pw, yy, lead, p, toward_left, lift_mm in sorted(positions):
+        xx, ph = x+pw, yy-y
         tf, rf = face*s, b["horizontalFaceMm"]*s
         sa, sb = y+collar, yy-collar
         gx, gr, gt, gb = x+tf, xx-tf, y+rf, yy-rf
         m = min(tf, rf-collar)
         fill = "#e9f5fb" if moving else "#f3f8fb"
-        out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}">'
+        out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
+                   f' data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
                    f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
                    f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65"/>')
         if collar:
@@ -334,13 +341,30 @@ def partition_svg(q):
                 fittings.append(f'<path d="M{fx:.2f},{fy:.2f} V{y1:.2f} h{foot:.2f}"'
                                 f' fill="none" stroke="#111" stroke-width=".95" stroke-linejoin="round"'
                                 f' data-floor-connector="{side}"/>')
+        if moving:
+            # All sliding leaves travel toward their own fixed end.
+            _open_arrow(out, x+pw*.22, x+pw*.78, min(gb,max(gt,y1-H*.34)), toward_left=toward_left)
         if moving and lead and q["handle"]:
-            side = ("right" if i == 1 else "left") if centre else q["doorSide"]
-            _d_handle_on_glass(out, gr if side=="right" else gx, y+ph*.54, min(ph*.14,26), pw, side=side)
-            _open_arrow(out, x+pw*.25, x+pw*.75, y+ph*.68, toward_left=side=="right")
+            side = "right" if toward_left else "left"
+            handle_h, handle_w = look["pullHeightMm"]*s, look["pullWidthMm"]*s
+            cy = y1-look["pullCentreFromFloorMm"]*s
+            if gr-gx >= handle_w and gt <= cy-handle_h/2 and cy+handle_h/2 <= gb:
+                # Reuse the classic D silhouette, scaled from its true bounding
+                # box to exactly the requested width and height on elevation.
+                d = shower_pull_geometry(0, 0, 200, 1000, side=side)
+                xmin = min(d["anchorX"]-d["mountR"],d["barX"]-d["grip"]/2)
+                xmax = max(d["anchorX"]+d["mountR"],d["barX"]+d["grip"]/2)
+                left = gr-handle_w if side=="right" else gx
+                sx, sy = handle_w/(xmax-xmin), handle_h/d["barH"]
+                out.append(f'<g data-d-handle-size-mm="{look["pullWidthMm"]:g}×{look["pullHeightMm"]:g}"'
+                           f' data-handle-from-floor-mm="{look["pullCentreFromFloorMm"]:g}"'
+                           f' transform="translate({left:.3f} {cy:.3f}) scale({sx:.6f} {sy:.6f}) translate({-xmin:.3f} 0)">')
+                _d_handle_on_glass(out,0,0,200,1000,side=side,stroke_width=.68/min(sx,sy))
+                out.append("</g>")
         out.append(f'<text x="{x+pw/2:.2f}" y="{y+ph*.78:.2f}" fill="#334155" text-anchor="middle" font-size="8">'
                    f'{"SLIDE" if moving else "FIX"}</text></g>')
 
+    out.extend(header)
     out.extend(fittings)
     dy = y1+15
     _shower_dim_axis(out,x0,dy,x1,dy)
@@ -351,7 +375,7 @@ def partition_svg(q):
     plan_y = dy+32
     out.append(f'<g data-partition-plan="1"><text x="{x0:.2f}" y="{plan_y:.2f}" fill="#334155" font-size="8">PLAN · {escape(q["partitionConfig"])}</text>')
     # Offset lanes diagrammatically to make the overlapping leaves legible.
-    for moving, bank, i, x, _, pw, _, _, _ in positions:
+    for moving, bank, i, x, _, pw, _, _, _, _, _ in positions:
         lane = (bank+1) if moving else 0
         tick = plan_y + 8 + lane*2.7
         out.append(f'<rect x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'

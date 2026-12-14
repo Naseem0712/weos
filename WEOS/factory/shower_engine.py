@@ -862,13 +862,13 @@ def shower_pull_geometry(edge_x: float, center_y: float, height: float, inset_sp
 
 
 def _d_handle_on_glass(
-    parts: list[str], stile_inner_x: float, y_mid: float, h: float, inset_span: float, *, side: str,
+    parts: list[str], stile_inner_x: float, y_mid: float, h: float, inset_span: float, *, side: str, stroke_width: float = .75,
 ) -> None:
     g = shower_pull_geometry(stile_inner_x, y_mid, h, inset_span, side=side)
     ax, bx, grip = g["anchorX"], g["barX"], g["grip"]
     parts.append(
         f'<g data-handle="1" data-handle-side="{side}" data-handle-kind="d-cylinder" '
-        f'data-shower-pull="back-to-back" stroke="#111" stroke-width="0.75">'
+        f'data-shower-pull="back-to-back" stroke="#111" stroke-width="{stroke_width:.2f}">'
     )
     for cy in g["stations"]:
         parts.append(f'<circle cx="{ax:.2f}" cy="{cy:.2f}" r="{g["mountR"]:.2f}" '

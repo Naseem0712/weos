@@ -24,5 +24,6 @@
   "dividerConnectorRate": 30, "connectorsPerDivider": 4,
   "labourPerSqft": 150, "installationPerSet": 1000,
   "glassFinishRates": {"frosting": 50, "nr": 180, "nano_coating": 150},
-  "readyNanoThicknessMm": 10, "readyNanoRate": 250
+  "readyNanoThicknessMm": 10, "readyNanoRate": 250,
+  "drawing": {"overlapStepMm": 10, "pullHeightMm": 200, "pullWidthMm": 65, "pullCentreFromFloorMm": 1000}
 }
