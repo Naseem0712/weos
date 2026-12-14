@@ -184,3 +184,49 @@ def test_partition_quote_page_is_dedicated_with_red_site_requirements(tmp_path):
     spans=[s for b in page.get_text("dict")["blocks"] for l in b.get("lines",[]) for s in l["spans"]]
     assert next(s["color"] for s in spans if "SITE REQUIREMENT" in s["text"]) == 0xB01717
     assert page.get_drawings()
+
+
+def test_unlimited_annotations_measure_real_sizes_and_do_not_change_cost_or_cuts():
+    cfg = {**example(),"partitionConfig":"1+2","widthMm":1200,"heightMm":2000}
+    before=compute_shower(cfg)
+    marked = [{"a":{"x":60,"y":100,"panel":"P1"},"b":{"x":360,"y":500,"panel":"P1"},
+               "offset":offset,"axis":axis}
+              for axis,offset in [("aligned",120),("horizontal",750),("vertical",-670)]]
+    extra=[{**marked[0],"offset":i*5} for i in range(35)]
+    cfg["partitionDesign"]={"dimensions":marked+extra}
+    q=compute_shower(cfg)
+    assert q["costTotal"]==before["costTotal"] and q["cuts"]==before["cuts"]
+    assert len(q["markedDimensions"])==38
+    svg=ET.fromstring(shower_svg(cfg,q))
+    ns="{http://www.w3.org/2000/svg}"
+    dims=svg.findall(f'.//{ns}g[@data-cad-dimension]')
+    assert len(dims)==38
+    assert [d.find(f'.//{ns}text').text for d in dims[:3]]==["500 mm","300 mm","400 mm"]
+    assert [d.get("data-dim-offset") for d in dims[:3]]==['120','750','-670']
+    assert float(svg.get("viewBox").split()[0])<0
+    assert compute_shower({**cfg,"partitionDesign":q["partitionDesignSnapshot"]})==q
+    cfg["partitionDesign"]=copy.deepcopy(q["partitionDesignSnapshot"])
+    del cfg["partitionDesign"]["dimensions"][1]
+    smaller=compute_shower(cfg)
+    assert len(smaller["markedDimensions"])==37
+    assert 'data-cad-dimension="0"' in shower_svg(cfg,smaller)
+    resized={**cfg,"widthMm":1350}
+    assert 'data-cad-dimension=' not in shower_svg(resized,compute_shower(resized))
+
+
+def test_custom_dimension_prints_on_dedicated_pdf(tmp_path):
+    fitz=pytest.importorskip("pymupdf")
+    from WEOS.factory.marqt_pdf import render_marqt_pdf
+    from WEOS.factory.project_engine import calculate_line
+    cfg={**example({"dimensions":[{"a":{"x":110,"y":210,"panel":"P1"},
+                                  "b":{"x":410,"y":610,"panel":"P2"},"offset":160},
+                                 {"a":{"x":30,"y":980},"b":{"x":750,"y":980},"offset":-1160}]}),
+         "partitionConfig":"1+2","widthMm":1200,"heightMm":2000}
+    part=calculate_line({"product":"shower_partition","productType":"shower_partition","width":1200,
+                         "height":2000,"qty":1,"locationName":"Reception partition","options":{"shower":cfg}})
+    raw=render_marqt_pdf({},{"lines":[part],"customer":"Test customer","projectName":"CAD test","quoteNumber":"CAD-01"})
+    (tmp_path/"marked.pdf").write_bytes(raw)
+    doc=fitz.open(stream=raw,filetype="pdf")
+    page=next(p for p in doc if "SITE REQUIREMENT" in p.get_text())
+    out=page.get_text()
+    assert ("500 mm" in out or "500 mm" in ''.join(out.splitlines())) and "720 mm" in out and "150 mm" in out

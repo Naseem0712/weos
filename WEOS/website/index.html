@@ -375,6 +375,15 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .draft-toolbar label{display:grid;flex:1 1 105px;min-width:0}
 .draft-toolbar :is(input,select){width:100%;min-width:0}
 .draft-toolbar .btn{white-space:normal}
+#livePreview [data-dim-hit]{fill:none;stroke:transparent;stroke-width:26px;vector-effect:non-scaling-stroke;pointer-events:none}
+#livePreview [data-cad-dimension]{pointer-events:none}
+#livePreview .cad-measure-mode [data-dim-hit]{pointer-events:stroke;cursor:grab}
+#livePreview .cad-measure-mode [data-dim-movable] text{pointer-events:all;cursor:grab}
+#livePreview .cad-measure-mode .dim-active text{fill:#1562a5}
+#livePreview [data-dim-start-marker]{fill:#1562a5;stroke:white;stroke-width:.75;pointer-events:none}
+#livePreview.dims-hidden [data-cad-dimension]{display:none}
+#partitionCanvasTools:has(#draftDimensionTools:not([hidden])) #draftStatus{min-height:2.45em;line-height:1.22}
+@media(max-width:700px){#partitionCanvasTools:has(#draftDimensionTools:not([hidden])) #draftStatus{min-height:3.66em}}
 #draftAmounts{font-weight:650;color:#27394d;flex:1 1 190px;align-self:center}
 .draft-price label{flex:0 1 120px}
 #livePreview [data-partition-panel]{cursor:crosshair}
@@ -1705,9 +1714,15 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
               <summary><b>Draw on canvas</b> <span class="muted" id="draftSelected">Select a door</span></summary>
               <div class="draft-toolbar">
                 <label>Scope<select id="draftScope"><option value="panel">Selected door</option><option value="opening">Whole opening</option></select></label>
-                <label>Tool<select id="draftTool"><option value="select">Select door / glass</option><option value="path">Click a path</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="capsule">Capsule</option><option value="arch">Full-span arch</option></select></label>
+                <label>Tool<select id="draftTool"><option value="select">Select door / glass</option><option value="path">Click a path</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="capsule">Capsule</option><option value="arch">Full-span arch</option><option value="measure">Mark dimensions</option></select></label>
                 <button id="draftNew" class="btn ghost sm" type="button">New path</button>
                 <button id="draftUndo" class="btn ghost sm" type="button">Undo point / last shape</button>
+              </div>
+              <div id="draftDimensionTools" class="draft-toolbar" hidden>
+                <label>Measure<select id="dimAxis"><option value="aligned">Point to point</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+                <button id="dimNew" class="btn ghost sm" type="button">New dimension</button>
+                <button id="dimRemove" class="btn ghost sm" type="button" disabled>Remove selected dimension</button>
+                <span id="dimHiddenStatus" class="muted"></span>
               </div>
               <div id="draftParameters" class="draft-toolbar" hidden>
                 <label id="draftXLabel">X from left (mm)<input id="draftX" type="number" step="1" inputmode="decimal"></label>
@@ -17254,14 +17269,22 @@ function draftCurrent(){
 }
 function formatDraftToolbar(){
   const tool=$('draftTool').value, path=tool==='path', capsule=tool==='capsule', arch=tool==='arch', select=tool==='select';
-  $('draftParameters').hidden=select;
-  $('draftScope').disabled=arch||capsule;
+  const measure=tool==='measure';
+  $('draftParameters').hidden=select||measure;
+  $('draftDimensionTools').hidden=!measure;
+  $('draftUndo').hidden=measure;
+  if(measure){
+    if(state.previewDims===false){state.previewDims=true;syncPreviewDimsUi();}
+    draftStatus('Tap two points. Then drag the dimension line to place it.');
+  }
+  renderDimensionTools();
+  $('draftScope').disabled=arch||capsule||measure;
   for(const id of ['draftTurnLabel','draftBendLabel','draftSegment','draftNew']) $(id).hidden=!path;
   $('draftRiseLabel').hidden=!(capsule||arch);
   $('draftXLabel').firstChild.textContent=arch||capsule?'Centre X from left (mm)':'X from left (mm)';
   $('draftWidthLabel').hidden=select;
   $('draftPoint').textContent=path?'Add point':capsule?'Place capsule':arch?'Draw arch':'Draw divider';
-  if(!select) draftStatus(path?'Click a start, then click more points. Or use mm, turn and length below.':
+  if(!select&&!measure) draftStatus(path?'Click a start, then click more points. Or use mm, turn and length below.':
     arch?'Click for the arch centre; width and rise are in mm. Spring height is measured from the floor.':
     'Click on the canvas to place it, or enter exact mm offsets.');
 }
@@ -17275,6 +17298,7 @@ function renderCanvasDraft(q) {
     (q.sellingPerSqft!=null ? ' · Sell '+money(q.sellingPerSqft)+' / sq ft' : '')+
     (q.profitTotal!=null ? ' · Profit '+money(q.profitTotal) : '');
   if(document.activeElement!==$('draftMarkup')) $('draftMarkup').value=$('partMarkup').value;
+  renderDimensionTools();
   const svg=$('livePreview').querySelector('svg[data-draft-frame]');
   svg?.querySelectorAll('[data-draft-focus]').forEach(el=>el.remove());
   const poly=svg?.querySelector(`[data-glass-zone="${Number(panel.slice(1))}-${CSS.escape(zone)}"]`);
@@ -17396,10 +17420,192 @@ async function placeDraftAt(point,ctx) {
   }
   await storeDraftMember({mode:'path',points,pieces:1},ctx);
 }
+const dimensionNS='http://www.w3.org/2000/svg';
+let dimStart=null,dimSelected=null,dimDrag=null,dimSkipClickUntil=0,dimForcePick=false;
+function dimPair(value){return value.trim().split(/\s+/).map(Number);}
+function activeDimensionTool(){return $('partitionCanvasTools').open && $('draftTool').value==='measure';}
+function dimLinePath(a,b){return `M${a[0]},${a[1]}L${b[0]},${b[1]}`;}
+function renderDimensionTools(){
+  const svg=$('livePreview').querySelector('svg[data-draft-frame]');
+  if(!svg)return;
+  svg.classList.toggle('cad-measure-mode',activeDimensionTool());
+  $('dimRemove').disabled=dimSelected===null;
+  const effective=svg.querySelectorAll('[data-cad-dimension]');
+  for(const group of effective){
+    const index=Number(group.dataset.cadDimension);
+    group.classList.toggle('dim-active',index===dimSelected);
+    const movable=group.querySelector('[data-dim-movable]');
+    if(movable.querySelector('[data-dim-hit]'))continue;
+    const hit=document.createElementNS(dimensionNS,'path');
+    hit.setAttribute('d',dimLinePath(dimPair(group.dataset.dimA),dimPair(group.dataset.dimB)));
+    hit.setAttribute('data-dim-hit','1');
+    // Editor hit area only. It is never included in the PDF.
+    movable.prepend(hit);
+  }
+  svg.querySelector('[data-dim-start-marker]')?.remove();
+  if(dimStart && activeDimensionTool() && dimStart.svg===svg){
+    const mark=document.createElementNS(dimensionNS,'circle');
+    mark.setAttribute('cx',dimStart.screen[0]);mark.setAttribute('cy',dimStart.screen[1]);
+    mark.setAttribute('r',3);mark.setAttribute('data-dim-start-marker','1');
+    svg.append(mark);
+  }
+  const hidden=(state.shower?.quote?.markedDimensions?.length||0)-effective.length;
+  $('dimHiddenStatus').textContent=hidden>0?`${hidden} mark${hidden===1?'':'s'} hidden after size/layout change. Re-measure on this opening.`:'';
+}
+function resetDimensionSelection(){
+  dimStart=null;dimSelected=null;dimForcePick=false;
+  renderDimensionTools();
+}
+function closestDraftPath(svg, group, point, tol){
+  let nearest, best=tol;
+  for(const el of (group || svg).querySelectorAll('path[data-custom-divider]')){
+    const bb=el.getBBox();
+    if(point.x<bb.x-tol||point.x>bb.x+bb.width+tol||point.y<bb.y-tol||point.y>bb.y+bb.height+tol)continue;
+    const len=el.getTotalLength(); if(!(len>0))continue;
+    let t=0,closest=Infinity,k=Math.min(80,Math.max(12,Math.ceil(len/tol)));
+    const dist=i=>{const p=el.getPointAtLength(Math.max(0,Math.min(len,i)));return Math.hypot(p.x-point.x,p.y-point.y);};
+    for(let j=0;j<=k;j++){let u=len*j/k,d=dist(u);if(d<closest){closest=d;t=u;}}
+    for(let step=len/k/2,j=0;j<8;j++,step/=2){
+      for(const u of [Math.max(0,t-step),Math.min(len,t+step)]){
+        const d=dist(u);if(d<closest){closest=d;t=u;}
+      }
+    }
+    if(closest<best){best=closest;nearest={pt:el.getPointAtLength(t),group:el.closest('[data-draft-panel]')};}
+  }
+  return nearest;
+}
+function dimensionPickedPoint(e) {
+  const q=state.shower?.quote, svg=$('livePreview').querySelector('svg[data-draft-frame]');
+  const m=svg?.getScreenCTM();
+  if(!q?.partitionConfig||!m||e.target.closest('[data-partition-plan]'))return null;
+  let pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());
+  let group=e.target.closest('[data-draft-panel]') ||
+    document.elementsFromPoint(e.clientX,e.clientY).map(el=>el.closest('[data-draft-panel]')).find(Boolean);
+  const tol=Math.min(6,(e.pointerType==='touch'?9:7)/Math.max(Math.hypot(m.a,m.b),.01));
+  const [x0,floor,s]=dimPair(svg.dataset.draftFrame);
+  const snap=closestDraftPath(svg,group,pt,tol);
+  if(snap){pt=snap.pt;group=snap.group||group;}
+  const projected={x:(pt.x-x0)/s,y:(floor-pt.y)/s};
+  const clamp=(n,max)=>Math.min(max,Math.max(0,n));
+  const near=(value,edges,threshold)=>edges.reduce((best,v)=>Math.abs(value-v)<Math.abs(value-best)&&Math.abs(value-v)<=threshold?v:best,Infinity);
+  if(group){
+    const p=q.panels[Number(group.dataset.partitionPanel)-1];
+    const [sx,sy,scale,ys,rail]=dimPair(group.dataset.draftPanel);
+    let x=(pt.x-sx)/scale, y=(sy-rail*scale-pt.y)/ys+rail;
+    if(!snap){
+      const f=q.partitionSetup.profileFaceMm;
+      const xx=near(x,[0,f,p.widthMm-f,p.widthMm],tol/scale);
+      const yy=near(y,[0,rail,p.heightMm-rail,p.heightMm],tol/ys);
+      if(Number.isFinite(xx))x=xx;
+      if(Number.isFinite(yy))y=yy;
+    }
+    x=clamp(x,p.widthMm);y=clamp(y,p.heightMm);
+    return {p:{x:clamp(p.xMm+x,q.widthMm),y:clamp(p.bottomGapMm+y,q.heightMm),panel:p.label},
+            screen:[sx+x*scale,sy-rail*scale-(y-rail)*ys],svg};
+  }
+  const margin=tol/s;
+  if(projected.x < -margin || projected.x > q.widthMm+margin || projected.y < -margin || projected.y > q.heightMm+margin)return null;
+  let x=clamp(projected.x,q.widthMm),y=clamp(projected.y,q.heightMm);
+  const xx=near(x,[0,q.widthMm],margin),yy=near(y,[0,q.heightMm],margin);
+  if(Number.isFinite(xx))x=xx;
+  if(Number.isFinite(yy))y=yy;
+  return {p:{x,y},screen:[x0+x*s,floor-y*s],svg};
+}
+function markDimensionPoint(e){
+  if(performance.now()<dimSkipClickUntil)return;
+  const existing=e.target.closest('[data-cad-dimension]');
+  if(existing&&!dimForcePick&&!dimStart){
+    dimSelected=Number(existing.dataset.cadDimension);
+    dimStart=null;renderDimensionTools();
+    draftStatus('Drag the line or its number to reposition it. Remove deletes only this mark.');
+    return;
+  }
+  const selected=dimensionPickedPoint(e);
+  if(!selected){draftStatus('Tap a point on the elevation, not the plan or blank area.');return;}
+  if(!dimStart || dimStart.svg!==selected.svg){
+    dimStart=selected;dimSelected=null;
+    renderDimensionTools();draftStatus('First point marked. Now tap the second point.');
+    return;
+  }
+  const a=dimStart.p,b=selected.p,axis=$('dimAxis').value;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  if((axis==='horizontal'?Math.abs(dx):axis==='vertical'?Math.abs(dy):Math.hypot(dx,dy))<1){
+    draftStatus('Pick a second point at least 1 mm away on that axis.');return;
+  }
+  const q=state.shower.quote;
+  const opening=[q.widthMm,q.heightMm],configuration=q.partitionConfig;
+  const offset=axis==='vertical'?-Math.max(70,q.widthMm*.05):Math.max(70,q.heightMm*.045);
+  dimStart=null;dimForcePick=false;
+  editPartitionDesign(next=>{
+    const dims=next.dimensions ||= [];
+    dimSelected=dims.length;dims.push({a,b,axis,opening,configuration,offset});
+  }).then(ok=>{
+    if(ok)draftStatus('Marked. Drag the line from the middle to place it, or tap two more points.');
+    else resetDimensionSelection();
+  });
+}
+$('dimNew').onclick=()=>{
+  resetDimensionSelection();dimForcePick=true;draftStatus('Tap the first point for a new dimension.');
+};
+$('dimRemove').onclick=()=>{
+  const index=dimSelected;
+  if(index===null)return;
+  resetDimensionSelection();
+  editPartitionDesign(next=>{next.dimensions?.splice(index,1);})
+    .then(ok=>{if(ok)draftStatus('Dimension removed. Tap two points to mark another.');});
+};
+$('dimAxis').onchange=()=>{resetDimensionSelection();draftStatus('Tap two points to measure on the chosen axis.');};
+
+$('livePreview').addEventListener('pointerdown',e=>{
+  if(!activeDimensionTool()||e.button!==0||dimForcePick||dimStart)return;
+  const group=e.target.closest('[data-cad-dimension]');
+  if(!group)return;
+  const svg=group.ownerSVGElement,m=svg.getScreenCTM();
+  if(!m)return;
+  e.stopImmediatePropagation();
+  const inv=m.inverse(), d=group.dataset;
+  const start=new DOMPoint(e.clientX,e.clientY).matrixTransform(inv);
+  dimStart=null;dimSelected=Number(d.cadDimension);renderDimensionTools();
+  dimDrag={pointer:e.pointerId,group,inv,start,normal:dimPair(d.dimNormal),
+    offset:Number(d.dimOffset),scale:dimPair(svg.dataset.draftFrame)[2],
+    a:dimPair(d.dimA),b:dimPair(d.dimB),pa:dimPair(d.dimAnchorA),pb:dimPair(d.dimAnchorB),
+    index:dimSelected,delta:0,started:false};
+  $('livePreview').setPointerCapture(e.pointerId);
+},true);
+$('livePreview').addEventListener('pointermove',e=>{
+  const drag=dimDrag;if(!drag||e.pointerId!==drag.pointer)return;
+  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(drag.inv);
+  const n=drag.normal;
+  const move=(pt.x-drag.start.x)*n[0]+(pt.y-drag.start.y)*n[1];
+  if(!drag.started&&Math.abs(move)<.75)return;
+  drag.started=true;e.preventDefault();
+  const min=-12000-drag.offset,max=12000-drag.offset;
+  drag.delta=Math.max(min,Math.min(max,move/drag.scale));
+  const dx=n[0]*drag.delta*drag.scale,dy=n[1]*drag.delta*drag.scale;
+  const {group,a,b,pa,pb}=drag;
+  group.querySelector('[data-dim-movable]').setAttribute('transform',`translate(${dx} ${dy})`);
+  group.querySelector('[data-dim-witness]').setAttribute('d',dimLinePath(pa,[a[0]+dx,a[1]+dy])+dimLinePath(pb,[b[0]+dx,b[1]+dy]));
+});
+function finishDimensionDrag(e, cancelled=false){
+  const drag=dimDrag;if(!drag||e.pointerId!==drag.pointer)return;
+  dimDrag=null;
+  const box=$('livePreview');
+  if(box.hasPointerCapture(e.pointerId))box.releasePointerCapture(e.pointerId);
+  drag.group.querySelector('[data-dim-movable]').removeAttribute('transform');
+  drag.group.querySelector('[data-dim-witness]').setAttribute('d',dimLinePath(drag.pa,drag.a)+dimLinePath(drag.pb,drag.b));
+  dimSkipClickUntil=performance.now()+250;
+  if(cancelled||!drag.started)return;
+  editPartitionDesign(next=>{
+    if(next.dimensions?.[drag.index])next.dimensions[drag.index].offset=drag.offset+drag.delta;
+  }).then(ok=>{if(ok)draftStatus('Dimension moved. The PDF uses the same placement.');});
+}
+$('livePreview').addEventListener('pointerup',e=>finishDimensionDrag(e));
+$('livePreview').addEventListener('pointercancel',e=>finishDimensionDrag(e,true));
 $('livePreview').addEventListener('click', e=>{
   const q=state.shower?.quote;
   if(!q?.partitionConfig||$('partitionCanvasTools').hidden)return;
   const tool=$('partitionCanvasTools').open?$('draftTool').value:'select';
+  if(tool==='measure')return markDimensionPoint(e);
   if(tool==='select'){
     if(chooseDraft(e,true))$('partitionCanvasTools').open=true;
     return;
@@ -17416,11 +17622,13 @@ $('livePreview').addEventListener('click', e=>{
 });
 for(const id of ['draftScope','draftTool']) $(id).onchange=()=>{
   canvasDraft=null;
+  resetDimensionSelection();
   if($('draftTool').value==='capsule')$('draftScope').value='panel';
   formatDraftToolbar();
 };
 $('partitionCanvasTools').ontoggle=()=>{
   if($('partitionCanvasTools').open)formatDraftToolbar();
+  else resetDimensionSelection();
 };
 $('draftNew').onclick=()=>{canvasDraft=null;formatDraftToolbar();};
 $('draftPoint').onclick=()=>{

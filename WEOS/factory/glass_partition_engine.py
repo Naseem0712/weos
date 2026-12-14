@@ -239,6 +239,10 @@ def compute_partition(cfg):
             roles.reverse()
 
     layouts, extra_work, assembly_paths = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
+    from WEOS.factory.partition_dimensions import read_dimensions
+
+    layout_input = cfg.get("partitionDesign") or {}
+    marked_dimensions = read_dimensions(layout_input.get("dimensions"),number,[f"P{i}" for i in range(1,n+1)],w,h,key)
     frozen_layouts = deepcopy(layouts)
     glass_groups = {}
     custom_divider_segments = []
@@ -433,7 +437,10 @@ def compute_partition(cfg):
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
                 fixingNote=fixing_note, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
-                extraWork=extra_work, partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,**({"assemblyPaths":assembly_paths} if assembly_paths else {})}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
+                markedDimensions=marked_dimensions, extraWork=extra_work,
+                partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,
+                                         **({"assemblyPaths":assembly_paths} if assembly_paths else {}),
+                                         **({"dimensions":marked_dimensions} if marked_dimensions else {})}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
                 profitTotal=round(selling-total_cost,2) if rate is not None and not missing else None,
                 costPerSqft=round(total_cost / (area * qty), 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
@@ -441,6 +448,7 @@ def compute_partition(cfg):
 def partition_svg(q):
     """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
     from WEOS.factory.partition_infill import texture_strokes
+    from WEOS.factory.partition_dimensions import svg_dimensions
     from WEOS.factory.shower_engine import (
         _d_handle_on_glass, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
         shower_pull_geometry,
@@ -460,11 +468,7 @@ def partition_svg(q):
     stroke, sw = "#111", 0.85
     track_h = b["topTrackMm"]*s
     collar = b["horizontalCollarMm"]*s
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {overall_w:.2f} {overall_h:.2f}"'
-           f' width="{overall_w:.2f}" height="{overall_h:.2f}" data-model-system="shower" font-family="sans-serif"'
-           f' data-draft-frame="{x0:g} {y1:g} {s:.8f}"'
-           f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="0 0 {overall_w:.2f} {H+67:.2f}">',
-           f'<title>Glass partition {escape(q["partitionConfig"])} · {w:g} × {h:g} mm</title>',
+    out = [f'<title>Glass partition {escape(q["partitionConfig"])} · {w:g} × {h:g} mm</title>',
            '<defs><marker id="shArrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
            '<path d="M0,0 L6,3 L0,6 Z" fill="#0b3d7a"/></marker></defs>']
     # Cover seam is the same graphical proportion as the legacy shower, not a
@@ -622,4 +626,10 @@ def partition_svg(q):
                ' fill="none" stroke="#334155" stroke-width=".65" data-fixing-depth-dimension="1"/>')
     out.append(f'<text x="{x0:.2f}" y="{plan_y+42:.2f}" fill="#334155" font-size="8">'
                f'Panel width: {q["panelWidthMm"]:g} mm each</text>')
-    return "".join(out)+"</g></svg>"
+    marks, view = svg_dimensions(q, positions, x0, y1, s, overall_w, overall_h)
+    xview,yview,view_w,view_h = view
+    root = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}"'
+            f' width="{view_w:.2f}" height="{view_h:.2f}" data-model-system="shower" font-family="sans-serif"'
+            f' data-draft-frame="{x0:g} {y1:g} {s:.8f}"'
+            f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}">')
+    return root+"".join(out)+"</g>"+marks+"</svg>"
