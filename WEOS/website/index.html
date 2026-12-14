@@ -12032,18 +12032,42 @@ async function refreshSetupLedgerStrip(){
       <div class="kpi"><label class="l">Closing balance</label><div class="big" style="font-size:1.05rem">${money(t.closingBalance != null ? t.closingBalance : t.balance)}</div></div>`;
   } catch (_) { box.innerHTML = ''; }
 }
+function packageFileButton(pid, qid, fileId, filename, label) {
+  const path = '/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(qid)
+    +(fileId && fileId !== 'legacy' ? '/files/'+encodeURIComponent(fileId) : '/file');
+  return `<button type="button" class="btn ghost sm" data-pkg-download="${esc(path)}" data-pkg-name="${esc(filename || 'attachment')}">${esc(label)}</button>`;
+}
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-pkg-download]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  const token = savedSessionToken();
+  try {
+    const blob = await api(button.dataset.pkgDownload);
+    if (!(blob instanceof Blob) || token !== savedSessionToken()) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = button.dataset.pkgName;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) { toast(error.message || 'Could not download file'); }
+  finally { button.disabled = false; }
+});
 function pkgAttachListHtml(q){
   const files = (q && q.attachments) || [];
   const pid = state.projectId || '';
   if (files.length) {
     return files.map(a => {
-      const href = a.url ? (API_BASE + a.url) : (API_BASE+'/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(q.id)+'/files/'+encodeURIComponent(a.id));
+
       const label = (a.kind==='photo'?'Photo':'Quote PDF') + ' · ' + (a.filename||'file');
-      return `<a href="${href}" target="_blank">${esc(label)}</a>`;
+      return packageFileButton(pid, q.id, a.id, a.filename, label);
     }).join(' · ');
   }
   if (q && q.attachmentName && pid) {
-    return `<a href="${API_BASE}/api/projects/${encodeURIComponent(pid)}/package-quotes/${encodeURIComponent(q.id)}/file" target="_blank">${esc(q.attachmentName)}</a>`;
+    return packageFileButton(pid, q.id, null, q.attachmentName, q.attachmentName);
   }
   return '';
 }
@@ -18434,13 +18458,13 @@ function renderMasterLedger(wrap){
     const qpid = q.projectId || pid;
     if (files.length) {
       return files.map(a => {
-        const href = a.url ? (API_BASE + a.url) : (API_BASE+'/api/projects/'+encodeURIComponent(qpid)+'/package-quotes/'+encodeURIComponent(q.id)+'/files/'+encodeURIComponent(a.id));
+
         const label = (a.kind==='photo'?'Photo':'PDF') + ' · ' + (a.filename||'file');
-        return `<a href="${href}" target="_blank">${esc(label)}</a>`;
+      return packageFileButton(qpid, q.id, a.id, a.filename, label);
       }).join('<br/>');
     }
     if (q && q.attachmentName && q.kind !== 'weos' && qpid) {
-      return `<a href="${API_BASE}/api/projects/${encodeURIComponent(qpid)}/package-quotes/${encodeURIComponent(q.id)}/file" target="_blank">${esc(q.attachmentName)}</a>`;
+    return packageFileButton(qpid, q.id, null, q.attachmentName, q.attachmentName);
     }
     return '—';
   }
@@ -18505,12 +18529,14 @@ function renderMasterLedger(wrap){
     <p style="margin:0 0 .55rem"><strong>${esc(led.customer||led.name||'Client')}</strong>
       <span class="muted"> · ${esc(led.customerMobile||'')} · ${esc(led.customerAddress||'')} · ${scope==='client'?'all projects':'project '+esc(led.quotationId||pid||'')}</span></p>
     ${clientStrip}
+    ${led.legacyBalanceReview?.length ? '<p class="muted"><strong>Balance needs review:</strong> old outside quotes are listed separately. Check the approved quote account before collecting payment.</p>' : ''}
     <div class="row" style="gap:.7rem;flex-wrap:wrap;margin-bottom:.65rem">
       <div class="kpi"><label class="l">${kpiLabel}</label><div class="big" style="font-size:1.05rem">${money(t.projectValue)}</div></div>
       <div class="kpi"><label class="l">Total advance</label><div class="big" style="font-size:1.05rem">${money(t.totalAdvances)}</div></div>
       <div class="kpi"><label class="l">Running balance</label><div class="big" style="font-size:1.05rem">${money(t.runningBalance != null ? t.runningBalance : t.balance)}</div></div>
       <div class="kpi"><label class="l">Closing balance</label><div class="big" style="font-size:1.05rem">${money(t.closingBalance != null ? t.closingBalance : t.balance)}</div></div>
-      <div class="kpi"><label class="l">Taxable</label><div class="big" style="font-size:1.05rem">${money(t.totalTaxable)}</div></div>
+      ${Number(t.netAdjustments) ? `<div class="kpi"><label class="l">Net order adjustments</label><div class="big" style="font-size:1.05rem">${money(t.netAdjustments)}</div></div>` : ''}
+      <div class="kpi"><label class="l">Taxable before adjustments</label><div class="big" style="font-size:1.05rem">${money(t.totalTaxable)}</div></div>
       <div class="kpi"><label class="l">GST</label><div class="big" style="font-size:1.05rem">${money(t.gstAmount != null ? t.gstAmount : t.totalGst)}</div></div>
     </div>
     ${projectsTable}

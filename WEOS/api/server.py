@@ -2554,17 +2554,17 @@ def api_append_package_quote(
     gst: str | None = Query(None),
 ) -> dict[str, Any]:
     """Append an outside / finalized quote onto an existing job. Cart lines stay."""
-    from WEOS.factory.company_workspace import require_company_gst
-
-    gst = require_company_gst(request, gst)
     from WEOS.factory.master_ledger import build_master_ledger
     from WEOS.factory.package_quote import MAX_QUOTES, apply_package_fields, normalize_package_quote
-    from WEOS.factory.project_store import load_project, save_project
+    from WEOS.factory.project_store import save_project
+    from WEOS.factory.approved_quote_guard import is_frozen
 
     try:
-        doc = load_project(project_id)
+        gst, doc = _require_owned_project(project_id, request, gst)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if is_frozen(doc):
+        raise HTTPException(status_code=409, detail="This quote is locked. Add an order adjustment for extra work.")
     quotes = list(doc.get("packageQuotes") or [])
     incoming = body.model_dump(exclude_none=True)
     q = normalize_package_quote(incoming, index=len(quotes), project_id=project_id)
@@ -2592,26 +2592,19 @@ def api_append_package_quote(
 async def api_package_quote_file(
     project_id: str,
     quote_id: str,
+    request: Request,
     file: UploadFile = File(...),
     kind: str | None = Query(None),
     gst: str | None = Query(None),
 ) -> dict[str, Any]:
-    from WEOS.factory.master_ledger import build_master_ledger
     from WEOS.factory.package_quote import MAX_ATTACHMENTS, apply_package_fields, store_package_file
-    from WEOS.factory.project_store import load_project, save_project
+    from WEOS.factory.project_store import save_project
 
-    try:
-        doc = load_project(project_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    if gst:
-        wrap = build_master_ledger(project_id=project_id, company_gst=gst)
-        if not wrap.get("ledger"):
-            raise HTTPException(status_code=403, detail="Project is not in this company workspace")
-    qid = str(quote_id or "").strip()
-    if not qid:
-        raise HTTPException(status_code=400, detail="Quote id required")
-    raw = await file.read()
+    doc, package = _owned_package_quote(project_id, quote_id, request, gst)
+    qid = str(package["id"])
+    if len(package.get("attachments") or []) >= MAX_ATTACHMENTS:
+        raise HTTPException(400, "Maximum number of attachments reached.")
+    raw = await file.read(8 * 1024 * 1024 + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="Empty file")
     if len(raw) > 8 * 1024 * 1024:
@@ -2625,54 +2618,64 @@ async def api_package_quote_file(
         content_type=file.content_type,
         kind_hint=kind,
     )
-    quotes = list(doc.get("packageQuotes") or [])
-    hit = False
-    for pq in quotes:
-        if str(pq.get("id")) != qid:
-            continue
-        files = list(pq.get("attachments") or [])
-        files.append(att)
-        pq["attachments"] = files[:MAX_ATTACHMENTS]
-        if att.get("kind") == "quote_pdf" or not pq.get("attachmentName"):
-            pq["attachmentName"] = att.get("filename")
-            pq["attachmentKey"] = att.get("key")
-        hit = True
-    if hit:
-        apply_package_fields(doc, {"packageQuotes": quotes})
-        save_project(doc, bump_version=False, action="package_quote_file")
+    files = list(package.get("attachments") or [])
+    files.append(att)
+    package["attachments"] = files
+    if att.get("kind") == "quote_pdf" or not package.get("attachmentName"):
+        package["attachmentName"] = att.get("filename")
+        package["attachmentKey"] = att.get("key")
+    apply_package_fields(doc, {"packageQuotes": doc.get("packageQuotes")})
+    save_project(doc, bump_version=False, action="package_quote_file")
     return {"ok": True, "quoteId": qid, "attachment": att, "filename": fname, "url": att.get("url")}
 
 
-@app.get("/api/projects/{project_id}/package-quotes/{quote_id}/files/{file_id}")
-def api_get_package_quote_file_id(project_id: str, quote_id: str, file_id: str) -> Response:
-    from WEOS.factory.package_quote import load_package_file
-    from WEOS.factory.project_store import load_project
+def _owned_package_quote(project_id: str, quote_id: str, request: Request,
+                         gst: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    import re
 
     try:
-        load_project(project_id)
+        _, doc = _require_owned_project(project_id, request, gst)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    raw, ctype, fname = load_package_file(project_id, quote_id, file_id)
+        raise HTTPException(404, "Project not found") from exc
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,120}", quote_id):
+        for package in doc.get("packageQuotes") or []:
+            if isinstance(package, dict) and package.get("id") == quote_id:
+                return doc, package
+    raise HTTPException(404, "Outside quote not found")
+
+
+def _download_owned_package_file(project_id: str, quote_id: str, file_id: str | None,
+                                 request: Request) -> Response:
+    import re
+    from urllib.parse import quote
+    from WEOS.factory.package_quote import load_package_file
+
+    _, package = _owned_package_quote(project_id, quote_id, request)
+    if file_id is not None and (not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", file_id)
+                               or not any(a.get("id") == file_id for a in (package.get("attachments") or [])
+                                          if isinstance(a, dict))):
+        raise HTTPException(404, "No file attached")
+    if file_id is None and not package.get("attachmentName"):
+        raise HTTPException(404, "No file attached")
+    raw, _, fname = load_package_file(project_id, quote_id, file_id)
     if raw is None:
-        raise HTTPException(status_code=404, detail="No file attached")
-    headers = {"Content-Disposition": f'inline; filename="{fname or "file"}"'}
-    return Response(content=raw, media_type=ctype or "application/octet-stream", headers=headers)
+        raise HTTPException(404, "No file attached")
+    basename = (str(fname or "file").replace(chr(92), "/").rsplit("/", 1)[-1])[:180]
+    return Response(content=raw, media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(basename, safe=""),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@app.get("/api/projects/{project_id}/package-quotes/{quote_id}/files/{file_id}")
+def api_get_package_quote_file_id(project_id: str, quote_id: str, file_id: str, request: Request) -> Response:
+    return _download_owned_package_file(project_id, quote_id, file_id, request)
 
 
 @app.get("/api/projects/{project_id}/package-quotes/{quote_id}/file")
-def api_get_package_quote_file(project_id: str, quote_id: str) -> Response:
-    from WEOS.factory.package_quote import load_package_file
-    from WEOS.factory.project_store import load_project
-
-    try:
-        load_project(project_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    raw, ctype, fname = load_package_file(project_id, quote_id, None)
-    if raw is None:
-        raise HTTPException(status_code=404, detail="No file attached")
-    headers = {"Content-Disposition": f'inline; filename="{fname or "quote"}"'}
-    return Response(content=raw, media_type=ctype or "application/octet-stream", headers=headers)
+def api_get_package_quote_file(project_id: str, quote_id: str, request: Request) -> Response:
+    return _download_owned_package_file(project_id, quote_id, None, request)
 
 
 @app.delete("/api/projects/{project_id}")

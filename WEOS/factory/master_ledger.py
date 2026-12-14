@@ -1,10 +1,8 @@
 """Master Ledger — one client, many projects.
 
-Same mobile (or same name if no mobile) is one client. Each project keeps
-its own quote number, value, advances and running balance. Client total is
-the sum of those projects. Search by mobile opens the client; open a
-project id to work inside that job only. Advances reduce both the selected
-project and the client total. Different customers stay isolated.
+Customer lookup can find more than one payer; payments belong to an
+explicit project. Signed quotes use the same approved amount and later
+adjustments as the exact vendor and verified customer order accounts.
 """
 
 from __future__ import annotations
@@ -360,6 +358,17 @@ def _project_summary(doc: Mapping[str, Any], *, company_gst: str | None = None) 
     }
 
 
+def _signed_ledger_value(doc: Mapping[str, Any]) -> dict[str, Any] | None:
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    from WEOS.factory.order_account import build_account
+
+    terms = doc.get("orderTerms")
+    if (str(doc.get("status") or "").strip().lower() not in CONFIRMED_STATUSES
+            or not isinstance(terms, Mapping) or terms.get("approvedAmount") is None):
+        return None
+    return build_account(doc, [])
+
+
 def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.project_store import live_quote_money
 
@@ -369,7 +378,40 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
     gst_amt = 0.0
     value = 0.0
     disc_cut = 0.0
+    net_adjustments = 0.0
+    signed_amount = 0.0
+    legacy_review: list[str] = []
     for d in docs:
+        account = _signed_ledger_value(d)
+        if account is not None and package_money_for_doc(d).get("quoteCount"):
+            # Old external quotes lack an explicit included-in-deal marker.
+            # Never silently drop those amounts or add them to a signed deal twice.
+            legacy_review.append(str(d.get("projectId") or ""))
+            account = None
+        if account is not None:
+            terms = account["terms"]
+            signed = _money(terms["approvedAmount"])
+            signed_gst = _money(terms["includedGst"])
+            signed_amount += signed
+            value += _money(account["total"])
+            net_adjustments += _money(account["addedTotal"])
+            taxable += round(signed - signed_gst, 2)
+            gst_amt += signed_gst
+            deal = account.get("deal") or {}
+            if deal.get("kind") == "discount":
+                disc_cut += _money(deal.get("difference"))
+            pid = str(d.get("projectId") or "")
+            for quote in quotes:
+                if str(quote.get("projectId") or "") != pid:
+                    continue
+                if quote["kind"] == "weos":
+                    quote.update(
+                        originalQuote=deal.get("original"), approvedAmount=signed,
+                        netAdjustments=account["addedTotal"], totalGrand=account["total"],
+                        projectValue=account["total"], totalTaxable=round(signed - signed_gst, 2),
+                        gstAmount=signed_gst, status=d.get("status"),
+                    )
+            continue
         parts = live_quote_money(d)
         taxable += _money(parts.get("totalTaxable"))
         gst_amt += _money(parts.get("totalGst") if parts.get("totalGst") is not None else parts.get("gstAmount"))
@@ -405,6 +447,7 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
         "quoteCount": len(quotes),
         "advances": advances,
         "advanceCount": len(advances),
+        "legacyBalanceReview": legacy_review,
         "quoteDiscount": seed.get("quoteDiscount") if isinstance(seed.get("quoteDiscount"), Mapping) else {"mode": "off"},
         "totals": {
             "totalTaxable": taxable,
@@ -417,6 +460,8 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
             "closingBalance": closing,
             "balance": closing,
             "discountAmount": round(disc_cut, 2),
+            "approvedAmount": round(signed_amount, 2),
+            "netAdjustments": round(net_adjustments, 2),
             "currency": "INR",
         },
         "asOf": datetime.now(timezone.utc).isoformat(),
