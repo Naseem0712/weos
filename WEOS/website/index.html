@@ -1756,12 +1756,15 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   <label class="quote-supply-toggle"><input id="shPartitionSupply" type="checkbox"> Supply only</label>
                 </div>
                 <details id="partitionExtraWork" hidden style="margin:.4rem 0">
-                  <summary>Extra work</summary>
+                  <summary>Design, bending &amp; extra work</summary>
                   <div class="quote-rate-grid">
-                    <div><label class="l" for="partitionWorkName">Work</label><input id="partitionWorkName" placeholder="e.g. Divider bending" maxlength="90"></div>
-                    <div><label class="l" for="partitionWorkAmount">₹ / opening</label><input id="partitionWorkAmount" type="number" min="0" step=".01" inputmode="decimal"></div>
+                    <div><label class="l" for="partitionWorkKind">Charge</label><select id="partitionWorkKind"><option>Design charge</option><option>Bending charge</option><option value="custom">Other work</option></select></div>
+                    <div><label class="l" for="partitionWorkBilling">Apply</label><select id="partitionWorkBilling"><option value="package">One-time package</option><option value="opening">Per opening</option></select></div>
+                    <div id="partitionWorkNameWrap" hidden><label class="l" for="partitionWorkName">Work name</label><input id="partitionWorkName" placeholder="e.g. Edge polishing" maxlength="90"></div>
+                    <div><label class="l" for="partitionWorkAmount">Amount ₹</label><input id="partitionWorkAmount" type="number" min="0" step=".01" inputmode="decimal"></div>
                     <button class="btn ghost sm" id="partitionWorkAdd" type="button">Add charge</button>
                   </div>
+                  <small class="muted">A package is added only once to this quote item, regardless of quantity.</small>
                   <div id="partitionWorkList"></div>
                 </details>
                 <details class="livebox" id="livePriceBox">
@@ -10667,15 +10670,16 @@ function applySpecialLivePrice(kind) {
     $('lineCostRate').textContent = money(q.costPerSqft);
     $('livePerWin').textContent = money(q.unitCost);
     $('liveMeta').textContent = (q.costComplete ? '' : 'Partial cost · ') +
-      (q.sellingPerSqft == null ? 'Selling rate not set' : 'Selling ' + money(q.sellingPerSqft) + '/sq ft');
+      (q.sellingPerSqft == null ? 'Selling rate not set' : 'Selling ' + money(q.sellingPerSqft) + '/sq ft') +
+      (q.packageCost ? ' · incl. one-time work' : '');
     $('liveCostBreak').style.display = '';
     $('liveCostParts').hidden = false;
     $('liveCostParts').style.display = '';
     $('liveWasteHint').hidden = true;
     $('liveProfitRow').hidden = !q.costComplete || q.sellingPerUnit == null;
     $('liveProfitAmt').textContent = money(sellN-costN);
-    $('liveCostRows').innerHTML = q.items.map(r => `<tr><th scope="row">${esc(r.label)}<small>${r.qty} ${esc(r.unit)} / opening</small></th>
-      <td>${r.amount == null ? 'Add rate' : money(r.amount*q.qty)}</td></tr>`).join('');
+    $('liveCostRows').innerHTML = q.items.map(r => `<tr><th scope="row">${esc(r.label)}<small>${r.chargeBasis==='package' ? 'One-time package' : r.qty + ' ' + esc(r.unit) + ' / opening'}</small></th>
+      <td>${r.amount == null ? 'Add rate' : money(r.totalAmount ?? r.amount*q.qty)}</td></tr>`).join('');
     setAutoPriceStatus(q.missingRates.length ? 'Missing: ' + q.missingRates.join(', ') : '');
   }
 
@@ -17168,7 +17172,7 @@ function renderPartitionDesign(q) {
     </span><span><button class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
     <button class="btn ghost sm" data-infill-remove="${i}" type="button">Remove</button></span></div>`).join('');
   $('partitionWorkList').innerHTML=(q.extraWork||[]).map((w,i)=>`<div class="quote-service-actions"><span>
-    ${esc(w.name)} · ${money(w.amount)}</span><button class="btn ghost sm" type="button" data-part-work-remove="${i}">Remove</button></div>`).join('');
+    ${esc(w.name)} · ${money(w.amount)} ${w.billing==='package' ? 'once' : '/ opening'}</span><button class="btn ghost sm" type="button" data-part-work-remove="${i}">Remove</button></div>`).join('');
   renderInfillGlassFields();
 }
 async function editPartitionDesign(change) {
@@ -17275,10 +17279,15 @@ $('infillApplyGlass').onclick=()=>{
   });
 };
 $('infillResetPanel').onclick=()=>editPartitionDesign(next=>{delete next.panels[selectedInfill().panel];});
+$('partitionWorkKind').onchange=()=>{
+  $('partitionWorkNameWrap').hidden=$('partitionWorkKind').value!=='custom';
+};
 $('partitionWorkAdd').onclick=async()=>{
-  const name=$('partitionWorkName').value.trim(), amount=$('partitionWorkAmount').value;
+  const kind=$('partitionWorkKind').value, billing=$('partitionWorkBilling').value;
+  const name=kind==='custom' ? $('partitionWorkName').value.trim() : kind;
+  const amount=$('partitionWorkAmount').value;
   if(!name||amount===''||!Number.isFinite(+amount)||+amount<0) {toast('Enter the work name and charge.');return;}
-  if(await editPartitionDesign(next=>next.extraWork.push({name,amount:+amount}))){
+  if(await editPartitionDesign(next=>next.extraWork.push({name,amount:+amount,billing}))){
     $('partitionWorkName').value=$('partitionWorkAmount').value='';
   }
 };

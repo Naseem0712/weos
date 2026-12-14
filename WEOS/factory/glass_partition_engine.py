@@ -336,23 +336,34 @@ def compute_partition(cfg):
             if coat_rate:
                 row(f"glass_finish_zone_{i}", treatment_labels[coat] + " – " + glass_name, bill, "sqft", coat_rate)
     for i,item in enumerate(extra_work,1):
-        row(f"extra_work_{i}", item["name"], 1, "set", item["amount"])
+        pack = item.get("billing") == "package"
+        row(f"extra_work_{i}", item["name"], 1, "package" if pack else "set", item["amount"])
+        if pack:
+            rows[-1]["chargeBasis"] = "package"
     row("labour", "Making – stock glass area", glass_area, "sqft", labour)
     if not cfg.get("partitionSupplyOnly"):
         row("installation", "Installation", 1, "set", install)
-    unit_cost = round(sum(r["amount"] or 0 for r in rows), 2)
+    package_cost = round(sum(r["amount"] for r in rows if r.get("chargeBasis") == "package"), 2)
+    opening_cost = round(sum(r["amount"] or 0 for r in rows if r.get("chargeBasis") != "package"), 2)
+    total_cost = round(opening_cost * qty + package_cost, 2)
+    unit_cost = round(total_cost / qty, 2)
+    for r in rows:
+        r["totalAmount"] = (None if r["amount"] is None else
+                            round(r["amount"] * (1 if r.get("chargeBasis") == "package" else qty), 2))
     area = w * h / SQMM_PER_SQFT
     sale_unit = "opening" if cfg.get("saleUnit") == "opening" else "sqft"
     billing = qty * (1 if sale_unit == "opening" else area)
     manual = cfg.get("manualRatePerUnit")
     rate = None
     if manual not in (None, ""):
-        rate = number(manual, "selling rate")
-        selling = round(rate * billing, 2)
+        base_rate = number(manual, "selling rate")
+        selling = round(base_rate * billing + package_cost, 2)
+        rate = round(selling / billing, 6) if package_cost else base_rate
     elif not missing and markup:
-        unit_sell = round(unit_cost * (1 + markup / 100), 2)
-        rate = round(unit_sell / (1 if sale_unit == "opening" else area), 6)
-        selling = round(unit_sell * qty, 2)
+        opening_sell = round(opening_cost * (1 + markup / 100), 2)
+        package_sell = round(package_cost * (1 + markup / 100), 2)
+        selling = round(opening_sell * qty + package_sell, 2)
+        rate = round(selling / billing, 6)
     else:
         selling = 0
     snapshot = dict(profileFaceMm=face, profileDepthMm=depth, horizontalFaceMm=rail_face, horizontalCollarMm=collar,
@@ -397,12 +408,12 @@ def compute_partition(cfg):
                 colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
                 glassColour=fluted_colour or cfg.get("glassColour"), glassStockAreaSqft=round(glass_area, 5),
                 areaSqft=round(area, 5), glassCuts=panes, cuts=cuts, items=rows, missingRates=missing,
-                unitCost=unit_cost, costTotal=round(unit_cost * qty, 2), costComplete=not missing,
+                unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
                 fixingNote=fixing_note, customLayout=bool(layouts), customLayoutChecks=custom_hold,
                 extraWork=extra_work, partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
-                costPerSqft=round(unit_cost / area, 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
+                costPerSqft=round(total_cost / (area * qty), 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
 
 def partition_svg(q):

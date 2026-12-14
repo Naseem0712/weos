@@ -100,3 +100,24 @@ def test_short_straight_dividers_and_trim_reuse_stock():
     div=next(r for r in q["items"] if r["key"]=="custom_divider")
     assert div["qty"]==1 and div["amount"]==1550
     assert len([g for g in q["glassCuts"] if g["panel"]=="P1"])==3
+
+
+@pytest.mark.parametrize("qty",[1,3,7])
+def test_design_and_bending_package_charged_once(qty):
+    design = {"extraWork":[{"name":"Design charge","amount":1200,"billing":"package"},
+                           {"name":"Bending charge","amount":550,"billing":"package"},
+                           {"name":"Polishing","amount":75,"billing":"opening"}]}
+    base = compute_shower(example(qty=qty))
+    cfg = example(design,qty=qty)
+    q = compute_shower(cfg)
+    assert q["packageCost"] == 1750
+    assert q["costTotal"] == round(base["costTotal"] + 1750 + 75*qty,2)
+    work = [r for r in q["items"] if r["key"].startswith("extra_work_")]
+    assert [r["totalAmount"] for r in work] == [1200,550,75*qty]
+    assert compute_shower({**cfg,"partitionDesign":q["partitionDesignSnapshot"]}) == q
+    assert compute_shower({**cfg,"partitionSupplyOnly":True})["packageCost"] == 1750
+    base_manual = compute_shower({**example(qty=qty),"manualRatePerUnit":600,"saleUnit":"opening"})
+    manual = compute_shower({**cfg,"manualRatePerUnit":600,"saleUnit":"opening"})
+    assert manual["sellingTotal"] == base_manual["sellingTotal"] + 1750
+    assert manual["sellingPerUnit"] == round((600*qty+1750)/qty,6)
+    assert compute_shower({**cfg,"partitionSetup":{}})["sellingPerUnit"] is None

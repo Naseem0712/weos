@@ -42,7 +42,12 @@ def design_for_partition(raw, labels, number):
         name = str(item.get("name") or "").strip()[:90]
         if not name:
             raise ValueError("Enter a name for each extra work entry")
-        work.append({"name": name, "amount": number(item.get("amount"), name + " amount")})
+        billing = item.get("billing", "opening")
+        if billing not in ("opening", "package"):
+            raise ValueError("Choose by opening or one-time package for each extra charge")
+        amount = round(number(item.get("amount"), name + " amount"), 2)
+        work.append({"name": name, "amount": amount,
+                     **({"billing": "package"} if billing == "package" else {})})
     return clean, work
 
 

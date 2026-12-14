@@ -912,7 +912,8 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
             if q.get("customLayoutChecks"):
                 add("FABRICATION", "Confirm custom templates and divider joints before production.")
             if q.get("extraWork"):
-                add("EXTRA WORK", ", ".join(work["name"] for work in q["extraWork"]))
+                add("EXTRA WORK", ", ".join(work["name"] + (" (one-time package)" if work.get("billing") == "package" else "")
+                                            for work in q["extraWork"]))
             add("FINISH", str(q.get("colour") or "").replace("_", " ").title())
             if q.get("fixingDepthMm"):
                 add("TOP FIXING", f"{q['trackCount']} full-width tracks · {_mm(q['fixingDepthMm'])} mm clear depth")
