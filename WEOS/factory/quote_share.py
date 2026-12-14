@@ -1294,11 +1294,20 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
 
     kpis_html = ""
     if show_amount:
+        deal = (record.get("orderAccount") or {}).get("deal")
+        deal_html = ""
+        if deal:
+            deal_html = f'<div class="kpi"><div class="l">Approved deal</div><div class="v">{inr(deal["approved"])}</div></div>'
+            if deal["kind"] != "unchanged":
+                label = "Negotiated discount" if deal["kind"] == "discount" else "Increase from quote"
+                pct = f" ({deal['percent']:.2f}%)" if deal["percent"] is not None else ""
+                deal_html += f'<div class="kpi"><div class="l">{label}</div><div class="v">{inr(deal["difference"])}{pct}</div></div>'
         kpis_html = f"""
     <div class="kpis" style="margin-top:.7rem">
       <div class="kpi"><div class="l">Taxable</div><div class="v">{inr(val.get('totalTaxable'))}</div></div>
       <div class="kpi"><div class="l">GST {esc(val.get('gstPercent', 18))}%</div><div class="v">{inr(val.get('totalGst'))}</div></div>
-      <div class="kpi"><div class="l">Grand (w/ GST)</div><div class="v">{inr(val.get('totalGrand'))}</div></div>
+      <div class="kpi"><div class="l">Original quote (incl. GST)</div><div class="v">{inr(deal["original"] if deal else val.get('totalGrand'))}</div></div>
+      {deal_html}
       {f'<div class="kpi"><div class="l">Advance</div><div class="v">{inr(record.get("totalAdvance"))}</div></div><div class="kpi"><div class="l">Balance outstanding</div><div class="v">{inr(record.get("balanceWithGst"))}</div></div>' if show_advances else ''}
     </div>"""
     elif access_restricted:

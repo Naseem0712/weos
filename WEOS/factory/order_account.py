@@ -151,6 +151,13 @@ def build_account(doc: Mapping[str, Any], payments: list[dict[str, Any]], *, tod
     quote_id = str(doc.get("quotationId") or doc.get("quoteNumber") or "")
     rows = [row for row in rows if not row.get("quoteId") or row.get("quoteId") == quote_id]
     base = money(terms["approvedAmount"])
+    deal = None
+    if approved:
+        original = money(quote_values(doc)["totalGrand"])
+        delta = original - base
+        deal = {"original": float(original), "approved": float(base), "difference": float(abs(delta)),
+                "percent": float((abs(delta) * 100 / original).quantize(CENT, rounding=ROUND_HALF_UP)) if original > 0 else None,
+                "kind": "discount" if delta > 0 else "increase" if delta < 0 else "unchanged"}
     extra = sum((money(row["amount"]) for row in rows), Decimal(0))
     paid = sum((money(row["amount"]) for row in payments), Decimal(0))
     approved_on = order_date(doc.get("approvedAt") or (doc.get("approval") or {}).get("at")) if approved else None
@@ -200,7 +207,7 @@ def build_account(doc: Mapping[str, Any], payments: list[dict[str, Any]], *, tod
                            "dueOn": due_on.isoformat() if due_on else None, "estimated": bool(due_on and not triggered),
                            "status": status})
     return {
-        "approved": approved, "terms": terms, "approvedAt": approved_on.isoformat() if approved_on else None,
+        "approved": approved, "deal": deal, "terms": terms, "approvedAt": approved_on.isoformat() if approved_on else None,
         "scannedOn": today.isoformat(), "manufacturingAt": start.isoformat() if start else None,
         "manufacturingEstimated": not terms.get("manufacturingAt"),
         "delivery": [day.isoformat() for day in delivery] if delivery else [],
@@ -224,6 +231,12 @@ def account_rows(account: Mapping[str, Any]) -> list[tuple[str, str]]:
         ("Total received", money_text(a["paid"])),
         ("Balance outstanding", money_text(max(a["balance"], 0))),
     ]
+    if deal := a.get("deal"):
+        rows.insert(0, ("Original quote (incl. GST)", money_text(deal["original"])))
+        if deal["kind"] != "unchanged":
+            label = "Negotiated discount" if deal["kind"] == "discount" else "Increase from original quote"
+            percent = f" ({deal['percent']:.2f}%)" if deal["percent"] is not None else ""
+            rows.insert(2, (label, money_text(deal["difference"]) + percent))
     if a["balance"] < 0:
         rows.append(("Customer credit", money_text(-a["balance"])))
     if a["nextPayment"]:

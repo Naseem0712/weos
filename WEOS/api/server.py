@@ -2922,9 +2922,13 @@ def _project_order_account(doc: Mapping[str, Any], *, strict_quote: bool = False
 
 
 @app.get("/api/projects/{project_id}/order-account")
-def api_order_account(project_id: str, request: Request, gst: str | None = None) -> dict[str, Any]:
+def api_order_account(project_id: str, request: Request, gst: str | None = None,
+                      quoteId: str | None = Query(None, max_length=120)) -> dict[str, Any]:
     _, doc = _require_owned_project(project_id, request, gst)
-    account = _project_order_account(doc)
+    current = str(doc.get("quotationId") or doc.get("quoteNumber") or project_id)
+    if quoteId is not None and quoteId != current:
+        raise HTTPException(409, "Select the current saved quote.")
+    account = _project_order_account(doc, strict_quote=quoteId is not None)
     from WEOS.factory.order_account import quote_values
     from WEOS.factory.customer_proposal import latest_proposal
     from WEOS.factory.customer_line_view import unpriced_quote_lines
