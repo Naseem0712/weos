@@ -67,7 +67,7 @@ def main():
             res._content = b""
             return res
 
-        with patch.object(Session,"post",provider_post),              patch("WEOS.factory.proposal_notifications.get_notice",return_value={"read":False}),              patch("WEOS.factory.proposal_notifications.unread_count",return_value=3):
+        with patch.object(Session,"post",provider_post),              patch("WEOS.factory.proposal_notifications.get_notice",return_value={"read":False,"id":"a"*32,"event":"approved"}),              patch("WEOS.factory.proposal_notifications.unread_count",return_value=3):
             push.enqueue_proposal_push(owners[0],"synthetic")
             assert transport == [request_a["endpoint"]]
 

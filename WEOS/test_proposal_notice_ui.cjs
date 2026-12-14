@@ -60,6 +60,18 @@ const row = {id:'idB',projectId:'projectB',quoteId:'Q-B',customer:'Owner B',amou
   assert.equal(ctx.visibleProposalNotices()[0].id,'idNew');
   assert.equal($('proposalNoticeButton')['aria-label'],'Notifications, 1 unread');
   assert.equal(state().rows.find(notice=>notice.id==='idB').read,true);
+  const earlier = ctx.refreshProposalNotifications();
+  ctx.refreshAfterProposalPush();
+  ctx.refreshAfterProposalPush();
+  assert.equal(calls.length,6); // Coalesce pushes while a poll is in flight.
+  queue[5]({notifications:[{...row,id:'idNew',read:false}],unreadCount:1});
+  await earlier;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,7); // A fresh post-push query, not the older poll.
+  const after = state().pending;
+  queue[6]({notifications:[{...row,id:'idNew',read:false},{...row,id:'alsoNew',read:false}],unreadCount:2});
+  await after;
+  assert.equal($('proposalNoticeCount').textContent,'2');
   token='';ctx.syncProposalNotificationScope();
   assert.equal($('proposalNoticeButton').hidden,true);
   assert.equal(state().rows.length,0);

@@ -80,6 +80,20 @@ async function updateBadge(count) {
     else await self.navigator.setAppBadge?.(count);
   } catch (_) {}
 }
+function isVendorAppWindow(client) {
+  const url = new URL(client.url);
+  return url.origin === self.location.origin && url.pathname === '/' && !url.searchParams.has('scan');
+}
+async function signalUnreadChange() {
+  try {
+    const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+    for (const client of windows.filter(isVendorAppWindow)) {
+      // No customer or workspace data in the message. Each tab fetches its
+      // own read count with its current session.
+      client.postMessage({type:'cutlist-notifications-changed'});
+    }
+  } catch (_) {}
+}
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data?.json() || {}; } catch (_) {}
@@ -94,6 +108,7 @@ self.addEventListener('push', event => {
     ['Customer price request','A customer requested a revised amount. Open CutList to review it.','cutlist-proposal'];
   event.waitUntil(Promise.all([
     updateBadge(data.count),
+    data.event === 'test' ? Promise.resolve() : signalUnreadChange(),
     self.registration.showNotification('CutList · ' + title, {body, icon:'/static/cutlist-icon-192.png',tag, data:{noticeId:noticeId(data.noticeId)}}),
   ]));
 });
@@ -103,10 +118,7 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
-    const app = windows.find(window => {
-      const url = new URL(window.url);
-      return url.origin === self.location.origin && url.pathname === '/' && !url.searchParams.has('scan');
-    });
+    const app = windows.find(isVendorAppWindow);
     if (app) {
       try { await app.focus(); app.postMessage({type, ...(id ? {noticeId:id} : {})}); }
       catch (_) { await self.clients.openWindow(destination); }

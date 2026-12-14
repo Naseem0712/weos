@@ -1231,7 +1231,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 #proposalNoticeButton:not([hidden]){position:relative;display:inline-grid;place-items:center;flex:none;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;box-sizing:border-box}
 #proposalNoticeLabel,#proposalNoticeButton[hidden],#proposalNoticeCount[hidden]{display:none!important}
 #proposalNoticeButton svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#proposalNoticeCount{position:absolute;top:-3px;right:-4px;pointer-events:none;min-width:16px;line-height:15px;padding:0 3px;font-size:.65rem;background:#a73531;color:#fff;border-radius:12px}
+#proposalNoticeCount:not([hidden]){position:absolute;z-index:1;display:inline-flex;align-items:center;justify-content:center;top:-1px;inset-inline-end:-3px;pointer-events:none;min-width:18px;height:18px;padding:0 4px;border:1px solid #fff;border-radius:999px;background:#b42318;color:#fff;font:750 11px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 #view-cart .cart-lines-backdrop,#view-cart .cart-lines-panel{position:fixed}
 #view-cart .cart-lines-backdrop{z-index:60}
 #view-cart .cart-lines-panel{z-index:61;gap:.5rem;box-sizing:border-box;max-height:none}
@@ -23915,7 +23915,7 @@ function bindWorkspacePullRefresh() {
 }
 
 const proposalNotificationsPath = '/api/notifications/customer-proposals';
-const proposalNoticeState = {session:'', generation:0, unread:0, rows:[], pending:null, timer:0, writes:new Set(), handled:new Set(), loaded:false, error:'', logout:false};
+const proposalNoticeState = {session:'', generation:0, unread:0, rows:[], pending:null, timer:0, writes:new Set(), handled:new Set(), pushRefreshQueued:false, loaded:false, error:'', logout:false};
 let proposalPushController, proposalPushImport;
 const proposalLaunchParams = new URLSearchParams(location.search);
 let launchProposalDrawer = proposalLaunchParams.get('notifications') === '1';
@@ -23949,7 +23949,9 @@ function paintProposalNoticeBadge() {
   const {unread} = proposalNoticeState;
   const btn = $('proposalNoticeButton'), count = $('proposalNoticeCount');
   btn.hidden = !proposalNoticeScope();
-  btn.setAttribute('aria-label', unread ? 'Notifications, ' + unread + ' unread' : 'Notifications');
+  const label = unread ? 'Notifications, ' + unread + ' unread' : 'Notifications';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
   count.hidden = !unread;
   count.textContent = unread > 99 ? '99+' : String(unread);
   bumpProposalDeviceBadge();
@@ -24064,6 +24066,20 @@ function refreshProposalNotifications() {
   })();
   return st.pending;
 }
+function refreshAfterProposalPush() {
+  const st = proposalNoticeState;
+  const token = proposalNoticeScope(), generation = st.generation;
+  if (!token || document.hidden) return;
+  if (!st.pending) { void refreshProposalNotifications(); return; }
+  if (st.pushRefreshQueued) return;
+  st.pushRefreshQueued = true;
+  // An earlier poll may have started before the alert was saved.
+  void st.pending.then(() => {
+    if (!proposalNoticeIsCurrent(token,generation)) return;
+    st.pushRefreshQueued = false;
+    void refreshProposalNotifications();
+  });
+}
 async function markProposalNoticeRead(row) {
   const st = proposalNoticeState;
   const token = proposalNoticeScope(), generation = st.generation;
@@ -24172,7 +24188,7 @@ function syncProposalNotificationScope() {
   st.generation++;
   cancelProposalNoticeHandoff();
   clearTimeout(st.timer);
-  Object.assign(st, {timer:0, unread:0, rows:[], pending:null, loaded:false, error:'', writes:new Set(), handled:new Set()});
+  Object.assign(st, {timer:0, unread:0, rows:[], pending:null, loaded:false, error:'', writes:new Set(), handled:new Set(), pushRefreshQueued:false});
   $('proposalPushStatus').replaceChildren();
   $('proposalPushAction').hidden = $('proposalPushTest').hidden = true;
   if ($('proposalNoticeDialog').open) $('proposalNoticeDialog').close();
@@ -24223,13 +24239,16 @@ function initProposalPushControls() {
       note.textContent = 'Sending a test to this device…';
       try {
         const result = await controller.testAlert();
-        if (current()) note.textContent = result.message;
+        if (current()) note.textContent = result.ok
+          ? result.message + ' Test alerts do not increase the unread count.'
+          : result.message;
       } catch(error) { if (current()) note.textContent = error.message; }
       finally { test.disabled = false; }
     };
     button.disabled = false;
     button.textContent = enabled ? 'Disable device alerts' : 'Enable device alerts';
-    note.textContent = info?.message || '';
+    note.textContent = [info?.message, enabled ? 'The red count is for unread customer alerts, not device tests.' : '']
+      .filter(Boolean).join(' ');
     button.onclick = () => {
       if (!current() || button.disabled) return;
       button.disabled = true;
@@ -24257,18 +24276,37 @@ function openProposalNotifications() {
 }
 $('proposalNoticeButton').onclick = openProposalNotifications;
 $('proposalNoticeRefresh').onclick = () => void refreshProposalNotifications();
+const proposalInbox = $('proposalNoticeDialog');
+let proposalOutsidePress = false;
+function outsideProposalInbox(event) {
+  if (event.target !== proposalInbox) return false;
+  const rect = proposalInbox.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX >= rect.right ||
+    event.clientY < rect.top || event.clientY >= rect.bottom;
+}
 const closeProposalNotifications = () => {
+  proposalOutsidePress = false;
   pendingProposalNoticeId = '';
   cancelProposalNoticeHandoff();
   if (proposalNoticeState.error === 'Opening this quote…') proposalNoticeState.error = '';
   $('proposalNoticeDialog').close();
 };
 $('proposalNoticeClose').onclick = closeProposalNotifications;
+proposalInbox.addEventListener('pointerdown', event => {
+  proposalOutsidePress = event.isPrimary && outsideProposalInbox(event);
+});
+proposalInbox.addEventListener('pointercancel', () => { proposalOutsidePress = false; });
+proposalInbox.addEventListener('click', event => {
+  const outside = proposalOutsidePress && outsideProposalInbox(event);
+  proposalOutsidePress = false;
+  if (outside && proposalInbox.open) closeProposalNotifications();
+});
 $('proposalNoticeDialog').addEventListener('cancel', event => {
   event.preventDefault();
   closeProposalNotifications();
 });
 $('proposalNoticeDialog').addEventListener('close', () => {
+  proposalOutsidePress = false;
   if ($('proposalNoticeDialog').open) return;
   scheduleProposalNotifications();
   if (!$('quoteDecision').open && !$('cpRequestsDialog').open && !$('proposalNoticeButton').hidden)
@@ -24279,8 +24317,11 @@ document.addEventListener('visibilitychange', () => {
   else clearTimeout(proposalNoticeState.timer);
 });
 window.addEventListener('pageshow', () => { if (proposalNoticeScope()) void refreshProposalNotifications(); });
+window.addEventListener('online', refreshAfterProposalPush);
 navigator.serviceWorker?.addEventListener('message', event => {
-  if (event.data?.type !== 'cutlist-open-notifications' || window.WEOS_SCAN_TOKEN) return;
+  if (window.WEOS_SCAN_TOKEN) return;
+  if (event.data?.type === 'cutlist-notifications-changed') { refreshAfterProposalPush(); return; }
+  if (event.data?.type !== 'cutlist-open-notifications') return;
   pendingProposalNoticeId = cleanProposalNoticeId(event.data.noticeId);
   openProposalNotifications();
 });

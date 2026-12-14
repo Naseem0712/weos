@@ -1,8 +1,9 @@
 'use strict';
 const fs=require('node:fs'); const vm=require('node:vm'); const assert=require('node:assert/strict');
 const origin='https://weos.example';
-const listeners={}; const notices=[], badges=[], focused=[], opened=[], messages=[];
-let windows=[{url:origin+'/',focus:()=>focused.push(true),postMessage:data=>messages.push(JSON.parse(JSON.stringify(data)))}];
+const listeners={}; const notices=[], badges=[], focused=[], opened=[], messages=[], refreshes=[];
+const capture = data => (data.type==='cutlist-notifications-changed' ? refreshes : messages).push(JSON.parse(JSON.stringify(data)));
+let windows=[{url:origin+'/',focus:()=>focused.push(true),postMessage:capture}];
 const self={
  location:{origin},
  navigator:{setAppBadge:n=>badges.push(n), clearAppBadge:()=>badges.push(0)},
@@ -45,6 +46,10 @@ async function navigate(path,method='GET',mode='navigate'){
  await dispatch('push',{data:{json:()=>({type:'new-customer-proposal',count:3,privateAmount:185000})}});
  assert.deepEqual(badges,[3]);
  assert.equal(notices.length,1);
+ assert.deepEqual(refreshes,[{type:'cutlist-notifications-changed'}]);
+ await dispatch('push',{data:{json:()=>({type:'new-customer-proposal',event:'test'})}});
+ assert.equal(refreshes.length,1); // A device test must not prompt an in-app unread update.
+ assert.match(notices.at(-1)[0],/Test notification/);
  assert.doesNotMatch(JSON.stringify(notices),/185000/);
  await dispatch('notificationclick',{notification:{close(){}}});
  assert.deepEqual(focused,[true]);assert.deepEqual(messages,[{type:'cutlist-open-notifications'}]);
@@ -59,7 +64,7 @@ async function navigate(path,method='GET',mode='navigate'){
  assert.equal(payload.noticeId,id);
  assert.doesNotMatch(JSON.stringify(notices),/Private/);
  windows=[{url:origin+'/?scan=no',focus:()=>{throw Error('Should not focus public quote');}},
-          {url:origin+'/',focus:()=>focused.push(true),postMessage:data=>messages.push(JSON.parse(JSON.stringify(data)))}];
+          {url:origin+'/',focus:()=>focused.push(true),postMessage:capture}];
  await dispatch('notificationclick',{notification:{data:payload,close(){}}});
  assert.deepEqual(messages.at(-1),{type:'cutlist-open-notifications',noticeId:id});
  windows.length=1;
