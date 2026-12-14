@@ -7,6 +7,8 @@ not returned unless ``fy=all`` or an explicit past FY is requested.
 
 from __future__ import annotations
 
+import re
+
 import logging
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -257,6 +259,13 @@ def _ensure(gst: str) -> dict[str, Any]:
         return idx
 
 
+def mobile_lookup_key(value: Any) -> str:
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[2:]
+    return digits if 7 <= len(digits) <= 15 else ""
+
+
 def query_projects(
     gst: str,
     *,
@@ -264,6 +273,7 @@ def query_projects(
     status: str | None = None,
     fy: str | None = None,
     include_archived: bool = False,
+    mobile: str | None = None,
     sort: str = "updatedAt",
     order: str = "desc",
     limit: int | None = PAGE_DEFAULT,
@@ -285,6 +295,8 @@ def query_projects(
         if status and st != status:
             continue
         if want_fy not in {"all", "*", "any"} and str(p.get("fy") or fy_of(p.get("createdAt"))) != want_fy:
+            continue
+        if mobile is not None and (not mobile_lookup_key(mobile) or mobile_lookup_key(mobile) != mobile_lookup_key(p.get("customerMobile"))):
             continue
         if q:
             blob = (

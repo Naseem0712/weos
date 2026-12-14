@@ -339,6 +339,7 @@ class ProjectCreate(BaseModel):
     customerAddress: str | None = None
     customerEmail: str | None = None
     customerGst: str | None = None
+    architectContact: str | None = Field(default=None, max_length=120)
     description: str | None = None
     terms: str | None = None
     quotationId: str | None = None
@@ -360,6 +361,7 @@ class ProjectUpdate(BaseModel):
     customerAddress: str | None = None
     customerEmail: str | None = None
     customerGst: str | None = None
+    architectContact: str | None = Field(default=None, max_length=120)
     description: str | None = None
     terms: str | None = None
     quotationId: str | None = None
@@ -403,6 +405,7 @@ class PdfExportBody(BaseModel):
     customerAddress: str | None = None
     customerEmail: str | None = None
     customerGst: str | None = None
+    architectContact: str | None = Field(default=None, max_length=120)
     description: str | None = None
     terms: str | None = None
     quotationId: str | None = None
@@ -1189,6 +1192,8 @@ def _render_project_pdf(
         profile["gstNo"] = doc.get("customerGst")
     if profile:
         payload["customerProfile"] = profile
+    if kind == "customer" and doc.get("architectContact"):
+        payload["architectContact"] = doc["architectContact"]
     # Print an "Updated on" date automatically when an old quote is edited
     try:
         from datetime import datetime as _dt
@@ -2063,6 +2068,7 @@ def api_calculate(body: CalculateRequest) -> dict[str, Any]:
 def api_list_projects(
     request: Request,
     q: str | None = None,
+    mobile: str | None = None,
     status: str | None = None,
     sort: str = "updatedAt",
     order: str = "desc",
@@ -2079,9 +2085,10 @@ def api_list_projects(
     packed = query_projects(
         g,
         q=q,
+        mobile=mobile,
         status=status,
-        fy=fy or "current",
-        include_archived=status == "archived",
+        fy=fy or ("all" if mobile is not None else "current"),
+        include_archived=status == "archived" or mobile is not None,
         sort=sort,
         order=order,
         limit=limit,
@@ -2104,15 +2111,24 @@ def api_list_projects(
     }
 
 
+def _named_quote_title(value: str) -> str:
+    title = " ".join((value or "").split())
+    if not title or len(title) > 120 or title.casefold() in {
+        "cutlist project", "weos project", "untitled project", "untitled", "new quote", "new draft",
+    }:
+        raise HTTPException(422, detail="Enter a project title (1–120 characters) before saving.")
+    return title
+
+
 @app.post("/api/projects")
 def api_create_project(body: ProjectCreate, request: Request, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import require_company_gst
 
     g = require_company_gst(request, gst)
-    doc = empty_project(name=body.name, customer=body.customer)
+    doc = empty_project(name=_named_quote_title(body.name), customer=body.customer)
     doc["status"] = body.status or "draft"
     doc["lines"] = _coerce_cart_lines(body.lines)
-    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "description", "terms", "quotationId"):
+    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "architectContact", "description", "terms", "quotationId"):
         _val = getattr(body, _fld, None)
         if _val is not None:
             doc[_fld] = _val
@@ -2261,11 +2277,8 @@ def api_update_project(
         doc = load_project(project_id)
         if not _belongs_to_company(doc, g, include_unscoped=False):
             raise HTTPException(status_code=404, detail="Project not found")
-    except FileNotFoundError:
-        # Stale browser id (deleted / never persisted / merged away) — start a new job.
-        doc = empty_project(name=body.name or "CutList Project", customer=body.customer or "")
-        doc["status"] = body.status or "draft"
-        doc["companyGst"] = g
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Quote not found. Reopen a saved quote or start a new one.") from exc
     expected_revision = request.headers.get("X-WEOS-Project-Revision")
     if body.lines is not None and doc.get("lastOfflineSyncId") and expected_revision != doc.get("updatedAt"):
         raise HTTPException(409, detail="Offline edits changed this saved quote. Open its latest revision before saving.")
@@ -2275,7 +2288,7 @@ def api_update_project(
     if unissued and (body.status and body.status != "draft"):
         raise HTTPException(409, detail="Use Save Quote with real bill-to details before issuing this draft.")
     if body.name is not None:
-        doc["name"] = body.name
+        doc["name"] = _named_quote_title(body.name)
     if body.customer is not None:
         doc["customer"] = body.customer
     if body.status is not None:
@@ -2287,7 +2300,7 @@ def api_update_project(
             doc["lines"] = incoming
         else:
             _log.warning("PUT %s ignored empty lines (saved cart has %s rows)", project_id, len(doc.get("lines") or []))
-    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "description", "terms", "quotationId"):
+    for _fld in ("customerMobile", "customerAddress", "customerEmail", "customerGst", "architectContact", "description", "terms", "quotationId"):
         _val = getattr(body, _fld, None)
         if _val is not None and not (unissued and _fld == "quotationId"):
             doc[_fld] = _val
@@ -3668,7 +3681,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     # Whitelist the bill-to and commercial data. Company identity and any saved
     # public reference come from the authenticated workspace, not the request.
     for key in ("customer", "name", "customerMobile", "customerAddress", "customerEmail", "customerGst",
-                "description", "terms", "quoteDiscount", "cartQuoteGroups", "activeQuoteGroup"):
+                "architectContact", "description", "terms", "quoteDiscount", "cartQuoteGroups", "activeQuoteGroup"):
         value = getattr(body, key)
         if value is not None:
             doc[key] = value

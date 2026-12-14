@@ -77,14 +77,21 @@ def match_master_query(doc: Mapping[str, Any] | None, query: str) -> bool:
 
 
 def customer_group_key(doc: Mapping[str, Any] | None) -> str:
-    """Same customer = same mobile (preferred) or same name spelling."""
+    """Group by bill-to identity, not an architect's shared phone alone."""
+    from WEOS.factory.company_index import mobile_lookup_key
+
     if not isinstance(doc, Mapping):
         return ""
-    mob = _digits(doc.get("customerMobile"))
-    if len(mob) >= 7:
-        return "m:" + mob[-10:]
-    name = re.sub(r"[^a-z0-9]+", "", str(doc.get("customer") or "").strip().lower())
-    return ("n:" + name) if name else ("p:" + str(doc.get("projectId") or ""))
+    name = " ".join(str(doc.get("customer") or "").casefold().split())
+    gst = str(doc.get("customerGst") or "").strip().upper()
+    if gst:
+        return "gst:" + gst
+    mobile = mobile_lookup_key(doc.get("customerMobile"))
+    if name and mobile:
+        return "m:" + mobile + "|n:" + name
+    # A name alone or a shared number alone cannot identify a billing party.
+    pid = str(doc.get("projectId") or "").strip()
+    return "p:" + pid if pid else ""
 
 
 def same_customer(a: Mapping[str, Any] | None, b: Mapping[str, Any] | None) -> bool:
@@ -98,9 +105,9 @@ def _company_ok(doc: Mapping[str, Any], company_gst: str | None) -> bool:
     try:
         from WEOS.factory.project_store import _belongs_to_company, _norm_company_gst
 
-        return _belongs_to_company(doc, _norm_company_gst(company_gst), include_unscoped=True)
+        return _belongs_to_company(doc, _norm_company_gst(company_gst), include_unscoped=False)
     except Exception:
-        return True
+        return False
 
 
 def _cart_quote_row(doc: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -234,30 +241,38 @@ def _advances_for_job(
     project_ids: list[str],
     quotes: list[Mapping[str, Any]],
     *,
-    customer_names: list[str] | None = None,
+    company_gst: str | None = None,
 ) -> list[dict[str, Any]]:
-    from WEOS.factory.ledger_store import list_advances_for_account, list_advances_for_quote_ids
+    from WEOS.factory.ledger_store import list_advances_for_projects, list_advances_for_quote_ids
 
+    pids = set(project_ids)
+    # A legacy advance with no project can only be attributed if it has one
+    # unambiguous project-qualified quote ID. Never resolve by payer name.
+    qualified = {
+        qid for qid in _internal_quote_ids(quotes)
+        if any(qid.startswith((pid + ":", "cart:" + pid + "::")) or qid == "cart:" + pid for pid in pids)
+    }
+    scope = str(company_gst or "").strip().upper()
     by_id: dict[int, dict[str, Any]] = {}
-    try:
-        for row in list_advances_for_account(names=customer_names or [], project_ids=project_ids):
-            if row.get("id") is not None:
-                by_id[int(row["id"])] = row
-    except Exception:
-        _log.debug("list_advances_for_account failed", exc_info=True)
-    internal = _internal_quote_ids(quotes)
-    try:
-        for row in list_advances_for_quote_ids(internal):
-            pid = str(row.get("projectId") or "").strip()
-            if pid and pid not in set(project_ids):
-                continue
-            if row.get("id") is not None:
-                by_id[int(row["id"])] = row
-    except Exception:
-        _log.debug("list_advances_for_quote_ids failed", exc_info=True)
-    rows = list(by_id.values())
-    rows.sort(key=lambda a: (str(a.get("paidAt") or ""), int(a.get("id") or 0)))
-    return rows
+
+    def include(row: dict[str, Any]) -> None:
+        pid = str(row.get("projectId") or "").strip()
+        gst = str(row.get("companyGst") or "").strip().upper()
+        if scope and gst and gst != scope:
+            return
+        if pid:
+            if pid not in pids:
+                return
+        elif str(row.get("quoteId") or "").strip() not in qualified or (scope and gst != scope):
+            return
+        if row.get("id") is not None:
+            by_id[int(row["id"])] = row
+
+    for row in list_advances_for_projects(project_ids):
+        include(row)
+    for row in list_advances_for_quote_ids(sorted(qualified)):
+        include(row)
+    return sorted(by_id.values(), key=lambda a: (str(a.get("paidAt") or ""), int(a["id"])))
 
 
 def _load_job_docs(
@@ -277,7 +292,7 @@ def _load_job_docs(
             rows = list_projects(
                 include_archived=True,
                 company_gst=company_gst,
-                include_unscoped=bool(company_gst),
+                include_unscoped=False,
             )
         except Exception:
             rows = []
@@ -350,7 +365,6 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
 
     quotes = job_quote_rows(list(docs))
     pids = [str(d.get("projectId") or "") for d in docs if d.get("projectId")]
-    names = [str(d.get("customer") or "").strip() for d in docs if str(d.get("customer") or "").strip()]
     taxable = 0.0
     gst_amt = 0.0
     value = 0.0
@@ -365,7 +379,7 @@ def ledger_from_docs(docs: list[Mapping[str, Any]], *, company_gst: str | None =
     gst_amt = round(gst_amt, 2)
     value = round(value, 2)
     advances = _running_advances(
-        _advances_for_job(pids, quotes, customer_names=names),
+        _advances_for_job(pids, quotes, company_gst=company_gst or (docs[0].get("companyGst") if docs else None)),
         value,
     )
     adv_total = round(sum(_money(a.get("amount")) for a in advances), 2)
@@ -446,7 +460,7 @@ def build_master_ledger(
         q=None,
         include_archived=True,
         company_gst=gst,
-        include_unscoped=bool(gst),
+        include_unscoped=False,
     )
     hits: list[dict[str, Any]] = []
     grouped: dict[str, list[dict[str, Any]]] = {}

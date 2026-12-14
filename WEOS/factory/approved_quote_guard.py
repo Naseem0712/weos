@@ -11,7 +11,7 @@ LOCK_FIELD = "approvedQuoteLocked"
 CANCELLED = {"cancelled", "canceled"}
 CONTENT_FIELDS = (
     "projectId", "quotationId", "quoteNumber", "quoteId", "companyGst", "masterJobId",
-    "customer", "customerMobile", "customerAddress", "customerEmail", "customerGst",
+    "customer", "customerMobile", "customerAddress", "customerEmail", "customerGst", "architectContact",
     "name", "description", "terms", "lines", "quoteKind", "quoteDiscount", "groupDiscounts",
     "cartQuoteGroups", "activeQuoteGroup", "currency", "gstPercent", "gstRate", "taxInclusive",
     "discount", "profitPercent", "totalTaxable", "totalGst", "totalGrand", "amount",

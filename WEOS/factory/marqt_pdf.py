@@ -1173,6 +1173,13 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     c.setFillColorRGB(0, 0, 0)
     y -= 4
     set_font(c, 10)
+    architect = " ".join(str(payload.get("architectContact") or "").split())[:120]
+    if architect and architect.casefold() != str(customer).strip().casefold():
+        set_font(c, 8)
+        for row in _wrap_text(c, f"Architect / Contact person (CC): {architect}", W - 2 * M, 8):
+            c.drawString(M, y, row)
+            y -= 11
+        set_font(c, 10)
     c.drawString(M, y, f"Project: {project_name}")
     y -= 16
     c.drawString(M, y, f"Quote No: {qid}    Date: {qdate}")
