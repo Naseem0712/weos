@@ -1196,10 +1196,12 @@ def render_svg_string(
     _mesh_cell = 24.0 * k
     lap_revision = 'data-weos-four-lap="v1" ' if "fourShutterLaps" in _meta0 else ""
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
+    elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
+    elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" '
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
-        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}{module_revision}'
+        f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}{module_revision}{elevation_meta}'
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
         f'data-visual-profile-mm="{escape(str((model.metadata or {}).get("visualProfileMm") or ""))}" '
         f'data-visual-series="{escape(str((model.metadata or {}).get("visualSeries") or ""))}" '

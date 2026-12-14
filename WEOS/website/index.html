@@ -1196,9 +1196,9 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 .quote-line-card .qlc-serial{background:#e9f3ef;color:#17564a;border-radius:6px;padding:.2rem .43rem;white-space:nowrap}
 .quote-line-card .qlc-amt{overflow-wrap:anywhere;white-space:normal;text-align:right;color:#154c3d}
 .quote-line-card .qlc-name{line-height:1.3;overflow-wrap:anywhere;margin:.45rem 0 .16rem}
-.quote-line-card .qlc-drawing{width:100%;height:clamp(155px,24vh,225px);padding:8px;margin-top:.55rem;display:grid;place-items:center;text-align:center;border:1px solid #e5ebe6;border-radius:9px;background-color:#f7faf8;background-image:radial-gradient(#d1ded6 0.65px,transparent .65px);background-size:10px 10px;overflow:hidden;cursor:pointer;color:#50665a}
+.quote-line-card .qlc-drawing{width:100%;aspect-ratio:var(--quote-card-drawing-ratio,1.55);min-height:72px;max-height:clamp(172px,37dvh,270px);padding:2px;margin-top:.45rem;display:grid;place-items:center;text-align:center;border:1px solid transparent;border-radius:7px;background:transparent;overflow:hidden;cursor:pointer;color:#50665a}
 .quote-line-card .qlc-drawing img{display:block;width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain}
-.quote-line-card .qlc-drawing small{padding:6px;max-width:20ch;background:#f7faf8}
+.quote-line-card .qlc-drawing small{padding:6px;max-width:20ch;background:transparent}
 .quote-line-card .qlc-specs{display:grid;grid-template-columns:1fr 1fr;gap:.35rem .5rem;margin:.48rem 0;font-size:.73rem;line-height:1.3}
 .quote-line-card .qlc-specs div{min-width:0;overflow-wrap:anywhere}
 .quote-line-card .qlc-specs dt{font-size:.65rem;color:var(--muted);margin:0}
@@ -10972,10 +10972,62 @@ function quoteCanvasStorageUrl(svg) {
   if (!/<svg[^>]*\sxmlns=/.test(raw)) raw = raw.replace(/<svg(?=\s|>)/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(raw);
 }
+// Only the board thumbnail is simplified. Keep the original SVG for the
+// editor, dimensions, plan view, cutlist and printed quotes.
+function quoteCanvasThumbnailSvg(ln, svg) {
+  if (typeof svg !== 'string' || svg.length > 500000 || !/data-model-(?:minx|maxy)=/.test(svg) ||
+      typeof DOMParser !== 'function' || typeof XMLSerializer !== 'function') return svg;
+  try {
+    const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+    if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg' ||
+        !root.hasAttribute('data-model-minx') || !root.hasAttribute('data-model-maxy')) return svg;
+    const nums = raw => String(raw || '').trim().split(/[\s,]+/).map(Number);
+    const old = nums(root.getAttribute('viewBox'));
+    if (old.length !== 4 || !old.every(Number.isFinite) || !(old[2]>0 && old[3]>0)) return svg;
+    let box = nums(root.getAttribute('data-elevation-box'));
+    if (box.length !== 4 || !box.every(Number.isFinite) || !(box[2]>0 && box[3]>0)) {
+      // Saved drawings predating elevation bounds use model coordinates:
+      // the origin is the lower left of the frame in the standard CAD SVG.
+      const w = Number(ln.width ?? ln.widthMm), h = Number(ln.height ?? ln.heightMm);
+      if (!(w>0 && h>0)) return svg;
+      const shape = String(ln.topShape || ln.options?.topShape || '').toLowerCase();
+      const savedRise = Number(ln.curveRiseMm ?? ln.options?.curveRiseMm);
+      const rise = /^(curved|curve|arch|arched|bow)$/.test(shape) ? (savedRise > 0 ? savedRise : Math.max(80,w*.12)) : 0;
+      box = [-Number(root.getAttribute('data-model-minx')),Number(root.getAttribute('data-model-maxy'))-h-rise,w,h+rise];
+    }
+    const [x,y,w,h] = box;
+    if (![x,y,w,h].every(Number.isFinite) || x<old[0]-1 || y<old[1]-1 ||
+        x+w>old[0]+old[2]+1 || y+h>old[1]+old[3]+1) return svg;
+    const pad = Math.min(w,h) * .024;
+    root.setAttribute('viewBox',[x-pad,y-pad,w+pad*2,h+pad*2].map(n=>n.toFixed(2)).join(' '));
+    root.setAttribute('width',(w+pad*2).toFixed(2));
+    root.setAttribute('height',(h+pad*2).toFixed(2));
+    for (const child of Array.from(root.children)) {
+      if ((child.localName === 'rect' && child.getAttribute('width') === '100%' &&
+           child.getAttribute('height') === '100%') || child.hasAttribute('data-dim')) child.remove();
+    }
+    // Model-mm hairlines nearly disappear at thumbnail scale on wide windows.
+    // Raise only visible CAD outlines; do not fill frame profiles or alter geometry.
+    const floor = Math.max(w,h)/346;
+    for (const part of root.querySelectorAll('line[stroke-width],polygon[stroke-width],polyline[stroke-width],rect[stroke-width],path[stroke-width],circle[stroke-width],ellipse[stroke-width]')) {
+      if (part.closest('defs,marker,pattern,[data-plan-mesh],[data-weos-mesh-style]')) continue;
+      const sw = Number(part.getAttribute('stroke-width'));
+      if (sw>0 && sw<floor) part.setAttribute('stroke-width',floor.toFixed(2));
+    }
+    return new XMLSerializer().serializeToString(root);
+  } catch (_) { return svg; }
+}
+function quoteCanvasDrawingRatio(ln) {
+  const w = Number(ln.width ?? ln.widthMm), h = Number(ln.height ?? ln.heightMm);
+  if (!(w>0 && h>0)) return 1.55;
+  const curved = /^(curved|curve|arch|arched|bow)$/i.test(ln.topShape || ln.options?.topShape || '');
+  const rise = curved ? Number(ln.curveRiseMm ?? ln.options?.curveRiseMm) || Math.max(80,w*.12) : 0;
+  return Math.max(.65,Math.min(4.5,w/(h+Math.max(0,rise))));
+}
 const quoteCanvasImageCache = new WeakMap();
 function quoteCanvasImgHtml(ln, svg) {
   const cached = quoteCanvasImageCache.get(ln);
-  const src = cached && cached.svg === svg ? cached.src : quoteCanvasStorageUrl(svg);
+  const src = cached && cached.svg === svg ? cached.src : quoteCanvasStorageUrl(quoteCanvasThumbnailSvg(ln,svg));
   if (src && cached?.svg !== svg) quoteCanvasImageCache.set(ln,{svg,src});
   return src ? '<img alt="'+esc(cartLineProductLabel(ln))+' drawing" loading="lazy" decoding="async" src="'+esc(src)+'">' : '';
 }
@@ -11002,7 +11054,7 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
     review ? (Number(rateVal) > 0 ? 'Selling rate entered · verify material cost' : 'Price needed · not ready to approve') : '';
   return `<article class="quote-line-card${i===state.selectedLine?' active':''}${status?' cancelled':''}" aria-label="${esc(code+' '+label)}">
     <div class="qlc-top"><span class="qlc-serial">${esc(code)}</span><strong class="qlc-amt">${status ? 'Cancelled' : sale == null ? '—' : money(sale)}</strong></div>
-    <button class="qlc-drawing" type="button" data-sel="${i}" aria-label="Edit ${esc(code)}"${noWrites}${!img ? ' data-board-preview="'+i+'"' : ''}>${img || '<small>Drawing unavailable · open in editor</small>'}</button>
+    <button class="qlc-drawing" type="button" style="--quote-card-drawing-ratio:${quoteCanvasDrawingRatio(ln)}" data-sel="${i}" aria-label="Edit ${esc(code)}"${noWrites}${!img ? ' data-board-preview="'+i+'"' : ''}>${img || '<small>Drawing unavailable · open in editor</small>'}</button>
     <div class="qlc-name">${esc(label)}</div><div class="qlc-meta">${esc(loc)}${ln.sectionSeries ? ' · '+esc(ln.sectionSeries) : ''}</div>
     <dl class="qlc-specs">
       <div><dt>Width × Height</dt><dd>${safeDim(ln.width)} × ${safeDim(ln.height)} mm</dd></div>
