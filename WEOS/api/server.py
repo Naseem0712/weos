@@ -6597,17 +6597,31 @@ def api_master_advance(project_id: str, body: AdvanceBody, request: Request, bac
     return created
 
 
+def _customer_ledger_document(customer, gst, project_id=None, quote_id=None):
+    from WEOS.factory.ledger_store import build_ledger, scope_ledger
+
+    ledger = build_ledger(customer, company_gst=gst, include_order_accounts=True)
+    if project_id or quote_id:
+        if not project_id:
+            raise HTTPException(400,detail="Select the project before choosing a quote.")
+        ledger = scope_ledger(ledger,project_id=project_id,quote_id=quote_id,strict_quote=True)
+        if not ledger["projects"]:
+            raise HTTPException(404,detail="The selected active quote was not found in this customer account.")
+    return ledger
+
+
 @app.get("/api/customers/{customer}/ledger.html")
-def api_customer_ledger_html(customer: str, request: Request, gst: str | None = Query(None)) -> HTMLResponse:
+def api_customer_ledger_html(customer: str, request: Request, gst: str | None = Query(None),
+                             project_id: str | None = Query(None,alias="projectId",max_length=60),
+                             quote_id: str | None = Query(None,alias="quoteId",max_length=120)) -> HTMLResponse:
     from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst
     from WEOS.factory.ledger_pdf import render_ledger_html
-    from WEOS.factory.ledger_store import build_ledger
 
     from WEOS.factory.company_workspace import require_company_gst
 
     gst = require_company_gst(request, gst)
     try:
-        ledger = build_ledger(customer, company_gst=gst)
+        ledger = _customer_ledger_document(customer,gst,project_id,quote_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     co = dict((load_company_by_gst(gst) if gst else None) or load_company() or {})
@@ -6615,20 +6629,22 @@ def api_customer_ledger_html(customer: str, request: Request, gst: str | None = 
     co.update({k: v for k, v in branding.items() if v})
     if branding.get("companyName") and not co.get("companyName"):
         co["companyName"] = branding["companyName"]
-    return HTMLResponse(render_ledger_html(ledger, co, base_url=_public_base_url(request)))
+    return HTMLResponse(render_ledger_html(ledger, co, base_url=_public_base_url(request)),
+                        headers={"Cache-Control":"private, no-store"})
 
 
 @app.get("/api/customers/{customer}/ledger.pdf")
-def api_customer_ledger_pdf(customer: str, request: Request, gst: str | None = Query(None)) -> Response:
+def api_customer_ledger_pdf(customer: str, request: Request, gst: str | None = Query(None),
+                             project_id: str | None = Query(None,alias="projectId",max_length=60),
+                             quote_id: str | None = Query(None,alias="quoteId",max_length=120)) -> Response:
     from WEOS.factory.company_workspace import require_company_gst
 
     gst = require_company_gst(request, gst)
     from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst, logo_file
     from WEOS.factory.ledger_pdf import ledger_filename, render_ledger_pdf
-    from WEOS.factory.ledger_store import build_ledger
 
     try:
-        ledger = build_ledger(customer, company_gst=gst)
+        ledger = _customer_ledger_document(customer,gst,project_id,quote_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     co = dict((load_company_by_gst(gst) if gst else None) or load_company() or {})
@@ -6642,21 +6658,22 @@ def api_customer_ledger_pdf(customer: str, request: Request, gst: str | None = Q
     return Response(
         content=pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{fname}"'},
+        headers={"Cache-Control":"private, no-store","Content-Disposition": f'inline; filename="{fname}"'},
     )
 
 
 @app.get("/api/customers/{customer}/ledger.xlsx")
-def api_customer_ledger_xlsx(customer: str, request: Request, gst: str | None = Query(None)) -> Response:
+def api_customer_ledger_xlsx(customer: str, request: Request, gst: str | None = Query(None),
+                             project_id: str | None = Query(None,alias="projectId",max_length=60),
+                             quote_id: str | None = Query(None,alias="quoteId",max_length=120)) -> Response:
     from WEOS.factory.company_workspace import require_company_gst
 
     gst = require_company_gst(request, gst)
     from WEOS.factory.company_store import company_branding, load_company, load_company_by_gst, logo_file
     from WEOS.factory.export_xlsx import export_ledger_xlsx, safe_xlsx_name
-    from WEOS.factory.ledger_store import build_ledger
 
     try:
-        ledger = build_ledger(customer, company_gst=gst)
+        ledger = _customer_ledger_document(customer,gst,project_id,quote_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     co = dict((load_company_by_gst(gst) if gst else None) or load_company() or {})
@@ -6669,7 +6686,7 @@ def api_customer_ledger_xlsx(customer: str, request: Request, gst: str | None = 
     return Response(
         content=raw,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        headers={"Cache-Control":"private, no-store","Content-Disposition": f'attachment; filename="{fname}"'},
     )
 
 
@@ -6759,7 +6776,7 @@ def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Re
 
     try:
         adv = _find_advance(customer, advance_id, gst)
-        ledger = build_ledger(customer, company_gst=gst)
+        ledger = build_ledger(customer, company_gst=gst, include_order_accounts=True)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -6802,7 +6819,7 @@ def api_advance_slip_xlsx(customer: str, advance_id: int, request: Request) -> R
 
     try:
         adv = _find_advance(customer, advance_id, gst)
-        ledger = build_ledger(customer, company_gst=gst)
+        ledger = build_ledger(customer, company_gst=gst, include_order_accounts=True)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

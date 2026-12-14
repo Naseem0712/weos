@@ -462,6 +462,9 @@ def _latest_per_quotation(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _quote_parts(q: Mapping[str, Any]) -> dict[str, float]:
     grand = _money(q.get("totalGrand"))
+    if q.get("reconciledOrder"):
+        return {"totalTaxable":round(_money(q.get("totalTaxable")),2),
+                "totalGst":round(_money(q.get("totalGst")),2),"totalGrand":round(grand,2)}
     taxable = _money(q.get("totalTaxable") if q.get("totalTaxable") is not None else q.get("grandTotal"))
     gst_amt = _money(q.get("totalGst"))
     if grand > 0:
@@ -478,11 +481,22 @@ def _status_live(status: Any) -> bool:
     return st not in {"rejected", "cancelled", "canceled", "archived", "unused"}
 
 
+def _ledger_adjustment_totals(projects, totals):
+    rows = [dict(entry) for project in projects for entry in project.get("orderAdjustments") or []]
+    rows.sort(key=lambda record: (str(record.get("date") or ""),str(record.get("quoteId") or "")))
+    extra = round(sum(_money(row.get("amount")) for row in rows),2)
+    gst = round(sum(_money(row.get("gstAmount") or 0) for row in rows),2)
+    totals.update(baseQuoteTotal=round(_money(totals["totalGrand"])-extra,2),
+                  totalAdjustments=extra, adjustmentGst=gst)
+    return rows
+
+
 def scope_ledger(
     ledger: Mapping[str, Any],
     *,
     project_id: str | None = None,
     quote_id: str | None = None,
+    strict_quote: bool = False,
 ) -> dict[str, Any]:
     """Filter an account ledger to one project and/or quote number.
 
@@ -503,13 +517,14 @@ def scope_ledger(
             p
             for p in projects
             if _norm_qid(p.get("quotationId")) == qid
-            or (pid and str(p.get("projectId") or "") == pid and _norm_qid(p.get("quotationId")) == qid)
+            or (not p.get("quotationId") and pid and _norm_qid(p.get("projectId")) == qid)
         ]
         scoped: list[dict[str, Any]] = []
         for a in advances:
             linked = a.get("linkedQuote") if isinstance(a.get("linkedQuote"), Mapping) else {}
-            aq = _norm_qid(a.get("quoteId") or linked.get("quotationId"))
-            if aq == qid or (not aq and pid and str(a.get("projectId") or "") == pid):
+            aq = _norm_qid(a.get("recordedQuoteId", a.get("quoteId")) if strict_quote else
+                           a.get("quoteId") or linked.get("quotationId"))
+            if aq == qid or (not strict_quote and not aq and pid and str(a.get("projectId") or "") == pid):
                 scoped.append(a)
         advances = scoped
     total_taxable = round(sum(_money(p.get("totalTaxable")) for p in projects), 2)
@@ -556,6 +571,8 @@ def scope_ledger(
     led["totalAdvances"] = total_advances
     led["balance"] = balance
     led["scope"] = {"projectId": pid, "quoteId": qid or None}
+    led["orderAdjustments"] = _ledger_adjustment_totals(projects,totals)
+    led["legacyBalanceReview"] = [p["projectId"] for p in projects if p.get("legacyBalanceReview")]
     return led
 
 
@@ -568,11 +585,12 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
         raise ValueError("Customer name required")
 
     account = customer_quotes(cust, company_gst=company_gst)
-    profile = account.get("profile") or load_customer_profile(cust)
+    profile = account.get("profile") or load_customer_profile(cust, company_gst=company_gst)
     quotes = list(account.get("quotes") or [])
     if include_order_accounts:
-        from WEOS.factory.order_account import additions, money
-        from WEOS.factory.project_store import load_project
+        from WEOS.factory.order_account import build_account, money
+        from WEOS.factory.master_ledger import package_money_for_doc
+        from WEOS.factory.project_store import _belongs_to_company, load_project
 
         for quote in quotes:
             pid = quote.get("projectId")
@@ -582,13 +600,32 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
                 doc = load_project(pid)
             except FileNotFoundError:
                 continue
-            terms = doc.get("orderTerms")
-            if not terms:
+            qid = str(doc.get("quotationId") or doc.get("quoteNumber") or "").strip()
+            if (company_gst and not _belongs_to_company(doc,company_gst,include_unscoped=False)
+                    or not status_counts_toward_turnover(doc.get("status"))
+                    or _norm_qid(qid) != _norm_qid(quote.get("quotationId"))):
                 continue
-            added = sum(money(row["amount"]) for row in additions(pid))
-            gross = money(terms["approvedAmount"]) + added
-            gst = money(terms["includedGst"])
-            quote.update(totalGrand=float(gross), totalGst=float(gst), totalTaxable=float(gross - gst))
+            order = build_account(doc, [])
+            if package_money_for_doc(doc).get("quoteCount"):
+                # Historical external quotes have no recorded relationship to
+                # the signed deal; don't silently drop or double-charge them.
+                quote["legacyBalanceReview"] = True
+                continue
+            terms = order["terms"]
+            gst = money(terms["includedGst"]) + sum(
+                (money(row.get("gstAmount") or 0) for row in order["additions"]), money(0))
+            gross = money(order["total"])
+            corrections = [{
+                "projectId":pid, "quoteId":qid, "project":quote.get("name"),
+                "date":str(row.get("date") or "")[:10],
+                "title":str(row.get("productType") or "Order adjustment"),
+                "note":str(row.get("note") or ""),
+                "amount":float(money(row.get("amount"))),
+                "gstAmount":float(money(row.get("gstAmount") or 0)),
+            } for row in order["additions"]]
+            quote.update(reconciledOrder=True, totalGrand=float(gross), totalGst=float(gst),
+                         totalTaxable=float(gross-gst), approvedAmount=float(money(terms["approvedAmount"])),
+                         totalAdjustments=order["addedTotal"],orderAdjustments=corrections)
     live = [q for q in quotes if _status_live(q.get("status"))]
     billed_live = [q for q in live if status_counts_toward_turnover(q.get("status"))]
 
@@ -637,6 +674,7 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
             "versionCount": q.get("versionCount"),
             "versions": q.get("versions") or [],
             "countsTowardTurnover": counts,
+            **{k:q[k] for k in ("approvedAmount","totalAdjustments","orderAdjustments","legacyBalanceReview") if k in q},
         }
         projects.append(row)
         if row.get("projectId"):
@@ -690,6 +728,7 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
 
     # Enrich advances with linked quote number / version when project is known.
     for a in advances:
+        a["recordedQuoteId"] = a.get("quoteId")
         pid = str(a.get("projectId") or "").strip()
         linked = by_pid.get(pid) if pid else None
         if linked:
@@ -751,6 +790,7 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
         "turnoverStatuses": sorted(CONFIRMED_STATUSES),
         "note": TOTALS_NOTE,
     }
+    order_adjustments = _ledger_adjustment_totals(projects,totals)
     return {
         "customer": cust,
         "customerKey": customer_key(cust),
@@ -759,6 +799,8 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
         "projectCount": len(projects),
         "allQuoteRows": len(quotes),
         "allVersions": all_versions,
+        "orderAdjustments": order_adjustments,
+        "legacyBalanceReview": [p["projectId"] for p in projects if p.get("legacyBalanceReview")],
         "advances": advances,
         "advanceCount": len(advances),
         "totals": totals,

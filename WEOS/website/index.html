@@ -22177,26 +22177,6 @@ async function loadCustomerLedger(name, quotesFallback, scope = state.customerVi
   const base = API_BASE + '/api/customers/' + encodeURIComponent(name);
   const gst = state.companyGst || savedCompanyGst() || '';
   const gstQ = gst ? ('?gst='+encodeURIComponent(gst)) : '';
-  const htmlBtn = $('btnCpLedgerHtml');
-  if (htmlBtn) {
-    htmlBtn.style.display = 'inline-flex';
-    htmlBtn.href = base + '/ledger.html' + gstQ;
-  }
-  const pdf = $('btnCpLedgerPdf');
-  if (pdf) {
-    pdf.style.display = 'inline-flex';
-    pdf.href = base + '/ledger.pdf' + gstQ;
-  }
-  const pr = $('btnCpLedgerPrint');
-  if (pr) {
-    pr.style.display = 'inline-flex';
-    pr.href = base + '/ledger.pdf' + gstQ;
-  }
-  const xl = $('btnCpLedgerXlsx');
-  if (xl) {
-    xl.style.display = 'inline-flex';
-    xl.href = base + '/ledger.xlsx' + gstQ;
-  }
   // Refresh customer stamp/signature previews
   ['cpStampImg','cpSignImg'].forEach(id => {
     const img = $(id); if (!img) return;
@@ -22315,7 +22295,7 @@ function filterLedgerClient(led, pid, qid) {
     if (pid && String(a.projectId || '') !== pid) return false;
     if (nqid) {
       const linked = a.linkedQuote || {};
-      const aq = ledgerNormQid(a.quoteId || linked.quotationId || '');
+      const aq = ledgerNormQid(Object.hasOwn(a,'recordedQuoteId') ? a.recordedQuoteId : a.quoteId || linked.quotationId || '');
       if (aq !== nqid) return false;
     }
     return true;
@@ -22329,6 +22309,21 @@ function filterLedgerClient(led, pid, qid) {
     totals: { totalTaxable: taxable, totalGrand: grand, totalAdvances: adv, advances: adv, balance: grand - adv, balanceWithGst: grand - adv },
   };
 }
+function setCustomerLedgerExportLinks(name, pid, qid) {
+  const base = API_BASE + '/api/customers/' + encodeURIComponent(name);
+  const query = withGstQuery({});
+  if (pid) query.set('projectId',pid);
+  if (pid && qid) query.set('quoteId',qid);
+  const scope = qid ? 'selected quote' : pid ? 'selected project' : 'all customer projects';
+  for (const [id,ext] of [['btnCpLedgerHtml','html'],['btnCpLedgerPdf','pdf'],['btnCpLedgerPrint','pdf'],['btnCpLedgerXlsx','xlsx']]) {
+    const el = $(id);
+    if (!el) continue;
+    el.href = base + '/ledger.' + ext + '?' + query.toString();
+    el.style.display = 'inline-flex';
+    el.title = 'Ledger for ' + scope;
+  }
+}
+
 function paintCustomerLedgerScope() {
   syncCustomerLedgerActions();
   const led = state._custLedger;
@@ -22336,6 +22331,7 @@ function paintCustomerLedgerScope() {
   const pid = ($('cpAdvProject') && $('cpAdvProject').value) || '';
   const optQ = $('cpAdvQuote') && $('cpAdvQuote').selectedOptions && $('cpAdvQuote').selectedOptions[0];
   const qid = (optQ && optQ.dataset && optQ.dataset.qid) || ($('cpAdvQuote') && $('cpAdvQuote').value) || '';
+  setCustomerLedgerExportLinks(led.customer || state.customerView.name, pid, qid);
   const scoped = filterLedgerClient(led, pid, qid);
   const t = scoped.totals || {};
   if ($('cpTotTaxable')) $('cpTotTaxable').textContent = money(t.totalTaxable);
@@ -22988,7 +22984,7 @@ async function renderCustomerQuotes(quotes, scope) {
     } catch(_) { packs[q.projectId] = {updates:[], documents:[], photos:[]}; }
   }));
   if (!customerViewCurrent(scope)) return;
-  $('cpQuotes').innerHTML = `<p class="muted" style="font-size:.78rem;margin:0 0 .5rem">All quotes listed. Grand total of these quotes: <strong>${money(billed)}</strong> — dashboard year turnover uses <strong>Approved</strong> projects only.</p>` + quotes.map(q => {
+  $('cpQuotes').innerHTML = `<p class="muted" style="font-size:.78rem;margin:0 0 .5rem">Original quotes total before order adjustments: <strong>${money(billed)}</strong> — dashboard year turnover uses <strong>Approved</strong> projects only.</p>` + quotes.map(q => {
     const versions = (q.versions||[]).map(v =>
       `<button type="button" class="chip" data-pick-ver="${esc(q.projectId)}" data-pick-qid="${esc(q.quotationId||q.projectId||'')}" data-pick-v="${v.version}">v${v.version} ${v.grandTotal!=null?money(v.grandTotal):''}</button>`
     ).join(' ');

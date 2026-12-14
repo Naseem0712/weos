@@ -25,7 +25,8 @@ def _txt(v: Any) -> str:
     return str(v or "").strip()
 
 
-TOTALS_NOTE_SHORT = "Taxable is ex-GST; with GST adds 18%. Balance = total − advances."
+TOTALS_NOTE_SHORT = "Balance = revised grand total minus payments received. GST is shown as recorded."
+LEGACY_REVIEW = "Balance needs review: older outside quotes are not merged into the signed order automatically."
 
 
 def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | None = None) -> bytes:
@@ -39,6 +40,7 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
     profile = ledger.get("profile") or {}
     projects = list(ledger.get("projects") or [])
     advances = list(ledger.get("advances") or [])
+    adjustments = list(ledger.get("orderAdjustments") or [])
     totals = ledger.get("totals") or {}
     as_of = _txt(ledger.get("asOf")) or datetime.now(timezone.utc).isoformat()
     try:
@@ -188,8 +190,48 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
                 c.drawRightString(W - M - 10, y - 28, f"ex-GST {_inr(p.get('totalTaxable'))}")
             y -= ph + 8
 
+    if adjustments:
+        def adjustment_head(continued=False):
+            nonlocal y
+            ensure(58)
+            c.setFillColorRGB(*ink)
+            c.setFont("Helvetica-Bold",10)
+            c.drawString(M,y,"Order adjustments" + (" (continued)" if continued else ""))
+            y -= 14
+            c.setFont("Helvetica",7)
+            c.setFillColorRGB(*muted)
+            c.drawString(M,y,"DATE")
+            c.drawString(M+70,y,"CORRECTION / QUOTE")
+            c.drawRightString(W-M,y,"AMOUNT")
+            y -= 10
+            c.setStrokeColorRGB(*line_c)
+            c.line(M,y+3,W-M,y+3)
+            y -= 6
+
+        adjustment_head()
+        for row in adjustments:
+            detail = " · ".join(x for x in (_txt(row.get("quoteId")), _txt(row.get("note"))) if x)
+            if row.get("gstAmount"):
+                detail += f" · GST recorded {_inr(row['gstAmount'])}"
+            needed = 26 if detail else 16
+            if y < M + needed:
+                ensure(M+needed)
+                adjustment_head(continued=True)
+            c.setFont("Helvetica",8)
+            c.setFillColorRGB(*ink)
+            c.drawString(M,y,_txt(row.get("date"))[:10] or "-")
+            c.drawString(M+70,y,_txt(row.get("title"))[:68])
+            c.drawRightString(W-M,y,_inr(row.get("amount")))
+            if detail:
+                c.setFont("Helvetica",7)
+                c.setFillColorRGB(*muted)
+                c.drawString(M+70,y-10,detail[:83])
+            y -= needed
+        y -= 4
+
     # ── Advances table ────────────────────────────────────────────────────
     y -= 4
+    ensure(62)
     c.setFillColorRGB(*ink)
     c.setFont("Helvetica-Bold", 10)
     c.drawString(M, y, "Advances")
@@ -209,6 +251,7 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
         y -= 10
         c.setStrokeColorRGB(*line_c)
         c.line(M, y + 4, W - M, y + 4)
+        y -= 6
         c.setFillColorRGB(*ink)
         running = 0.0
         for a in advances:
@@ -237,7 +280,7 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
 
     # ── Totals grid ───────────────────────────────────────────────────────
     y -= 10
-    ensure(118)
+    ensure(162)
     total_taxable = totals.get("totalTaxable", totals.get("value", totals.get("billed")))
     total_gst = totals.get("totalGst")
     total_grand = totals.get("totalGrand")
@@ -245,12 +288,12 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
     bal = totals.get("balance")
     bal_gst = totals.get("balanceWithGst")
     kpis = [
-        ("Taxable", _inr(total_taxable)),
-        ("GST", _inr(total_gst)),
-        ("With GST", _inr(total_grand)),
-        ("Advance", _inr(total_adv)),
-        ("Balance (taxable)", _inr(bal)),
-        ("Balance (w/ GST)", _inr(bal_gst)),
+        ("Quotes before adjustments", _inr(totals.get("baseQuoteTotal",total_grand))),
+        ("Net adjustments", _inr(totals.get("totalAdjustments"))),
+        ("Revised grand total", _inr(total_grand)),
+        ("GST recorded (incl.)", _inr(total_gst)),
+        ("Payments received", _inr(total_adv)),
+        ("Balance outstanding", _inr(bal_gst if bal_gst is not None else bal)),
     ]
     grid_h = 92
     round_card(grid_h)
@@ -270,6 +313,9 @@ def render_ledger_pdf(ledger: Mapping[str, Any], company: Mapping[str, Any] | No
     c.setFont("Helvetica", 7)
     c.drawString(M, y, TOTALS_NOTE_SHORT)
     y -= 16
+    if ledger.get("legacyBalanceReview"):
+        c.drawString(M,y,LEGACY_REVIEW)
+        y -= 14
 
     imgs = resolve_doc_images(customer=cust)
     auth = imgs.get("companySignature") or imgs.get("companyStamp")
@@ -316,6 +362,7 @@ def render_ledger_html(ledger: Mapping[str, Any], company: Mapping[str, Any] | N
     profile = ledger.get("profile") or {}
     projects = list(ledger.get("projects") or [])
     advances = list(ledger.get("advances") or [])
+    adjustments = list(ledger.get("orderAdjustments") or [])
     totals = ledger.get("totals") or {}
     cust = _txt(ledger.get("customer") or profile.get("name"))
     co_name = html.escape(_txt(company.get("companyName") or company.get("name") or "CutList"))
@@ -368,7 +415,18 @@ def render_ledger_html(ledger: Mapping[str, Any], company: Mapping[str, Any] | N
                 f"<td>{esc(ref or '—')}</td></tr>"
             )
 
-    gst_pct = totals.get("gstPercent") or 18
+    adjustment_rows = ""
+    for row in adjustments:
+        detail = f'<div class="muted">{esc(row["note"])}</div>' if row.get("note") else ''
+        adjustment_rows += (f'<tr><td>{esc(row.get("date"))}</td><td><strong>{esc(row.get("title"))}</strong>'
+                            f'<div class="muted">{esc(row.get("quoteId"))}</div>{detail}</td>'
+                            f'<td>{inr_html(row.get("amount"))}</td></tr>')
+    adjustment_section = (
+        '<div class="card adjustment-card"><h2>Order adjustments</h2><table>'
+        '<thead><tr><th>Date</th><th>Correction / quote</th><th>Amount</th></tr></thead>'
+        f'<tbody>{adjustment_rows}</tbody></table></div>'
+    ) if adjustment_rows else ""
+    review_warning = f'<p class="muted">{esc(LEGACY_REVIEW)}</p>' if ledger.get("legacyBalanceReview") else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -394,7 +452,8 @@ h2{{font-size:.95rem;margin:0 0 .55rem}}
 .kpi .v{{font-size:1.05rem;font-weight:650;margin-top:.15rem}}
 .item{{position:relative;padding:.55rem .2rem .55rem 0;border-bottom:1px solid var(--line)}}
 .item:last-child{{border-bottom:0}}
-.item .amt{{position:absolute;right:0;top:.55rem;font-weight:650;color:var(--green)}}
+.item .amt{{font-weight:650;color:var(--green);margin-top:.25rem}}
+.adjustment-card td:nth-child(2){{overflow-wrap:anywhere}}
 table{{width:100%;border-collapse:collapse;font-size:.85rem}}
 th,td{{text-align:left;padding:.4rem .35rem;border-bottom:1px solid var(--line);vertical-align:top}}
 th{{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}}
@@ -406,6 +465,8 @@ th{{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mu
   html,body{{background:#fff!important}}
   .wrap{{max-width:none;margin:0;padding:0}}
   .card{{box-shadow:none;break-inside:avoid;border-radius:8px}}
+  .adjustment-card{{break-inside:auto}}
+  .adjustment-card tr{{break-inside:avoid}}
   .btn{{display:none!important}}
 }}
 </style>
@@ -433,6 +494,7 @@ th{{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mu
     <h2>Running quotes / projects</h2>
     {proj_html}
   </div>
+  {adjustment_section}
   <div class="card">
     <h2>Advances</h2>
     <table>
@@ -443,14 +505,15 @@ th{{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mu
   <div class="card">
     <h2>Totals</h2>
     <div class="kpis">
-      <div class="kpi"><div class="l">Taxable</div><div class="v">{inr_html(totals.get('totalTaxable', totals.get('billed')))}</div></div>
-      <div class="kpi"><div class="l">GST {esc(gst_pct)}%</div><div class="v">{inr_html(totals.get('totalGst'))}</div></div>
-      <div class="kpi"><div class="l">With GST</div><div class="v">{inr_html(totals.get('totalGrand'))}</div></div>
-      <div class="kpi"><div class="l">Advance</div><div class="v">{inr_html(totals.get('totalAdvances', totals.get('advances')))}</div></div>
-      <div class="kpi"><div class="l">Balance (taxable)</div><div class="v">{inr_html(totals.get('balance'))}</div></div>
-      <div class="kpi"><div class="l">Balance (w/ GST)</div><div class="v">{inr_html(totals.get('balanceWithGst'))}</div></div>
+      <div class="kpi"><div class="l">Quotes before adjustments</div><div class="v">{inr_html(totals.get('baseQuoteTotal',totals.get('totalGrand')))}</div></div>
+      <div class="kpi"><div class="l">Net adjustments</div><div class="v">{inr_html(totals.get('totalAdjustments'))}</div></div>
+      <div class="kpi"><div class="l">Revised grand total</div><div class="v">{inr_html(totals.get('totalGrand'))}</div></div>
+      <div class="kpi"><div class="l">GST recorded (incl.)</div><div class="v">{inr_html(totals.get('totalGst'))}</div></div>
+      <div class="kpi"><div class="l">Payments received</div><div class="v">{inr_html(totals.get('totalAdvances', totals.get('advances')))}</div></div>
+      <div class="kpi"><div class="l">Balance outstanding</div><div class="v">{inr_html(totals.get('balanceWithGst',totals.get('balance')))}</div></div>
     </div>
     <p class="muted" style="margin:.7rem 0 0">{esc(TOTALS_NOTE_SHORT)}</p>
+    {review_warning}
   </div>
 </div>
 </body>

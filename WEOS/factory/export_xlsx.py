@@ -733,6 +733,7 @@ def _write_ledger_sheet(
     st,
     *,
     temps: list[str],
+    snapshot_totals: bool = False,
     quote_grand_ref: str | None = None,
     quote_taxable_ref: str | None = None,
 ) -> None:
@@ -802,6 +803,23 @@ def _write_ledger_sheet(
         proj_last = proj_first
         r += 1
 
+    if ledger.get("orderAdjustments"):
+        r += 1
+        ws.cell(r,1,"Order adjustments (already reflected in quote totals)").font=st["section"]
+        r += 1
+        for col, name in enumerate(("Date","Correction","Quote","Note","GST recorded","Amount"), 1):
+            cell=ws.cell(r,col,name)
+            cell.font=st["head"]
+            cell.fill=st["fill_head"]
+        r += 1
+        for row in ledger["orderAdjustments"]:
+            for col, key in enumerate(("date","title","quoteId","note"),1):
+                c=ws.cell(r,col,_txt(row.get(key)))
+                c.data_type="s"
+                c.alignment=st["wrap"]
+            _money_fmt(ws.cell(r,5,_num(row.get("gstAmount")) or 0))
+            _money_fmt(ws.cell(r,6,_num(row.get("amount")) or 0))
+            r += 1
     r += 1
     ws.cell(r, 1, "Advances").font = st["section"]
     r += 1
@@ -834,40 +852,58 @@ def _write_ledger_sheet(
     totals = dict(ledger.get("totals") or {})
     ws.cell(r, 1, "TOTALS").font = st["section"]
     r += 1
-    ws.cell(r, 1, "Taxable (quotes)").font = st["bold"]
-    if quote_taxable_ref and not (ledger.get("projects") or []):
-        tcell = ws.cell(r, 2, f"={quote_taxable_ref}")
+    if snapshot_totals:
+        for label,key in (("Quotes before adjustments","baseQuoteTotal"),("Net adjustments","totalAdjustments"),
+                          ("GST recorded (incl.)","totalGst"),("Revised grand total","totalGrand"),
+                          ("Payments received","totalAdvances"),("Balance outstanding","balance")):
+            ws.cell(r,1,label).font = st["grand"] if key in {"totalGrand","balance"} else st["bold"]
+            cell=ws.cell(r,2,_num(totals.get(key)) or 0)
+            _money_fmt(cell)
+            if key in {"totalGrand","balance"}:
+                cell.font=st["grand"]
+                cell.fill=st["fill_grand"]
+            r += 1
+        r += 1
+        ws.cell(r,1,"Balance = revised grand total minus payments received. GST is shown as recorded.").font=st["muted"]
+        if ledger.get("legacyBalanceReview"):
+            r += 1
+            ws.cell(r,1,"Balance needs review: older outside quotes were not merged into the signed order automatically.").font=st["muted"]
+        last_row=r
     else:
-        tcell = ws.cell(r, 2, f"=SUM(E{proj_first}:E{proj_last})")
-    _money_fmt(tcell)
-    taxable_row = r
-    r += 1
-    ws.cell(r, 1, "With GST (quotes)").font = st["bold"]
-    if quote_grand_ref and not (ledger.get("projects") or []):
-        gcell = ws.cell(r, 2, f"={quote_grand_ref}")
-    else:
-        gcell = ws.cell(r, 2, f"=SUM(F{proj_first}:F{proj_last})")
-    _money_fmt(gcell)
-    grand_row = r
-    r += 1
-    ws.cell(r, 1, "Total advances").font = st["bold"]
-    acell = ws.cell(r, 2, f"=SUM(B{adv_first}:B{adv_last})")
-    _money_fmt(acell)
-    adv_row = r
-    r += 1
-    ws.cell(r, 1, "Balance (taxable − advances)").font = st["bold"]
-    bcell = ws.cell(r, 2, f"=ROUND(B{taxable_row}-B{adv_row},2)")
-    _money_fmt(bcell)
-    r += 1
-    ws.cell(r, 1, "Balance (grand − advances)").font = st["grand"]
-    bg = ws.cell(r, 2, f"=ROUND(B{grand_row}-B{adv_row},2)")
-    _money_fmt(bg)
-    bg.font = st["grand"]
-    bg.fill = st["fill_grand"]
-    ws.cell(r, 1).fill = st["fill_grand"]
-    last_row = r
-    r += 2
-    ws.cell(r, 1, "Taxable is ex-GST; with GST adds 18%. Balance = total − advances.").font = st["muted"]
+        ws.cell(r, 1, "Taxable (quotes)").font = st["bold"]
+        if quote_taxable_ref and not (ledger.get("projects") or []):
+            tcell = ws.cell(r, 2, f"={quote_taxable_ref}")
+        else:
+            tcell = ws.cell(r, 2, f"=SUM(E{proj_first}:E{proj_last})")
+        _money_fmt(tcell)
+        taxable_row = r
+        r += 1
+        ws.cell(r, 1, "With GST (quotes)").font = st["bold"]
+        if quote_grand_ref and not (ledger.get("projects") or []):
+            gcell = ws.cell(r, 2, f"={quote_grand_ref}")
+        else:
+            gcell = ws.cell(r, 2, f"=SUM(F{proj_first}:F{proj_last})")
+        _money_fmt(gcell)
+        grand_row = r
+        r += 1
+        ws.cell(r, 1, "Total advances").font = st["bold"]
+        acell = ws.cell(r, 2, f"=SUM(B{adv_first}:B{adv_last})")
+        _money_fmt(acell)
+        adv_row = r
+        r += 1
+        ws.cell(r, 1, "Balance (taxable − advances)").font = st["bold"]
+        bcell = ws.cell(r, 2, f"=ROUND(B{taxable_row}-B{adv_row},2)")
+        _money_fmt(bcell)
+        r += 1
+        ws.cell(r, 1, "Balance (grand − advances)").font = st["grand"]
+        bg = ws.cell(r, 2, f"=ROUND(B{grand_row}-B{adv_row},2)")
+        _money_fmt(bg)
+        bg.font = st["grand"]
+        bg.fill = st["fill_grand"]
+        ws.cell(r, 1).fill = st["fill_grand"]
+        last_row = r
+        r += 2
+        ws.cell(r, 1, "Taxable is ex-GST; with GST adds 18%. Balance = total − advances.").font = st["muted"]
 
     for col, w in {"A": 28, "B": 22, "C": 12, "D": 18, "E": 12, "F": 14, "G": 28}.items():
         ws.column_dimensions[col].width = w
@@ -888,7 +924,7 @@ def export_ledger_xlsx(ledger: Mapping[str, Any], company: Mapping[str, Any] | N
     wb, st = _wb()
     temps: list[str] = []
     try:
-        _write_ledger_sheet(wb, ledger, company, st, temps=temps)
+        _write_ledger_sheet(wb, ledger, company, st, temps=temps, snapshot_totals=True)
         out = io.BytesIO()
         wb.save(out)
         return out.getvalue()
