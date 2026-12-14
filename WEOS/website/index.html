@@ -154,7 +154,7 @@ a{color:inherit}
 .navbtn:hover{background:rgba(10,90,72,.12);color:#0a5a48}
 #side[data-auth="guest"] .navbtn{display:none}
 #guestNav{padding:.35rem .35rem .65rem;color:#29423b}
-#side:not([data-auth="guest"]) #guestNav,#coGuestNotice[hidden],#coGuestActions[hidden],#coCompanySettings[hidden],#coLoginFold [hidden]{display:none!important}
+#side:not([data-auth="guest"]) #guestNav,#coGuestNotice[hidden],#coGuestActions[hidden],#coCompanySettings[hidden],#coLoginFold[hidden],#coSignedIn[hidden],#coLoginFold [hidden]{display:none!important}
 #guestNav p,#coGuestNotice p{margin:.25rem 0 .65rem}
 #guestNav .btn{width:100%;margin:.2rem 0;justify-content:center}
 #coGuestNotice{background:#eef7f3;border:1px solid #c3ded2;border-radius:10px;padding:.7rem .85rem;margin-bottom:.65rem}
@@ -1009,6 +1009,93 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
  #coLoginFold .co-login-primary{grid-template-columns:minmax(0,1fr) 75px}
  #coLoginFold .co-login-primary>.btn{grid-column:1/-1;margin-top:0;justify-self:start}
  #coLoginFold .co-login-secondary{grid-template-columns:1fr}
+}
+
+
+/* Vendor access: mirrored form and welcome card on desktop; readable one-column layout on phones. */
+#coLoginFold[data-auth="guest"]{width:100%;max-width:58rem;padding:0;justify-self:center;overflow:hidden;
+  border:1px solid #d8e2dd;border-radius:26px;background:#fcfdfc;box-shadow:0 18px 54px #12382b18}
+#coLoginFold[data-auth="guest"]>.fold-head{display:none}
+#coLoginFold[data-auth="guest"]>.fold-body{padding:0}
+#coSignedIn{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;
+  background:#fbfdfb;border:1px solid #d8e2dd;border-radius:14px;padding:.55rem .8rem;margin:0 0 .65rem}
+#coSignedInName{color:#154537;font-size:.87rem;font-weight:680;overflow-wrap:anywhere;min-width:0}
+#coSignedIn .btn{min-height:40px}
+#coLoginFold[data-auth="company"]{display:none!important}
+#coLoginFold .co-auth-card{display:block}
+#coLoginFold[data-auth="guest"] .co-auth-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  align-items:stretch;min-height:28rem}
+#coLoginFold[data-auth="guest"] .co-auth-form{grid-area:1/1;min-width:0;padding:clamp(1.25rem,3.3vw,2.6rem);
+  display:flex;flex-direction:column;justify-content:center;transition:transform .46s cubic-bezier(.22,1,.36,1)}
+.co-auth-brand,.co-reset-brand{display:flex;align-items:center;gap:.55rem;color:#153d33;font-size:.82rem;
+  font-weight:760;letter-spacing:.05em}
+.co-auth-brand img,.co-reset-brand img{flex:none;border-radius:9px}
+.co-auth-title{margin:.95rem 0 .25rem;color:#102e26;font:750 clamp(1.65rem,3.3vw,2.25rem)/1.12 system-ui,sans-serif}
+#coLoginFold[data-auth="guest"] .co-login-help{font-size:.88rem;line-height:1.5;margin:0 0 1rem}
+#coLoginFold[data-auth="guest"] .co-login-layout,#coLoginFold[data-auth="guest"] .co-login-primary,
+#coLoginFold[data-auth="guest"] .co-login-secondary{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem}
+#coLoginFold[data-auth="guest"] .co-login-actions{justify-content:flex-start;align-items:center;flex-wrap:wrap}
+#coLoginFold[data-auth="guest"] .co-login-primary>.btn{margin:0}
+#coLoginFold[data-auth="guest"] #btnCoGstAuth{width:100%;min-height:46px}
+#coLoginFold[data-auth="guest"][data-mode="create"] #btnCoGstForgot{display:none}
+#coLoginFold[data-auth="guest"][data-mode="create"] #coCreateSubmit{width:100%}
+#coLoginFold[data-auth="guest"] input:not([type=checkbox]){font-size:16px;min-height:44px;padding:.65rem .7rem;
+  box-sizing:border-box;border:1px solid #cddbd5;background:#f8fbf9}
+#coLoginFold[data-auth="guest"] input:focus,#coPinReset input:focus{outline:2px solid #25836c;outline-offset:2px}
+#coLoginFold[data-auth="guest"] #coGstLogin{font-family:inherit!important;letter-spacing:normal!important;text-transform:none!important}
+#coLoginFold[data-auth="guest"] #coNoGstWrap{font-size:.87rem;color:#153d33;padding:.55rem .6rem;
+  background:#eaf3ef;border-radius:8px}
+#coLoginFold[data-auth="guest"] #coGstStatus{font-size:.82rem;line-height:1.45;margin:.45rem 0 0}
+#coLoginFold[data-auth="guest"] .co-auth-story{grid-area:1/2;position:relative;min-width:0;display:flex;align-items:center;
+  isolation:isolate;overflow:hidden;padding:clamp(1.35rem,3.65vw,3.1rem);color:#fff;
+  background:linear-gradient(146deg,#092d29,#0b574a 62%,#15715d);
+  border-radius:42% 0 0 36% / 23% 0 0 19%;
+  transition:transform .46s cubic-bezier(.22,1,.36,1),border-radius .46s cubic-bezier(.22,1,.36,1)}
+#coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-story{
+  transform:translateX(-100%);border-radius:0 43% 37% 0 / 0 23% 19% 0}
+#coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-form{transform:translateX(100%)}
+.co-auth-story::after{content:"";position:absolute;z-index:-1;pointer-events:none;right:-80px;bottom:-202px;width:460px;height:388px;
+  border-radius:50%;border:1px solid #d1ffee30;box-shadow:0 0 0 26px #d1ffee0d,0 0 0 54px #d1ffee0a,0 0 0 84px #d1ffee08}
+.co-auth-story-content{width:100%;min-width:0}
+.co-auth-kicker{display:inline-block;font-size:.64rem;text-transform:uppercase;letter-spacing:.16em;font-weight:740;
+  padding:.25rem .55rem;border:1px solid #e6fff466;border-radius:999px}
+#coAuthGreeting{max-width:18ch;overflow-wrap:anywhere;margin:.85rem 0 .45rem;color:white;
+  font:740 clamp(1.45rem,3.4vw,2.65rem)/1.1 system-ui,sans-serif;letter-spacing:-.025em}
+#coAuthPrompt{max-width:29ch;margin:0 0 1rem;line-height:1.5;color:#e5f6ee;font-size:.85rem}
+#coLoginFold #coGuestActions{margin:0}
+#coLoginFold #coGuestActions .btn{min-height:42px;color:#fff;background:#ffffff14;border:1px solid #ffffff75;border-radius:999px;
+  padding:.5rem .85rem;white-space:normal;text-align:center;line-height:1.25}
+#coLoginFold #coGuestActions .btn:hover{background:#ffffff29}
+#coLoginFold #coGuestActions .btn[aria-pressed="true"]{display:none}
+#coPinReset{box-sizing:border-box;width:min(27rem,calc(100% - 1.5rem));max-height:calc(100dvh - 1.5rem);
+  border:1px solid #d2e1da;border-radius:23px;overflow:auto;background:#fff;padding:clamp(1rem,4vw,1.55rem);
+  box-shadow:0 20px 65px #12382b46;color:#102e26}
+#coPinReset::backdrop{background:#0f2f2866}
+#coPinReset h3{font:740 1.45rem/1.2 system-ui,sans-serif;margin:.8rem 0 .38rem}
+#coPinReset p{font-size:.87rem;line-height:1.45;margin:.35rem 0 .8rem}
+#coPinReset input{box-sizing:border-box;font-size:16px;min-height:44px;background:#f8fbf9;margin-bottom:.63rem}
+#coPinReset .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
+#coPinReset .btn{min-height:44px;white-space:normal}
+#coPinReset #coResetMessage[data-state="error"]{color:#a12622}
+@media(max-width:680px){
+  #coLoginFold[data-auth="guest"] .co-auth-card{grid-template-columns:minmax(0,1fr);min-height:0}
+  #coLoginFold[data-auth="guest"] .co-auth-story,
+  #coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-story{
+    grid-area:1/1;transform:none;padding:1rem 1.15rem;border-radius:0 0 24% 0 / 0 0 14% 0}
+  #coLoginFold[data-auth="guest"] .co-auth-form,
+  #coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-form{grid-area:2/1;padding:1.1rem;transform:none}
+  #coAuthGreeting{margin:.5rem 0 .3rem;max-width:none;font-size:1.42rem}
+  #coAuthPrompt{margin:0 0 .55rem;max-width:35ch;font-size:.8rem}
+  #coLoginFold #coGuestActions .btn{min-height:38px}
+  #coLoginFold[data-auth="guest"][data-motion="1"][data-mode="create"] :is(.co-auth-story-content,.co-auth-form){
+    animation:cutlistAuthFromRight .38s cubic-bezier(.22,1,.36,1) both}
+  #coLoginFold[data-auth="guest"][data-motion="1"][data-mode="login"] :is(.co-auth-story-content,.co-auth-form){
+    animation:cutlistAuthFromLeft .38s cubic-bezier(.22,1,.36,1) both}
+}
+@keyframes cutlistAuthFromRight{from{opacity:.55;transform:translateX(26px)} to{opacity:1;transform:translateX(0)}}
+@keyframes cutlistAuthFromLeft{from{opacity:.55;transform:translateX(-26px)} to{opacity:1;transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){
+  #coLoginFold[data-auth="guest"][data-mode] :is(.co-auth-form,.co-auth-story,.co-auth-story-content){transition:none!important;animation:none!important}
 }
 
 #quoteCopyDialog {
@@ -3388,10 +3475,10 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <button type="button" class="btn ghost sm fold-btn" title="Collapse / expand">▾</button>
         </div>
         <div class="fold-body">
-        <div class="row" id="coGuestActions" role="group" aria-label="Company account action">
-          <button id="coModeLogin" class="btn ghost sm" type="button" aria-pressed="true">Log in</button>
-          <button id="coModeCreate" class="btn ghost sm" type="button" aria-pressed="false">Create account</button>
-        </div>
+        <div class="co-auth-card">
+          <div class="co-auth-form">
+            <div class="co-auth-brand"><img src="/static/cutlist-icon-192.png" width="32" height="32" alt=""/> <span>CutList</span></div>
+            <h2 class="co-auth-title" id="coAuthTitle" tabindex="-1">Sign in</h2>
         <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your 4-digit PIN.</p>
         <div class="co-login-layout">
         <div class="co-login-primary" id="coLoginPrimary">
@@ -3420,10 +3507,27 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         </div>
         </div>
         <div class="err" id="coGstErr" role="alert" style="margin-top:.4rem"></div>
-        <p class="muted" id="coGstStatus" style="margin:.45rem 0 0;font-size:.8rem"></p>
+        <p class="muted" id="coGstStatus" role="status" aria-live="polite"></p>
+          </div>
+          <aside class="co-auth-story" aria-labelledby="coAuthGreeting">
+            <div class="co-auth-story-content">
+              <span class="co-auth-kicker">CutList workspace</span>
+              <h3 id="coAuthGreeting">Welcome to CutList</h3>
+              <p id="coAuthPrompt">New here? Set up your company to start designing and quoting.</p>
+              <div id="coGuestActions" role="group" aria-label="Switch between sign in and signup">
+                <button id="coModeLogin" class="btn ghost" type="button" aria-pressed="true">Sign in</button>
+                <button id="coModeCreate" class="btn ghost" type="button" aria-pressed="false">Create an account</button>
+              </div>
+            </div>
+          </aside>
+        </div>
         </div>
       </div>
 
+      <div id="coSignedIn" hidden>
+        <span id="coSignedInName">Company workspace</span>
+        <button class="btn ghost sm" id="btnHubLogout" type="button">Log out</button>
+      </div>
       <div class="panel hidden" id="coHubPanel" style="margin-bottom:1rem">
         <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem">
           <div>
@@ -3433,7 +3537,6 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           <div class="row" style="gap:.4rem;flex-wrap:wrap">
             <button class="btn sm" id="btnHubNewProject" type="button">New Project Setup</button>
             <button class="btn sec sm" id="btnHubNewQuote" type="button">New quote</button>
-            <button class="btn ghost sm" id="btnHubLogout" type="button">Log out</button>
           </div>
         </div>
         <div class="row" id="coHubKpis" style="gap:.7rem;flex-wrap:wrap;margin:0.8rem 0">
@@ -3872,6 +3975,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
 <div class="toast" id="toast"></div>
 <dialog id="coPinReset" aria-labelledby="coPinResetTitle">
   <form id="coPinResetForm">
+    <div class="co-reset-brand"><img src="/static/cutlist-icon-192.png" width="28" height="28" alt=""/> CutList · Account recovery</div>
     <h3 id="coPinResetTitle">Reset company PIN</h3>
     <p class="muted">Enter your GSTIN or registered mobile, plus your registered email. The reset link expires in one hour.</p>
     <label class="l" for="coResetGst">GSTIN or registered mobile</label>
@@ -4277,15 +4381,42 @@ function printPdfMachine() {
   pdfMachinePrintFrame = frame;
   document.body.appendChild(frame);
 }
+const COMPANY_GREETING_KEY = 'cutlist.verifiedCompanyGreeting';
+function safeAuthGreeting(value) {
+  return String(value || '').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,80);
+}
+function paintCompanyAuthGreeting() {
+  const title = $('coAuthGreeting'), formTitle = $('coAuthTitle'), prompt = $('coAuthPrompt');
+  if (!title || !formTitle || !prompt) return;
+  const creating = state.workspaceAuthMode === 'create';
+  let previousName = '';
+  try { previousName = sessionStorage.getItem(COMPANY_GREETING_KEY) || ''; } catch (_) {}
+  const name = safeAuthGreeting(creating ? $('coGstLoginName')?.value : previousName);
+  title.textContent = name ? (creating ? 'Welcome, ' : 'Welcome back, ') + name
+    : (creating ? 'Start with CutList' : 'Welcome to CutList');
+  formTitle.textContent = creating ? 'Create an account' : 'Sign in';
+  prompt.textContent = creating ? 'Already have an account? Sign in to your workspace.' :
+    'New here? Set up your company to start designing and quoting.';
+}
 function renderWorkspaceAccess({area = '', focus = false} = {}) {
   const on = isCompanyLoggedIn();
   const menu = $('side');
   if (menu) menu.dataset.auth = on ? 'company' : 'guest';
   const notice = $('coGuestNotice');
   if (!notice) return;
-  notice.hidden = on;
+  const loginCard = $('coLoginFold'), signedIn = $('coSignedIn');
+  if (loginCard) {
+    loginCard.dataset.auth = on ? 'company' : 'guest';
+    loginCard.hidden = on;
+  }
+  if (signedIn) signedIn.hidden = !on;
+  if ($('coSignedInName')) {
+    const company = state.workspace?.company || state.company;
+    $('coSignedInName').textContent = on ? (safeAuthGreeting(company?.companyName || company?.name) || 'Company workspace') : '';
+  }
+  notice.hidden = on || (!state.workspaceRestoreDeferred && state.workspaceAccessReason !== 'expired' && !area);
   if ($('coCompanySettings')) $('coCompanySettings').hidden = !on;
-  if ($('btnCoGstRefresh')) $('btnCoGstRefresh').hidden = !on;
+  if ($('btnCoGstRefresh')) $('btnCoGstRefresh').hidden = true;
   if ($('coGuestActions')) $('coGuestActions').hidden = on;
   if (on) return;
   const expired = state.workspaceAccessReason === 'expired';
@@ -4296,12 +4427,18 @@ function renderWorkspaceAccess({area = '', focus = false} = {}) {
     (restoring ? 'Retry the connection above. Your local draft has not been cleared.' :
       (area ? 'Log in or create a company account to open ' + area + '.' :
         'Log in to open your CutList workspace, or create a company account to get started.'));
-  if (focus) notice.focus();
+  paintCompanyAuthGreeting();
+  if (focus && !notice.hidden) notice.focus({preventScroll:true});
 }
 function setCompanyAuthMode(mode, focus = false) {
+  const previous = state.workspaceAuthMode;
   state.workspaceAuthMode = mode === 'create' ? 'create' : 'login';
   const creating = state.workspaceAuthMode === 'create';
-  if ($('coLoginFold')) $('coLoginFold').dataset.mode = state.workspaceAuthMode;
+  const card = $('coLoginFold');
+  if (card) {
+    if (card.dataset.mode && previous !== state.workspaceAuthMode) card.dataset.motion = '1';
+    card.dataset.mode = state.workspaceAuthMode;
+  }
   const submit = $('btnCoGstAuth'), createSlot = $('coCreateSubmit');
   if (createSlot) createSlot.hidden = !creating;
   if (submit) (creating ? createSlot : $('coLoginPrimary'))?.append?.(submit);
@@ -4318,7 +4455,8 @@ function setCompanyAuthMode(mode, focus = false) {
   if ($('coGstErr')) $('coGstErr').textContent = '';
   syncCompanyAuthButton();
   syncRegistrationMode();
-  if (focus) $('coGstLoginField')?.hidden ? $('coGstLoginName')?.focus() : $('coGstLogin')?.focus();
+  paintCompanyAuthGreeting();
+  if (focus) $('coAuthTitle')?.focus({preventScroll:true});
 }
 function syncRegistrationMode() {
   const creating = state.workspaceAuthMode === 'create';
@@ -4338,11 +4476,19 @@ function syncRegistrationMode() {
   if (label) label.textContent = independent ? 'Mobile (required)' : 'Company mobile (for PIN recovery)';
 }
 if ($('coNoGst')) $('coNoGst').onchange = () => setCompanyAuthMode('create');
+$('coGstLoginName')?.addEventListener('input', paintCompanyAuthGreeting);
+for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone','coGstLoginTaxId']) {
+  $(id)?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && !isCompanyLoggedIn()) {
+      event.preventDefault(); $('btnCoGstAuth')?.click();
+    }
+  });
+}
 function goCompanyLogin(ev, mode = 'login') {
   ev?.preventDefault();
   if (!isCompanyLoggedIn()) setCompanyAuthMode(mode);
   setView('company');
-  if (!isCompanyLoggedIn()) $('coGstLogin')?.focus();
+  if (!isCompanyLoggedIn()) $('coAuthTitle')?.focus({preventScroll:true});
 }
 window.goCompanyLogin = goCompanyLogin;
 
@@ -4564,6 +4710,11 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
   if (switchingWorkspace) wipeLoggedOutUi();
   const offlineBinding = window.CutListOffline?.bindVerified(switchingWorkspace ? null : previousOffline, verifiedOffline);
   state.workspace = ws;
+  try {
+    const greeting = safeAuthGreeting(ws.company?.companyName || ws.company?.name);
+    if (greeting) sessionStorage.setItem(COMPANY_GREETING_KEY,greeting);
+    else sessionStorage.removeItem(COMPANY_GREETING_KEY);
+  } catch (_) {}
   persistCompanyGst(ws.gstNo);
   if (ws.sessionToken) persistWorkspaceSession(ws.sessionToken, ws.gstNo);
   state.workspaceRestored = true;
@@ -4922,7 +5073,7 @@ function setView(v, options = {}) {
     product:['Product Specs','Dimensions, profiles and specifications'],
     admin:['Product Library','One catalogue — browse, import, edit materials and rules'],
     customers:['Customers','Details auto-fill quotes · all quotes & versions per customer'],
-    company:['Company Settings','Sign in and manage your business details'],
+    company:['Company Settings',isCompanyLoggedIn() ? 'Manage your business details' : 'Sign in or create a CutList workspace'],
     scan:['Live quote','Public scan record — always the latest project from the database'],
     templates:['PDF Templates','Calculator PDFs + uploaded quotes · branding optional'],
     engines:['Materials & Hardware','Glass & hardware catalogues · glass sizing and material weight calculators'],
@@ -21563,7 +21714,9 @@ async function logoutCompanyWorkspace() {
     });
   } catch (_) {}
   state.workspaceAccessReason = '';
+  try { sessionStorage.removeItem(COMPANY_GREETING_KEY); } catch (_) {}
   clearWorkspaceSession();
+  if ($('coGstLogin')) $('coGstLogin').value = '';
   if ($('coGstErr')) $('coGstErr').textContent = '';
   if ($('coGstPin')) $('coGstPin').value = '';
   toast('Logged out');
