@@ -15,6 +15,10 @@ def _positive(value):
 
 
 def is_weight_window(line, product=None):
+    opts = line.get("options") or {}
+    partition = opts.get("shower") or line.get("shower") or {}
+    if isinstance(partition, Mapping) and partition.get("partitionConfig"):
+        return True
     world = line_world(line, product=product)
     if world == "window":
         return True
@@ -26,6 +30,21 @@ def is_weight_window(line, product=None):
 
 
 def unit_weight_for_line(line):
+    opts = line.get("options") or {}
+    cfg = opts.get("shower") if isinstance(opts, Mapping) else None
+    if isinstance(cfg, Mapping) and cfg.get("partitionConfig"):
+        # Old browser snapshots could contain an unrelated generic window mass.
+        # Read only the dedicated result, or regenerate mass without changing prices.
+        q = opts.get("showerQuote") or {}
+        weight = q.get("windowUnitWeight")
+        if isinstance(weight, Mapping):
+            return weight
+        try:
+            from WEOS.factory.glass_partition_engine import compute_partition
+            return compute_partition({**cfg, "widthMm": line.get("width") or cfg.get("widthMm"),
+                                      "heightMm": line.get("height") or cfg.get("heightMm")})["windowUnitWeight"]
+        except (ValueError, TypeError, KeyError):
+            return {}
     weight = line.get("windowUnitWeight")
     if not isinstance(weight, Mapping):
         design = line.get("designCost")

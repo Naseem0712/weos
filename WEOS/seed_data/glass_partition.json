@@ -6,6 +6,11 @@
   "profileStockMm": 3048, "trackStockFt": [8, 10, 12, 15], "trackRatePerFt": 130,
   "glassHeightStockMm": [1828.8, 2440],
   "glassWidthStockMm": [304.8, 457.2, 609.6, 762, 914.4, 1066.8, 1219.2, 1371.6, 1524, 1828.8],
+  "laneDepthMm": 50, "supportPlyLayersMm": [18, 18],
+  "verticalStockKg": 1.8, "horizontalStockKg": 2.8, "dividerStockKg": 1.8,
+  "trackKgPerFt": 0.7, "cornerConnectorKg": 0.150, "hardwareKgPerSet": 2,
+  "glassDensityKgM3": 2500,
+  "flutedRates": {"6": {"clear": 150, "grey": 190, "black": 190, "brown": 190}, "8": {"clear": 180, "grey": 250, "black": 250, "brown": 250}},
   "thicknessMm": [4, 5, 6, 8, 10],
   "finishes": {
     "matt_black": {"vertical": 1550, "horizontal": 1850, "divider": 1550},
@@ -18,12 +23,12 @@
     "1+3": {"rate": 9500, "fixed": 1, "sliding": 3},
     "1+4": {"rate": 12000, "fixed": 1, "sliding": 4},
     "1+5": {"rate": 14500, "fixed": 1, "sliding": 5},
-    "2+2": {"rate": 12000, "fixed": 2, "sliding": 2, "centre": true}
+    "2+2": {"rate": 12000, "fixed": 2, "sliding": 2, "centre": true, "trackCount": 2}
   },
   "cornerRate": 100, "cornersPerPanel": 4,
   "dividerConnectorRate": 30, "connectorsPerDivider": 4,
   "labourPerSqft": 150, "installationPerSet": 1000,
-  "glassFinishRates": {"frosting": 50, "nr": 180, "nano_coating": 150},
+  "glassFinishRates": {"frosting": 50, "nr": 180, "nano_coating": 150, "extra_clear": 80},
   "readyNanoThicknessMm": 10, "readyNanoRate": 250,
   "drawing": {"overlapStepMm": 10, "pullHeightMm": 200, "pullWidthMm": 65, "pullCentreFromFloorMm": 1000}
 }

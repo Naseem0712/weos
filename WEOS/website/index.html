@@ -1685,6 +1685,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           <div class="panel cart-preview design-stage">
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
+            <div id="partitionPanelDimensions" class="muted window-unit-weight" hidden></div>
             <div id="windowUnitWeight" class="muted window-unit-weight" hidden></div>
           </div>
           </div>
@@ -1707,7 +1708,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   <label class="l" for="lineLocation">Location / position</label>
                   <input id="lineLocation" placeholder="e.g. Master bedroom" title="Optional. Prints with the item number on the quote."/>
                 </div>
-                <div class="quote-rate-grid">
+                <div class="quote-rate-grid" id="standardQuoteRateFields">
                   <div class="quote-rate-field">
                     <label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· not set</span></label>
                     <input id="lineSellRate" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Enter rate"/>
@@ -1743,12 +1744,23 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                   </div>
                   <small id="quoteWindowServiceStatus" class="muted" role="status">Edits apply to this item. Remember rates makes them the default.</small>
                 </div>
+                <div id="partitionQuoteRates" class="quote-window-service" hidden>
+                  <div class="quote-rate-grid">
+                    <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter rate"></div>
+                    <div class="quote-rate-field"><label class="l" for="partMarkup">Profit % on cost</label><input id="partMarkup" data-partition-field="markupPercent" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></div>
+                    <div class="quote-rate-field"><label class="l" for="partSaleUnit">Sale unit</label><select id="partSaleUnit"><option value="sqft">Per sq ft</option><option value="opening">Per opening</option></select></div>
+                    <div class="quote-rate-field"><label class="l" for="partGlassRate">Glass ₹/billed sq ft</label><input id="partGlassRate" data-partition-field="glassRate" type="number" min="0" step=".01" inputmode="decimal"></div>
+                    <div class="quote-rate-field"><label class="l" for="partMaking">Making ₹/billed sq ft</label><input id="partMaking" data-partition-field="labourPerSqft" type="number" min="0" step=".01" inputmode="decimal"></div>
+                    <div class="quote-rate-field"><label class="l" for="partInstall">Fixing ₹/set</label><input id="partInstall" data-partition-field="installationPerSet" type="number" min="0" step=".01" inputmode="decimal"></div>
+                  </div>
+                  <label class="quote-supply-toggle"><input id="shPartitionSupply" type="checkbox"> Supply only</label>
+                </div>
                 <details class="livebox" id="livePriceBox">
                   <summary><span>Cost &amp; expenses</span><strong id="liveCost">₹ —</strong></summary>
                   <div class="muted" id="liveMeta">Select a product and enter its dimensions.</div>
                   <dl class="quote-cost-kpis">
-                    <div><dt>Cost per unit</dt><dd id="lineCostRate">₹ —</dd></div>
-                    <div><dt>Cost per window</dt><dd id="livePerWin">₹ —</dd></div>
+                    <div><dt id="partUnitCaption">Cost per unit</dt><dd id="lineCostRate">₹ —</dd></div>
+                    <div><dt id="partOpeningCaption">Cost per window</dt><dd id="livePerWin">₹ —</dd></div>
                   </dl>
                   <div id="liveCostBreak" style="display:none">
                     <div id="liveCostParts" hidden>
@@ -2695,17 +2707,16 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                       <option value="none">As selected</option>
                       <option value="frosting">Frosting</option>
                       <option value="nr">NR</option>
+                      <option value="extra_clear">Extra clear</option>
                       <option value="nano_coating">Nano coating</option>
                       <option value="ready_nano">Ready-made nano glass · 10 mm</option>
                     </select>
                   </label>
-                  <label><input id="shPartitionSupply" type="checkbox"/> Supply only</label>
                 </div>
-                <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Making ₹/billable glass sq ft<input data-partition-field="labourPerSqft" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixing ₹/set<input data-partition-field="installationPerSet" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass ₹/billable sq ft<input data-partition-field="glassRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profit markup %<input data-partition-field="markupPercent" style="width:100%" type="number" step="any" min="0"/></label></div>
                 <details style="margin:.4rem 0">
                   <summary>Profile, clearance, stock and rate setup</summary>
                   <p class="muted" style="font-size:.72rem">Blank uses the supplier default. Overrides are saved with this quote item.</p>
-                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track cut length (mm)<input data-partition-field="trackSpanMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track lengths (ft, comma separated)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
+                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track lengths (ft, comma separated)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
                 </details>
               </div>
               <div id="shLayoutBlock" style="margin:0 0 .45rem;padding:.45rem .5rem;border:1px solid var(--line);border-radius:8px;background:#fff">
@@ -2836,10 +2847,10 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
               </div>
               <div class="rt-row">
                 <div><label class="l">HW brand</label><input id="shHwBrand" placeholder="optional" style="width:110px"/></div>
-                <div><label class="l">Sale unit</label>
+                <div id="shLegacySaleUnit"><label class="l">Sale unit</label>
                   <select id="shSaleUnit" style="width:80px"><option value="sqft" selected>sft</option><option value="opening">opening</option></select>
                 </div>
-                <div><label class="l">Selling rate *</label><input id="shSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
+                <div id="shLegacySell"><label class="l">Selling rate *</label><input id="shSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
               </div>
               <div id="showerBom" class="rt-bom"></div>
               <div class="err" id="showerErr" style="font-size:.75rem"></div>
@@ -6510,6 +6521,11 @@ function lineProductAmount(ln) {
   if (isLineCancelled(ln)) return 0;
   const qty = Math.max(1, Number(ln.qty || ln.quantity || 1) || 1);
   const rate = Number(ln.sellingRate != null ? ln.sellingRate : (ln.selling && ln.selling.sellingRate));
+  const partition = ln.options?.showerQuote;
+  if (partition?.fixingDepthMm && Number(partition.qty) === qty &&
+      Number(partition.widthMm) === Number(ln.width) && Number(partition.heightMm) === Number(ln.height) &&
+      (ln.saleUnit || 'sqft') === partition.saleUnit && rate === Number(partition.sellingPerUnit) &&
+      partition.sellingTotal != null) return Number(partition.sellingTotal);
   // Live rate wins over stale stamped windowAmount so Quote-lines edits recalculate totals.
   if (ln.sellingRate === 0) return 0;
   if (Number.isFinite(rate) && rate > 0) {
@@ -9406,6 +9422,7 @@ function applyProductWorld(opts) {
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
   if (world !== 'window') renderWindowUnitWeight(null);
+  $('partitionPanelDimensions').hidden = true;
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
   const bulk = $('bulkSizesBox');
@@ -9875,6 +9892,8 @@ function syncDraftFromLine(ln) {
     $('shPartition').value = sh.partitionConfig || '';
     $('shPartitionGlass').value = sh.partitionGlassFinish || 'none';
     $('shPartitionSupply').checked = !!sh.partitionSupplyOnly;
+    $('partSell').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : '';
+    $('partSaleUnit').value = sh.saleUnit === 'opening' ? 'opening' : 'sqft';
     for (const el of partitionFields()) el.value = (sh.partitionUserOverrides || sh.partitionSetup)?.[el.dataset.partitionField] ?? '';
     $('shSellRate').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : (sh.manualRatePerUnit || sh.sellingRate || ln.sellingRate || '');
     if (sh.partitionConfig && sh.glassThicknessMm != null) {
@@ -10595,6 +10614,22 @@ function applySpecialLivePrice(kind) {
   const liveShown = sellN > 0 ? sellN : costN;
   if ($('liveCost')) $('liveCost').textContent = q.partitionConfig ? money(costN) : (liveShown > 0 ? money(liveShown) : money(costN));
   if ($('liveMeta')) $('liveMeta').textContent = label;
+  if (q.partitionConfig) {
+    $('lineCostRate').textContent = money(q.costPerSqft);
+    $('livePerWin').textContent = money(q.unitCost);
+    $('liveMeta').textContent = (q.costComplete ? '' : 'Partial cost · ') +
+      (q.sellingPerSqft == null ? 'Selling rate not set' : 'Selling ' + money(q.sellingPerSqft) + '/sq ft');
+    $('liveCostBreak').style.display = '';
+    $('liveCostParts').hidden = false;
+    $('liveCostParts').style.display = '';
+    $('liveWasteHint').hidden = true;
+    $('liveProfitRow').hidden = !q.costComplete || q.sellingPerUnit == null;
+    $('liveProfitAmt').textContent = money(sellN-costN);
+    $('liveCostRows').innerHTML = q.items.map(r => `<tr><th scope="row">${esc(r.label)}<small>${r.qty} ${esc(r.unit)} / opening</small></th>
+      <td>${r.amount == null ? 'Add rate' : money(r.amount*q.qty)}</td></tr>`).join('');
+    setAutoPriceStatus(q.missingRates.length ? 'Missing: ' + q.missingRates.join(', ') : '');
+  }
+
   setSellDisplay(sellN > 0 ? money(sellN) : '₹ —');
   if ($('liveMargin')) {
     $('liveMargin').textContent = q.sellingPerUnit != null
@@ -11334,6 +11369,7 @@ async function submitCanvasCopy(event) {
       copy.commercialTotal = q.sellingTotal || null;
       copy.shower = copy.options.shower = {...draft, partitionSetup:q.partitionSetup};
       copy.options.showerQuote = q;
+      copy.windowUnitWeight = q.windowUnitWeight;
       copy.description = `Telescopic ${q.partitionConfig} · ${w}×${h} mm · ${q.glassLabel}`;
       if (result.svg) stampLinePreviewSvg(copy,result.svg);
       if (!(q.sellingTotal > 0) && Number(from.commercialTotal) > 0) {
@@ -16097,11 +16133,27 @@ function gateUiSizeValid() {
   const hMm = (typeof gateToMm === 'function') ? gateToMm(h, unit) : h;
   return Number.isFinite(wMm) && Number.isFinite(hMm) && wMm >= 50 && hMm >= 50;
 }
+function syncPartitionRates(partition) {
+  const wasPartition = !$('partitionQuoteRates').hidden;
+  $('partitionQuoteRates').hidden = !partition;
+  if (!partition && wasPartition) {
+    $('partitionPanelDimensions').hidden = true;
+    $('liveCostBreak').style.display = 'none';
+    $('liveCostRows').replaceChildren();
+    $('lineCostRate').textContent = '₹ —';
+    $('livePerWin').textContent = '₹ —';
+    setAutoPriceStatus();
+  }
+  $('standardQuoteRateFields').hidden = !!partition;
+  $('partUnitCaption').textContent = partition ? 'Cost / sq ft' : 'Cost per unit';
+  $('partOpeningCaption').textContent = partition ? 'Cost / opening' : 'Cost per window';
+}
 function showShowerTools(on) {
   const el = $('showerTools');
   if (!el) return;
   el.classList.toggle('hidden', !on);
   if (on) syncShowerUi();
+  else syncPartitionRates(false);
 }
 function showGateTools(on) {
   const el = $('gateTools');
@@ -17029,6 +17081,7 @@ function syncPartitionGlassPicker() {
   if (!partition || !partitionGlassRules) return;
   const limits = partitionGlassRules;
   const nano = $('shPartitionGlass').value === 'ready_nano';
+  $('partGlassRate').disabled = nano;
   if (nano && !picker.disabled && picker.value)
     picker.dataset.normalThickness = picker.value;
   const sizes = nano ? [limits.readyNanoThicknessMm] : limits.thicknessMm;
@@ -17041,17 +17094,23 @@ function syncPartitionGlassPicker() {
   delete picker.dataset.restoreThickness;
   if (nano) return;
   const type = $('shPartitionGlassType');
-  const current = type.dataset.restoreGlass || type.value;
+  const old = type.dataset.restoreGlass || type.value;
+  const oldFluted = /^(?:fluted_\d+(?:mm)?_|\d+mm_fluted_)(clear|brown|grey|black)(?:_tuff)?$/.exec(old);
+  const current = oldFluted ? 'partition_fluted_' + oldFluted[1] : old;
   const mm = Number(picker.value);
   const fallback = `${mm}mm_toughened`;
   const choices = new Map([[fallback, 'Clear toughened']]);
+  for (const colour of limits.flutedColours?.[mm] || []) {
+    choices.set('partition_fluted_' + colour, 'Fluted ' + colour);
+  }
+
   for (const opt of $('shGlass').options) {
     const id = opt.value, label = opt.textContent.trim();
     const item = state.glassOptions?.find(g=>g.id === id);
     // Custom records may use an opaque ID; take their recorded overall size.
     const size = Number(item?.overallMm ?? item?.thicknessMm ??
       (label.match(/^(\d+(?:\.\d+)?)\s*mm\b/i)?.[1] || id.match(/(?:^|^fluted_)(\d+(?:\.\d+)?)(?:mm\b|mm_|_)/i)?.[1]));
-    if (size !== mm || !id || choices.has(id)) continue;
+    if (size !== mm || !id || choices.has(id) || /flut/i.test(id + label) || /dgu|igu|laminat/i.test(id + label)) continue;
     choices.set(id, label);
   }
   type.replaceChildren(...[...choices].map(([id,label])=>new Option(label,id)));
@@ -17062,6 +17121,8 @@ const partitionFields = () => [...document.querySelectorAll('[data-partition-fie
 function syncShowerUi() {
   const partition = !!$('shPartition')?.value;
   $('shPartitionSetup')?.classList.toggle('hidden', !partition);
+  syncPartitionRates(partition);
+  for (const id of ['shLegacySaleUnit','shLegacySell']) $(id).classList.toggle('hidden', partition);
   syncPartitionGlassPicker();
   ['shLayoutBlock','shShapeBtns','shOpBtns','shFrameBtns','shHandle','shLock','shHwBrand','shOrigin'].forEach(id => {
     const el = $(id); if (!el) return;
@@ -17161,6 +17222,8 @@ function showerConfig() {
     return { ...cfg, widthMm: Number($('shW').value), heightMm: Number($('shH').value), qty: Number($('shQty').value),
       shape: 'straight', operation: 'sliding', frameKind: 'profile', frameless: false,
       partitionConfig: $('shPartition').value, partitionGlassFinish,
+      saleUnit: $('partSaleUnit').value,
+      manualRatePerUnit: $('partSell').value === '' ? null : Number($('partSell').value),
       partitionSupplyOnly: $('shPartitionSupply').checked,
       partitionSetup: Object.fromEntries(partitionFields().filter(el => el.value !== '').map(el => [el.dataset.partitionField, el.value])),
       glassThicknessMm: thickness, glassId: id, glassLabel: spec, glassColour,
@@ -17388,16 +17451,12 @@ function applyShowerPreset(id) {
 }
 function renderShowerBom(q) {
   if (q.partitionConfig && $('showerBom')) {
-    const rupees = n => n == null ? 'Add rate' : money(Number(n));
     for (const el of partitionFields()) el.placeholder = q.partitionSetup?.[el.dataset.partitionField] ?? '';
     $('showerBom').innerHTML = `<b>Telescopic ${esc(q.partitionConfig)} · ${q.panelWidthMm} mm panels</b>
       <div>Glass cut: ${q.glassCuts.map(g => `${esc(g.panel)} ${g.widthMm}×${g.heightMm} mm${g.qty > 1 ? ' × ' + g.qty : ''}`).join(' · ')}</div>
+      <div>${q.trackCount} full-width tracks · <b>${q.fixingDepthMm} mm fixing depth</b></div>
+      <div class="muted">${esc(q.fixingNote)}</div>
       <div>Glass billed: ${q.glassStockAreaSqft.toFixed(2)} sq ft / set</div>
-      <details><summary>Material and cost breakdown per set</summary><table><tbody>
-      ${q.items.map(r => `<tr><td>${esc(r.label)}</td><td>${r.qty} ${esc(r.unit)}</td><td>${rupees(r.amount)}</td></tr>`).join('')}
-      </tbody></table></details>
-      <div><b>${q.costComplete ? 'Total cost' : 'Known cost only'}:</b> ${money(q.costTotal)}
-      · <b>Selling:</b> ${q.sellingPerUnit == null ? '—' : money(q.sellingTotal)}</div>
       ${q.missingRates.length ? '<div class="err">Missing: ' + q.missingRates.map(esc).join(', ') + '</div>' : ''}`;
     return;
   }
@@ -17456,7 +17515,15 @@ async function showerCalc() {
     const q = res.quote || {};
     state.shower = { cfg: q.partitionConfig ? {...cfg, partitionUserOverrides: cfg.partitionSetup, partitionSetup: q.partitionSetup} : cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · ${q.partitionConfig ? 'Telescopic ' + q.partitionConfig : 'Shower'} · ${q.shape || cfg.shape} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0}`;
-    if ($('livePreview')) $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
+    if ($('livePreview') && (!q.partitionConfig || $('livePreview').dataset.partitionSvg !== res.svg ||
+        !$('livePreview').querySelector('[data-partition-panel]'))) {
+      $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
+      $('livePreview').dataset.partitionSvg = q.partitionConfig ? res.svg || '' : '';
+    }
+    renderWindowUnitWeight(q.partitionConfig ? q.windowUnitWeight : null, q.qty);
+    $('partitionPanelDimensions').hidden = !q.partitionConfig;
+    if (q.partitionConfig) $('partitionPanelDimensions').textContent =
+      `Panel width: ${q.panelWidthMm} mm each · Fixing depth: ${q.fixingDepthMm} mm`;
     const selSh = state.lines[state.selectedLine];
     const drawn = {
       product: (selSh && isShowerCartLine(selSh) && (selSh.product || selSh.productId)) || 'shower_partition',
@@ -17508,6 +17575,7 @@ async function showerAdd(opts) {
       : `Shower · ${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm}×${q.heightMm} mm · ${q.glassLabel || ''} · ₹${q.sellingPerUnit}/${String(q.saleUnit || 'sqft').toUpperCase()}`,
     options: { shower: cfg, showerQuote: q, productType: 'shower_partition', locationName: currentLocationName() || null },
     shower: cfg,
+    ...(q.partitionConfig ? {windowUnitWeight:q.windowUnitWeight} : {}),
   };
   stampLineAmount(shLine);
   stampItemSnapshot(shLine, true);
@@ -17962,9 +18030,30 @@ $('shColour').addEventListener('change', () => {
 });
 $('shPartitionGlass').addEventListener('change', () => {
   for (const el of partitionFields()) if (el.dataset.partitionField === 'glassFinishRate') el.value = '';
+  $('partGlassRate').disabled = $('shPartitionGlass').value === 'ready_nano';
   showerCalc();
 });
-for (const el of partitionFields()) el.addEventListener('change', () => showerCalc());
+function schedulePartitionPrice() {
+  clearTimeout(state._partitionPriceTimer);
+  state._partitionPriceTimer = setTimeout(() => {
+    if (isShowerMode() && $('shPartition').value) showerCalc();
+  }, 180);
+}
+for (const el of partitionFields()) {
+  el.addEventListener('input', () => {
+    if (el.id === 'partMarkup' && el.value !== '') $('partSell').value = '';
+    schedulePartitionPrice();
+  });
+}
+$('partSell').addEventListener('input', () => {
+  if ($('partSell').value !== '') $('partMarkup').value = '';
+  schedulePartitionPrice();
+});
+$('partSaleUnit').addEventListener('change', schedulePartitionPrice);
+for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
+  $(id).addEventListener('change', () => { $('partGlassRate').value = ''; });
+}
+
 ['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shPartitionGlassPick','shPartitionGlassType','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.showerMode || isShowerMode()) showerCalc(); };

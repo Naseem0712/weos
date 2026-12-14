@@ -247,8 +247,19 @@ def _product_amount_raw(line: Mapping[str, Any]) -> float | None:
     selling = line.get("selling") if isinstance(line.get("selling"), Mapping) else {}
     price = line.get("price") if isinstance(line.get("price"), Mapping) else {}
 
-    # Live sellingRate wins over stale stamped windowAmount (Quote lines rate edits).
+    # Keep the dedicated calculator's rounded line amount when its inputs match.
     rate_n = _line_selling_rate(line)
+    sq = _opts(line).get("showerQuote")
+    if isinstance(sq, Mapping) and sq.get("fixingDepthMm"):
+        qty = line.get("qty") or line.get("quantity") or 1
+        if (rate_n == _money(sq.get("sellingPerUnit")) and qty == sq.get("qty")
+                and _money(line.get("width")) == sq.get("widthMm")
+                and _money(line.get("height")) == sq.get("heightMm")
+                and str(line.get("saleUnit") or selling.get("saleUnit") or "sqft") == sq.get("saleUnit")):
+            amount = _money(sq.get("sellingTotal"))
+            if amount is not None:
+                return round(amount, 2)
+    # Live sellingRate wins over a stale stamped windowAmount (Quote lines rate edits).
     if rate_n is not None and rate_n > 0:
         from_rate = _product_amount_from_rate(line, rate_n)
         if from_rate is not None and from_rate > 0:

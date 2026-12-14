@@ -1093,7 +1093,9 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
                      for c in q["cuts"]],
             glass=[{**g, "qty": g["qty"] * qty, "width": g["widthMm"], "height": g["heightMm"]}
                    for g in q["glassCuts"]],
-            weight={"glassKg": round(q["glassKg"] * qty, 3), "totalKg": None},
+            category="Glass Partition Systems",
+            windowUnitWeight=q["windowUnitWeight"],
+            weight={k: round(v * qty, 3) for k, v in q["windowUnitWeight"].items() if k.endswith("Kg")},
         )
         result["price"].update(unitTotal=round(subtotal / qty, 2), markupPercent=q["partitionSetup"]["markupPercent"])
     return result

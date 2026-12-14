@@ -1434,7 +1434,8 @@ def api_shower_partition_glass() -> dict[str, Any]:
     from WEOS.factory.glass_partition_engine import partition_catalogue
 
     setup = partition_catalogue()
-    return {key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")}
+    return {**{key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")},
+            "flutedColours": {size: list(colours) for size, colours in setup["flutedRates"].items()}}
 
 
 @app.post("/api/shower/quote")

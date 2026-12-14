@@ -113,20 +113,36 @@ def compute_partition(cfg):
     labour = setting("labourPerSqft")
     install = setting("installationPerSet")
     markup = setting("markupPercent", 0, maximum=10000)
-    track_span = setting("trackSpanMm", w, minimum=1)
+    track_span = w  # each lane runs across the entire opening
+    track_count = kit.get("trackCount", n)
+    depth_per_lane = setting("laneDepthMm", minimum=1)
+    fixing_depth = track_count * depth_per_lane
+    support = basis["supportPlyLayersMm"] if key != "1+1" else []
     track_ft = ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
+    masses = {key: setting(key) for key in ("verticalStockKg", "horizontalStockKg", "dividerStockKg",
+              "trackKgPerFt", "cornerConnectorKg", "hardwareKgPerSet", "glassDensityKgM3")}
     thickness = number(cfg.get("glassThicknessMm"), "glass thickness", 1, 100)
     if thickness not in basis["thicknessMm"]:
         raise ValueError("Glass thickness is not supported by this partition system")
     treatment = cfg.get("partitionGlassFinish") or "none"
     treatment_rates = basis["glassFinishRates"]
+    treatment_labels = {"frosting": "Frosting", "nr": "NR", "nano_coating": "Nano coating", "extra_clear": "Extra clear"}
+    glass_id = str(cfg.get("glassId") or "")
+    fluted = basis["flutedRates"].get(f"{thickness:g}", {})
+    fluted_colour = next((c for c in fluted if glass_id in (
+        f"fluted_{thickness:g}_{c}", f"fluted_{thickness:g}mm_{c}",
+        f"{thickness:g}mm_fluted_{c}", f"fluted_{thickness:g}_{c}_tuff")), None)
+    if glass_id.startswith("partition_fluted_"):
+        fluted_colour = glass_id.removeprefix("partition_fluted_")
+        if fluted_colour not in fluted:
+            raise ValueError("Fluted glass is available only in 6 mm or 8 mm")
     if treatment == "ready_nano":
         if thickness != basis["readyNanoThicknessMm"]:
             raise ValueError("Ready-made nano-coated glass requires 10 mm glass")
         glass_rate = setting("readyNanoRate")
         treatment_rate = 0
     elif treatment == "none" or treatment in treatment_rates:
-        glass_rate = setting("glassRate")
+        glass_rate = setting("glassRate", fluted.get(fluted_colour))
         treatment_rate = setting("glassFinishRate", treatment_rates.get(treatment, 0))
     else:
         raise ValueError("Choose a recognised glass finish")
@@ -186,17 +202,18 @@ def compute_partition(cfg):
         panes.append(dict(panel=name, widthMm=gw, heightMm=gh, width_mm=gw, height_mm=gh,
                           billingWidthMm=bill_w, billingHeightMm=bill_h,
                           thicknessMm=thickness, thickness_mm=thickness, qty=pc, quantity=pc))
-    profile("Top sliding track", track_span, 1, "Opening")
+    profile("Top track · full width", track_span, track_count, "Opening")
     row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
     row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
     row("gi", "Heavy-duty GI corner connector", n * basis["cornersPerPanel"], "pc", corner_rate)
     row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"], "pc", divider_connector_rate)
     row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
-    row("track", "Top sliding track – full stock", track_ft, "ft", track_rate)
+    row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
+    rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
     row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
     if treatment_rate:
-        row("glass_finish", {"frosting":"Frosting","nr":"NR","nano_coating":"Nano coating"}[treatment], glass_area, "sqft", treatment_rate)
+        row("glass_finish", treatment_labels[treatment], glass_area, "sqft", treatment_rate)
     row("labour", "Making – stock glass area", glass_area, "sqft", labour)
     if not cfg.get("partitionSupplyOnly"):
         row("installation", "Installation", 1, "set", install)
@@ -223,31 +240,51 @@ def compute_partition(cfg):
                     glassWidthStockMm=glass_widths, verticalRate=vertical_rate, horizontalRate=horizontal_rate,
                     dividerRate=divider_rate, trackRatePerFt=track_rate, cornerRate=corner_rate,
                     dividerConnectorRate=divider_connector_rate, kitRate=kit_rate, labourPerSqft=labour,
-                    installationPerSet=install, markupPercent=markup, trackSpanMm=track_span)
+                    installationPerSet=install, markupPercent=markup, trackSpanMm=track_span,
+                    laneDepthMm=depth_per_lane, **masses)
     snapshot["readyNanoRate" if treatment == "ready_nano" else "glassRate"] = glass_rate
     if treatment in treatment_rates:
         snapshot["glassFinishRate"] = treatment_rate
     glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
-        str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100]
-        + (f" + { {'frosting':'frosting','nr':'NR','nano_coating':'nano coating'}[treatment]}" if treatment in treatment_rates else ""))
+        (f"{thickness:g} mm {fluted_colour} fluted glass" if fluted_colour else
+         str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
+        + (f" + {treatment_labels[treatment]}" if treatment in treatment_rates else ""))
     for pane in panes:
         pane["name"] = pane["spec"] = glass_label
+    # Installed weight uses cut lengths and cut glass area, not purchase slabs/bars.
+    density = masses["glassDensityKgM3"]
+    glass_kg = sum(g["qty"] * g["widthMm"] * g["heightMm"] for g in panes) * thickness * density / 1e9
+    alu_kg = (sum(2 * p["heightMm"] * masses["verticalStockKg"]
+                  + 2 * p["widthMm"] * masses["horizontalStockKg"]
+                  + (cut(p["heightMm"] - 2 * rail_face) * masses["dividerStockKg"] if p["hasDivider"] else 0)
+                  for p in panels) / profile_stock
+              + track_span / MM_PER_FT * track_count * masses["trackKgPerFt"])
+    hardware_kg = n * basis["cornersPerPanel"] * masses["cornerConnectorKg"] + masses["hardwareKgPerSet"]
+    unit_weight = dict(aluminiumKg=round(alu_kg, 4), glassKg=round(glass_kg, 4),
+                       hardwareKg=round(hardware_kg, 4), totalKg=round(alu_kg + glass_kg + hardware_kg, 4),
+                       estimatedGeometry=True)
+    ply = "+".join(map(str, support))
+    fixing_note = (f"Level {ply} mm plywood backing required; no direct beam fixing. "
+                   "Verify substrate and anchors for the estimated installed load before fitting."
+                   if support else "Plywood backing not mandatory for 1+1; verify level substrate and anchors before fitting.")
     return dict(partitionConfig=key, partitionSetup=snapshot, shape="straight", operation="sliding",
                 frameKind="profile", doorSide=cfg.get("doorSide") or "right", handle=bool(cfg.get("handle", True)),
                 widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
                 panels=panels, footprint=dict(kind="straight", frontMm=w),
                 colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
-                glassColour=cfg.get("glassColour"), glassStockAreaSqft=round(glass_area, 5),
+                glassColour=fluted_colour or cfg.get("glassColour"), glassStockAreaSqft=round(glass_area, 5),
                 areaSqft=round(area, 5), glassCuts=panes, cuts=cuts, items=rows, missingRates=missing,
                 unitCost=unit_cost, costTotal=round(unit_cost * qty, 2), costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
-                glassKg=round(sum(g["qty"] * g["widthMm"] * g["heightMm"] for g in panes) * thickness * 2.5e-6, 3))
+                trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
+                fixingNote=fixing_note, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
+                costPerSqft=round(unit_cost / area, 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
 
 def partition_svg(q):
     """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
     from WEOS.factory.shower_engine import (
-        _d_handle_on_glass, _open_arrow, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
+        _d_handle_on_glass, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
         shower_pull_geometry,
     )
 
@@ -261,7 +298,7 @@ def partition_svg(q):
     W, H, tw = w*s, h*s, track*s
     x0, y0 = 42., 22.
     x1, y1 = x0+W, y0+H
-    overall_w, overall_h = max(W,tw)+85, H+108
+    overall_w, overall_h = max(W,tw)+85, H+133
     stroke, sw = "#111", 0.85
     track_h = b["topTrackMm"]*s
     collar = b["horizontalCollarMm"]*s
@@ -333,6 +370,9 @@ def partition_svg(q):
                                     ' fill="#fff" stroke="#111" stroke-width=".6" data-roller="1"/>')
             fittings.append("</g>")
         else:
+            for side, fx in (("left", x+tf*.72), ("right", xx-tf*.72)):
+                fittings.append(f'<path d="M{fx:.2f},{y0+track_h:.2f}V{sa:.2f}" fill="none" stroke="#111"'
+                                f' stroke-width=".95" data-fixed-top-connector="{side}"/>')
             # Slim floor-to-glass brackets are shown only on each fixed leaf.
             # With no set gap, the bracket remains a small mark at the floor.
             for side, fx, sign in (("left", x+tf*.72, 1), ("right", xx-tf*.72, -1)):
@@ -343,7 +383,15 @@ def partition_svg(q):
                                 f' data-floor-connector="{side}"/>')
         if moving:
             # All sliding leaves travel toward their own fixed end.
-            _open_arrow(out, x+pw*.22, x+pw*.78, min(gb,max(gt,y1-H*.34)), toward_left=toward_left)
+            arrow_y = min(gb,max(gt,y1-H*.34))
+            ax = x+pw*(.22 if toward_left else .78)
+            start = x+pw*(.78 if toward_left else .22)
+            tail = ax+(1 if toward_left else -1)*min(4, pw*.1)
+            out.append(f'<line x1="{start:.2f}" x2="{ax:.2f}" y1="{arrow_y:.2f}" y2="{arrow_y:.2f}"'
+                       f' stroke="#0b3d7a" stroke-width=".9" data-arrow="1"'
+                       f' data-arrow-dir="{"left" if toward_left else "right"}"/>'
+                       f'<path d="M{ax:.2f},{arrow_y:.2f} L{tail:.2f},{arrow_y-1.65:.2f}'
+                       f' L{tail:.2f},{arrow_y+1.65:.2f} Z" fill="#0b3d7a"/>')
         if moving and lead and q["handle"]:
             side = "right" if toward_left else "left"
             handle_h, handle_w = look["pullHeightMm"]*s, look["pullWidthMm"]*s
@@ -373,11 +421,17 @@ def partition_svg(q):
                f'<text x="{x0-22:.2f}" y="{y0+H/2:.2f}" transform="rotate(-90 {x0-22:.2f} {y0+H/2:.2f})"'
                f' text-anchor="middle" font-size="10">{h:g} mm</text>')
     plan_y = dy+32
-    out.append(f'<g data-partition-plan="1"><text x="{x0:.2f}" y="{plan_y:.2f}" fill="#334155" font-size="8">PLAN · {escape(q["partitionConfig"])}</text>')
+    out.append(f'<g data-partition-plan="1"><text x="{x0:.2f}" y="{plan_y:.2f}" fill="#334155" font-size="8">PLAN · {escape(q["partitionConfig"])} · {q["trackCount"]} tracks · Fixing depth {q["fixingDepthMm"]:g} mm</text>')
     # Offset lanes diagrammatically to make the overlapping leaves legible.
+    for lane in range(q["trackCount"]):
+        tick = plan_y + 9 + lane*4
+        out.append(f'<path d="M{x0:.2f},{tick:.2f}h{tw:.2f}" stroke="#94a3b8" stroke-width=".55"'
+                   f' data-plan-track="{lane + 1}"/>')
     for moving, bank, i, x, _, pw, _, _, _, _, _ in positions:
-        lane = (bank+1) if moving else 0
-        tick = plan_y + 8 + lane*2.7
+        lane = bank
+        tick = plan_y + 8 + lane*4
         out.append(f'<rect x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'
                    f' stroke="#405260" stroke-width=".5" fill="{"#dbeefb" if moving else "#f3f8fb"}"/>')
+    out.append(f'<text x="{x0:.2f}" y="{plan_y+37:.2f}" fill="#334155" font-size="8">'
+               f'Panel width: {q["panelWidthMm"]:g} mm each</text>')
     return "".join(out)+"</g></svg>"

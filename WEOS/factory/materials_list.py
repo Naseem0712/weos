@@ -199,10 +199,10 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                 for c in q["cuts"]]
         for r in q["items"]:
             if r["key"] in ("vertical", "horizontal", "divider", "track"):
-                length = r["qty"] if r["key"] == "track" else b["profileStockMm"] / 304.8
+                length = r["stockLengthFt"] if r["key"] == "track" else b["profileStockMm"] / 304.8
                 mats.append({"kind": "section_total", "name": r["label"],
                              "stock": f"{length:g} ft",
-                             "pcs": 1 if r["key"] == "track" else r["qty"], "partitionStock": True,
+                             "pcs": r["stockCount"] if r["key"] == "track" else r["qty"], "partitionStock": True,
                              "unit": "bars"})
         draw = (("data:image/svg+xml;base64," + b64encode(partition_svg(q).encode()).decode())
                 if include_elevations else None)

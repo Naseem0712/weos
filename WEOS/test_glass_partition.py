@@ -31,6 +31,14 @@ class GlassPartitionTest(unittest.TestCase):
                 self.assertEqual(drawing.count('data-roller="1"'), moving * 2)
                 self.assertEqual(drawing.count('data-hanger="1"'), moving * 2)
                 self.assertEqual(drawing.count('data-floor-connector='), (count - moving) * 2)
+                self.assertEqual(drawing.count('data-fixed-top-connector='), (count - moving) * 2)
+                tracks = 2 if key == "2+2" else count
+                self.assertEqual(drawing.count('data-plan-track='), tracks)
+                self.assertEqual(q["fixingDepthMm"], tracks * 50)
+                self.assertEqual(q["fixingPlyMm"], [] if key == "1+1" else [18, 18])
+                self.assertEqual((q["cuts"][-1]["length_mm"], q["cuts"][-1]["quantity"]), (1500, tracks))
+                track = next(r for r in q["items"] if r["key"] == "track")
+                self.assertEqual((track["qty"], track["amount"]), (8 * tracks, 8 * tracks * 130))
                 self.assertEqual({c["cut_angle"] for c in q["cuts"] if c["panel"] != "Opening"}, {45})
                 self.assertEqual(q["cuts"][-1]["cut_angle"], 90)
         q = compute_shower(self.fixture())
@@ -61,6 +69,37 @@ class GlassPartitionTest(unittest.TestCase):
                                 p.get("data-handle-from-floor-mm") == "1000" for p in pulls))
             self.assertTrue(all(p["heightMm"] == 2036 for p in q["panels"]))
             self.assertTrue(all(g["heightMm"] == 1988 for g in q["glassCuts"]))
+
+    def test_site_example_uses_installed_kg_not_purchase_stock(self):
+        from WEOS.factory.window_weight import window_weight_caption, project_window_weight
+
+        cfg = {**self.fixture("2+2"), "widthMm": 2200, "heightMm": 2000, "qty": 2}
+        q = compute_shower(cfg)
+        self.assertEqual(q["panelWidthMm"], 557)
+        alu = 4 * (2 * 1906 * 1.8 + 2 * 557 * 2.8) / 3048 + 2 * 2200 / 304.8 * 0.7
+        glass = 4 * 1858 * 537 * 10 * 2.5e-6
+        expected = alu + glass + 16 * .15 + 2
+        self.assertAlmostEqual(q["windowUnitWeight"]["totalKg"], expected, places=3)
+        # Even old bad UI snapshots must not leak through the PDF weight caption.
+        line = {"width": 2200, "height": 2000, "qty": 2, "options": {"shower": cfg},
+                "windowUnitWeight": {"knownSubtotalKg": 1188.78}}
+        self.assertIn(f"Unit weight: {expected:.2f} kg", window_weight_caption(line))
+        self.assertIn(f"Total weight: {2*expected:.2f} kg", window_weight_caption(line))
+        self.assertAlmostEqual(project_window_weight([line])["knownKg"], 2*expected, places=3)
+
+    def test_fluted_matrix_and_extra_clear(self):
+        for mm, clear, tint in ((6, 150, 190), (8, 180, 250)):
+            for colour in ("clear", "grey", "black", "brown"):
+                cfg = {**self.fixture(), "glassThicknessMm": mm, "glassId": "partition_fluted_" + colour}
+                q = compute_shower(cfg)
+                self.assertEqual(next(r for r in q["items"] if r["key"] == "glass")["rate"],
+                                 clear if colour == "clear" else tint)
+                self.assertIn(colour + " fluted", q["glassLabel"])
+                self.assertTrue(q["costComplete"])
+        q = compute_shower(self.fixture(setup={"glassRate": 100}, partitionGlassFinish="extra_clear"))
+        self.assertEqual(next(r for r in q["items"] if r["key"] == "glass_finish")["rate"], 80)
+        with self.assertRaisesRegex(ValueError, "6 mm or 8 mm"):
+            compute_shower(self.fixture(glassId="partition_fluted_grey"))
 
     def test_editable_and_qty(self):
         cfg = self.fixture(setup={"fixedBottomGapMm": 0, "glassRate": 87, "kitRate": 4321,
@@ -103,7 +142,9 @@ class GlassPartitionTest(unittest.TestCase):
         client = TestClient(app)
         response = client.get("/api/shower/partition-glass")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"thicknessMm": [4, 5, 6, 8, 10], "readyNanoThicknessMm": 10})
+        self.assertEqual(response.json()["thicknessMm"], [4, 5, 6, 8, 10])
+        self.assertEqual(response.json()["readyNanoThicknessMm"], 10)
+        self.assertEqual(set(response.json()["flutedColours"]), {"6", "8"})
         bad = {**self.fixture(), "glassThicknessMm": 12}
         self.assertEqual(client.post("/api/shower/quote", json=bad).status_code, 400)
         bad["glassThicknessMm"] = 8
@@ -122,9 +163,13 @@ class GlassPartitionTest(unittest.TestCase):
                  "width":1500, "height":2130, "qty":2, "commercialTotal":expected["sellingTotal"],
                  "options":{"shower": cfg}}
         job = calculate_line(saved)
+        from WEOS.factory.customer_line_view import customer_line_amount
         self.assertEqual(job["commercialTotal"], expected["sellingTotal"])
+        self.assertEqual(customer_line_amount(job), expected["sellingTotal"])
         self.assertEqual(job["glass"][0]["qty"], 2)
         self.assertEqual(job["cutList"][0]["quantity"], 4)
+        self.assertEqual(job["cutList"][-1]["quantity"], 4)
+        self.assertAlmostEqual(job["weight"]["totalKg"], expected["windowUnitWeight"]["totalKg"]*2, places=3)
         pack = build_quote_materials_list([saved], customer="Test workshop", include_elevations=True)
         self.assertTrue(pack["lines"][0]["geometryVerified"])
         self.assertEqual(pack["glassPanes"][0]["pieces"], 4)

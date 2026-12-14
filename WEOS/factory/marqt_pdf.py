@@ -889,6 +889,24 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
                 q = q if isinstance(q, Mapping) else {}
         from WEOS.factory.shower_engine import format_shower_description
 
+        if cfg_s.get("partitionConfig") and not q.get("fixingDepthMm"):
+            try:
+                from WEOS.factory.glass_partition_engine import compute_partition
+
+                q = compute_partition({**cfg_s, "widthMm": w or cfg_s.get("widthMm"),
+                                       "heightMm": h or cfg_s.get("heightMm")})
+            except (ValueError, TypeError, KeyError):
+                pass
+        if q.get("partitionConfig"):
+            add("SYSTEM", f"16×45 Telescopic {q['partitionConfig']}")
+            add("OPENING", f"{_mm(q.get('widthMm') or w)} × {_mm(q.get('heightMm') or h)} mm")
+            add("PANELS", f"{len(q.get('panels') or [])} panels · {_mm(q.get('panelWidthMm'))} mm wide each")
+            add("GLASS", q.get("glassLabel"))
+            add("FINISH", str(q.get("colour") or "").replace("_", " ").title())
+            if q.get("fixingDepthMm"):
+                add("TOP FIXING", f"{q['trackCount']} full-width tracks · {_mm(q['fixingDepthMm'])} mm clear depth")
+                add("SITE REQUIREMENT", q.get("fixingNote"))
+            return rows
         add("", format_shower_description(q, cfg_s))
         add("TYPE", f"{q.get('shape') or 'straight'} · {q.get('operation') or 'sliding'}"
             + (f" · 1+1 slide {(q.get('slidingSide') or 'right')}" if q.get("operation") == "sliding" else ""))
