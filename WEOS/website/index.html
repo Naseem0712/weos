@@ -1089,6 +1089,48 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
  #view-dashboard #dashTenureChart svg{display:block;max-width:100%}
 }
 
+/* A review board, separate from the individual fabrication editor. */
+#view-cart .cart-lines-panel{background:#f5f7f5;gap:.7rem;padding:clamp(.65rem,1.7vw,1.25rem);overflow:hidden}
+.cart-lines-head{align-items:center}
+.cart-lines-head .board-kicker{text-transform:uppercase;letter-spacing:.13em;color:#316b5d;font-weight:700;font-size:.63rem;margin-bottom:.15rem}
+.cart-lines-head strong{font-size:clamp(1.14rem,2vw,1.5rem)}
+.cart-lines-head .board-controls{display:flex;align-items:center;justify-content:flex-end;gap:.35rem;flex-wrap:wrap;margin:0}
+.cart-lines-head .btn,.quote-line-card .qlc-actions .btn{min-height:40px}
+.cart-lines-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));grid-auto-rows:max-content;align-content:start;align-items:start;gap:.8rem;padding:.15rem .15rem .75rem;overscroll-behavior:contain}
+.quote-line-card{display:flex;flex-direction:column;min-width:0;padding:.75rem;border:1px solid #dde5df;background:#fff;border-radius:13px;cursor:default;box-shadow:0 2px 8px #244c3210}
+.quote-line-card .qlc-top{min-width:0;align-items:center}
+.quote-line-card .qlc-serial{background:#e9f3ef;color:#17564a;border-radius:6px;padding:.2rem .43rem;white-space:nowrap}
+.quote-line-card .qlc-amt{overflow-wrap:anywhere;white-space:normal;text-align:right;color:#154c3d}
+.quote-line-card .qlc-name{line-height:1.3;overflow-wrap:anywhere;margin:.45rem 0 .16rem}
+.quote-line-card .qlc-drawing{width:100%;height:clamp(155px,24vh,225px);padding:8px;margin-top:.55rem;display:grid;place-items:center;text-align:center;border:1px solid #e5ebe6;border-radius:9px;background-color:#f7faf8;background-image:radial-gradient(#d1ded6 0.65px,transparent .65px);background-size:10px 10px;overflow:hidden;cursor:pointer;color:#50665a}
+.quote-line-card .qlc-drawing img{display:block;width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain}
+.quote-line-card .qlc-drawing small{padding:6px;max-width:20ch;background:#f7faf8}
+.quote-line-card .qlc-specs{display:grid;grid-template-columns:1fr 1fr;gap:.35rem .5rem;margin:.48rem 0;font-size:.73rem;line-height:1.3}
+.quote-line-card .qlc-specs div{min-width:0;overflow-wrap:anywhere}
+.quote-line-card .qlc-specs dt{font-size:.65rem;color:var(--muted);margin:0}
+.quote-line-card .qlc-specs dd{font-weight:650;margin:.1rem 0 0}
+.quote-line-card .qlc-specs .qlc-wide{grid-column:1/-1}
+.quote-line-card .qlc-detail{border-top:1px solid #e5ebe6;margin-top:.32rem;padding-top:.32rem}
+.quote-line-card .qlc-detail summary{cursor:pointer;color:#246454;font-size:.73rem}
+.quote-line-card .qlc-pricing{grid-template-columns:repeat(2,minmax(0,1fr))}
+.quote-line-card .qlc-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-top:.5rem}
+.quote-line-card .qlc-actions .btn{white-space:normal;font-size:.74rem}
+.quote-line-card .qlc-actions .qlc-primary{background:#e8f4ef;border-color:#c2ded0;color:#155747}
+.quote-line-card.board-empty{grid-column:1/-1;max-width:38rem;padding:1.1rem}
+#cartCopyDesignDialog{width:min(calc(100% - 1.1rem),440px);border:1px solid #d9e5df;border-radius:14px;padding:1rem;color:var(--text)}
+#cartCopyDesignDialog::backdrop{background:#17282080}
+#cartCopyDesignDialog .copy-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.64rem;margin:.7rem 0}
+#cartCopyDesignDialog input{width:100%}
+#cartCopyDesignDialog .copy-wide{grid-column:1/-1}
+#cartCopyDesignDialog .row{flex-wrap:wrap}
+@media(max-width:570px){
+  #view-cart .cart-lines-panel{inset:.25rem;padding:.65rem}
+  .cart-lines-head{align-items:flex-start}
+  .cart-lines-head .btn{padding:.28rem .4rem;font-size:.71rem}
+  .cart-lines-cards{grid-template-columns:minmax(0,1fr)}
+  .cart-lines-foot{max-height:31dvh;overflow:auto}
+}
+
 </style>
 </head>
 <body>
@@ -1378,6 +1420,10 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <button class="btn ghost sm" id="cartContextClose" type="button">Close</button>
               </div>
               <p class="muted" id="cartContextCurrent"></p>
+              <div id="cartContextProject" class="billto-grid">
+                <div class="billto-wide"><label class="l" for="cartContextTitle">Project title (required on Save Quote)</label><input id="cartContextTitle" maxlength="120" placeholder="e.g. Aditya Villa" autocomplete="off"></div>
+                <div class="billto-wide"><label class="l" for="cartContextArchitect">Architect / contact person (optional)</label><input id="cartContextArchitect" maxlength="120" autocomplete="off"></div>
+              </div>
               <div id="cartContextBillTo">
                 <div class="billto-grid">
                   <div><label class="l" for="cartContextName">Name</label><input id="cartContextName" autocomplete="off"></div>
@@ -1386,9 +1432,9 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                   <div><label class="l" for="cartContextEmail">Email (optional)</label><input id="cartContextEmail" type="email" autocomplete="off"></div>
                   <div><label class="l" for="cartContextGst">GSTIN / Tax ID (optional)</label><input id="cartContextGst" autocomplete="off"></div>
                 </div>
-                <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Use on quote</button></div>
                 <p class="muted">Your designs stay as they are. Save Quote stores the quote; Quote PDF does not.</p>
               </div>
+              <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Use on quote</button></div>
               <details class="quote-advanced" id="cartContextSaved">
                 <summary>Use a saved customer or quote</summary>
               <label class="l" for="cartVersionPick">Saved quote / customer</label>
@@ -1457,7 +1503,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             <button class="btn ghost sm" id="btnSaveFactoryPdf" type="button" title="Open the no-price factory sheet without saving the cart">Factory PDF</button>
             <button class="btn ghost sm" id="btnAutosave" title="Save this cart as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnToggleInspector" type="button" title="Hide / show product inspector">Specs</button>
-            <button class="btn ghost sm" id="btnToggleQuoteLines" type="button" title="Open Quote lines window — rates, amounts, totals">Lines</button>
+            <button class="btn ghost sm" id="btnToggleQuoteLines" type="button" title="Review product drawings, pricing and actions">Quote Canvas</button>
           </div>
         </div>
         <div class="cart-workspace">
@@ -2885,15 +2931,18 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
           </div>
         </div>
         <div class="cart-lines-backdrop" id="cartLinesBackdrop" hidden></div>
-        <aside class="cart-lines-panel" id="cartLinesPanel" aria-label="Quote lines" role="dialog" aria-modal="true">
+        <aside class="cart-lines-panel" id="cartLinesPanel" aria-labelledby="cartCanvasTitle" role="dialog" aria-modal="true" inert>
           <div class="cart-lines-head">
             <div>
-              <strong>Quote lines</strong>
-              <div class="muted" id="cartMeta">0 lines</div>
+              <div class="board-kicker">QUOTE WORKSPACE</div>
+              <strong id="cartCanvasTitle">Product canvas</strong>
+              <div class="muted" id="cartMeta">0 designs</div>
             </div>
-            <div class="row" style="gap:.25rem;justify-content:flex-end">
-              <button class="btn ghost sm" type="button" id="btnRefreshQuoteLines" title="Refresh workspace and keep Quote lines open">Refresh</button>
-              <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" title="Close">✕</button>
+            <div class="board-controls">
+              <button class="btn sm" type="button" id="btnCanvasNewDesign">+ New design</button>
+              <button class="btn ghost sm" type="button" id="btnCanvasCustomer">Customer</button>
+              <button class="btn ghost sm" type="button" id="btnRefreshQuoteLines" title="Refresh workspace and keep the canvas open">Refresh</button>
+              <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" aria-label="Back to editor">Close</button>
             </div>
           </div>
           <div class="cart-lines-cards" id="cartLinesCards"></div>
@@ -2922,6 +2971,19 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         </aside>
       </div>
     </section>
+
+    <dialog id="cartCopyDesignDialog" aria-labelledby="cartCopyHeading">
+      <form id="cartCopyDesignForm">
+        <h2 id="cartCopyHeading">Duplicate design</h2>
+        <p class="muted" id="cartCopyHint"></p>
+        <div class="copy-fields">
+          <label>Width (mm)<input id="cartCopyW" type="number" inputmode="decimal" step="any" min=".01" required></label>
+          <label>Height (mm)<input id="cartCopyH" type="number" inputmode="decimal" step="any" min=".01" required></label>
+          <label class="copy-wide">Location<input id="cartCopyLoc" type="text" maxlength="120" placeholder="e.g. First floor bedroom"></label>
+        </div>
+        <div class="row"><button class="btn sm" id="cartCopyConfirm" type="submit">Add duplicate</button><button class="btn ghost sm" type="button" id="cartCopyCancel">Cancel</button></div>
+      </form>
+    </dialog>
 
     <dialog id="quoteDecision" aria-labelledby="quoteDecisionTitle" style="max-width:calc(100% - 2rem);max-height:calc(100dvh - 2rem);width:32rem;border:1px solid var(--line);border-radius:.7rem;color:var(--text)">
       <h2 id="quoteDecisionTitle">Open quote approval</h2>
@@ -4315,6 +4377,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._companyMediaKey = null;
   clearDraftSellingPrice();
   state.projectId = null;
+  state.quoteCanvasCopyAnchor = null;
   state.lines = [];
   state._lineById = {};
   state.selectedLine = null;
@@ -4685,6 +4748,7 @@ function setCartLinesOpen(open) {
   const view = $('view-cart');
   if (!view) return;
   view.classList.toggle('lines-open', !!open);
+  if ($('cartLinesPanel')) $('cartLinesPanel').inert = !open;
   const btn = $('btnToggleQuoteLines');
   if (btn) btn.setAttribute('aria-pressed', open ? 'true' : 'false');
   const bd = $('cartLinesBackdrop');
@@ -4714,7 +4778,23 @@ function initCartLayoutChrome() {
     if (localStorage.getItem('weos.cartInspectorCollapsed') === '1') view.classList.add('inspector-collapsed');
   } catch (_) {}
   if ($('btnToggleQuoteLines')) $('btnToggleQuoteLines').onclick = () => setCartLinesOpen(!view.classList.contains('lines-open'));
-  if ($('btnCloseQuoteLines')) $('btnCloseQuoteLines').onclick = () => setCartLinesOpen(false);
+  if ($('btnCloseQuoteLines')) $('btnCloseQuoteLines').onclick = () => {
+    setCartLinesOpen(false); $('btnToggleQuoteLines')?.focus();
+  };
+  if ($('btnCanvasNewDesign')) $('btnCanvasNewDesign').onclick = () => {
+    if (quoteCanvasLocked()) return;
+    clearLineEdit();
+    resetDraftPlacementAfterAdd();
+    setCartLinesOpen(false);
+    setCartInspectorCollapsed(false);
+    $('lineProduct')?.focus();
+    refreshPreview();
+    scheduleLivePrice();
+  };
+  if ($('btnCanvasCustomer')) $('btnCanvasCustomer').onclick = () => $('btnCartContext').click();
+  if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
+  if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
+  for (const id of ['cartCopyW','cartCopyH']) $(id)?.addEventListener('input', updateCanvasCopyLabel);
   if ($('cartLinesBackdrop')) $('cartLinesBackdrop').onclick = () => setCartLinesOpen(false);
   if ($('btnToggleInspector')) $('btnToggleInspector').onclick = () => setCartInspectorCollapsed(!view.classList.contains('inspector-collapsed'));
   if (!view._quoteLinesEscBound) {
@@ -10567,6 +10647,241 @@ function cartLineProductLabel(ln) {
   if (p && (p.displayName || p.name)) return p.displayName || p.name;
   return pid || '—';
 }
+function previewRequestForLine(ln, useEditor = false) { return {
+      product: ln.product, width:+ln.width, height:+ln.height,
+      options: ln.system === 'pergola' ? ln.options : null,
+      colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
+      partitions: ln.partitions || [],
+      mesh: !!ln.mesh,
+      trackRailMaterial: ln.system === 'sliding' ? (savedTrackRailMaterial(ln) || "auto") : null,
+      trackCount: productHasTracks((useEditor ? selectedProductMeta() : (state.products || []).find(p => p.id === ln.product || p.id === ln.productId)), ln, ln.system) ? (ln.trackCount != null ? ln.trackCount : 2) : null,
+      casementPanels: (ln.system === 'casement') ? (ln.casementPanels || (useEditor && state.draftCasementPanels) || null) : null,
+      casementLayout: (ln.system === 'casement') ? (ln.casementLayout || (useEditor && state.draftCasementLayout) || null) : null,
+      hingeQty: (ln.system === 'casement')
+        ? (ln.hingeQty != null ? ln.hingeQty : (useEditor ? (parseInt(($('lineHingeQty') && $('lineHingeQty').value) || '3', 10) || 3) : null))
+        : null,
+      sideSwingOpenHw: (ln.system === 'casement') ? (ln.sideSwingOpenHw || null) : null,
+      sashOverlapMm: ln.sashOverlapMm != null ? ln.sashOverlapMm : (ln.system === 'casement' ? 20 : null),
+      mullionGapMm: ln.mullionGapMm != null ? ln.mullionGapMm : (ln.system === 'casement' ? (casementMullionFaceMm(ln) || 60) : null),
+      mullionSize: ln.mullionSize || (ln.casementLayout && ln.casementLayout.mullionSize) || null,
+      sectionSeries: ln.sectionSeries || null,
+      system: ln.system || 'sliding',
+      glassShutters: ln.glassShutters != null ? ln.glassShutters : null,
+      meshShutters: ln.meshShutters != null ? ln.meshShutters : null,
+      opening: ln.opening || null,
+      openingExplicit: !!ln.openingExplicit,
+      openingSide: ln.openingSide || null,
+      fixShutters: ln.fixShutters || null,
+      foldLeft: ln.foldLeft != null ? ln.foldLeft : null,
+      foldRight: ln.foldRight != null ? ln.foldRight : null,
+      sectionSizes: ln.sectionSizes || (ln.system === 'casement' ? casementSectionSizesForDraft(ln) : null),
+      handleFinish: ln.handleFinish || null,
+      handleStyle: drawingHandleStyle(ln),
+      lockType: ln.lockType || ln.options?.lockType || null,
+      handleLevel: ln.handleLevel != null ? ln.handleLevel : null,
+      handleOverrides: ln.handleOverrides || null,
+      grid: (ln.system === 'grid') ? (ln.grid || (useEditor && currentGridSpec())) : null,
+      handleName: ln.handleName || null,
+      meshName: ln.meshName || null,
+      meshType: normalizeMeshTypeUi(ln.meshType || (ln.options && ln.options.meshType) || 'standard'),
+      meshPlacement: ln.meshPlacement || ln.options?.meshPlacement || null,
+      meshCollapseStyle: ln.meshCollapseStyle || ln.options?.meshCollapseStyle || null,
+      meshW: ln.meshW != null ? ln.meshW : ((ln.options && ln.options.meshW) || null),
+      meshH: ln.meshH != null ? ln.meshH : ((ln.options && ln.options.meshH) || null),
+      meshRate: ln.meshRate != null ? ln.meshRate : ((ln.options && ln.options.meshRate) || null),
+      qty: ln.qty != null ? ln.qty : 1,
+      powderCoatName: ln.powderCoatName || null,
+      frameMaterial: ln.frameMaterial || (ln.options && ln.options.frameMaterial) || 'aluminium',
+      reinforcement: ln.reinforcement != null ? ln.reinforcement : (ln.options && ln.options.reinforcement),
+      reinforcementMaterial: ln.reinforcementMaterial || (ln.options && ln.options.reinforcementMaterial) || 'gi',
+      hardwareBrand: ln.hardwareBrand || (ln.options && ln.options.hardwareBrand) || null,
+      panelFill: (ln.system === 'pergola' || ln.system === 'surface') ? null : (ln.panelFill || (useEditor && currentPanelFill()) || null),
+      features: ln.features || null,
+      productType: ln.productType || null,
+      category: ln.category || null,
+      shower: null,
+      ventilator: null,
+      topShape: ln.topShape || 'flat',
+      curveRiseMm: ln.curveRiseMm != null ? ln.curveRiseMm : null,
+    }; }
+function quoteCanvasLocked() {
+  const st = state.quoteCanvasStatus;
+  return !!(state.projectId && st?.id === state.projectId && (st.locked ||
+    /^(approved|confirmed|accepted|finalized|ordered|order|won|cancelled|canceled|archived)$/i.test(st.status || '')));
+}
+function quoteCanvasNextSerial() {
+  return (state.lines || []).reduce((max, ln, index) => {
+    const n = Number(ln.serialIndex ?? index);
+    return Math.max(max, Number.isFinite(n) ? n + 1 : index + 1);
+  }, 0);
+}
+function quoteCanvasStorageUrl(svg) {
+  let raw = String(svg || '');
+  if (raw.length > 500000 || !/<svg(?:\s|>)/i.test(raw)) return '';
+  // SVG is displayed as an image, never inserted as executable markup.
+  if (!/<svg[^>]*\sxmlns=/.test(raw)) raw = raw.replace(/<svg(?=\s|>)/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(raw);
+}
+function quoteCanvasImgHtml(ln, svg) {
+  const src = quoteCanvasStorageUrl(svg);
+  return src ? '<img alt="'+esc(cartLineProductLabel(ln))+' drawing" loading="lazy" decoding="async" src="'+esc(src)+'">' : '';
+}
+function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
+  const code = designSerialLabel(i, ln).split(' · ')[0];
+  const label = cartLineProductLabel(ln);
+  const loc = ln.locationName || ln.positionName || 'Location not set';
+  const safeDim = (v) => Number(v) > 0 ? esc(String(v)) : '—';
+  const area = lineAreaSqft(ln);
+  const sale = lineLiveAmount(ln);
+  const qty = ln.qty ?? 1;
+  const unit = String(ln.saleUnit || 'sqft');
+  const rateVal = ln.sellingRate != null && ln.sellingRate !== '' ? ln.sellingRate : '';
+  const amt = lineProductAmount(ln);
+  const markup = ln.quoteMarkupPct == null || ln.quoteMarkupPct === '' ? '—' : esc(String(ln.quoteMarkupPct))+'%';
+  const glass = ln.glassLabel || ln.itemSnapshot?.glass_name_snapshot || ln.glass || '';
+  const disabled = locked || isLineCancelled(ln);
+  const noActions = disabled ? ' disabled' : '';
+  const noWrites = locked ? ' disabled' : '';
+  const img = linePreviewIsValid(ln) ? quoteCanvasImgHtml(ln,ln.preview.svg) : '';
+  const status = isLineCancelled(ln) ? 'Cancelled' : '';
+  return `<article class="quote-line-card${i===state.selectedLine?' active':''}${status?' cancelled':''}" aria-label="${esc(code+' '+label)}">
+    <div class="qlc-top"><span class="qlc-serial">${esc(code)}</span><strong class="qlc-amt">${status ? 'Cancelled' : sale == null ? '—' : money(sale)}</strong></div>
+    <button class="qlc-drawing" type="button" data-sel="${i}" aria-label="Edit ${esc(code)}"${noWrites}${!img ? ' data-board-preview="'+i+'"' : ''}>${img || '<small>Drawing unavailable · open in editor</small>'}</button>
+    <div class="qlc-name">${esc(label)}</div><div class="qlc-meta">${esc(loc)}${ln.sectionSeries ? ' · '+esc(ln.sectionSeries) : ''}</div>
+    <dl class="qlc-specs">
+      <div><dt>Width × Height</dt><dd>${safeDim(ln.width)} × ${safeDim(ln.height)} mm</dd></div>
+      <div><dt>Qty · Total area</dt><dd>${esc(qty)} · ${area>0 ? area+' sq ft' : '—'}</dd></div>
+      <div><dt>Selling rate</dt><dd>${rateVal !== '' ? money(rateVal)+' / '+esc(unit) : '—'}</dd></div>
+      <div><dt>Profit markup</dt><dd>${markup}</dd></div>
+      ${glass ? '<div class="qlc-wide"><dt>Glass</dt><dd>'+esc(String(glass).replace(/_/g,' '))+'</dd></div>' : ''}
+    </dl>
+    <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
+    ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary><div class="qlc-pricing">
+       <div><label class="l" for="canvasRate${i}">Rate</label><input id="canvasRate${i}" data-ql-rate="${i}" type="number" min="0" step=".1" value="${rateVal === '' ? '' : esc(formatRateInput(rateVal))}"${noActions}></div>
+       <div><label class="l" for="canvasAmount${i}">Line amount</label><input id="canvasAmount${i}" data-ql-amt="${i}" type="number" min="0" step=".01" value="${amt>0 ? esc(amt) : ''}"${noActions}></div>
+       <div><label class="l" for="canvasUnit${i}">Sale unit</label><select id="canvasUnit${i}" data-ql-unit="${i}"${noActions}>${['sqft','sqm','opening','rft'].map(u=>'<option value="'+u+'"'+(unit===u?' selected':'')+'>'+u+'</option>').join('')}</select></div></div>
+       <div class="qlc-actions"><button class="btn ghost sm" type="button" data-cancel="${i}">${status?'Restore line':'Cancel line'}</button><button class="btn ghost sm" type="button" data-del="${i}">Remove</button></div></details>`}
+  </article>`;
+}
+const quoteCanvasDrawingsInFlight = new Map();
+let quoteCanvasObserver;
+function observeQuoteCanvasDrawings(root) {
+  quoteCanvasObserver?.disconnect();
+  if (!$('view-cart')?.classList.contains('lines-open') || !('IntersectionObserver' in window)) return;
+  const scope = [state.projectId, savedSessionToken()];
+  quoteCanvasObserver = new IntersectionObserver(entries => {
+    if (scope[0] !== state.projectId || scope[1] !== savedSessionToken()) return;
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const box = entry.target, ln = state.lines[Number(box.dataset.boardPreview)];
+      if (!ln || !(Number(ln.width)>0 && Number(ln.height)>0) || !canvasCopyCanResize(ln)) {
+        quoteCanvasObserver.unobserve(box); continue;
+      }
+      const key = [scope[0],scope[1],lineIdentityKey(ln)].join('|');
+      // Bounded: visible thumbnails share at most two requests, never a whole quote at once.
+      let request = quoteCanvasDrawingsInFlight.get(key);
+      if (!request && quoteCanvasDrawingsInFlight.size >= 2) continue;
+      quoteCanvasObserver.unobserve(box);
+      if (linePreviewIsValid(ln)) { box.innerHTML = quoteCanvasImgHtml(ln,ln.preview.svg); continue; }
+      if (!request) {
+        request = readCanvasEndpoint('/api/preview', previewRequestForLine(ln)).finally(()=>quoteCanvasDrawingsInFlight.delete(key));
+        quoteCanvasDrawingsInFlight.set(key,request);
+      }
+      request.then(result => {
+        if (!box.isConnected || scope[0] !== state.projectId || scope[1] !== savedSessionToken() ||
+            key !== [scope[0],scope[1],lineIdentityKey(ln)].join('|')) return;
+        const svg = result?.svg, imageHtml = quoteCanvasImgHtml(ln,svg);
+        if (imageHtml) {
+          stampLinePreviewSvg(ln,svg);
+          box.innerHTML = imageHtml;
+        }
+      }).catch(()=>{}).finally(() => {
+        if (!root.isConnected || scope[0] !== state.projectId || scope[1] !== savedSessionToken() ||
+            !$('view-cart')?.classList.contains('lines-open')) return;
+        for (const next of root.querySelectorAll('[data-board-preview]')) {
+          if (next.dataset.previewQueued || next === box) continue;
+          quoteCanvasObserver?.unobserve(next);
+          quoteCanvasObserver?.observe(next);
+        }
+      });
+      box.dataset.previewQueued = '1';
+    }
+  }, {root, rootMargin:'0px'});
+  root.querySelectorAll('[data-board-preview]').forEach(el=>quoteCanvasObserver.observe(el));
+}
+function canvasCopyCanResize(ln) {
+  return ['sliding','casement','fixed','grid','telescopic','bifold'].includes(String(ln.system||'sliding')) &&
+    productWorldOf((state.products || []).find(p=>p.id===ln.product || p.id===ln.productId),ln)==='window';
+}
+function openCanvasCopy(index) {
+  const ln = state.lines[index], dialog = $('cartCopyDesignDialog');
+  if (!ln || !dialog || dialog.open || quoteCanvasLocked() || isLineCancelled(ln)) return;
+  ensureLineId(ln);
+  dialog._scope = {projectId:state.projectId, session:savedSessionToken(), lineId:ln.lineId};
+  $('cartCopyW').value = ln.width || '';
+  $('cartCopyH').value = ln.height || '';
+  $('cartCopyLoc').value = ln.locationName || ln.positionName || '';
+  $('cartCopyHint').textContent = 'Copies '+designSerialLabel(index,ln).split(' · ')[0]+' with the same design, rates and markup. The original stays unchanged.';
+  for (const id of ['cartCopyW','cartCopyH']) $(id).disabled = !canvasCopyCanResize(ln);
+  updateCanvasCopyLabel();
+  dialog.showModal();
+}
+function updateCanvasCopyLabel() {
+  const ln = state.lines.find(l=>l.lineId===$('cartCopyDesignDialog')._scope?.lineId);
+  const resized = ln && (Number($('cartCopyW').value)!==Number(ln.width) || Number($('cartCopyH').value)!==Number(ln.height));
+  $('cartCopyConfirm').textContent = resized && canvasCopyCanResize(ln) ? 'Review resized copy' : 'Add duplicate';
+}
+async function submitCanvasCopy(event) {
+  event.preventDefault();
+  const dlg = $('cartCopyDesignDialog'), scope = dlg._scope;
+  if (!scope || scope.projectId !== state.projectId || scope.session !== savedSessionToken() || quoteCanvasLocked()) return dlg.close();
+  const i = state.lines.findIndex(l=>l.lineId===scope.lineId), from = state.lines[i];
+  if (!from || isLineCancelled(from)) return dlg.close();
+  const loc = $('cartCopyLoc').value.trim();
+  const w = Number($('cartCopyW').value), h = Number($('cartCopyH').value);
+  const resized = canvasCopyCanResize(from) && (w!==Number(from.width) || h!==Number(from.height));
+  if (resized && !(w>0 && h>0 && Number.isFinite(w) && Number.isFinite(h))) return;
+  if (!resized) {
+    const dupe = structuredClone(from);
+    delete dupe.lineId;
+    delete dupe.id;
+    delete dupe.changeFlag;
+    // IDs for project-attached photos do not belong to the copied line.
+    delete dupe.designPhoto;
+    if (dupe.options) delete dupe.options.designPhoto;
+    dupe.locationName = dupe.positionName = loc || null;
+    if (dupe.options) {dupe.options.locationName=loc || null;dupe.options.positionName=loc || null;}
+    const serial = quoteCanvasNextSerial();
+    dupe.serialIndex = serial;
+    stampSerialSlot(dupe,serial);
+    state.lines.splice(i+1,0,ensureLineId(dupe));
+    dlg.close();
+    invalidatePdfCache(); renderCart(); scheduleSave();
+    toast('Copied '+dupe.serial+' beside the original');
+    return;
+  }
+  dlg.close(); setCartLinesOpen(false); setCartInspectorCollapsed(false);
+  beginLineEdit(i);
+  try {
+    await restoreCartLineOntoCanvas(from);
+    if (scope.projectId !== state.projectId || scope.session !== savedSessionToken() || editingTargetIndex()!==i) return;
+    state.editingLineId = null;
+    state.selectedLine = null;
+    state.quoteCanvasCopyAnchor = {projectId:scope.projectId,lineId:scope.lineId};
+    $('lineW').value = w; $('lineH').value = h;
+    $('lineLocation').value = loc;
+    if (from.quoteMarkupPct != null && from.quoteMarkupPct !== '') {
+      $('lineProfitPct').value = from.quoteMarkupPct;
+      $('lineSellRate').value = '';
+    }
+    state._lastUnitCost = null;
+    state.livePriceResolved = null;
+    syncAddButton();
+    refreshPreview(); scheduleLivePrice();
+    $('lineW').focus();
+    toast('Review the new size and price, then tap Add copy to quote.');
+  } catch (error) { clearLineEdit(); toast(error.message || 'Could not open the copy'); }
+}
 function renderCart() {
   state.lines = hydrateCartLines(state.lines);
   (state.lines || []).forEach(stampLineAmount);
@@ -10623,11 +10938,11 @@ function renderCart() {
       html += `
     <tr class="${cancelled?'cart-row-cancelled':''}" style="${rowBg?'background:'+rowBg:''}">
       <td>${esc(serialCode)}</td>
-      <td>${cancelled?'<span class="cart-cancelled-mark">CANCELLED</span>':''}<span class="${cancelled?'cart-strike':''}">${cartLineProductLabel(ln)}</span>${ln.locationName||ln.positionName?`<div class="muted" style="font-size:.72rem">${esc(ln.locationName||ln.positionName)}</div>`:''}${shArea?`<div class="muted" style="font-size:.72rem">${esc(shArea)} sft</div>`:''}${showHeaders?'':`<div class="muted" style="font-size:.68rem">${esc(g)}</div>`}${addonBits}</td>
-      <td><input data-f="width" data-i="${i}" type="number" value="${ln.width != null ? ln.width : ''}" style="width:70px"/>×<input data-f="height" data-i="${i}" type="number" value="${ln.height != null ? ln.height : ''}" style="width:70px"/></td>
-      <td><input data-f="qty" data-i="${i}" type="number" min="1" value="${ln.qty != null ? ln.qty : ''}" style="width:56px"/></td>
+      <td>${cancelled?'<span class="cart-cancelled-mark">CANCELLED</span>':''}<span class="${cancelled?'cart-strike':''}">${esc(cartLineProductLabel(ln))}</span>${ln.locationName||ln.positionName?`<div class="muted" style="font-size:.72rem">${esc(ln.locationName||ln.positionName)}</div>`:''}${shArea?`<div class="muted" style="font-size:.72rem">${esc(shArea)} sft</div>`:''}${showHeaders?'':`<div class="muted" style="font-size:.68rem">${esc(g)}</div>`}${addonBits}</td>
+      <td><input data-f="width" data-i="${i}" type="number" value="${esc(ln.width != null ? ln.width : '')}" style="width:70px"/>×<input data-f="height" data-i="${i}" type="number" value="${esc(ln.height != null ? ln.height : '')}" style="width:70px"/></td>
+      <td><input data-f="qty" data-i="${i}" type="number" min="1" value="${esc(ln.qty != null ? ln.qty : '')}" style="width:56px"/></td>
       <td><input data-f="sellingRate" data-i="${i}" type="number" min="0" step="0.1" value="${rateVal === '' ? '' : formatRateInput(rateVal)}" style="width:72px" ${cancelled?'disabled':''} title="Rate ₹ / ${(ln.saleUnit||'sqft')} (1 decimal)"/></td>
-      <td style="font-size:.8rem">${ln.glass||''}<br>${ln.colour||''}</td>
+      <td style="font-size:.8rem">${esc(ln.glass||'')}<br>${esc(ln.colour||'')}</td>
       <td style="white-space:nowrap;font-weight:600" class="${cancelled?'cart-strike':''}">${amtTxt}</td>
       <td class="actions-inline">
         <button class="btn ghost sm" data-sel="${i}">Edit</button>
@@ -10654,87 +10969,25 @@ function renderCart() {
   // Quote line cards panel — click card to load line onto canvas
   const cardsHost = $('cartLinesCards');
   if (cardsHost) {
-    let cards = '';
-    if (removed.length) {
-      removed.forEach(ln => {
-        const name = (ln && (ln.locationName || ln.positionName || ln.displayName || ln.product)) || 'Item';
-        cards += '<div class="quote-line-card cancelled"><div class="qlc-name">REMOVED · ' + esc(name) + '</div><div class="qlc-meta">since previous version</div></div>';
-      });
-    }
+    const locked = quoteCanvasLocked();
+    const newBtn = $('btnCanvasNewDesign');
+    if (newBtn) newBtn.disabled = locked;
+    let cards = locked ? '<div class="quote-line-card board-empty">Approved or closed quote. Designs are read-only.</div>' : '';
     if (!visible.length && !importedRows.length) {
-      cards += '<div class="quote-line-card"><div class="qlc-meta">No lines yet — add a product from Specs.</div></div>';
+      cards += '<div class="quote-line-card board-empty"><strong>No designs on this quote yet</strong><div class="qlc-meta">Choose New design to add your first product.</div></div>';
     }
-    visible.forEach(({ ln, i }) => {
-      const serialCode = designSerialLabel(i, ln).split(' · ')[0];
-      const cancelled = isLineCancelled(ln);
-      const active = i === state.selectedLine;
-      const loc = ln.locationName || ln.positionName || '';
-      const size = (ln.width != null && ln.height != null) ? (ln.width + '\u00d7' + ln.height) : '\u2014';
-      const area = lineAreaSqft(ln);
-      const unit = String(ln.saleUnit || 'sqft');
-      const rateVal = ln.sellingRate != null && ln.sellingRate !== '' ? ln.sellingRate : '';
-      const prodAmt = lineProductAmount(ln);
-      const amtVal = (prodAmt != null && prodAmt > 0) ? prodAmt : '';
-      const cardAddons = normalizeLineAddons(ln);
-      const cardAddonHtml = cardAddons.map(a => {
-        const note = a.note ? (' — ' + esc(a.note)) : '';
-        const label = String(a.name || '').trim() || 'Add-on';
-        return '<div class="qlc-addon">+ ' + esc(label) + note + ' · ' + a.qty + '×' + money(a.rate) + ' = ' + money(a.amount) + '</div>';
-      }).join('');
-      const curSym = currencyPrefix();
-      const cls = 'quote-line-card' + (cancelled ? ' cancelled' : '') + (active ? ' active' : '');
-      cards += '<div class="' + cls + '" data-card-sel="' + i + '" role="button" tabindex="0">' +
-        '<div class="qlc-top"><span class="qlc-serial">' + esc(serialCode) + '</span><span class="qlc-amt' + (cancelled ? ' cart-strike' : '') + '">' + money(lineLiveAmount(ln)) + '</span></div>' +
-        '<div class="qlc-name' + (cancelled ? ' cart-strike' : '') + '">' + (cancelled ? '<span class="cart-cancelled-mark">CANCELLED </span>' : '') + cartLineProductLabel(ln) + '</div>' +
-        (cardAddonHtml ? ('<div class="qlc-addons">' + cardAddonHtml + '</div>') : '') +
-        '<div class="qlc-meta">' + esc(size) + ' · qty ' + (ln.qty != null ? ln.qty : 1) + (loc ? ' · ' + esc(loc) : '') + (ln.colour ? ' · ' + esc(ln.colour) : '') + (ln.glass ? ' · ' + esc(ln.glass) : '') + '</div>' +
-        (windowMassLabel(ln) ? '<div class="qlc-meta">' + esc(windowMassLabel(ln)) + '</div>' : '') +
-        (function(){
-          const gq = (ln.options && ln.options.gateQuote) || ln.gate || null;
-          if (gq && (ln.productType === 'gate' || (ln.options && ln.options.productType === 'gate') || String(ln.product||'').indexOf('gate') >= 0)) {
-            const wt = gq.weight || {};
-            const bits = [];
-            if (wt.ironKg != null) bits.push('Fe ' + wt.ironKg + ' kg');
-            if (wt.aluminiumKg != null) bits.push('Al ' + wt.aluminiumKg + ' kg');
-            if (gq.frameSectionId) bits.push('frame ' + gq.frameSectionId);
-            if (gq.louverGapMm != null) bits.push('gap ' + gq.louverGapMm + ' mm');
-            if (gq.coating && gq.coating.finish) bits.push(String(gq.coating.finish).replace(/_/g, ' '));
-            return bits.length ? ('<div class="qlc-meta" style="margin-top:.15rem;line-height:1.4">' + esc(bits.join(' · ')) + '</div>') : '';
-          }
-          const br = ln.costBreakdown || (ln.designCost && ln.designCost.breakdown) || null;
-          if (!br) return '';
-          const bits = [];
-          const push = (k, lab) => { const n = Number(br[k]); if (n > 0) bits.push(lab + ' ' + money(n)); };
-          push('aluminium','Al'); push('coating','Coat'); push('epdm','EPDM'); push('brush','Brush');
-          push('glass','Glass'); push('hardware','HW');
-          push('labour','Labour'); push('installation','Install'); push('mesh','Mesh'); push('wastage','Waste');
-          return bits.length ? ('<div class="qlc-meta" style="margin-top:.15rem">' + bits.join(' · ') + '</div>') : '';
-        })() +
-        '<div class="qlc-pricing" onclick="event.stopPropagation()">' +
-          '<div><label class="l">Area</label><div class="qlc-area">' + (area > 0 ? (area + ' sft') : '\u2014') + '</div></div>' +
-          '<div><label class="l">Rate ' + esc(curSym) + '/' + esc(unit) + '</label><input data-ql-rate="' + i + '" type="number" min="0" step="0.1" placeholder="e.g. 950.0" value="' + (rateVal === '' ? '' : formatRateInput(rateVal)) + '" ' + (cancelled ? 'disabled' : '') + '/></div>' +
-          '<div><label class="l">Line amount ' + esc(curSym) + '</label><input data-ql-amt="' + i + '" type="number" min="0" step="0.01" placeholder="auto" value="' + amtVal + '" ' + (cancelled ? 'disabled' : '') + '/></div>' +
-          '<div><label class="l">Sale unit</label><select data-ql-unit="' + i + '" ' + (cancelled ? 'disabled' : '') + '>' +
-            ['sqft','sqm','opening','rft'].map(u => '<option value="' + u + '"' + (unit === u ? ' selected' : '') + '>' + (u === 'sqft' ? 'Per Sq.Ft.' : u === 'sqm' ? 'Per Sq.M.' : u === 'opening' ? 'Per Opening' : 'Per RFT') + '</option>').join('') +
-          '</select></div>' +
-        '</div>' +
-        '<div class="qlc-actions">' +
-          '<button class="btn ghost sm" type="button" data-sel="' + i + '">Edit</button>' +
-          '<button class="btn ghost sm" type="button" data-dup="' + i + '">Dup</button>' +
-          '<button class="btn ghost sm" type="button" data-cancel="' + i + '">' + (cancelled ? 'Uncancel' : 'Cancel') + '</button>' +
-          '<button class="btn ghost sm" type="button" data-del="' + i + '">Del</button>' +
-        '</div></div>';
-    });
-    importedRows.forEach((row) => {
-      cards += '<div class="quote-line-card"><div class="qlc-serial">Excel</div><div class="qlc-name">' + esc(row.name) + '</div><div class="qlc-meta">' + esc(row.size || '\u2014') + ' · ' + esc(row.qty || '\u2014') + ' · ' + (row.amount ? money(row.amount) : '\u2014') + '</div></div>';
+    visible.forEach(({ln,i}) => { cards += quoteCanvasCardHtml(ln,i,locked); });
+    importedRows.forEach(row => {
+      cards += '<div class="quote-line-card"><div class="qlc-top"><span class="qlc-serial">Excel</span><strong>'+money(row.amount)+'</strong></div><div class="qlc-name">'+esc(row.name)+'</div><div class="qlc-meta">'+esc(row.size || '—')+' · Qty '+esc(row.qty || '—')+' · Imported, no CAD drawing</div></div>';
     });
     cardsHost.innerHTML = cards;
+    observeQuoteCanvasDrawings(cardsHost);
   }
   $('cartBody').querySelectorAll('input[data-f]').forEach(inp => {
     inp.onchange = () => {
       const i = +inp.dataset.i; const f = inp.dataset.f;
       const ln = state.lines[i];
-      if (!ln) return;
+      if (!ln || quoteCanvasLocked()) return;
       state.selectedLine = i;
       if (f === 'sellingRate') {
         applyQuoteLineRate(ln, inp.value, ln.saleUnit);
@@ -10783,6 +11036,7 @@ function renderCart() {
     };
   });
   $('cartBody').querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
+    if (quoteCanvasLocked()) return;
     beginLineEdit(+b.dataset.sel);
     const ln = state.lines[state.selectedLine];
     if (ln) {
@@ -10793,18 +11047,10 @@ function renderCart() {
     }
     renderCart(); scheduleLivePrice(); syncAddButton();
   });
-  $('cartBody').querySelectorAll('[data-dup]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.dup;
-    const copy = { ...state.lines[i] };
-    delete copy.lineId;
-    if (copy.preview && typeof copy.preview === 'object') copy.preview = { ...copy.preview };
-    stampQuoteGroup(copy, lineQuoteGroup(state.lines[i]));
-    state.lines.splice(i + 1, 0, ensureLineId(copy));
-    invalidatePdfCache();
-    renderCart(); scheduleSave();
-  });
-  $('cartBody').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { state.lines.splice(+b.dataset.del,1); invalidatePdfCache(); renderCart(); scheduleSave(); });
+  $('cartBody').querySelectorAll('[data-dup]').forEach(b => b.onclick = () => openCanvasCopy(+b.dataset.dup));
+  $('cartBody').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (quoteCanvasLocked()) return; state.lines.splice(+b.dataset.del,1); invalidatePdfCache(); renderCart(); scheduleSave(); });
   $('cartBody').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => {
+    if (quoteCanvasLocked()) return;
     const i = +b.dataset.cancel;
     const ln = state.lines[i];
     if (!ln) return;
@@ -10871,7 +11117,14 @@ function renderCart() {
       sel.onclick = (ev) => ev.stopPropagation();
     });
     cardRoot.querySelectorAll('[data-sel]').forEach(b => {
-      b.onclick = (ev) => { ev.stopPropagation(); triggerCartBtn('data-sel', b.dataset.sel); };
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        if (quoteCanvasLocked()) return;
+        setCartLinesOpen(false);
+        setCartInspectorCollapsed(false);
+        triggerCartBtn('data-sel', b.dataset.sel);
+        $('lineW')?.focus({preventScroll:true});
+      };
     });
     cardRoot.querySelectorAll('[data-dup]').forEach(b => {
       b.onclick = (ev) => { ev.stopPropagation(); triggerCartBtn('data-dup', b.dataset.dup); };
@@ -10881,16 +11134,6 @@ function renderCart() {
     });
     cardRoot.querySelectorAll('[data-cancel]').forEach(b => {
       b.onclick = (ev) => { ev.stopPropagation(); triggerCartBtn('data-cancel', b.dataset.cancel); };
-    });
-    cardRoot.querySelectorAll('[data-card-sel]').forEach(card => {
-      card.onclick = (ev) => {
-        if (ev.target.closest('button,input,select,label,.qlc-pricing')) return;
-        triggerCartBtn('data-sel', card.getAttribute('data-card-sel'));
-      };
-      card.onkeydown = (ev) => {
-        if (ev.target.closest('input,select')) return;
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); card.click(); }
-      };
     });
   }
   const filtEntries = visible;
@@ -11136,63 +11379,7 @@ async function refreshPreview() {
     fitPreviewToStage({immediate:true});
   }
   try {
-    const prev = await readCanvasEndpoint('/api/preview', {
-      product: ln.product, width:+ln.width, height:+ln.height,
-      options: ln.system === 'pergola' ? ln.options : null,
-      colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
-      partitions: ln.partitions || [],
-      mesh: !!ln.mesh,
-      trackRailMaterial: ln.system === 'sliding' ? (savedTrackRailMaterial(ln) || "auto") : null,
-      trackCount: productHasTracks(selectedProductMeta(), ln, ln.system) ? (ln.trackCount != null ? ln.trackCount : 2) : null,
-      casementPanels: (ln.system === 'casement') ? (ln.casementPanels || state.draftCasementPanels || null) : null,
-      casementLayout: (ln.system === 'casement') ? (ln.casementLayout || state.draftCasementLayout || null) : null,
-      hingeQty: (ln.system === 'casement')
-        ? (ln.hingeQty != null ? ln.hingeQty : (parseInt(($('lineHingeQty') && $('lineHingeQty').value) || '3', 10) || 3))
-        : null,
-      sideSwingOpenHw: (ln.system === 'casement') ? (ln.sideSwingOpenHw || null) : null,
-      sashOverlapMm: ln.sashOverlapMm != null ? ln.sashOverlapMm : (ln.system === 'casement' ? 20 : null),
-      mullionGapMm: ln.mullionGapMm != null ? ln.mullionGapMm : (ln.system === 'casement' ? (casementMullionFaceMm(ln) || 60) : null),
-      mullionSize: ln.mullionSize || (ln.casementLayout && ln.casementLayout.mullionSize) || null,
-      sectionSeries: ln.sectionSeries || null,
-      system: ln.system || 'sliding',
-      glassShutters: ln.glassShutters != null ? ln.glassShutters : null,
-      meshShutters: ln.meshShutters != null ? ln.meshShutters : null,
-      opening: ln.opening || null,
-      openingExplicit: !!ln.openingExplicit,
-      openingSide: ln.openingSide || null,
-      fixShutters: ln.fixShutters || null,
-      foldLeft: ln.foldLeft != null ? ln.foldLeft : null,
-      foldRight: ln.foldRight != null ? ln.foldRight : null,
-      sectionSizes: ln.sectionSizes || (ln.system === 'casement' ? casementSectionSizesForDraft(ln) : null),
-      handleFinish: ln.handleFinish || null,
-      handleStyle: drawingHandleStyle(ln),
-      lockType: ln.lockType || ln.options?.lockType || null,
-      handleLevel: ln.handleLevel != null ? ln.handleLevel : null,
-      handleOverrides: ln.handleOverrides || null,
-      grid: (ln.system === 'grid') ? (ln.grid || currentGridSpec()) : null,
-      handleName: ln.handleName || null,
-      meshName: ln.meshName || null,
-      meshType: normalizeMeshTypeUi(ln.meshType || (ln.options && ln.options.meshType) || 'standard'),
-      meshPlacement: ln.meshPlacement || ln.options?.meshPlacement || null,
-      meshCollapseStyle: ln.meshCollapseStyle || ln.options?.meshCollapseStyle || null,
-      meshW: ln.meshW != null ? ln.meshW : ((ln.options && ln.options.meshW) || null),
-      meshH: ln.meshH != null ? ln.meshH : ((ln.options && ln.options.meshH) || null),
-      meshRate: ln.meshRate != null ? ln.meshRate : ((ln.options && ln.options.meshRate) || null),
-      qty: ln.qty != null ? ln.qty : 1,
-      powderCoatName: ln.powderCoatName || null,
-      frameMaterial: ln.frameMaterial || (ln.options && ln.options.frameMaterial) || 'aluminium',
-      reinforcement: ln.reinforcement != null ? ln.reinforcement : (ln.options && ln.options.reinforcement),
-      reinforcementMaterial: ln.reinforcementMaterial || (ln.options && ln.options.reinforcementMaterial) || 'gi',
-      hardwareBrand: ln.hardwareBrand || (ln.options && ln.options.hardwareBrand) || null,
-      panelFill: (ln.system === 'pergola' || ln.system === 'surface') ? null : (ln.panelFill || currentPanelFill() || null),
-      features: ln.features || null,
-      productType: ln.productType || null,
-      category: ln.category || null,
-      shower: null,
-      ventilator: null,
-      topShape: ln.topShape || 'flat',
-      curveRiseMm: ln.curveRiseMm != null ? ln.curveRiseMm : null,
-    });
+    const prev = await readCanvasEndpoint('/api/preview', previewRequestForLine(ln, true));
     if (gen !== _previewGen) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
@@ -11392,9 +11579,13 @@ function projectNameForPayload() {
 }
 function requireNamedQuoteSave() {
   if (projectNameForPayload()) return true;
-  setView('setup');
-  const field = $('cartName');
-  field?.focus();
+  if (state.view === 'cart' && $('btnCartContext')) {
+    $('btnCartContext').click();
+    $('cartContextTitle')?.focus();
+  } else {
+    setView('setup');
+    $('cartName')?.focus();
+  }
   toast('Enter a project title before saving. Even one letter is enough.');
   return false;
 }
@@ -13282,6 +13473,8 @@ async function openProject(id, beforeAdopt) {
     if (beforeAdopt) beforeAdopt();
     state._confirmedQuoteSave = null;
     state.projectId = doc.projectId;
+    state.quoteCanvasStatus = {id:doc.projectId, status:doc.status, locked:!!doc.approvedQuoteLocked};
+    state.quoteCanvasCopyAnchor = null;
     state.lastResult = null;
     state.quoteGroupFilter = 'All';
     // Always take the fetched cart while hydrating — never keep a ghost starter
@@ -13455,11 +13648,12 @@ function syncAddButton(fallback) {
     if (addBtn) addBtn.textContent = 'Update ' + code;
     if (neu) neu.style.display = '';
   } else {
-    if (addBtn) addBtn.textContent = fallback || 'Add to Quote';
+    if (addBtn) addBtn.textContent = fallback || (state.quoteCanvasCopyAnchor ? 'Add copy to quote' : 'Add to Quote');
     if (neu) neu.style.display = 'none';
   }
 }
 function beginLineEdit(i) {
+  state.quoteCanvasCopyAnchor = null;
   const ln = state.lines[i];
   if (!ln) return;
   ensureLineId(ln);
@@ -13475,6 +13669,7 @@ function beginLineEdit(i) {
   syncAddButton();
 }
 function clearLineEdit() {
+  state.quoteCanvasCopyAnchor = null;
   state.editingLineId = null;
   state.quoteServiceRateEdit = null;
   state.quoteServiceFieldsEdited = false;
@@ -13501,10 +13696,22 @@ function commitCartLine(line, opts) {
   delete line.serial;
   delete line.serialLabel;
   const added = ensureLineId(line);
-  added.serialIndex = state.lines.length;
-  stampSerialSlot(added, state.lines.length);
-  state.lines.push(added);
-  state.selectedLine = state.lines.length - 1;
+  const anchor = state.quoteCanvasCopyAnchor;
+  state.quoteCanvasCopyAnchor = null;
+  const sourceIndex = anchor ? state.lines.findIndex(x => x.lineId === anchor.lineId) : -1;
+  if (sourceIndex >= 0 && anchor.projectId === state.projectId) {
+    added.serialIndex = quoteCanvasNextSerial();
+    stampQuoteGroup(added, lineQuoteGroup(state.lines[sourceIndex]));
+    stampSerialSlot(added, added.serialIndex);
+    state.lines.splice(sourceIndex + 1, 0, added);
+    state.selectedLine = sourceIndex + 1;
+    requestAnimationFrame(() => setCartLinesOpen(true));
+  } else {
+    added.serialIndex = quoteCanvasNextSerial();
+    stampSerialSlot(added, added.serialIndex);
+    state.lines.push(added);
+    state.selectedLine = state.lines.length - 1;
+  }
   clearLineEdit();
   return { line: added, updated: false };
 }
@@ -13550,6 +13757,14 @@ function addDraftLineToCart(overrides, opts) {
         (automatic && !(state._lastUnitCost > 0))) {
       toast('Wait for the new cost and selling rate, then add or update.'); return;
     }
+  }
+  if (state.quoteCanvasCopyAnchor && automatic && (
+      state.livePriceResolved !== (state.livePriceRequestId || 0) ||
+      !state.livePriceDraft || costingDraftKey(state.livePriceDraft) !== costingDraftKey(draft) ||
+      !(state._lastUnitCost > 0) || !(Number($('lineSellRate').value) > 0))) {
+    toast('Wait for the resized copy’s selling rate before adding.');
+    scheduleLivePrice();
+    return;
   }
   if (automatic && !overrides) draft.quoteMarkupPct = Number($('lineProfitPct').value);
   if (overrides && typeof overrides === 'object') {
@@ -18083,6 +18298,7 @@ function resetSetupFormForNew() {
   state.allowStarterSeed = true;
   state.quoteHydrating = false;
   state.projectId = null;
+  state.quoteCanvasCopyAnchor = null;
   state.lines = [];
   maybeSeedStarterWindow();
   state.lastResult = null;
@@ -18204,7 +18420,7 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   const toggles = () => {
     load.disabled = busy || !select.value;
     copy.disabled = busy || !select.value || !!state.projectId;
-    $('btnCartApplyBillTo').disabled = !!state.projectId;
+    $('btnCartApplyBillTo').disabled = quoteCanvasLocked();
   };
   opener.onclick = async () => {
     if (dialog.open) return;
@@ -18216,6 +18432,9 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     const quote = $('projQuoteNo')?.value.trim() || state.projectId;
     $('cartContextCurrent').textContent = [name, quote].filter(Boolean).join(' · ') || 'New draft · no customer selected';
     $('cartContextBillTo').hidden = !!state.projectId;
+    $('cartContextProject').hidden = quoteCanvasLocked();
+    $('cartContextTitle').value = $('cartName')?.value || '';
+    $('cartContextArchitect').value = $('projArchitect')?.value || '';
     $('cartContextSaved').open = !!state.projectId;
     for (const [target, from] of Object.entries(fields)) $(target).value = $(from)?.value || '';
     toggles();
@@ -18228,7 +18447,11 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     toggles();
   };
   dialog.addEventListener('cancel', event => { if (busy && load.dataset.opening) event.preventDefault(); });
-  dialog.addEventListener('close', () => { ++phase; busy = false; opener.focus({preventScroll:true}); });
+  dialog.addEventListener('close', () => {
+    ++phase; busy = false;
+    const focus = $('view-cart')?.classList.contains('lines-open') ? $('btnCanvasCustomer') : opener;
+    focus?.focus({preventScroll:true});
+  });
   $('cartContextClose').onclick = () => { if (!load.dataset.opening) dialog.close(); };
   select.onchange = toggles;
   load.onclick = async () => {
@@ -18261,9 +18484,13 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     finally { if (round === phase) { busy = false; toggles(); } }
   };
   $('btnCartApplyBillTo').onclick = () => {
-    if (state.projectId) return;
-    if (!$('cartContextEmail').reportValidity()) return;
-    for (const [from, target] of Object.entries(fields)) $(target).value = $(from).value.trim();
+    if (quoteCanvasLocked()) return;
+    if (!state.projectId) {
+      if (!$('cartContextEmail').reportValidity()) return;
+      for (const [from, target] of Object.entries(fields)) $(target).value = $(from).value.trim();
+    }
+    $('cartName').value = $('cartContextTitle').value.trim();
+    $('projArchitect').value = $('cartContextArchitect').value.trim();
     syncProjectCustomer();
     invalidatePdfCache();
     persistCartSession();
