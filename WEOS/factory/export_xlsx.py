@@ -906,6 +906,7 @@ def export_advance_xlsx(
     company: Mapping[str, Any] | None = None,
     ledger: Mapping[str, Any] | None = None,
     customer: str | None = None,
+    company_stamp: bytes | None = None,
 ) -> bytes:
     company = company or {}
     ledger = ledger or {}
@@ -1014,7 +1015,17 @@ def export_advance_xlsx(
 
         for col, w in {"A": 28, "B": 18, "C": 14, "D": 28, "E": 14}.items():
             ws.column_dimensions[col].width = w
-        _apply_a4(ws, last_col="E", last_row=last_row + 3)
+        r += 3
+        ws.cell(r, 1, "Company Acceptance").font = st["bold"]
+        if company_stamp:
+            from PIL import Image
+            with Image.open(io.BytesIO(company_stamp)) as stamp:
+                w, h = stamp.size
+            scale = min(142 / w, 64 / h)
+            _embed_png(ws, company_stamp, f"A{r+1}", width=max(1,round(w*scale)),
+                       height=max(1,round(h*scale)), temps=temps)
+            ws.row_dimensions[r+1].height = 52
+        _apply_a4(ws, last_col="E", last_row=r + 1)
         _header_footer(
             ws,
             company=_txt(company.get("companyName") or "CutList").upper(),

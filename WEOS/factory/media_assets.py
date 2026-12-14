@@ -139,9 +139,87 @@ def _ensure_cache(owner: Owner, kind: Kind, customer: str | None = None) -> Path
         return None
 
 
+MAX_STAMP_BYTES = 3 * 1024 * 1024
+
+
+def stamp_png(raw: bytes) -> bytes:
+    """Normalize to a transparent-safe PNG without metadata or active content."""
+    from io import BytesIO
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    if not raw or len(raw) > MAX_STAMP_BYTES:
+        raise ValueError("Choose a stamp photo up to 3 MB.")
+    try:
+        with Image.open(BytesIO(raw)) as source:
+            if source.format not in {"PNG", "JPEG", "WEBP"} or source.width * source.height > 12_000_000:
+                raise ValueError
+            image = ImageOps.exif_transpose(source).convert("RGBA")
+            image.thumbnail((750, 750))
+            out = BytesIO()
+            image.save(out, format="PNG", optimize=True)
+            return out.getvalue()
+    except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+        raise ValueError("Upload a readable PNG, JPG or WebP stamp.") from exc
+
+
+def save_company_stamp(raw: bytes | None) -> None:
+    from WEOS.db.durable_store import put_blob
+
+    if not vendor_gst.get():
+        raise ValueError("Sign in to a company before changing its stamp.")
+    # Empty bytes mark explicit deletion, even for old installs with a local copy.
+    png = stamp_png(raw) if raw is not None else b""
+    if not put_blob(blob_key("company", "stamp"), kind="company_stamp", raw=png,
+                    content_type="image/png", filename="stamp.png",
+                    payload={"normalizedStamp": True, "deleted": not png}):
+        raise RuntimeError("The stamp was not saved. Try again.")
+
+
+def company_stamp_data(gst: str | None = None) -> bytes | None:
+    from WEOS.db.durable_store import get_blob, get_json
+
+    scope = gst or vendor_gst.get()
+    if not scope:
+        return None
+    token = vendor_gst.set(scope)
+    try:
+        key = blob_key("company", "stamp")
+        raw, _, _ = get_blob(key)
+        if raw == b"":
+            return None
+        if raw and (get_json(key) or {}).get("normalizedStamp") is True:
+            return raw
+        if raw is None:
+            # Backward-compatible for stamps uploaded before durable storage.
+            legacy = next(iter(_owner_dir("company").glob("stamp.*")), None)
+            if legacy and legacy.stat().st_size <= MAX_STAMP_BYTES:
+                raw = legacy.read_bytes()
+        return stamp_png(raw) if raw else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        vendor_gst.reset(token)
+
+
 def media_file(owner: Owner, kind: Kind, customer: str | None = None) -> Path | None:
     if http_request.get() and not vendor_gst.get():
         return None
+    if owner == "company" and kind == "stamp" and vendor_gst.get():
+        png = company_stamp_data()
+        if not png:
+            return None
+        from hashlib import sha256
+        path = _owner_dir(owner) / ("receipt-stamp-" + sha256(png).hexdigest()[:24] + ".png")
+        try:
+            if not path.is_file():
+                from os import replace
+                from tempfile import NamedTemporaryFile
+                with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+                    temp.write(png)
+                replace(temp.name, path)
+            return path
+        except OSError:
+            return None
     return _ensure_cache(owner, kind, customer)
 
 
@@ -171,8 +249,9 @@ def draw_stamp_signature_block(
     width: float,
     company_name: str = "",
     customer_name: str = "",
-    stamp_path: str | Path | None = None,
+    stamp_path: str | Path | bytes | None = None,
     signature_path: str | Path | None = None,
+    company_signature_path: str | Path | None = None,
     left_label: str = "Authorized Signatory",
     right_label: str = "Received by / Customer",
 ) -> float:
@@ -185,24 +264,26 @@ def draw_stamp_signature_block(
     img_h = 48.0
     img_w_max = min(col_w - 8, 120.0)
 
-    def _draw_img(path: str | Path | None, cx: float, cy: float) -> None:
+    def _draw_img(path: str | Path | bytes | None, cx: float, cy: float, max_width: float = img_w_max) -> None:
+        from io import BytesIO
         if not path:
             return
-        p = Path(path)
-        if not p.is_file():
-            return
         try:
-            img = ImageReader(str(p))
+            img = ImageReader(BytesIO(path) if isinstance(path, bytes) else str(path))
             iw, ih = img.getSize()
             if iw <= 0 or ih <= 0:
                 return
-            scale = min(img_w_max / float(iw), img_h / float(ih))
+            scale = min(max_width / float(iw), img_h / float(ih))
             dw, dh = iw * scale, ih * scale
             c.drawImage(img, cx, cy - dh, width=dw, height=dh, mask="auto")
         except Exception:
             pass
 
-    _draw_img(stamp_path, left_x + 4, y)
+    if stamp_path and company_signature_path:
+        _draw_img(stamp_path, left_x + 4, y, min(img_w_max, col_w/2-8))
+        _draw_img(company_signature_path, left_x + col_w/2 + 4, y, min(img_w_max, col_w/2-8))
+    else:
+        _draw_img(stamp_path or company_signature_path, left_x + 4, y)
     _draw_img(signature_path, right_x + 4, y)
 
     c.setStrokeColorRGB(0.55, 0.55, 0.55)

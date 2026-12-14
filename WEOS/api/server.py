@@ -4249,7 +4249,7 @@ def public_order_receipt(ref: str, advance_id: int, request: Request) -> Respons
     ledger = {"totals": {"totalGrand": account["total"], "totalAdvances": account["paid"],
                          "balanceWithGst": account["balance"]}}
     pdf = render_advance_slip_pdf(details, company={**company, "companyName": company.get("name")},
-                                 ledger=ledger, customer=customer)
+                                 ledger=ledger, customer=customer, stamp_gst=str(doc.get("companyGst") or ""))
     return Response(content=pdf, media_type="application/pdf", headers={
         **_PUBLIC_QUOTE_HEADERS, "Content-Disposition": f'inline; filename="payment-receipt-{advance_id}.pdf"',
     })
@@ -6056,19 +6056,45 @@ def _media_response(owner: str, kind: str, customer: str | None = None) -> Respo
 
 
 @app.post("/api/company/stamp")
-async def api_upload_company_stamp(file: UploadFile = File(...)) -> dict[str, Any]:
-    from WEOS.factory.media_assets import save_media
+async def api_upload_company_stamp(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.media_assets import MAX_STAMP_BYTES, save_company_stamp
 
-    raw = await file.read()
+    require_company_gst(request)
+    raw = await file.read(MAX_STAMP_BYTES + 1)
     try:
-        return save_media(raw, owner="company", kind="stamp", filename=file.filename, content_type=file.content_type)
+        save_company_stamp(raw)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    return {"ok": True, "kind": "stamp"}
 
 
 @app.get("/api/company/stamp")
-def api_get_company_stamp() -> Response:
-    return _media_response("company", "stamp")
+def api_get_company_stamp(request: Request) -> Response:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.media_assets import company_stamp_data
+
+    gst = require_company_gst(request)
+    raw = company_stamp_data(gst)
+    if not raw:
+        raise HTTPException(404, detail="No company stamp uploaded")
+    return Response(raw, media_type="image/png", headers={"Cache-Control":"private, no-store",
+                                                         "X-Content-Type-Options":"nosniff"})
+
+
+@app.delete("/api/company/stamp")
+def api_delete_company_stamp(request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.media_assets import save_company_stamp
+
+    require_company_gst(request)
+    try:
+        save_company_stamp(None)
+    except RuntimeError as exc:
+        raise HTTPException(503, detail="Could not remove the company stamp. Try again.") from exc
+    return {"ok": True}
 
 
 @app.post("/api/company/signature")
@@ -6521,12 +6547,12 @@ def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Re
         project_id=str(adv.get("projectId") or "") or None,
         quote_id=str(adv.get("quoteId") or adv.get("quotationId") or "") or None,
     )
-    pdf = render_advance_slip_pdf(adv, company=co, ledger=ledger, customer=customer)
+    pdf = render_advance_slip_pdf(adv, company=co, ledger=ledger, customer=customer, stamp_gst=gst)
     fname = advance_slip_filename(customer, adv)
     return Response(
         content=pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{fname}"'},
+        headers={"Content-Disposition": f'inline; filename="{fname}"', "Cache-Control":"private, no-store"},
     )
 
 
@@ -6562,7 +6588,10 @@ def api_advance_slip_xlsx(customer: str, advance_id: int, request: Request) -> R
         project_id=str(adv.get("projectId") or "") or None,
         quote_id=str(adv.get("quoteId") or adv.get("quotationId") or "") or None,
     )
-    raw = export_advance_xlsx(adv, company=co, ledger=ledger, customer=customer)
+    from WEOS.factory.media_assets import company_stamp_data
+
+    raw = export_advance_xlsx(adv, company=co, ledger=ledger, customer=customer,
+                             company_stamp=company_stamp_data(gst))
     fname = safe_xlsx_name(customer, "advance", str(advance_id))
     return Response(
         content=raw,

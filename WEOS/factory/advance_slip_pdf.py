@@ -29,12 +29,13 @@ def render_advance_slip_pdf(
     company: Mapping[str, Any] | None = None,
     ledger: Mapping[str, Any] | None = None,
     customer: str | None = None,
+    stamp_gst: str | None = None,
 ) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen import canvas
 
-    from WEOS.factory.media_assets import draw_stamp_signature_block, resolve_doc_images
+    from WEOS.factory.media_assets import company_stamp_data, draw_stamp_signature_block, resolve_doc_images
 
     company = company or {}
     ledger = ledger or {}
@@ -216,8 +217,16 @@ def render_advance_slip_pdf(
         y -= 14
 
     # Stamp / signature — keep clear of totals
-    imgs = resolve_doc_images(customer=cust)
-    company_auth_image = imgs.get("companySignature") or imgs.get("companyStamp")
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    original_scope = vendor_gst.get()
+    media_scope = vendor_gst.set(stamp_gst or original_scope)
+    try:
+        # QR receipts may carry the company stamp, but not a customer signature
+        # fetched through a name collision from another job.
+        imgs = resolve_doc_images(customer=cust if original_scope and original_scope == stamp_gst else None)
+        company_stamp = company_stamp_data(stamp_gst) if stamp_gst else imgs.get("companyStamp")
+    finally:
+        vendor_gst.reset(media_scope)
     customer_recv_image = imgs.get("customerSignature") or imgs.get("customerStamp")
     block_top = min(y - 10, 160)
     draw_stamp_signature_block(
@@ -227,9 +236,10 @@ def render_advance_slip_pdf(
         width=W - 2 * M,
         company_name=co_name,
         customer_name=cust,
-        stamp_path=company_auth_image,
+        stamp_path=company_stamp,
         signature_path=customer_recv_image,
-        left_label="Authorized Signatory",
+        company_signature_path=imgs.get("companySignature") if original_scope and original_scope == stamp_gst else None,
+        left_label="Company Acceptance",
         right_label="Received by / Customer",
     )
 

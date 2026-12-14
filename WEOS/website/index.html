@@ -858,7 +858,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
  body:has(#view-cart:not(.hidden)) .top .sub{display:none}
  body:has(#view-cart:not(.hidden)) .top #enginePill{grid-column:3}
  body:has(#view-cart:not(.hidden)) #proposalNoticeButton{display:inline-flex;align-items:center;justify-content:center;min-height:36px;gap:4px;white-space:nowrap}
-#proposalNoticeButton[hidden],#proposalNoticeCount[hidden],#proposalPushAction[hidden],#proposalPushTest[hidden],#mlExtraTax[hidden]{display:none!important}
+#proposalNoticeButton[hidden],#proposalNoticeCount[hidden],#proposalPushAction[hidden],#proposalPushTest[hidden],#mlExtraTax[hidden],#coStampRemove[hidden]{display:none!important}
 #proposalNoticeButton svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #proposalNoticeCount{border-radius:999px;background:#0a5a48;color:#fff;min-width:19px;padding:.05rem .3rem;text-align:center;font-size:.71rem}
 #proposalNoticeDialog{width:min(500px,calc(100% - 16px));max-height:90dvh;overflow:auto;border:1px solid #c6d7ce;border-radius:14px;padding:14px;background:#fff;color:#17352c}
@@ -3581,13 +3581,15 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
             <button class="btn" id="btnCoSave">Save company</button>
             <button class="btn ghost" id="btnCoChangePin" type="button">Change PIN by email</button>
             <label class="btn ghost sm" style="margin:0">Upload logo<input id="coLogoFile" type="file" accept="image/*" hidden/></label>
-            <label class="btn ghost sm" style="margin:0">Upload stamp<input id="coStampFile" type="file" accept="image/*" hidden/></label>
+            <label class="btn ghost sm" style="margin:0"><span id="coStampLabel">Upload company stamp</span><input id="coStampFile" type="file" accept="image/png,image/jpeg,image/webp" hidden/></label>
+            <button class="btn ghost sm" id="coStampRemove" type="button" hidden>Remove stamp</button>
             <label class="btn ghost sm" style="margin:0">Upload signature<input id="coSignFile" type="file" accept="image/*" hidden/></label>
           </div>
           <div class="row" style="margin-top:.45rem;gap:.8rem;align-items:center;flex-wrap:wrap">
             <img id="coStampImg" alt="stamp" style="max-height:48px;max-width:100px;display:none;border:1px solid var(--line);border-radius:6px;background:#fff"/>
             <img id="coSignImg" alt="signature" style="max-height:48px;max-width:120px;display:none;border:1px solid var(--line);border-radius:6px;background:#fff"/>
-            <span class="muted" style="font-size:.75rem">Stamp &amp; signature print on quotes, advance slips and ledgers.</span>
+            <span class="muted" style="font-size:.75rem">Saved stamp appears in Company Acceptance on each new advance slip.</span>
+            <span id="coStampStatus" role="status" aria-live="polite"></span>
           </div>
           <div class="err" id="coErr" style="margin-top:.4rem"></div>
           </div>
@@ -4409,6 +4411,9 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._gateSecsLoaded = false;
   state._gateSecFacets = null;
   state._catalogueWorkspace = null;
+  if ($('coStampStatus')) $('coStampStatus').textContent = '';
+  if ($('coStampRemove')) $('coStampRemove').hidden = true;
+  if ($('coStampLabel')) $('coStampLabel').textContent = 'Upload company stamp';
   for (const id of ['coLogoImg','coStampImg','coSignImg','cpStampImg','cpSignImg']) {
     const img = $(id);
     if (img) { img.removeAttribute('src'); img.style.display = 'none'; }
@@ -18869,7 +18874,8 @@ function renderMasterLedger(wrap){
         <button class="btn sm sec" id="btnMlApprove" type="button">Approve quote</button>
       </div>
     </div>
-    <p class="muted" style="margin:0 0 .4rem;font-size:.75rem">Slip is optional — generate anytime from the table.</p>
+    <p class="muted" style="margin:0 0 .4rem;font-size:.75rem">Generate the slip anytime from the table.
+      <button class="btn ghost sm" type="button" id="mlCompanyStamp">Manage slip stamp</button></p>
     <strong style="font-size:.88rem">Transactions</strong>
     <div style="overflow:auto;margin:.35rem 0">${
       adv.length ? `<table><thead><tr><th>Date</th><th>Quote</th><th>Amount</th><th>Running advance</th><th>Running balance</th><th>Mode</th><th>Ref</th><th>Slip</th></tr></thead><tbody>${
@@ -18922,6 +18928,12 @@ function renderMasterLedger(wrap){
       toast('Discount saved on this quote');
       await loadMasterLedger({ projectId: pid });
     } catch (e) { toast(e.message); }
+  };
+  if ($('mlCompanyStamp')) $('mlCompanyStamp').onclick = () => {
+    setView('company');
+    requestAnimationFrame(() => {
+      if (state.view === 'company') $('coStampLabel').scrollIntoView({block:'nearest',behavior:'instant'});
+    });
   };
   const masterSession = savedSessionToken();
   const masterTargetCurrent = anchor => state.view === 'master' && anchor?.isConnected &&
@@ -21210,7 +21222,47 @@ async function uploadCompanyMedia(kind, fileInputId, imgId) {
     } catch(e) { if ($('coErr')) $('coErr').textContent = e.message; }
   };
 }
-uploadCompanyMedia('stamp', 'coStampFile', 'coStampImg');
+function paintCompanyStamp(visible) {
+  $('coStampImg').style.display = visible ? '' : 'none';
+  $('coStampRemove').hidden = !visible;
+  $('coStampLabel').textContent = visible ? 'Replace company stamp' : 'Upload company stamp';
+}
+$('coStampFile').onchange = async event => {
+  const input = event.currentTarget, file = input.files[0];
+  if (!file) return;
+  const status = $('coStampStatus'), token = savedSessionToken();
+  if (file.size > 3*1024*1024) {
+    status.textContent = 'Choose a PNG, JPG or WebP up to 3 MB.';
+    input.value = ''; return;
+  }
+  const form = new FormData(); form.set('file',file);
+  const remove = $('coStampRemove');
+  input.disabled = remove.disabled = true;
+  status.textContent = 'Saving ' + file.name + '…';
+  try {
+    await api('/api/company/stamp',{method:'POST',body:form});
+    if (token !== savedSessionToken()) return;
+    const img = $('coStampImg');
+    img.src = API_BASE + '/api/company/stamp?t=' + Date.now();
+    paintCompanyStamp(true);
+    status.textContent = 'Company stamp saved. It will print on new advance slips.';
+  } catch(error) { if (token === savedSessionToken()) status.textContent = error.message; }
+  finally { input.value = ''; input.disabled = remove.disabled = false; }
+};
+$('coStampRemove').onclick = async () => {
+  if (!window.confirm('Remove the company stamp from future exports? Previously downloaded slips will not change.')) return;
+  const status = $('coStampStatus'), token = savedSessionToken(), input = $('coStampFile'), remove = $('coStampRemove');
+  input.disabled = remove.disabled = true;
+  status.textContent = 'Removing company stamp…';
+  try {
+    await api('/api/company/stamp',{method:'DELETE'});
+    if (token !== savedSessionToken()) return;
+    $('coStampImg').removeAttribute('src');
+    paintCompanyStamp(false);
+    status.textContent = 'Company stamp removed from future exports.';
+  } catch(error) { if (token === savedSessionToken()) status.textContent = error.message; }
+  finally { input.disabled = remove.disabled = false; }
+};
 uploadCompanyMedia('signature', 'coSignFile', 'coSignImg');
 function loadCompanyMedia() {
   if (!isCompanyLoggedIn() || state.view !== 'company') return;
@@ -21222,8 +21274,14 @@ function loadCompanyMedia() {
     if (!img) continue;
     img.loading = 'lazy';
     img.decoding = 'async';
-    img.onload = () => { if (savedSessionToken() === key) img.style.display = ''; };
-    img.onerror = () => { if (savedSessionToken() === key) img.style.display = 'none'; };
+    img.onload = () => {
+      if (savedSessionToken() !== key) return;
+      if (kind === 'stamp') paintCompanyStamp(true); else img.style.display = '';
+    };
+    img.onerror = () => {
+      if (savedSessionToken() !== key) return;
+      if (kind === 'stamp') paintCompanyStamp(false); else img.style.display = 'none';
+    };
     img.style.display = '';
     img.src = API_BASE + '/api/company/' + kind;
   }
