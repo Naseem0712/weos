@@ -58,6 +58,19 @@ class MasterBalanceTest(TestCase):
             result = master_ledger.ledger_from_docs([self.doc], company_gst="CLWTEST")
         self.assertEqual(result["legacyBalanceReview"], ["P1"])
 
+    def test_advance_write_from_master_uses_the_same_exact_quote_reference(self):
+        request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+        ledger = {"customer": "First household", "quotes": [
+            {"kind": "weos", "id": "cart:P1", "projectId": "P1", "quotationId": "Q1"}
+        ]}
+        with patch("WEOS.factory.company_workspace.require_company_gst", return_value="CLWTEST"), \
+             patch.object(master_ledger, "build_master_ledger", return_value={"ledger": ledger}), \
+             patch("WEOS.factory.ledger_store.add_advance", return_value={}) as saved:
+            server.api_master_advance("P1", server.AdvanceBody(amount=10000, quoteId="cart:P1"), request)
+            payload = saved.call_args.args[1]
+            self.assertEqual((payload["projectId"], payload["quoteId"], payload["companyGst"]),
+                             ("P1", "Q1", "CLWTEST"))
+
     def test_outside_documents_require_owned_project_before_reads(self):
         request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
         with patch.object(server, "_require_owned_project", side_effect=HTTPException(404)), \

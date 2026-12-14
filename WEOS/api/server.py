@@ -6187,8 +6187,16 @@ def api_master_advance(project_id: str, body: AdvanceBody, request: Request, gst
     if not customer:
         raise HTTPException(status_code=400, detail="Customer name required")
     payload = body.model_dump(exclude_none=True)
-    payload["projectId"] = str((row or {}).get("projectId") or project_id)
-    payload["quoteId"] = "any" if any_quote else qid
+    if row and (str(row.get("projectId") or "") != project_id or row.get("kind") == "version"):
+        raise HTTPException(status_code=400, detail="Select the current saved quote on this project.")
+    payload["projectId"] = project_id
+    payload["companyGst"] = gst
+    # The two order-account views use the exact saved quote number. Store
+    # the same identity when an advance is made from the Master Ledger.
+    selected_no = str((row or {}).get("quotationId") or "").strip()
+    if row and row.get("kind") == "weos" and not selected_no:
+        raise HTTPException(status_code=400, detail="Save the quote before recording a quote-specific advance.")
+    payload["quoteId"] = "any" if any_quote else selected_no if (row or {}).get("kind") == "weos" else qid
     payload["customerName"] = customer
     payload["allowUnscoped"] = True
     try:
