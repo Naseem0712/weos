@@ -21,7 +21,18 @@ class GlassPartitionTest(unittest.TestCase):
                 self.assertTrue(all(p["widthMm"] == width and p["heightMm"] == 2036 for p in q["panels"]))
                 self.assertEqual([g["heightMm"] for g in q["glassCuts"]], [1988]*count)
                 self.assertEqual(next(i for i in q["items"] if i["key"] == "sliding_kit")["amount"], rate)
-                ElementTree.fromstring(shower_svg(cfg, q))
+                drawing = shower_svg(cfg, q)
+                ElementTree.fromstring(drawing)
+                self.assertEqual(drawing.count('data-miter="45"'), count * 4)
+                self.assertEqual(drawing.count('data-collar-angle="90"'), count * 2)
+                self.assertIn('data-shower-header="1"', drawing)
+                self.assertIn('data-shower-pull="back-to-back"', drawing)
+                moving = 2 if key == "2+2" else count - 1
+                self.assertEqual(drawing.count('data-roller="1"'), moving * 2)
+                self.assertEqual(drawing.count('data-hanger="1"'), moving * 2)
+                self.assertEqual(drawing.count('data-floor-connector='), (count - moving) * 2)
+                self.assertEqual({c["cut_angle"] for c in q["cuts"] if c["panel"] != "Opening"}, {45})
+                self.assertEqual(q["cuts"][-1]["cut_angle"], 90)
         q = compute_shower(self.fixture())
         self.assertEqual([(g["widthMm"], g["billingWidthMm"], g["billingHeightMm"]) for g in q["glassCuts"]],
                          [(736, 762, 2440)]*2)
@@ -63,6 +74,21 @@ class GlassPartitionTest(unittest.TestCase):
         q = compute_shower(dict(widthMm=1500, heightMm=2130, operation="hinged"))
         self.assertNotIn("partitionConfig", q)
 
+    def test_glass_thickness_public_metadata_matches_the_calculator(self):
+        from fastapi.testclient import TestClient
+        from WEOS.api.server import app
+
+        client = TestClient(app)
+        response = client.get("/api/shower/partition-glass")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"thicknessMm": [4, 5, 6, 8, 10], "readyNanoThicknessMm": 10})
+        bad = {**self.fixture(), "glassThicknessMm": 12}
+        self.assertEqual(client.post("/api/shower/quote", json=bad).status_code, 400)
+        bad["glassThicknessMm"] = 8
+        bad["partitionGlassFinish"] = "ready_nano"
+        self.assertEqual(client.post("/api/shower/quote", json=bad).status_code, 400)
+        self.assertEqual(client.post("/api/shower/quote", json=self.fixture()).status_code, 200)
+
     def test_cart_and_workshop(self):
         from WEOS.factory.materials_list import build_quote_materials_list
         from WEOS.factory.project_engine import calculate_line
@@ -81,7 +107,7 @@ class GlassPartitionTest(unittest.TestCase):
         self.assertTrue(pack["lines"][0]["geometryVerified"])
         self.assertEqual(pack["glassPanes"][0]["pieces"], 4)
         html = render_workshop_export(pack)
-        for label in ("1988", "2036", "Sliding hardware kit 1+1", "Glass billing stock"):
+        for label in ("1988", "2036", "Sliding hardware kit 1+1", "Glass billing stock", "45° / 45°", "collar square"):
             self.assertIn(label, html)
 
 

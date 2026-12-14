@@ -643,6 +643,11 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 @media(max-width:1000px){
   }
 .prodgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.85rem}
+#adminProdList{max-height:min(58vh,37rem);max-height:min(58dvh,37rem);overflow:auto;align-content:start;
+  scrollbar-gutter:stable;padding:.25rem;margin-top:.75rem}
+#adminProdList:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+#adminListFold .fold-body>.row,.product-library-actions{flex-wrap:wrap;min-width:0}
+#adminSearch{width:min(100%,15rem);min-width:0}
 .prod{cursor:pointer;overflow:hidden;transition:transform .2s,box-shadow .2s}
 .prod:hover{transform:translateY(-3px);box-shadow:0 14px 36px rgba(20,20,16,.1)}
 .prod:active{transform:translateY(0) scale(.99);box-shadow:0 6px 16px rgba(20,20,16,.1)}
@@ -842,7 +847,10 @@ textarea{max-width:100%}
 #workspaceRefreshButton[hidden],#workspacePullStatus[hidden]{display:none!important}
 #workspaceRefreshButton{display:inline-grid;place-items:center;width:34px;min-width:34px;min-height:36px;padding:0}
 #workspaceRefreshButton svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-behavior-y:none}
+/* Body is not the viewport scroller. Its horizontal overflow creates an
+   intermediate scroll box, so suppressing overscroll here swallows wheel input
+   before it can reach the viewport in standalone mode. */
+html.cutlist-standalone-refresh{overscroll-behavior-y:none}
 #workspacePullStatus{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:.4rem .7rem;border:1px solid #a3c3b7;border-radius:999px;background:#f4fbf7;color:#173f33;font-size:.77rem;text-align:center;pointer-events:none;box-shadow:0 2px 12px #19352b20}
 @media(max-width:700px){
  body:has(#view-cart:not(.hidden)) .top:has(#workspaceRefreshButton:not([hidden])){grid-template-columns:42px minmax(0,1fr) auto auto auto auto}
@@ -2697,7 +2705,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                 <details style="margin:.4rem 0">
                   <summary>Profile, clearance, stock and rate setup</summary>
                   <p class="muted" style="font-size:.72rem">Blank uses the supplier default. Overrides are saved with this quote item.</p>
-                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track cut length (mm)<input data-partition-field="trackSpanMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track lengths (ft, comma separated)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
+                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track cut length (mm)<input data-partition-field="trackSpanMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track lengths (ft, comma separated)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
                 </details>
               </div>
               <div id="shLayoutBlock" style="margin:0 0 .45rem;padding:.45rem .5rem;border:1px solid var(--line);border-radius:8px;background:#fff">
@@ -2795,7 +2803,7 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                   </select>
                 </div>
                 <button class="btn ghost sm" type="button" id="btnShAddColour">+ colour</button>
-                <div><label class="l">Glass</label>
+                <div id="shLegacyGlass"><label class="l">Glass</label>
                   <select id="shGlass" style="min-width:160px">
                     <option value="fluted_8_clear_tuff">8mm Fluted clear tuff</option>
                     <option value="fluted_5_clear_tuff">5mm Fluted clear tuff</option>
@@ -2809,6 +2817,12 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
                     <option value="5mm_grey_toughened">5mm Tinted grey tuff</option>
                     <option value="4mm_toughened">4mm Clear tuff</option>
                   </select>
+                </div>
+                <div id="shPartitionGlassWrap" class="hidden"><label class="l" for="shPartitionGlassPick">Glass thickness</label>
+                  <select id="shPartitionGlassPick" style="min-width:90px"></select>
+                </div>
+                <div id="shPartitionGlassTypeWrap" class="hidden"><label class="l" for="shPartitionGlassType">Glass type</label>
+                  <select id="shPartitionGlassType" style="max-width:100%"></select>
                 </div>
                 <button class="btn ghost sm" type="button" id="btnShAddGlass">+ glass</button>
               </div>
@@ -3273,15 +3287,15 @@ html.cutlist-standalone-refresh,html.cutlist-standalone-refresh body{overscroll-
         </div>
         <div class="fold-body">
         <div class="row" style="justify-content:flex-end;align-items:center;margin-top:.55rem">
-          <div class="row" style="gap:.5rem;align-items:center">
-            <input id="adminSearch" placeholder="Search products…" style="min-width:220px"/>
+          <div class="row product-library-actions" style="gap:.5rem;align-items:center">
+            <input id="adminSearch" type="search" aria-label="Search products" placeholder="Search products…"/>
             <label class="btn sec sm" style="margin:0" title="Import DETA windows section catalogue (.xlsx) — saved to the database">Sections Excel<input id="adminSectionsFile" type="file" accept=".xlsx" hidden/></label>
             <label class="btn sec sm" style="margin:0" title="Import profile + hardwares Excel → series rates, powder, weight, hardware library (editable in Series Setup)">Profiles + HW Excel<input id="adminProfilesHwFile" type="file" accept=".xlsx" hidden/></label>
             <button class="btn ghost sm" id="btnConsolidateSeries" type="button" title="Hide orphan/duplicate series; rebuild profiles catalogue">Dedupe series</button>
             <button class="btn sec sm" id="btnAdminNew2">New Product</button>
           </div>
         </div>
-        <div id="adminProdList" class="prodgrid" style="margin-top:.75rem"></div>
+        <div id="adminProdList" class="prodgrid" role="region" aria-label="Product catalogue results" tabindex="0"></div>
         </div>
       </div>
       <div class="panel">
@@ -5155,6 +5169,9 @@ function restoreViewScroll(saved) {
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; apply(); });
     });
     mutations.observe(currentView, {childList:true,subtree:true});
+    if (view === 'library' && $('adminProdList')) {
+      mutations.observe($('adminProdList'), {childList:true});
+    }
   }
   ['wheel','touchstart','pointerdown','keydown'].forEach(type => window.addEventListener(type, stop, {passive:true}));
   timer = setTimeout(stop, 8000);
@@ -9860,7 +9877,10 @@ function syncDraftFromLine(ln) {
     $('shPartitionSupply').checked = !!sh.partitionSupplyOnly;
     for (const el of partitionFields()) el.value = (sh.partitionUserOverrides || sh.partitionSetup)?.[el.dataset.partitionField] ?? '';
     $('shSellRate').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : (sh.manualRatePerUnit || sh.sellingRate || ln.sellingRate || '');
-    setSh('shGlass', sh.glassId === '10mm_ready_nano' ? '10mm_toughened' : sh.glassId);
+    if (sh.partitionConfig && sh.glassThicknessMm != null) {
+      $('shPartitionGlassPick').dataset.restoreThickness = sh.glassThicknessMm;
+      $('shPartitionGlassType').dataset.restoreGlass = sh.glassId || '';
+    } else setSh('shGlass', sh.glassId);
     setSh('shQty', ln.qty || sh.qty);
     if (sh.layout === 'panels' || (Array.isArray(sh.panels) && sh.panels.length) || (Array.isArray(sh.legs) && sh.legs.length)) {
       state.shLayout = 'panels';
@@ -16984,10 +17004,65 @@ async function gateAdd(opts) {
   syncAddButton();
   toast('Gate line added');
 }
+let partitionGlassRules = null, partitionGlassRuleRequest = null;
+function loadPartitionGlassRules() {
+  if (partitionGlassRules) return Promise.resolve(partitionGlassRules);
+  if (!partitionGlassRuleRequest) {
+    partitionGlassRuleRequest = api('/api/shower/partition-glass').then(data => {
+      if (!Array.isArray(data.thicknessMm) || !data.thicknessMm.length ||
+          !data.thicknessMm.every(mm => Number.isFinite(mm) && mm > 0) ||
+          !data.thicknessMm.includes(data.readyNanoThicknessMm))
+        throw new Error('Glass thickness options could not be loaded.');
+      partitionGlassRules = data;
+      return data;
+    }).finally(() => { partitionGlassRuleRequest = null; });
+  }
+  return partitionGlassRuleRequest;
+}
+function syncPartitionGlassPicker() {
+  const picker = $('shPartitionGlassPick'), partition = !!$('shPartition')?.value;
+  if (!picker) return;
+  $('shPartitionGlassWrap').classList.toggle('hidden', !partition);
+  $('shPartitionGlassTypeWrap').classList.toggle('hidden', !partition || $('shPartitionGlass').value === 'ready_nano');
+  $('shLegacyGlass').classList.toggle('hidden', partition);
+  $('btnShAddGlass').classList.toggle('hidden', partition);
+  if (!partition || !partitionGlassRules) return;
+  const limits = partitionGlassRules;
+  const nano = $('shPartitionGlass').value === 'ready_nano';
+  if (nano && !picker.disabled && picker.value)
+    picker.dataset.normalThickness = picker.value;
+  const sizes = nano ? [limits.readyNanoThicknessMm] : limits.thicknessMm;
+  const wanted = nano ? limits.readyNanoThicknessMm :
+    Number(picker.dataset.restoreThickness || (picker.disabled ? picker.dataset.normalThickness : picker.value));
+  const defaultSize = sizes.includes(8) ? 8 : sizes[0];
+  picker.replaceChildren(...sizes.map(mm => new Option(`${mm} mm`, String(mm))));
+  picker.value = String(sizes.includes(wanted) ? wanted : defaultSize);
+  picker.disabled = nano;
+  delete picker.dataset.restoreThickness;
+  if (nano) return;
+  const type = $('shPartitionGlassType');
+  const current = type.dataset.restoreGlass || type.value;
+  const mm = Number(picker.value);
+  const fallback = `${mm}mm_toughened`;
+  const choices = new Map([[fallback, 'Clear toughened']]);
+  for (const opt of $('shGlass').options) {
+    const id = opt.value, label = opt.textContent.trim();
+    const item = state.glassOptions?.find(g=>g.id === id);
+    // Custom records may use an opaque ID; take their recorded overall size.
+    const size = Number(item?.overallMm ?? item?.thicknessMm ??
+      (label.match(/^(\d+(?:\.\d+)?)\s*mm\b/i)?.[1] || id.match(/(?:^|^fluted_)(\d+(?:\.\d+)?)(?:mm\b|mm_|_)/i)?.[1]));
+    if (size !== mm || !id || choices.has(id)) continue;
+    choices.set(id, label);
+  }
+  type.replaceChildren(...[...choices].map(([id,label])=>new Option(label,id)));
+  type.value = choices.has(current) ? current : fallback;
+  delete type.dataset.restoreGlass;
+}
 const partitionFields = () => [...document.querySelectorAll('[data-partition-field]')];
 function syncShowerUi() {
   const partition = !!$('shPartition')?.value;
   $('shPartitionSetup')?.classList.toggle('hidden', !partition);
+  syncPartitionGlassPicker();
   ['shLayoutBlock','shShapeBtns','shOpBtns','shFrameBtns','shHandle','shLock','shHwBrand','shOrigin'].forEach(id => {
     const el = $(id); if (!el) return;
     const row = id === 'shLayoutBlock' ? el : el.closest('.rt-row');
@@ -17073,12 +17148,23 @@ function showerConfig() {
   };
   if ($('shPartition')?.value) {
     const partitionGlassFinish = $('shPartitionGlass').value;
+    const thickness = Number($('shPartitionGlassPick').value);
+    const nano = partitionGlassFinish === 'ready_nano';
+    if (!partitionGlassRules?.thicknessMm.includes(thickness)) throw new Error('Choose a supported glass thickness.');
+    const picked = $('shPartitionGlassType');
+    const id = nano ? `${thickness}mm_ready_nano` : picked.value;
+    const label = picked.selectedOptions[0]?.textContent || 'Clear toughened';
+    const spec = nano ? `${thickness} mm ready-made nano-coated glass` :
+      (/^\d+(?:\.\d+)?\s*mm\b/i.test(label) ? label : `${thickness} mm ${label}`);
+    const registered = state.glassOptions?.find(x=>x.id === id);
+    const glassColour = registered?.colour || (/(grey|brown|black)/i.exec(id)?.[0]) || 'clear';
     return { ...cfg, widthMm: Number($('shW').value), heightMm: Number($('shH').value), qty: Number($('shQty').value),
       shape: 'straight', operation: 'sliding', frameKind: 'profile', frameless: false,
       partitionConfig: $('shPartition').value, partitionGlassFinish,
       partitionSupplyOnly: $('shPartitionSupply').checked,
       partitionSetup: Object.fromEntries(partitionFields().filter(el => el.value !== '').map(el => [el.dataset.partitionField, el.value])),
-      ...(partitionGlassFinish === 'ready_nano' ? { glassThicknessMm: 10, glassId: '10mm_ready_nano' } : {})
+      glassThicknessMm: thickness, glassId: id, glassLabel: spec, glassColour,
+      glassKind: nano ? 'nano' : (/flut/i.test(id) ? 'fluted' : 'tinted'), glassToughened: registered?.toughened ?? true
     };
   }
   if (state.shLayout === 'panels' && ((state.shPanels && state.shPanels.length) || (state.shLegs && state.shLegs.length))) {
@@ -17361,6 +17447,8 @@ async function showerCalc() {
   try {
     state.showerMode = true;
     showShowerTools(true);
+    if ($('shPartition')?.value) await loadPartitionGlassRules();
+    if (gen !== _previewGen) return null;
     syncShowerUi();
     const cfg = showerConfig();
     const res = await api('/api/shower/quote', { method: 'POST', body: cfg });
@@ -17877,7 +17965,7 @@ $('shPartitionGlass').addEventListener('change', () => {
   showerCalc();
 });
 for (const el of partitionFields()) el.addEventListener('change', () => showerCalc());
-['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {
+['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shPartitionGlassPick','shPartitionGlassType','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.showerMode || isShowerMode()) showerCalc(); };
   el.addEventListener('change', go);
@@ -23819,6 +23907,7 @@ const workspacePanelScrollTargets = {
   inspector:'#view-cart .cart-inspector',
   pinnedRates:'#inspectorStickyBar',
   quoteLines:'#cartLinesCards',
+  catalogue:'#adminProdList',
   approved:'#dashApprovedList',
   customers:'#custList',
 };
@@ -23831,7 +23920,7 @@ function captureWorkspacePanel() {
   if (!viewEl) return result;
   for (const [key, selector] of Object.entries(workspacePanelScrollTargets)) {
     const target = document.querySelector(selector);
-    if (target && viewEl.contains(target)) result.scrolls[key] = Math.max(0, target.scrollTop || 0);
+    if (target && (viewEl.contains(target) || (state.view === 'library' && key === 'catalogue'))) result.scrolls[key] = Math.max(0, target.scrollTop || 0);
   }
   if (view === 'cart') {
     result.linesOpen = viewEl.classList.contains('lines-open');
@@ -23875,7 +23964,7 @@ function restoreWorkspaceNestedScroll(panel) {
     const offset = panel.scrolls[key];
     if (!Number.isFinite(offset) || offset < 0) continue;
     const target = document.querySelector(selector);
-    if (target && viewEl.contains(target) && Math.abs(target.scrollTop - offset) > 1) target.scrollTop = offset;
+    if (target && (viewEl.contains(target) || (state.view === 'library' && key === 'catalogue')) && Math.abs(target.scrollTop - offset) > 1) target.scrollTop = offset;
   }
 }
 function markWorkspaceRefreshSaved(view) {
@@ -23990,7 +24079,7 @@ function bindWorkspacePullRefresh() {
   if (!standalone) return;
   document.documentElement.classList.add('cutlist-standalone-refresh');
   let touch = null;
-  const noPull = 'input,textarea,select,button,a,summary,[contenteditable],canvas,svg,dialog,[role="dialog"],#side,.cart-inspector,.cart-lines-panel,.design-stage,.canvas-wrap,.pdf-machine';
+  const noPull = 'input,textarea,select,button,a,summary,[contenteditable],canvas,svg,dialog,[role="dialog"],#side,#adminProdList,.cart-inspector,.cart-lines-panel,.design-stage,.canvas-wrap,.pdf-machine';
   const atTop = () => (window.scrollY || document.scrollingElement?.scrollTop || 0) <= 1;
   const canStart = target => {
     if (!(target instanceof Element) || target.closest(noPull) || !atTop() || target.closest('.top') === null && target.closest('.main') === null) return false;

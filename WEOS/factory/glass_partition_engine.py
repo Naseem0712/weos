@@ -70,6 +70,9 @@ def compute_partition(cfg):
     face = setting("profileFaceMm", minimum=1)
     depth = setting("profileDepthMm", minimum=1)
     rail_face = setting("horizontalFaceMm", minimum=1)
+    collar = setting("horizontalCollarMm")
+    if collar >= rail_face:
+        raise ValueError("The horizontal collar must be smaller than the complete horizontal profile face")
     divider_face = setting("dividerFaceMm", minimum=1)
     bite = setting("glassBiteMm")
     divider_bite = setting("dividerBiteMm")
@@ -138,9 +141,13 @@ def compute_partition(cfg):
         rows.append(dict(key=key, label=label, qty=round(count, 4), unit=unit, rate=rate,
                          amount=None if rate is None else round(count * rate, 2)))
 
-    def profile(label, length, count, panel, ends="90° / 90°"):
+    def profile(label, length, count, panel, angle=90, collar_square=False):
+        ends = f"{angle}° / {angle}°"
+        if collar_square:
+            ends += " · projecting collar square (90°)"
         cuts.append(dict(profile=label, length_mm=length, quantity=count, panel=panel,
-                         angle=ends, total_length_mm=round(length * count, 4)))
+                         angle=ends, cut_angle=angle, collarSquare=collar_square,
+                         total_length_mm=round(length * count, 4)))
 
     if kit.get("centre"):
         roles = ["fixed", "sliding", "sliding", "fixed"]
@@ -160,8 +167,8 @@ def compute_partition(cfg):
         bill_h = ceil_stock(gh, glass_heights, "Glass height (mm)")
         panel = dict(label=name, role=role, type=role, widthMm=pw, heightMm=ph, bottomGapMm=gap)
         panels.append(panel)
-        profile(f"Vertical profile ({face:g}×{depth:g} mm)", ph, 2, name)
-        profile("Top / bottom panel profile", pw, 2, name)
+        profile(f"Vertical profile ({face:g}×{depth:g} mm)", ph, 2, name, angle=45)
+        profile("Top / bottom panel profile", pw, 2, name, angle=45, collar_square=True)
 
         divider = pw - 2 * face + 2 * bite > glass_widths[-1]
         if divider:
@@ -208,7 +215,7 @@ def compute_partition(cfg):
         selling = round(unit_sell * qty, 2)
     else:
         selling = 0
-    snapshot = dict(profileFaceMm=face, profileDepthMm=depth, horizontalFaceMm=rail_face,
+    snapshot = dict(profileFaceMm=face, profileDepthMm=depth, horizontalFaceMm=rail_face, horizontalCollarMm=collar,
                     dividerFaceMm=divider_face, glassBiteMm=bite, dividerBiteMm=divider_bite,
                     overlapMm=overlap, movementGapMm=movement, topTrackMm=header, hardwareAllowanceMm=allowance,
                     slidingBottomGapMm=moving_gap, fixedBottomGapMm=fixed_gap, cutStepMm=step,
@@ -226,7 +233,7 @@ def compute_partition(cfg):
     for pane in panes:
         pane["name"] = pane["spec"] = glass_label
     return dict(partitionConfig=key, partitionSetup=snapshot, shape="straight", operation="sliding",
-                frameKind="profile", doorSide=cfg.get("doorSide") or "right",
+                frameKind="profile", doorSide=cfg.get("doorSide") or "right", handle=bool(cfg.get("handle", True)),
                 widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
                 panels=panels, footprint=dict(kind="straight", frontMm=w),
                 colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
@@ -238,34 +245,115 @@ def compute_partition(cfg):
 
 
 def partition_svg(q):
+    """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
+    from WEOS.factory.shower_engine import (
+        _d_handle_on_glass, _open_arrow, _shower_dim_axis, _slide_wheel_connectors, _sliding_header_svg,
+    )
+
     w, h = q["widthMm"], q["heightMm"]
     b = q["partitionSetup"]
-    face = b["profileFaceMm"]
-    gap = b["movementGapMm"]
-    s = min(600 / w, 350 / h)
-    W, H = w * s, h * s
-    x0, y0 = 35, 17
-    scale_face = max(1, face * s)
-    tracks = min(q["partitionSetup"]["trackSpanMm"] * s, W)
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W+70:.3f} {H+72:.3f}" width="{W+70:.3f}" height="{H+72:.3f}">',
-           f'<rect x="{x0}" y="{y0}" width="{tracks:.3f}" height="{b["topTrackMm"]*s:.3f}" fill="#f5f6f7" stroke="#343d48"/>']
+    face, overlap = b["profileFaceMm"], b["overlapMm"]
+    centre = q["partitionConfig"] == "2+2"
+    track = b["trackSpanMm"]
+    s = min(575 / max(w, track), 335 / h)
+    W, H, tw = w*s, h*s, track*s
+    x0, y0 = 42., 22.
+    x1, y1 = x0+W, y0+H
+    overall_w, overall_h = max(W,tw)+85, H+108
+    stroke, sw = "#111", 0.85
+    track_h = b["topTrackMm"]*s
+    collar = b["horizontalCollarMm"]*s
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {overall_w:.2f} {overall_h:.2f}"'
+           f' width="{overall_w:.2f}" height="{overall_h:.2f}" data-model-system="shower" font-family="sans-serif"'
+           f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="0 0 {overall_w:.2f} {H+67:.2f}">',
+           f'<title>Glass partition {escape(q["partitionConfig"])} · {w:g} × {h:g} mm</title>',
+           '<defs><marker id="shArrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
+           '<path d="M0,0 L6,3 L0,6 Z" fill="#0b3d7a"/></marker></defs>']
+    # Cover seam is the same graphical proportion as the legacy shower, not a
+    # second length deduction from the measured header thickness.
+    _sliding_header_svg(out, x0, y0, tw, track_h*.72, track_h*.28, stroke, sw)
+    roles = q["panels"]
     positions = []
-    for i, p in enumerate(q["panels"]):
-        pw, ph = p["widthMm"] * s, p["heightMm"] * s
-        x = x0 + i * (pw - b["overlapMm"] * s)
-        if q["partitionConfig"] == "2+2" and i >= 2:
-            x += (b["overlapMm"] + gap) * s
-        y = y0 + H - (p["bottomGapMm"] * s) - ph
-        positions.append((p["role"] != "fixed", i, x, y, pw, ph, p))
-    for moving, i, x, y, pw, ph, p in sorted(positions):
-        fill = "#edf6fb" if moving else "#f5f9fb"
-        out.append(f'<g aria-label="{escape(p["label"])}"><rect x="{x:.3f}" y="{y:.3f}" width="{pw:.3f}" height="{ph:.3f}" fill="#fff" stroke="#26313b"/>')
-        rf = max(1, b["horizontalFaceMm"] * s)
-        out.append(f'<rect x="{x+scale_face:.3f}" y="{y+rf:.3f}" width="{max(.1,pw-2*scale_face):.3f}" height="{max(.1,ph-2*rf):.3f}" fill="{fill}" stroke="#536574" stroke-width=".65"/>')
+    for i, p in enumerate(roles):
+        pw, ph = p["widthMm"]*s, p["heightMm"]*s
+        x = x0 + i*(pw-overlap*s)
+        if centre and i >= 2:
+            x += (overlap+b["movementGapMm"])*s
+        y = y1-p["bottomGapMm"]*s-ph
+        moving = p["role"] != "fixed"
+        # Paint fixed leaves behind; within each sliding bank, paint the lead
+        # leaf last so the stile/joint behind its overlap doesn't show through.
+        lead = (i in (1,2)) if centre else (i == (0 if q["doorSide"] == "left" else len(roles)-1))
+        order = (i if not centre else (i if i < 2 else len(roles)-1-i))
+        if not centre and q["doorSide"] == "left":
+            order = len(roles)-1-i
+        positions.append((moving, order, i, x, y, pw, ph, lead, p))
+
+    fittings = []
+    for moving, _, i, x, y, pw, ph, lead, p in sorted(positions):
+        xx, yy = x+pw, y+ph
+        tf, rf = face*s, b["horizontalFaceMm"]*s
+        sa, sb = y+collar, yy-collar
+        gx, gr, gt, gb = x+tf, xx-tf, y+rf, yy-rf
+        m = min(tf, rf-collar)
+        fill = "#e9f5fb" if moving else "#f3f8fb"
+        out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}">'
+                   f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
+                   f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65"/>')
+        if collar:
+            for cy in (y,sb):
+                out.append(f'<rect x="{gx:.2f}" y="{cy:.2f}" width="{gr-gx:.2f}" height="{collar:.2f}"'
+                           ' fill="#ececef" stroke="#111" stroke-width=".58" data-collar-angle="90"/>')
+        for a,bx,d,e in ((x,sa,x+m,sa+m),(xx,sa,xx-m,sa+m),(x,sb,x+m,sb-m),(xx,sb,xx-m,sb-m)):
+            out.append(f'<path d="M{a:.2f},{bx:.2f}L{d:.2f},{e:.2f}"'
+                       ' fill="none" stroke="#111" stroke-width=".65" data-miter="45"/>')
         if p["hasDivider"]:
-            d = max(1, b["dividerFaceMm"] * s)
-            out.append(f'<rect x="{x+(pw-d)/2:.3f}" y="{y+rf:.3f}" width="{d:.3f}" height="{ph-2*rf:.3f}" fill="white" stroke="#536574"/>')
-        out.append(f'<text x="{x+pw/2:.3f}" y="{y+ph*.83:.3f}" text-anchor="middle" font-size="8">{"S" if moving else "F"}{i+1}</text></g>')
-    out.append(f'<path d="M {x0} {y0+H+12:.3f} h {W:.3f} m {-W:.3f} -4 v 8 m {W:.3f} -8 v 8" fill="none" stroke="#536574" stroke-width=".65"/>')
-    out.append(f'<text x="{x0+W/2:.3f}" y="{y0+H+30:.3f}" text-anchor="middle" font-size="10">{w:g} × {h:g} mm · {q["partitionConfig"]}</text></svg>')
-    return "".join(out)
+            d = b["dividerFaceMm"]*s
+            out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')
+        if moving:
+            fittings.append(f'<g data-top-hardware="1" aria-label="Two top rollers connected to the track">')
+            if pw >= 12:
+                inset = min(max(pw*.20,14),pw*.34)
+                for hanger_x in (x+inset, xx-inset):
+                    fittings.append(f'<path d="M{hanger_x:.2f},{y0+track_h:.2f}V{sa:.2f}"'
+                                    ' fill="none" stroke="#111" stroke-width=".85" data-hanger="1"/>')
+                _slide_wheel_connectors(fittings, x, pw, y0+track_h, stroke, .65)
+            else:
+                for hanger_x in (x+pw*.30, x+pw*.70):
+                    fittings.append(f'<path d="M{hanger_x:.2f},{y0+track_h:.2f}V{sa:.2f}"'
+                                    ' fill="none" stroke="#111" stroke-width=".65" data-hanger="1"/>'
+                                    f'<circle cx="{hanger_x:.2f}" cy="{y0+track_h:.2f}" r="{min(1.35,pw*.12):.2f}"'
+                                    ' fill="#fff" stroke="#111" stroke-width=".6" data-roller="1"/>')
+            fittings.append("</g>")
+        else:
+            # Slim floor-to-glass brackets are shown only on each fixed leaf.
+            # With no set gap, the bracket remains a small mark at the floor.
+            for side, fx, sign in (("left", x+tf*.72, 1), ("right", xx-tf*.72, -1)):
+                foot = min(5, pw*.10)*sign
+                fy = max(y1-9, min(yy-2, y1-2))
+                fittings.append(f'<path d="M{fx:.2f},{fy:.2f} V{y1:.2f} h{foot:.2f}"'
+                                f' fill="none" stroke="#111" stroke-width=".95" stroke-linejoin="round"'
+                                f' data-floor-connector="{side}"/>')
+        if moving and lead and q["handle"]:
+            side = ("right" if i == 1 else "left") if centre else q["doorSide"]
+            _d_handle_on_glass(out, gr if side=="right" else gx, y+ph*.54, min(ph*.14,26), pw, side=side)
+            _open_arrow(out, x+pw*.25, x+pw*.75, y+ph*.68, toward_left=side=="right")
+        out.append(f'<text x="{x+pw/2:.2f}" y="{y+ph*.78:.2f}" fill="#334155" text-anchor="middle" font-size="8">'
+                   f'{"SLIDE" if moving else "FIX"}</text></g>')
+
+    out.extend(fittings)
+    dy = y1+15
+    _shower_dim_axis(out,x0,dy,x1,dy)
+    _shower_dim_axis(out,x0-15,y0,x0-15,y1)
+    out.append(f'<text x="{x0+W/2:.2f}" y="{dy+14:.2f}" text-anchor="middle" font-size="10">{w:g} mm</text>'
+               f'<text x="{x0-22:.2f}" y="{y0+H/2:.2f}" transform="rotate(-90 {x0-22:.2f} {y0+H/2:.2f})"'
+               f' text-anchor="middle" font-size="10">{h:g} mm</text>')
+    plan_y = dy+32
+    out.append(f'<g data-partition-plan="1"><text x="{x0:.2f}" y="{plan_y:.2f}" fill="#334155" font-size="8">PLAN · {escape(q["partitionConfig"])}</text>')
+    # Offset lanes diagrammatically to make the overlapping leaves legible.
+    for moving, bank, i, x, _, pw, _, _, _ in positions:
+        lane = (bank+1) if moving else 0
+        tick = plan_y + 8 + lane*2.7
+        out.append(f'<rect x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'
+                   f' stroke="#405260" stroke-width=".5" fill="{"#dbeefb" if moving else "#f3f8fb"}"/>')
+    return "".join(out)+"</g></svg>"

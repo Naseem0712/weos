@@ -1,5 +1,5 @@
 {
-  "profileFaceMm": 16, "profileDepthMm": 45, "horizontalFaceMm": 30,
+  "profileFaceMm": 16, "profileDepthMm": 45, "horizontalFaceMm": 30, "horizontalCollarMm": 14,
   "glassBiteMm": 6, "dividerBiteMm": 7, "dividerFaceMm": 16,
   "overlapMm": 16, "movementGapMm": 3, "topTrackMm": 45, "hardwareAllowanceMm": 37,
   "slidingBottomGapMm": 12, "fixedBottomGapMm": 12, "cutStepMm": 1,

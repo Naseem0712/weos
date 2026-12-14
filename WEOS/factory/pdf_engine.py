@@ -448,7 +448,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 angle = number(cut.get("cut_angle"))
                 section_rows.append(join(desc(cut.get("side") or cut.get("position")), profile,
                                          f"{n} pcs x {length} mm" if n and length else "",
-                                         f"Angle: {angle} deg" if angle else ""))
+                                         f"Angle: {angle} deg" if angle else "",
+                                         "Projecting collar: square (90 deg)" if cut.get("collarSquare") else ""))
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
         if (external_fixed or mixed_bay) and not design.get("geometryVerified"):

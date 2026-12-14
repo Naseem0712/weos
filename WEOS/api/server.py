@@ -1428,6 +1428,15 @@ def api_ventilator_quote(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"ventilator quote failed: {exc}") from exc
 
 
+@app.get("/api/shower/partition-glass")
+def api_shower_partition_glass() -> dict[str, Any]:
+    """Compatibility only, without tenant catalogues or supplier rates."""
+    from WEOS.factory.glass_partition_engine import partition_catalogue
+
+    setup = partition_catalogue()
+    return {key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")}
+
+
 @app.post("/api/shower/quote")
 def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
     """Shower partition calculator + 2D elevation / floor-plan SVG."""

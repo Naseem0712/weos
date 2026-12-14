@@ -31,6 +31,17 @@ state.activeQuoteGroup='Main';inspector.scrollTop=12;
 ctx.restoreWorkspacePanel(panel);ctx.restoreWorkspaceNestedScroll(panel);
 assert.equal(cart.drawer,true);assert.equal(state.activeQuoteGroup,'Premium');assert.equal(inspector.scrollTop,82);
 assert.equal(state.selectedLine,1);
+const catalogue = {scrollTop:236};
+nodes.set('view-library', {contains:() => false}); // catalogue editor is a separate section
+const originalQuery = ctx.document.querySelector;
+ctx.document.querySelector = sel => sel === '#adminProdList' ? catalogue : originalQuery(sel);
+state.view = 'library';
+const libraryPosition = ctx.captureWorkspacePanel();
+assert.equal(libraryPosition.scrolls.catalogue,236);
+catalogue.scrollTop = 0;
+ctx.restoreWorkspaceNestedScroll(libraryPosition);
+assert.equal(catalogue.scrollTop,236);
+state.view = 'cart';
 busy=true;
 assert.equal(ctx.requestWorkspaceRefresh(),false);assert.equal(reloaded,0);
 busy=false;
