@@ -49,7 +49,7 @@ def _tag(secret: bytes, binding: str, salt: str, code: str) -> str:
 
 
 def send_approval_code(doc: Mapping[str, Any], mobile: str, *, purpose: str = "approval") -> None:
-    if purpose not in {"approval", "customer-session"}:
+    if purpose not in {"approval", "customer-session", "delegate-session"}:
         raise ValueError("Unsupported verification purpose")
     from WEOS.db.durable_store import mutate_json
     from WEOS.factory.company_mail import send_email
@@ -89,7 +89,7 @@ def send_approval_code(doc: Mapping[str, Any], mobile: str, *, purpose: str = "a
 
 
 def consume_approval_code(doc: Mapping[str, Any], mobile: str, code: str | None, *, purpose: str = "approval") -> None:
-    if purpose not in {"approval", "customer-session"}:
+    if purpose not in {"approval", "customer-session", "delegate-session"}:
         raise ValueError("Unsupported verification purpose")
     from WEOS.db.durable_store import mutate_json
     from WEOS.factory.public_quote_access import _signing_secret

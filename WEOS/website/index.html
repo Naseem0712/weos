@@ -22619,7 +22619,7 @@ async function showCustomerRequests(selected, isCurrent, opened) {
         title.textContent = (labels[entry.kind] || 'Customer request') + ' · ' + entry.status;
         const desc = document.createElement('p');
         desc.textContent = [entry.amount && '₹' + entry.amount,entry.paidOn,entry.mode,entry.reference,
-                            entry.seenTotal && 'Total seen ₹' + entry.seenTotal,entry.question,entry.vendorReply].filter(Boolean).join(' · ');
+                            entry.seenTotal && 'Total seen ₹' + entry.seenTotal,entry.requestedBy,entry.question,entry.vendorReply].filter(Boolean).join(' · ');
         item.append(title,desc);
         if (entry.status === 'pending') {
           const reply = document.createElement('textarea');

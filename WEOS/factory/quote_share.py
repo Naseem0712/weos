@@ -1141,15 +1141,16 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         )
     token = esc(record.get("shareToken") or "")
     customer_verified = record.get("customerSessionVerified") is True and not access_restricted
+    delegate_view = bool(record.get("delegateView"))
     customer_confirmation = (
         '<div class="card" role="status" style="border-color:#81baa6"><h2>Quote approved</h2>'
         '<p>Congratulations! Your quote has been approved. You can now view your order and payment details below.</p></div>'
         if customer_verified and record.get("verifiedOrderStatus") == "Approved" else ""
     )
     decide_bits = []
-    if not access_restricted and scan.get("canApprove"):
+    if not access_restricted and not delegate_view and scan.get("canApprove"):
         decide_bits.append('<button class="btn" type="button" id="scanApprove">Approve quote</button>')
-    if not access_restricted and scan.get("canReject"):
+    if not access_restricted and not delegate_view and scan.get("canReject"):
         decide_bits.append('<button class="btn ghost" type="button" id="scanReject">Reject quote</button>')
     if decide_bits:
         decide_html = f"""
@@ -1229,7 +1230,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         decide_html = ""
 
     monitor_html = ""
-    if (not access_restricted) and bool(record.get("canGrantAccess")):
+    if (not access_restricted) and not delegate_view and bool(record.get("canGrantAccess")):
         monitor_html = f"""
   <div class="card" id="monitorAccess">
     <h2>Monitor access</h2>
@@ -1413,7 +1414,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       <label>Ask about a charge or deduction <textarea name="question" maxlength="1200" required></textarea></label>
       <button class="btn" type="submit">Send question to vendor</button>
     </form>
-    {'<button class="btn ghost" id="amountSeen" type="button">Mark adjustments as seen</button>' if account["additions"] else ""}
+    {'<button class="btn ghost" id="amountSeen" type="button">Mark adjustments as seen</button>' if account["additions"] and not delegate_view else ""}
     <p id="customerRequestMsg" role="status"></p>
     <p id="customerReplyStatus" role="status" hidden></p>
     <a class="btn ghost" id="customerOrderRefresh" href="" hidden>Refresh order balance</a>
@@ -1447,7 +1448,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     for (const item of data.requests) {{
       const node = document.createElement('li');
       node.textContent = [labels[item.kind],item.amount ? '₹'+item.amount : null,item.status,
-                          item.question,item.vendorReply].filter(Boolean).join(' · ');
+                          item.requestedBy,item.question,item.vendorReply].filter(Boolean).join(' · ');
       list.append(node);
     }}
     }} finally {{ checking = false; }}
@@ -1483,13 +1484,13 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
 }})();
 </script>"""
     alerts_html = ""
-    if customer_verified and record.get("shareToken"):
+    if customer_verified and not delegate_view and record.get("shareToken"):
         from urllib.parse import quote as encode_alert_ref
         alerts_endpoint = "/api/public/quote/" + encode_alert_ref(str(record["shareToken"]), safe="") + "/order-alerts"
         alerts_html = f"""
   <details class="card section" id="orderEmailAlerts" data-endpoint="{esc(alerts_endpoint)}">
     <summary><strong>Email alerts</strong></summary>
-    <p class="muted">Get order updates at your registered email. Optionally add one alert contact. They cannot open, approve or change this quote.</p>
+    <p class="muted">Get order updates at your registered email. Optionally add one alert contact. Alert copies alone do not give quote access. Grant it separately below if needed.</p>
     <form class="proposal-form" id="orderEmailAlertForm">
       <p>Registered email: <strong id="orderAlertPrimary"></strong></p>
       <label><span><input type="checkbox" name="enabled" style="width:auto"> Receive email alerts</span></label>
@@ -1499,7 +1500,9 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
         <label>Name <input name="name" maxlength="100" autocomplete="off"></label>
         <label>Mobile <input name="mobile" type="tel" maxlength="24" autocomplete="off"></label>
         <label>Email <input name="email" type="email" maxlength="250" autocomplete="off"></label>
+        <label><span><input type="checkbox" name="access" style="width:auto"> Allow this confirmed contact to open this quote and request decisions</span></label>
         <p class="muted" id="orderAlertContactState"></p>
+        <a id="orderDelegateLink" href="/q/{esc(encode_alert_ref(str(record["shareToken"]), safe=""))}/delegate" hidden>Authorized contact sign-in link</a>
       </fieldset>
       <label>Last 6 digits of your saved mobile <input name="last6" required pattern="[0-9]{{6}}" inputmode="numeric" maxlength="6" autocomplete="off"></label>
       <button class="btn" type="submit" disabled>Save alert settings</button>
@@ -1518,6 +1521,8 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       const extra=data.contact || {{}};
       fields.name.value=extra.name || ''; fields.mobile.value=extra.phone || '';
       fields.email.value=extra.email || ''; fields.role.value=extra.role || 'other';
+      fields.access.checked=!!extra.access;
+      document.getElementById('orderDelegateLink').hidden=!(extra.confirmed&&extra.access);
       contact.disabled=!fields.enabled.checked;
       indicator.textContent=extra.email ? (extra.confirmed ? 'Alert copy active.' : 'Waiting for the contact to accept the email invitation.') :
         'Leave these fields blank to get alerts only at your registered email.';
@@ -1536,6 +1541,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
       event.preventDefault(); if(button.disabled || !loaded) return;
       const body=Object.fromEntries(new FormData(form));
       body.enabled=fields.enabled.checked;
+      body.access=fields.enabled.checked&&fields.access.checked;
       button.disabled=true; msg.textContent='Saving alerts…';
       try {{
         const r=await fetch(box.dataset.endpoint,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
@@ -1546,6 +1552,76 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
     }};
   }})();
   </script>
+"""
+    dual_html = ""
+    if customer_verified and record.get("dualDecisionEnabled"):
+        from urllib.parse import quote as encode_dual_ref
+        endpoint = "/api/public/quote/" + encode_dual_ref(str(record["shareToken"]), safe="") + "/delegate-decision"
+        dual_html = f"""
+<section class="card section" id="dualOrderDecision" data-url="{esc(endpoint)}" data-actor="{'delegate' if delegate_view else 'customer'}">
+  <h2>{'Authorized contact' if delegate_view else 'Delegated approval'}</h2>
+  <p class="muted">The authorized contact can request a decision. The quote only changes after both people enter their own emailed codes.</p>
+  <div id="delegateActions" hidden>
+    {'<button class="btn" type="button" data-decision="approve">Request approval</button>' if delegate_view and scan.get("canApprove") else ''}
+    {'<button class="btn ghost" type="button" data-decision="reject">Request rejection</button>' if delegate_view and scan.get("canReject") else ''}
+  </div>
+  <p id="delegateSummary" aria-live="polite"></p>
+  <form class="proposal-form" id="dualConfirm" hidden>
+    <label>Your own email code <input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{{6}}" required></label>
+    <button class="btn" type="submit">Confirm with my code</button>
+  </form>
+  <button class="btn ghost" type="button" id="dualRefresh">Refresh decision status</button>
+  <p id="dualStatus" role="status" aria-live="polite"></p>
+</section>
+<script>
+(() => {{
+ const section=document.getElementById('dualOrderDecision'), form=document.getElementById('dualConfirm'),
+       status=document.getElementById('dualStatus'), summary=document.getElementById('delegateSummary'),
+       actions=document.getElementById('delegateActions');
+ const actor=section.dataset.actor;
+ let current={{}}, busy=false;
+ function number(currency, value) {{
+   return currency+' '+Number(value).toLocaleString('en-IN',{{minimumFractionDigits:2,maximumFractionDigits:2}});
+ }}
+ function render(state) {{
+   current=state;
+   const pending=state.state==='pending', verified=state.verified || [];
+   form.hidden=!pending || verified.includes(actor);
+   actions.hidden=pending || state.state==='applied';
+   const d=state.details;
+   const stateLabel=({{pending:'Waiting for both confirmations',applied:'Decision completed',expired:'Codes expired',
+      stale:'Quote or balance changed',locked:'Codes locked', 'delivery-failed':'Email delivery did not complete'}})[state.state] || '';
+   if(d) {{
+     summary.textContent=(state.decision==='approve'?'Approval':'Rejection')+' requested by '+state.requestedBy+' ('+state.requestRole+').' +
+       ' Quote amount incl. GST: '+number(d.currency,d.amount)+'. Paid: '+number(d.currency,d.paid)+
+       (d.newBalance===null?'. No order will be approved.':'. Balance after approval: '+number(d.currency,d.newBalance)+'.')+' '+stateLabel+
+       (pending&&verified.includes(actor)?'. Your code has been confirmed.':'');
+   }} else summary.textContent='No delegated decision pending.';
+ }}
+ async function call(body) {{
+   if(busy) return;
+   busy=true;
+   try {{
+     if(body) status.textContent='Working…';
+     const resp=await fetch(section.dataset.url,body?{{method:'POST',headers:{{'Content-Type':'application/json'}},
+       body:JSON.stringify({{...body,actor}})}}:{{cache:'no-store'}});
+     const out=await resp.json();
+     if(!resp.ok) throw new Error(typeof out.detail==='string'?out.detail:'Could not complete the decision.');
+     render(out);
+     status.textContent=body?.action==='request'?'Separate codes sent to the customer and contact.':
+       out.state==='applied'?'Both confirmed. Refresh this page to see the updated order.':
+       body?.action==='confirm'?'Your code was confirmed. Waiting for the other person.':'';
+   }} catch(e) {{status.textContent=e.message;}}
+   finally {{busy=false;}}
+ }}
+ actions.querySelectorAll('[data-decision]').forEach(button=>button.onclick=()=>call({{action:'request',decision:button.dataset.decision}}));
+ form.onsubmit=event=>{{event.preventDefault(); const otp=form.elements.otp.value; form.elements.otp.value='';
+   void call({{action:'confirm',requestId:current.requestId,otp}});
+ }};
+ document.getElementById('dualRefresh').onclick=()=>call();
+ void call();
+}})();
+</script>
 """
     products_html = ""
     if show_design:
@@ -1562,7 +1638,7 @@ def render_scan_html(record: Mapping[str, Any], *, base_url: str = "") -> str:
   </div>"""
 
     proposal_html = ""
-    if not access_restricted and token:
+    if not access_restricted and not delegate_view and token:
         from urllib.parse import quote as encode_ref
 
         notice = str(record.get("customerProposalNotice") or "")
@@ -1693,6 +1769,7 @@ body{{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:v
 .card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.05rem 1.15rem;margin-bottom:.9rem;
   box-shadow:0 10px 40px rgba(20,20,16,.06)}}
 .proposal-form{{display:grid;gap:.65rem;max-width:520px}}
+#dualConfirm[hidden],#orderDelegateLink[hidden]{{display:none!important}}
 .proposal-form label{{display:grid;gap:.25rem}}
 .proposal-form input,.proposal-form textarea{{font:inherit;width:100%;padding:.55rem;border:1px solid var(--line);border-radius:8px}}
 .section h2{{border-bottom:1px solid var(--line);padding-bottom:.4rem;margin-bottom:.7rem}}
@@ -1770,6 +1847,7 @@ input{{font:inherit;background:#fffdf9;color:var(--ink)}}
   {account_html}
   {request_html}
   {alerts_html}
+  {dual_html}
   {approval_card}
   {products_html}
   {advances_html}

@@ -385,6 +385,8 @@ def add_advance(customer: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     if entry_type == "refund" and not note:
         note = "Refund / reversal (advance returned)"
     with session_scope() as s:
+        from WEOS.factory.customer_quote_delegate import lock_payment_project
+        lock_payment_project(s,pid)
         row = CustomerAdvance(
             customer_key=customer_key(name),
             customer_name=name,
@@ -420,6 +422,8 @@ def delete_advance(customer: str, advance_id: int) -> dict[str, Any]:
         ).scalar_one_or_none()
         if row is None:
             raise FileNotFoundError(f"Advance {advance_id} not found for {customer}")
+        from WEOS.factory.customer_quote_delegate import lock_payment_project
+        lock_payment_project(s,row.project_id)
         data = row.to_dict()
         s.delete(row)
         return {"deleted": True, "advance": data}

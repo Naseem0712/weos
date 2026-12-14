@@ -3,9 +3,10 @@ from html import escape
 from urllib.parse import quote
 
 
-def render_login(ref: str) -> str:
+def render_login(ref: str, *, delegate: bool = False) -> str:
+    back_suffix = "delegate" if delegate else "customer-panel"
     endpoint = escape("/api/public/quote/" + quote(ref, safe=""), quote=True)
-    back = escape("/q/" + quote(ref, safe="") + "/customer-panel", quote=True)
+    back = escape("/q/" + quote(ref, safe="") + "/" + back_suffix, quote=True)
     return """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verify to open your quote • CutList</title>
@@ -16,9 +17,10 @@ label{display:block;margin:.8rem 0}input,button{font:inherit;padding:.6rem .8rem
 input{display:block;width:100%;box-sizing:border-box;margin-top:.25rem}
 button{background:#0a5a48;color:white;cursor:pointer}button:disabled{opacity:.55}
 </style>""" + f"""
-<main data-endpoint="{endpoint}" data-return="{back}">
-<h1>Open your quote</h1>
+<main data-endpoint="{endpoint}" data-return="{back}" data-role="{int(delegate)}">
+<h1>{"Sign in as authorized contact" if delegate else "Open your quote"}</h1>
 <p>Verify once to view the quote and manage your order.</p>
+{"" if delegate else f'<p><a href="/q/{quote(ref,safe="")}/delegate">Sign in as authorized contact</a></p>'}
 <form id="request">
 <label>Last 6 digits of your registered mobile
 <input name="last6" inputmode="numeric" autocomplete="off" pattern="[0-9]{{6}}" maxlength="6" required></label>
@@ -55,7 +57,7 @@ async function post(path, body, form) {
 first.onsubmit = async event => {
   event.preventDefault(); message.textContent = 'Sending…';
   const digits = first.elements.last6.value.trim();
-  const result = await post('/session-code',{verifyLast6:digits},first);
+  const result = await post((root.dataset.role === '1' ? '/delegate-code' : '/session-code'),{verifyLast6:digits},first);
   if (!result) return;
   confirmedMobile = digits; second.hidden = false;
   message.textContent = 'Code sent to the saved customer email.';
@@ -63,7 +65,7 @@ first.onsubmit = async event => {
 };
 second.onsubmit = async event => {
   event.preventDefault(); message.textContent = 'Checking…';
-  const result = await post('/customer-session',{
+  const result = await post((root.dataset.role === '1' ? '/delegate-session' : '/customer-session'),{
     verifyLast6:confirmedMobile, otp:second.elements.otp.value.trim()
   },second);
   if (result) location.assign(root.dataset.return);

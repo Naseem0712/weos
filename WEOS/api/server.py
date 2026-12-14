@@ -3403,7 +3403,8 @@ def _supplemental_quote_download(doc, adjustment_id: str, photo: int = 0):
 @app.get("/q/{ref}/order-quote-attachments/{adjustment_id}")
 def api_download_customer_supplemental_quote(ref: str, adjustment_id: str, request: Request, photo: int = 0) -> Response:
     doc = _panel_quote(ref)
-    _panel_customer(request, doc)
+    if not _panel_viewer(request,doc):
+        raise HTTPException(403,detail="Verify your email to open this attachment.")
     return _supplemental_quote_download(doc,adjustment_id,photo)
 
 
@@ -4052,6 +4053,9 @@ def _public_scan_response(ref: str, request: Request, *, fmt: str | None = None)
     _record_verified_quote_view(request, doc, format_name=kind)
     clean = _verified_order_record(doc, record)
     clean["customerSessionVerified"] = True
+    clean["delegateView"] = _panel_delegate(request,doc) and not _panel_customer(request,doc,required=False)
+    from WEOS.factory.customer_quote_delegate import role_for
+    clean["dualDecisionEnabled"] = bool(role_for(doc))
     return HTMLResponse(render_scan_html(clean, base_url=_public_base_url(request)),
                         headers=_PUBLIC_QUOTE_HEADERS)
 
@@ -4201,7 +4205,7 @@ def _public_order_context(ref, request, *, mobile=None):
     try:
         if mobile is not None:
             verify_customer_mobile(doc, mobile, request.client.host if request.client else "")
-        elif not (_panel_customer(request, doc, required=False)
+        elif not (_panel_viewer(request, doc)
                   or has_verified_pack_cookie(doc, request.cookies.get(ORDER_COOKIE_NAME), account=True)):
             raise PermissionError("Verify your mobile number on the order account first.")
     except PermissionError as exc:
@@ -4419,6 +4423,16 @@ def _panel_customer(request: Request, doc, *, required: bool = True) -> bool:
     return verified
 
 
+def _panel_delegate(request: Request, doc) -> bool:
+    from WEOS.factory.customer_quote_delegate import has_role_session, role_cookie
+    proof = request.cookies.get(role_cookie(doc))
+    return has_role_session(doc,proof)
+
+
+def _panel_viewer(request: Request, doc) -> bool:
+    return _panel_customer(request,doc,required=False) or (request.method in {"GET","HEAD"} and _panel_delegate(request,doc))
+
+
 def _customer_qr_gate(request: Request):
     """All main QR views, JSON, attachments, and decisions share one email proof."""
     from WEOS.factory.customer_panel_login import render_login
@@ -4431,7 +4445,7 @@ def _customer_qr_gate(request: Request):
     token, _, tail = path[len(prefix):].partition("/")
     if not is_opaque_share_token(token):
         return JSONResponse({"detail":"Quote link unavailable."}, status_code=404, headers=_PUBLIC_QUOTE_HEADERS)
-    if request.method == "POST" and prefix.startswith("/api/") and tail in {"session-code","customer-session"}:
+    if request.method == "POST" and prefix.startswith("/api/") and tail in {"session-code","customer-session","delegate-code","delegate-session"}:
         return None
     # Previously issued, explicitly scoped read-only monitor links have their own verifier.
     if prefix in {"/scan/","/q/"} and re.fullmatch(r"access/[A-Za-z0-9_-]{16,100}", tail):
@@ -4439,7 +4453,11 @@ def _customer_qr_gate(request: Request):
     doc = resolve_public_ref(token)
     if not doc:
         return JSONResponse({"detail":"Quote link unavailable."}, status_code=404, headers=_PUBLIC_QUOTE_HEADERS)
-    if _panel_customer(request, doc, required=False):
+    if _panel_viewer(request,doc):
+        return None
+    if request.method in {"GET","HEAD"} and prefix == "/q/" and tail == "delegate":
+        return None
+    if prefix.startswith("/api/") and tail in {"delegate-decision","customer-requests"} and _panel_delegate(request,doc):
         return None
     if request.method in {"GET","HEAD"} and prefix in {"/q/","/scan/"} and tail in {"","customer-panel"}:
         return HTMLResponse(render_login(token), headers=_PUBLIC_QUOTE_HEADERS)
@@ -4461,19 +4479,125 @@ def _record_verified_quote_view(request: Request, doc: Mapping[str, Any], *, for
 
 @app.get("/q/{ref}/customer-panel")
 def public_verified_customer_panel(ref: str, request: Request) -> Response:
+    return _public_scan_response(ref,request)
+
+
+@app.get("/q/{ref}/delegate")
+def public_delegate_panel(ref: str, request: Request) -> Response:
     from WEOS.factory.customer_panel_login import render_login
     from WEOS.factory.quote_share import build_public_quote_record, render_scan_html
+    from WEOS.factory.customer_quote_delegate import role_for
 
     doc = _panel_quote(ref)
-    if not _panel_customer(request, doc, required=False):
-        return HTMLResponse(render_login(ref), headers=_PUBLIC_QUOTE_HEADERS)
+    if not _panel_delegate(request,doc):
+        return HTMLResponse(render_login(ref,delegate=True),headers=_PUBLIC_QUOTE_HEADERS)
     record = build_public_quote_record(ref)
     if not record:
-        raise HTTPException(404,"Quote not found.")
-    _record_verified_quote_view(request, doc)
-    panel = _verified_order_record(doc, record)
-    panel["customerSessionVerified"] = True
-    return HTMLResponse(render_scan_html(panel, base_url=_public_base_url(request)), headers=_PUBLIC_QUOTE_HEADERS)
+        raise HTTPException(404,detail="Quote not found.")
+    panel = _verified_order_record(doc,record)
+    panel.update(customerSessionVerified=True,delegateView=True,dualDecisionEnabled=bool(role_for(doc)))
+    return HTMLResponse(render_scan_html(panel,base_url=_public_base_url(request)),headers=_PUBLIC_QUOTE_HEADERS)
+
+
+def _delegate_session_code(ref, request, body, otp=None):
+    from WEOS.factory.customer_quote_delegate import role_code
+    from WEOS.factory.quote_approval_otp import OtpDeliveryUnavailable, OtpLimited
+
+    _require_panel_write_origin(request)
+    doc=_panel_quote(ref)
+    _limit_pin_attempts(request,"delegate-quote-session",str(doc["projectId"]),limit=10)
+    try:
+        if not re.fullmatch(r"[0-9]{6}",body.verifyLast6):
+            raise ValueError("Enter the last six digits of your own saved mobile.")
+        return doc,role_code(doc,body.verifyLast6,otp)
+    except OtpLimited as exc:
+        raise HTTPException(429,detail=str(exc)) from exc
+    except OtpDeliveryUnavailable as exc:
+        raise HTTPException(503,detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403,detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400,detail=str(exc)) from exc
+
+
+@app.post("/api/public/quote/{ref}/delegate-code")
+def api_delegate_code(ref: str, request: Request, body: PublicApprovalOtpBody) -> dict[str, Any]:
+    _delegate_session_code(ref,request,body)
+    return {"ok":True,"message":"Code sent to your authorized contact email."}
+
+
+@app.post("/api/public/quote/{ref}/delegate-session")
+def api_delegate_session(ref: str, request: Request, response: Response, body: CustomerPanelCodeBody) -> dict[str, Any]:
+    from WEOS.factory.customer_quote_delegate import role_cookie
+    from WEOS.factory.customer_panel_session import SESSION_TTL
+
+    doc,proof=_delegate_session_code(ref,request,body,body.otp)
+    response.set_cookie(role_cookie(doc),proof,path="/",secure=True,httponly=True,samesite="strict",max_age=SESSION_TTL)
+    return {"ok":True}
+
+
+class DelegateDecisionBody(BaseModel):
+    action: Literal["request","confirm"]
+    decision: Literal["approve","reject"] = "approve"
+    actor: Literal["delegate","customer"]
+    requestId: str = Field("",max_length=48)
+    otp: str = Field("",max_length=6)
+
+
+@app.get("/api/public/quote/{ref}/delegate-decision")
+def api_delegate_decision_status(ref: str, request: Request) -> dict[str, Any]:
+    from WEOS.factory.customer_quote_delegate import current
+    doc=_panel_quote(ref)
+    if not _panel_viewer(request,doc):
+        raise HTTPException(403,detail="Verify your email to continue.")
+    return current(doc)
+
+
+@app.post("/api/public/quote/{ref}/delegate-decision")
+def api_delegate_decision(ref: str, request: Request, body: DelegateDecisionBody, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    from WEOS.factory.customer_quote_delegate import confirm, request_decision, role_for
+
+    _require_panel_write_origin(request)
+    doc=_panel_quote(ref)
+    _limit_pin_attempts(request,"delegate-quote-decision-"+body.actor,str(doc["projectId"]),limit=12)
+    role=role_for(doc)
+    if not role:
+        raise HTTPException(403,detail="Delegated access is not active on this quote.")
+    if body.actor=="delegate":
+        if not _panel_delegate(request,doc):
+            raise HTTPException(403,detail="Sign in as the authorized contact first.")
+    elif not _panel_customer(request,doc,required=False):
+        raise HTTPException(403,detail="Only the verified customer can confirm as the customer.")
+    try:
+        if body.action=="request":
+            if body.actor!="delegate":
+                raise HTTPException(403,detail="The authorized contact must initiate this request.")
+            return request_decision(doc,role,body.decision)
+        if not re.fullmatch(r"[0-9]{6}",body.otp):
+            raise ValueError("Enter the six-digit code from your own email.")
+        state=confirm(doc,body.actor,body.requestId,body.otp)
+        if state.get("state")=="applied":
+            updated=_panel_quote(ref)
+            from WEOS.factory.company_index import upsert_project
+            from WEOS.factory.proposal_notifications import add_scanner_approval_notice
+            try:
+                upsert_project(updated)
+            except Exception:
+                _log.warning("Delegated approval company index refresh unavailable.")
+            if state.get("decision")!="approve":
+                return state
+            try:
+                notice_id=add_scanner_approval_notice(updated)
+                if notice_id:
+                    background_tasks.add_task(_enqueue_customer_proposal_push,updated["companyGst"],notice_id)
+            except Exception:
+                _log.warning("Delegated approval inbox notice unavailable.")
+            _queue_order_alert(background_tasks,updated,"approved","approved")
+        return state
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(409,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503,detail=str(exc)) from exc
 
 
 @app.post("/api/public/quote/{ref}/session-code")
@@ -4573,6 +4697,7 @@ class CustomerAlertSettingsBody(BaseModel):
     mobile: str = Field("", max_length=24)
     email: str = Field("", max_length=250)
     role: str = Field("other",max_length=16)
+    access: bool = False
 
 
 @app.get("/api/public/quote/{ref}/order-alerts")
@@ -4595,7 +4720,7 @@ def api_save_customer_alert_settings(ref: str, request: Request, body: CustomerA
     _limit_pin_attempts(request, "customer-alert-options", str(doc["projectId"]), limit=5)
     try:
         _verify_last6(_customer_phone_for_doc(doc), body.last6)
-        return save(doc, enabled=body.enabled, name=body.name, phone=body.mobile, email=body.email, role=body.role)
+        return save(doc, enabled=body.enabled, name=body.name, phone=body.mobile, email=body.email, role=body.role, access=body.access)
     except PermissionError as exc:
         raise HTTPException(403, detail=str(exc)) from exc
     except ValueError as exc:
@@ -4649,7 +4774,8 @@ def api_verified_customer_requests(ref: str, request: Request) -> dict[str, Any]
     from WEOS.factory.customer_panel_requests import list_requests
 
     doc = _panel_quote(ref)
-    _panel_customer(request, doc)
+    if not _panel_viewer(request,doc):
+        raise HTTPException(403,detail="Verify your email first.")
     account = _project_order_account(doc, strict_quote=True)
     return {"ok": True, "revision": str(doc.get("updatedAt") or ""), "requests": list_requests(doc),
             "orderTotal": account["total"], "adjustmentCount": len(account["additions"])}
@@ -4661,13 +4787,23 @@ def api_verified_customer_request_submit(ref: str, request: Request, body: Verif
 
     _require_panel_write_origin(request)
     doc = _panel_quote(ref)
-    _panel_customer(request, doc)
+    delegate = not _panel_customer(request,doc,required=False)
+    if delegate and not _panel_delegate(request,doc):
+        raise HTTPException(403,detail="Verify your email first.")
+    if delegate and body.kind == "amount-read":
+        raise HTTPException(403,detail="Only the customer can mark an adjustment as seen.")
     if not _project_order_account(doc, strict_quote=True).get("approved"):
         raise HTTPException(409, "These requests are available after the order is approved.")
     _limit_pin_attempts(request, "verified-customer-order-request", str(doc["projectId"]), limit=8)
     try:
         item = clean_request(body.kind, amount=body.amount, paid_on=body.paidOn, mode=body.mode,
                              reference=body.reference, question=body.question)
+        if delegate:
+            from WEOS.factory.customer_quote_delegate import role_for
+            contact = role_for(doc)
+            if not contact:
+                raise HTTPException(403,detail="The customer removed access.")
+            item["requestedBy"] = "Authorized contact · " + str(contact["name"])
         if body.kind in {"amount-question", "amount-read"}:
             from WEOS.factory.order_account import money
             account = _project_order_account(doc, strict_quote=True)
@@ -4722,6 +4858,9 @@ def api_public_quote_approve(ref: str, request: Request, background_tasks: Backg
 
     body = body or PublicScanDecideBody()
     doc = _panel_quote(ref)
+    from WEOS.factory.customer_quote_delegate import current as delegated_decision, role_for
+    if role_for(doc) and delegated_decision(doc).get("state")=="pending":
+        raise HTTPException(409,detail="A delegated decision is pending. Review and enter your own code on the quote.")
     verified = _panel_customer(request, doc, required=False)
     if verified:
         _require_panel_write_origin(request)
@@ -4766,6 +4905,9 @@ def api_public_quote_reject(ref: str, request: Request, body: PublicScanDecideBo
 
     body = body or PublicScanDecideBody()
     doc = _panel_quote(ref)
+    from WEOS.factory.customer_quote_delegate import current as delegated_decision, role_for
+    if role_for(doc) and delegated_decision(doc).get("state")=="pending":
+        raise HTTPException(409,detail="A delegated decision is pending. Review and enter your own code on the quote.")
     verified = _panel_customer(request, doc, required=False)
     if verified:
         _require_panel_write_origin(request)
@@ -4837,7 +4979,7 @@ def api_public_pack_file(ref: str, item_id: str, request: Request) -> Response:
     doc = resolve_public_ref(ref)
     if not doc:
         raise HTTPException(404, detail="File not found", headers=_PUBLIC_QUOTE_HEADERS)
-    if not (_panel_customer(request, doc, required=False) or has_verified_pack_cookie(doc, request.cookies.get(COOKIE_NAME))):
+    if not (_panel_viewer(request,doc) or has_verified_pack_cookie(doc, request.cookies.get(COOKIE_NAME))):
         raise HTTPException(403, detail="Verify your mobile number on the order account first.",
                             headers=_PUBLIC_QUOTE_HEADERS)
     if not _project_order_account(doc)["approved"]:

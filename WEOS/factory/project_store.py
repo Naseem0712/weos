@@ -64,6 +64,9 @@ def _db_put_project(doc: dict[str, Any], *, archived: bool = False, cancellation
                 accepted = (existing.payload or {}).get("acceptedCustomerProposalId")
                 if accepted and accepted != clean.get("acceptedCustomerProposalId"):
                     raise AcceptedProposalConflict("This quote was just approved from a customer proposal. Reopen it before editing.")
+                delegated_id = (existing.payload or {}).get("delegatedDecisionId")
+                if delegated_id and delegated_id != clean.get("delegatedDecisionId"):
+                    raise AcceptedProposalConflict("A delegated decision just completed. Reopen the quote before editing it.")
                 offline_id = (existing.payload or {}).get("lastOfflineSyncId")
                 if offline_id and offline_id != clean.get("lastOfflineSyncId"):
                     raise AcceptedProposalConflict("Offline edits were saved by another session. Reopen this quote before writing.")
@@ -490,6 +493,7 @@ def apply_project_status(
     note: Any = None,
     approved_version: int | None = None,
     order_terms: dict[str, Any] | None = None,
+    sync_customer_profile: bool = True,
 ) -> dict[str, Any]:
     """Apply status and snapshot metadata before the caller persists it."""
     st = (status or "").strip().lower() or "draft"
@@ -561,7 +565,7 @@ def apply_project_status(
         if actor_mobile and not had_customer and not _norm_mobile(doc.get("customerMobile")):
             doc["customerMobile"] = actor_mobile
         try:
-            if str(source or "").strip().lower() == "scanner" and (actor_name or actor_mobile):
+            if sync_customer_profile and str(source or "").strip().lower() == "scanner" and (actor_name or actor_mobile):
                 from WEOS.factory.customer_store import save_customer_profile
 
                 cust_name = str(doc.get("customer") or actor_name or actor_mobile).strip()
@@ -758,7 +762,7 @@ def load_project(project_id: str) -> dict[str, Any]:
     if str(local_doc.get("status") or "").lower() in {"active", "draft", "unused"}:
         durable = _db_get_project(project_id)
         if isinstance(durable, dict) and (
-            durable.get("acceptedCustomerProposalId") or (
+            durable.get("acceptedCustomerProposalId") or durable.get("delegatedDecisionId") or (
                 durable.get("lastOfflineSyncId")
                 and str(durable.get("updatedAt") or "") > str(local_doc.get("updatedAt") or "")
             )

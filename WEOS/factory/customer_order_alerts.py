@@ -60,10 +60,10 @@ def settings(doc):
     value = get_json(_key(doc)) or {}
     contact = value.get("contact") or {}
     return {"enabled": value.get("enabled") is True, "registeredEmail": str(doc.get("customerEmail") or ""),
-            "contact": {k:contact[k] for k in ("name","phone","email","role","confirmed") if k in contact}}
+            "contact": {k:contact[k] for k in ("name","phone","email","role","confirmed","access") if k in contact}}
 
 
-def save(doc, *, enabled, name, phone, email, role):
+def save(doc, *, enabled, name, phone, email, role, access=False):
     from WEOS.factory.company_mail import send_email
 
     key = _key(doc)
@@ -93,8 +93,13 @@ def save(doc, *, enabled, name, phone, email, role):
         existing = config.get("contact") or {}
         same = email == existing.get("email")
         contact = {"name":name,"phone":phone,"email":email,"role":role,
-                   "confirmed": same and existing.get("confirmed") is True}
+                   "confirmed": same and existing.get("confirmed") is True, "access":access is True}
         if same and contact["confirmed"]:
+            if bool(existing.get("access")) != access or any(existing.get(k) != contact[k] for k in ("phone","name","role")):
+                # Change the login binding, without breaking a previously issued opt-out link.
+                contact["accessRevision"] = token_hex(16)
+            elif existing.get("accessRevision"):
+                contact["accessRevision"] = existing["accessRevision"]
             contact["dropHash"] = existing["dropHash"]
             contact["dropToken"] = existing["dropToken"]
         elif same and float(existing.get("sentAt") or 0) > now - 120:
@@ -108,11 +113,15 @@ def save(doc, *, enabled, name, phone, email, role):
     mutate_json(key, _KIND, edit, create=True)
     if needs_invite:
         ok = put_json(_index(token), "order_alert_token", {"key":key,"purpose":"confirm","expiry":now+3600})
-        ok = ok and send_email(email, "Confirm CutList order alerts",
-              "A CutList customer entered this address for order alerts. No account or document access is included.\n\n"
-              f"Review and confirm here: {_base()}/order-alerts/contact/confirm/{token}\n\n"
-              "If you were not expecting this, ignore this email. No alerts will be sent unless you confirm.",
-              purpose="order-alert-contact-confirm")
+        body = ("A CutList customer entered this address for order alerts. This link confirms your email only; quote access requires a separate sign-in and customer permission.\n\n"
+                f"Review and confirm here: {_base()}/order-alerts/contact/confirm/{token}\n\n")
+        if access:
+            from WEOS.factory.quote_share import is_opaque_share_token
+            ref=str(doc.get("shareToken") or doc.get("quoteShareToken") or "")
+            if is_opaque_share_token(ref):
+                body += f"After you confirm, sign in with your own mobile and email code: {_base()}/q/{ref}/delegate\n\n"
+        body += "If you were not expecting this, ignore this email. No alerts will be sent unless you confirm."
+        ok = ok and send_email(email,"Confirm CutList order alerts",body,purpose="order-alert-contact-confirm")
         if not ok:
             def delivery_failed(previous, _session):
                 config = dict(previous or {})

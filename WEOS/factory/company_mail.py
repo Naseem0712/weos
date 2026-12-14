@@ -37,6 +37,9 @@ def _mail_html(subject: str, body: str, *, logo: bool) -> str:
     mark = (f'<img src="cid:{_LOGO_CID}" width="44" height="44" alt="CutList" '
             'style="display:block;border-radius:10px;margin:0 0 12px">' if logo else "")
     paragraphs = "".join(
+        ('<p style="margin:0 0 12px"><code style="font-size:24px;padding:6px 12px;background:#eef3f0">'
+         + escape(paragraph.strip()) + "</code></p>")
+        if re.fullmatch(r"[0-9]{6}", paragraph.strip()) else
         '<p style="margin:0 0 12px">' + escape(paragraph).replace(chr(10), "<br>") + "</p>"
         for paragraph in body.strip().split("\n\n")
     )
