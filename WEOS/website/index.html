@@ -23915,7 +23915,7 @@ function bindWorkspacePullRefresh() {
 }
 
 const proposalNotificationsPath = '/api/notifications/customer-proposals';
-const proposalNoticeState = {session:'', generation:0, unread:0, rows:[], pending:null, timer:0, writes:new Set(), loaded:false, error:'', logout:false};
+const proposalNoticeState = {session:'', generation:0, unread:0, rows:[], pending:null, timer:0, writes:new Set(), handled:new Set(), loaded:false, error:'', logout:false};
 let proposalPushController, proposalPushImport;
 const proposalLaunchParams = new URLSearchParams(location.search);
 let launchProposalDrawer = proposalLaunchParams.get('notifications') === '1';
@@ -23960,19 +23960,24 @@ function normalizeProposalNotice(row) {
       || (!['approved','amount-question','missing-payment'].includes(row.event) && (!Number.isFinite(row.amount) || row.amount <= 0))) return null;
   return row;
 }
+function visibleProposalNotices() {
+  const {rows, handled} = proposalNoticeState;
+  return rows.filter(row=>!row.read && !handled.has(row.id));
+}
 function renderProposalNoticeList() {
-  const {rows, unread, error, loaded, writes} = proposalNoticeState;
+  const {unread, error, loaded, writes} = proposalNoticeState;
+  const rows = visibleProposalNotices();
   const status = $('proposalNoticeStatus');
   const list = $('proposalNoticeList');
-  const msg = error || (!loaded ? 'Loading proposals…' :
-    (!rows.length ? 'No customer notifications yet.' : unread ? unread + ' unread' : 'You’re all caught up.'));
+  const msg = error || (!loaded ? 'Loading notifications…' :
+    (rows.length ? unread + ' unread' : 'No new notifications.'));
   if (status.textContent !== msg) status.textContent = msg;
   const focused = document.activeElement;
   const focusKey = focused && list.contains(focused) ? [focused.dataset.noticeId, focused.dataset.noticeAction] : null;
   const fragment = document.createDocumentFragment();
   for (const row of rows) {
     const li = document.createElement('li');
-    li.className = 'proposal-notice-item' + (row.read ? '' : ' unread');
+    li.className = 'proposal-notice-item unread';
     const heading = document.createElement('strong');
     heading.textContent = row.customer + ' · ' + row.quoteId;
     const detail = document.createElement('span');
@@ -23980,8 +23985,7 @@ function renderProposalNoticeList() {
     const label = {'approved':'Customer approved the quote','amount-question':'Customer asked about an adjustment',
       'missing-payment':'Customer reported a missing payment'}[row.event] || 'Proposed ' + money(row.amount);
     detail.textContent = label +
-      (Number.isFinite(date.getTime()) ? ' · ' + date.toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short'}) : '') +
-      (row.read ? '' : ' · Unread');
+      (Number.isFinite(date.getTime()) ? ' · ' + date.toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short'}) : '');
     const tools = document.createElement('div');
     tools.className = 'proposal-notice-tools';
     const button = (action, text, fn) => {
@@ -24004,11 +24008,9 @@ function renderProposalNoticeList() {
     review.replaceChildren(heading, detail, link);
     review.disabled = !!proposalNoticeHandoff;
     if (proposalNoticeHandoff && row.id === proposalNoticeHandoff.noticeId) link.textContent = 'Opening this quote…';
-    if (!row.read) {
-      const mark = button('read','Mark read', () => markProposalNoticeRead(row));
-      mark.disabled = writes.has(row.id);
-      tools.append(mark);
-    }
+    const mark = button('read','Mark read', () => markProposalNoticeRead(row));
+    mark.disabled = writes.has(row.id);
+    tools.append(mark);
     li.append(review, tools);
     fragment.appendChild(li);
   }
@@ -24036,8 +24038,13 @@ function refreshProposalNotifications() {
     try {
       const data = await api(proposalNotificationsPath, {cache:'no-store', timeoutMs:10000});
       if (!proposalNoticeIsCurrent(token, generation)) return;
-      st.rows = Array.isArray(data.notifications) ? data.notifications.map(normalizeProposalNotice).filter(Boolean) : [];
-      st.unread = Number.isSafeInteger(data.unreadCount) && data.unreadCount >= 0 ? data.unreadCount : st.rows.filter(row => !row.read).length;
+      const incoming = Array.isArray(data.notifications) ? data.notifications.map(normalizeProposalNotice).filter(Boolean) : [];
+      const stale = incoming.filter(row=>!row.read && st.handled.has(row.id)).length;
+      // A refresh that started before the mark-read write must not bring the
+      // cleared alert back. Keep read entries for old device deep links only.
+      st.rows = incoming.map(row=>st.handled.has(row.id) ? {...row,read:true} : row);
+      st.unread = Number.isSafeInteger(data.unreadCount) && data.unreadCount >= 0
+        ? Math.max(0, data.unreadCount - stale) : st.rows.filter(row=>!row.read).length;
       st.loaded = true;
       st.error = '';
       paintProposalNoticeBadge();
@@ -24060,19 +24067,20 @@ function refreshProposalNotifications() {
 async function markProposalNoticeRead(row) {
   const st = proposalNoticeState;
   const token = proposalNoticeScope(), generation = st.generation;
-  if (!token || row.read || st.writes.has(row.id)) return;
+  if (!token || row.read || st.handled.has(row.id) || st.writes.has(row.id)) return;
   st.writes.add(row.id);
   try {
     await api(proposalNotificationsPath + '/read', {method:'POST',body:{id:row.id},timeoutMs:10000});
     if (!proposalNoticeIsCurrent(token, generation)) return;
-    if (st.pending) await st.pending;
-    if (!proposalNoticeIsCurrent(token, generation)) return;
+    st.handled.add(row.id);
+    if (st.handled.size > 400) st.handled.delete(st.handled.values().next().value);
     const found = st.rows.find(notice => notice.id === row.id);
     if (found && !found.read) { found.read = true; st.unread = Math.max(0, st.unread - 1); }
+    st.error = '';
     paintProposalNoticeBadge();
     void refreshProposalNotifications();
   } catch (_) {
-    if (proposalNoticeIsCurrent(token, generation)) st.error = 'Couldn’t mark this proposal read. Please try again.';
+    if (proposalNoticeIsCurrent(token, generation)) st.error = 'Couldn’t clear this notification. Please try again.';
   } finally {
     if (proposalNoticeIsCurrent(token, generation)) {
       st.writes.delete(row.id);
@@ -24164,7 +24172,7 @@ function syncProposalNotificationScope() {
   st.generation++;
   cancelProposalNoticeHandoff();
   clearTimeout(st.timer);
-  Object.assign(st, {timer:0, unread:0, rows:[], pending:null, loaded:false, error:'', writes:new Set()});
+  Object.assign(st, {timer:0, unread:0, rows:[], pending:null, loaded:false, error:'', writes:new Set(), handled:new Set()});
   $('proposalPushStatus').replaceChildren();
   $('proposalPushAction').hidden = $('proposalPushTest').hidden = true;
   if ($('proposalNoticeDialog').open) $('proposalNoticeDialog').close();

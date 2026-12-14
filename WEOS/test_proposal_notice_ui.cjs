@@ -44,14 +44,26 @@ const row = {id:'idB',projectId:'projectB',quoteId:'Q-B',customer:'Owner B',amou
   assert.equal(decision.context.expectedProposalId,'idB');
   assert.equal(decision.context.expectedCustomer,'Owner B 12345678');
   assert.equal(ctx.state.customerView.quoteId,'Q-B');
+  assert.equal($('proposalNoticeDialog').open,false);
   assert.equal(decision.context.expectedQuoteId,'Q-B');
   assert.equal(calls.length,3); // Not marked until exact approval data confirms it opened.
+  assert.equal(ctx.visibleProposalNotices().length,1); // No dismissal before opening the exact record.
+  const stale = ctx.refreshProposalNotifications();
   decision.context.proposalOpened(); assert.equal(calls.at(-1).path,'/api/notifications/customer-proposals/read');
   assert.equal(calls.at(-1).opts.body.id,'idB');
+  queue[4]({ok:true}); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ctx.visibleProposalNotices().length,0);
+  assert.equal($('proposalNoticeCount').hidden,true);
+  queue[3]({notifications:[{...row,read:false},{...row,id:'idNew',read:false}],unreadCount:2});
+  await stale;
+  assert.equal(ctx.visibleProposalNotices().length,1);
+  assert.equal(ctx.visibleProposalNotices()[0].id,'idNew');
+  assert.equal($('proposalNoticeButton')['aria-label'],'Notifications, 1 unread');
+  assert.equal(state().rows.find(notice=>notice.id==='idB').read,true);
   token='';ctx.syncProposalNotificationScope();
-  queue[3]({ok:true});await Promise.resolve();
   assert.equal($('proposalNoticeButton').hidden,true);
   assert.equal(state().rows.length,0);
+  assert.equal(state().handled.size,0);
   assert.equal(decision.context.allowed(),false);
-  console.log('PASS exact proposal handoff, mark-read timing, delayed workspace response isolation, and logout cleanup.');
+  console.log('PASS exact proposal handoff, handled-alert dismissal, stale poll isolation, and logout cleanup.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
