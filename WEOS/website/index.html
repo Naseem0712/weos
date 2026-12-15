@@ -881,6 +881,10 @@ textarea{max-width:100%}
    intermediate scroll box, so suppressing overscroll here swallows wheel input
    before it can reach the viewport. Only the authenticated app owns pull refresh. */
 html.cutlist-workspace-refresh{overscroll-behavior-y:none}
+/* Only engage the transform during a real pull: normal sticky/fixed layout stays untouched. */
+#workspacePullSurface:is(.cutlist-rubber-pull,.cutlist-rubber-return){transform:translate3d(0,var(--cutlist-rubber-y,0px),0)}
+#workspacePullSurface.cutlist-rubber-return{transition:transform 165ms cubic-bezier(.2,.78,.36,1)}
+@media(prefers-reduced-motion:reduce){#workspacePullSurface.cutlist-rubber-return{transition:none}}
 #workspacePullStatus{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:.4rem .7rem;border:1px solid #a3c3b7;border-radius:999px;background:#f4fbf7;color:#173f33;font-size:.77rem;text-align:center;pointer-events:none;box-shadow:0 2px 12px #19352b20}
 @media(max-width:700px){
  body:has(#view-cart:not(.hidden)) .top:has(#workspaceRefreshButton:not([hidden])){grid-template-columns:42px minmax(0,1fr) auto auto auto auto}
@@ -1370,7 +1374,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
     <button class="navbtn" type="button" id="cutlistLearnButton" aria-haspopup="dialog" aria-controls="cutlistLearnDialog">How to use CutList</button>
     <button type="button" id="cutlistInstallHelp" class="cutlist-install-button" aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Install CutList</button>
   </aside>
-  <div class="main">
+  <div class="main" id="workspacePullSurface">
     <div class="top">
       <button class="burger" id="burger" type="button" title="Open / close menu" aria-controls="side" aria-expanded="false">☰</button>
       <div class="grow">
@@ -1410,7 +1414,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       <p class="muted">Reply here. If confirmed, record the payment separately in the ledger.</p>
       <div id="cpRequestsRows"></div>
     </dialog>
-    <div id="workspacePullStatus" role="status" aria-live="polite" hidden></div>
 
     <!-- DASHBOARD -->
     <div id="workspaceStartupNotice" class="panel" role="status" style="margin:.55rem 0">
@@ -4251,6 +4254,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
     </section>
   </div>
 </div>
+<div id="workspacePullStatus" role="status" aria-live="polite" hidden></div>
 <div class="toast" id="toast"></div>
 <dialog id="coPinReset" aria-labelledby="coPinResetTitle">
   <form id="coPinResetForm">
@@ -25502,6 +25506,38 @@ function bindWorkspacePullRefresh() {
     return !document.querySelector('dialog[open],.pdf-machine.active,#side.open,#view-cart.lines-open');
   };
   const pullThreshold = 72, engageThreshold = 5;
+  const rubberSurface = $('workspacePullSurface');
+  let returnTimer = 0;
+  function clearRubber() {
+    clearTimeout(returnTimer);
+    returnTimer = 0;
+    rubberSurface?.classList.remove('cutlist-rubber-pull','cutlist-rubber-return');
+    rubberSurface?.style.removeProperty('--cutlist-rubber-y');
+  }
+  function moveRubber(dy) {
+    if (!rubberSurface) return;
+    const travel = Math.max(0,dy);
+    // About 60 CSS px at release, then increased resistance rather than
+    // letting the screen follow the full finger distance.
+    const stretch = .84 * Math.min(travel,pullThreshold) +
+      14 * (1 - Math.exp(-Math.max(0,travel-pullThreshold)/33));
+    rubberSurface.classList.add('cutlist-rubber-pull');
+    rubberSurface.style.setProperty('--cutlist-rubber-y',stretch.toFixed(2)+'px');
+  }
+  function settleRubber(whenReady) {
+    if (!rubberSurface?.classList.contains('cutlist-rubber-pull') ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      clearRubber();
+      whenReady?.();
+      return;
+    }
+    rubberSurface.classList.replace('cutlist-rubber-pull','cutlist-rubber-return');
+    rubberSurface.style.setProperty('--cutlist-rubber-y','0px');
+    returnTimer = setTimeout(() => {
+      clearRubber();
+      whenReady?.();
+    },175);
+  }
   const distance = (finger, start) => {
     const dy = finger.clientY - start.y, dx = Math.abs(finger.clientX - start.x);
     return dy < -6 || dx > Math.max(12, dy * .75) ? null : dy;
@@ -25515,8 +25551,8 @@ function bindWorkspacePullRefresh() {
       distance(finger, touch) >= pullThreshold && atTop() && canStart(touch.target);
     touch = null;
     document.removeEventListener('touchmove', move, true);
-    if (run) requestWorkspaceRefresh();
-    else workspaceRefreshStatus('');
+    if (!run) workspaceRefreshStatus('');
+    settleRubber(run ? requestWorkspaceRefresh : null);
   };
   function move(event) {
     if (!touch || event.touches.length !== 1 || !atTop()) { end(event,true); return; }
@@ -25526,17 +25562,19 @@ function bindWorkspacePullRefresh() {
     if (dy < engageThreshold) {
       touch.armed = false;
       if (touch.intercepted && event.cancelable) event.preventDefault();
-      if (touch.intercepted) workspaceRefreshStatus('');
+      if (touch.intercepted) { moveRubber(0); workspaceRefreshStatus(''); }
       return;
     }
     if (!event.cancelable) { end(event,true); return; }
     event.preventDefault();
     touch.intercepted = true;
     touch.armed = dy >= pullThreshold;
+    moveRubber(dy);
     workspaceRefreshStatus(touch.armed ? 'Release to refresh' : 'Pull down to refresh');
   }
   document.addEventListener('touchstart', event => {
     if (touch) { end(event,true); return; }
+    if (returnTimer) return;
     if (event.touches.length !== 1 || !isCompanyLoggedIn() || !canStart(event.target)) return;
     const f = event.touches[0];
     touch = {id:f.identifier,x:f.clientX,y:f.clientY,target:event.target,armed:false,intercepted:false};
@@ -25544,7 +25582,7 @@ function bindWorkspacePullRefresh() {
   },{capture:true,passive:true});
   document.addEventListener('touchend',event => end(event),{capture:true,passive:true});
   document.addEventListener('touchcancel',event => end(event,true),{capture:true,passive:true});
-  window.addEventListener('pagehide',event => end(event,true));
+  window.addEventListener('pagehide',event => { end(event,true); clearRubber(); });
   window.addEventListener('pageshow', event => { if (event.persisted) { workspaceRefreshState.triggered = false; workspaceRefreshStatus(''); } });
 }
 
