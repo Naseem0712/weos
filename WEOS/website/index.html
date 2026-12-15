@@ -4856,6 +4856,12 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
     if ($(id)) $(id).textContent = '—';
   });
   state.workspaceAuthMode = 'login';
+  if ($('livePreview')) $('livePreview').textContent = '';
+  if ($('previewLabel')) $('previewLabel').textContent = '';
+  state._previewLineId = null;
+  state._previewKey = null;
+  state.bootstrappingCart = false;
+  state.bootstrappingCartCost = false;
   if (typeof setCompanyAuthMode === 'function' && $('coGuestNotice')) setCompanyAuthMode('login');
   if (typeof updateWorkspacePill === 'function') updateWorkspacePill();
   if (typeof syncCompanyAuthButton === 'function') syncCompanyAuthButton();
@@ -5368,13 +5374,27 @@ function setView(v, options = {}) {
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
   if (v==='library') initAdmin();
-  if (v==='cart') { renderCart(); if (state.bootstrappingCart) paintRestoredCartPreview(); refreshPreview(); refreshSetupSummary(); initCartLayoutChrome(); if (typeof fitPreviewToStage==='function') { requestAnimationFrame(()=>fitPreviewToStage({reset:true})); setTimeout(()=>fitPreviewToStage({reset:false}), 200); } }
+  if (v==='cart') {
+    renderCart();
+    if (state.bootstrappingCart) {
+      paintRestoredCartPreview();
+      if (!state.projectId && !state.lines.length && $('lineSystem')?.value === 'sliding' &&
+          (!$('lineProduct')?.value || designerWorld() === 'window')) {
+        paintOpeningSketch(currentLineDraft({pricingOnly:true}), {initial:!$('lineProduct')?.value});
+      }
+    }
+    refreshPreview();
+    refreshSetupSummary();
+    initCartLayoutChrome();
+    requestAnimationFrame(()=>fitPreviewToStage({reset:true}));
+  }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers(options.customerLedger);
   if (v==='company') {
     if (!isCompanyLoggedIn()) {
       setFold('coLoginFold', false);
       renderWorkspaceAccess({area:loginArea, focus:!!loginArea});
+      syncGuestAuthPath();
     }
     if (!state.workspaceRestoreDeferred) initCompany();
   }
@@ -9567,7 +9587,10 @@ function applyProductWorld(opts) {
     // Never blank the canvas for gates — keep last good SVG until gateCalc paints.
     if ($('livePreview') && (world === 'window' || world === 'louver' || world === 'pergola' || world === 'surface'
       || world === 'railing' || world === 'staircase_railing' || world === 'shower' || world === 'ventilator')) {
-      $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
+      if (!(state.bootstrappingCart && world === 'window' &&
+          $('livePreview').querySelector('svg[data-opening-sketch]'))) {
+        $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
+      }
     } else if ($('livePreview') && world === 'gate') {
       const hasGateSvg = !!($('livePreview').querySelector && $('livePreview').querySelector('svg[data-model-system="gate"]'));
       if (!hasGateSvg && !state._gateLastSvg) {
@@ -12021,6 +12044,34 @@ function paintRestoredCartPreview() {
   markLivePreviewLine(line, line.preview.key);
 }
 
+// Browser-only opening sketch while authoritative profiles and pricing load.
+// It is never stamped onto a quote line or returned by the PDF/cut-list engine.
+function paintOpeningSketch(line, {initial = false} = {}) {
+  const preview = $('livePreview');
+  if (!preview || preview.querySelector('svg:not([data-opening-sketch]), img')) return;
+  const w = Number(line?.width), h = Number(line?.height);
+  const simple = line?.system === 'sliding' && !line.mesh && !line.meshShutters &&
+    !line.fixShutters && !line.partitions?.length && !line.grid && !line.curvedTop && Number(line.trackCount || 2) === 2 &&
+    Number(line.glassShutters || 2) === 2;
+  if (!simple || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    if (preview.querySelector('[data-opening-sketch]')) preview.textContent = 'Drawing…';
+    return;
+  }
+  const key = w + 'x' + h;
+  if (preview.querySelector('svg[data-opening-sketch]')?.dataset.openingSketch === key) return;
+  const scale = Math.min(400 / w, 260 / h), width = Math.max(w * scale, 4), height = Math.max(h * scale, 4);
+  const x = (440 - width) / 2, y = (284 - height) / 2, rim = Math.min(width / 20, height / 20, 9);
+  const mid = x + width / 2, dx = rim / 2, innerH = height - 2 * rim;
+  preview.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" data-opening-sketch="${key}"
+    role="img" aria-label="Opening layout only; detailed drawing is loading" viewBox="0 0 440 313">
+    <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#edf4f6" stroke="#40545a" stroke-width="1.5"/>
+    <rect x="${x+rim}" y="${y+rim}" width="${width/2-rim+dx}" height="${innerH}" fill="#e1eef1" stroke="#667b80"/>
+    <rect x="${mid-dx}" y="${y+rim}" width="${width/2-rim+dx}" height="${innerH}" fill="#eef7f8" stroke="#667b80"/>
+    <text x="220" y="299" text-anchor="middle" font-size="12" font-family="system-ui" fill="#40545a">${w} × ${h} mm · Layout preview</text></svg>`;
+  if (initial && $('previewLabel')) $('previewLabel').textContent = w + '×' + h + ' mm · Opening layout';
+  fitPreviewToStage({immediate:true});
+}
+
 let _previewGen = 0;
 function markSpecialPreview() {
   fitPreviewToStage({ immediate: true });
@@ -12029,9 +12080,11 @@ function markSpecialPreview() {
 async function refreshPreview() {
   if (state.bootstrappingCart) return;
   const gen = ++_previewGen;
+  const workspaceToken = savedSessionToken();
+  const active = () => gen === _previewGen && workspaceToken === savedSessionToken() && state.view === 'cart';
   // One canvas calculation for a burst of changes from the same UI action.
   await new Promise(resolve => setTimeout(resolve, 100));
-  if (gen !== _previewGen || state.bootstrappingCart) return;
+  if (!active() || state.bootstrappingCart) return;
   const world = designerWorld();
   syncPreviewRoomy(world);
   if (world === 'ventilator') {
@@ -12108,6 +12161,7 @@ async function refreshPreview() {
     $('previewLabel').textContent = lbl;
     $('previewLabel').title = lbl;
   }
+  if (world === 'window') paintOpeningSketch(ln);
   if (!(ln.width > 0 && ln.height > 0)) return; // empty intermediate size while typing
   if (ln.system === 'pergola' && !$('livePreview')?.querySelector('svg[data-model-system="pergola"]')) {
     showPergolaFootprintPreview(ln);
@@ -12115,7 +12169,7 @@ async function refreshPreview() {
   }
   try {
     const prev = await readCanvasEndpoint('/api/preview', previewRequestForLine(ln, true));
-    if (gen !== _previewGen) return;
+    if (!active()) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
       if (prev.svg) $('livePreview').innerHTML = prev.svg;
@@ -12150,7 +12204,7 @@ async function refreshPreview() {
       $('previewLabel').textContent = lbl;
       $('previewLabel').title = lbl;
     }
-    if (gen !== _previewGen) return;
+    if (!active()) return;
     const target = (state.lines || []).find((x) => x && previewTargetId && (x.lineId === previewTargetId || x.id === previewTargetId)) || null;
     if (prev.svg && target && sameIdentity) stampLinePreviewSvg(target, prev.svg);
     if (prev.svg) {
@@ -12247,7 +12301,7 @@ async function refreshPreview() {
     const addonFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#lineAddonsList');
     if (!addonFocus && typeof renderLineAddonsPanel === 'function') renderLineAddonsPanel();
   } catch(e) {
-    if (gen !== _previewGen) return;
+    if (!active()) return;
     const msg = (e && e.message) || String(e);
     if (world === 'pergola') {
       state.pergolaPreview = null;
@@ -12264,7 +12318,9 @@ async function refreshPreview() {
     const keep = $('livePreview')?.querySelector('svg');
     if (keep) {
       if ($('previewLabel')) {
-        $('previewLabel').textContent = 'Last drawing shown · latest changes not rendered';
+        $('previewLabel').textContent = keep.hasAttribute('data-opening-sketch')
+          ? 'Layout only · detailed drawing unavailable'
+          : 'Last drawing shown · latest changes not rendered';
         $('previewLabel').title = msg;
       }
       return;
@@ -23208,6 +23264,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     try {
       const result = await api('/api/company/workspace/signup/request', {method:'POST',body:{name,phone,email,taxId}});
       setCompanyAuthMode('login');
+      syncGuestAuthPath();
       $('coGstLogin').value = email;
       $('coGstStatus').textContent = result.message;
       toast(result.message);
@@ -23272,9 +23329,12 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       if ($('coGstErr')) $('coGstErr').textContent = ws.message || 'Use the company’s mobile number or GSTIN.';
       return;
     }
-    await applyWorkspacePayload(ws);
+    await applyWorkspacePayload(ws, {loadCatalogue:false});
     restoreCartSession();
+    state.bootstrappingCart = true;
+    state.bootstrappingCartCost = true;
     setView('cart');
+    void drawVerifiedWorkspace();
     showWorkspaceStartup('');
     if ($('coGstPin')) $('coGstPin').value = '';
     if ($('coGstErr')) $('coGstErr').textContent = '';
@@ -23335,8 +23395,8 @@ if ($('btnHubLogout')) $('btnHubLogout').onclick = () => logoutCompanyWorkspace(
 if ($('dashGoLogin')) $('dashGoLogin').onclick = goCompanyLogin;
 if ($('guestNavLogin')) $('guestNavLogin').onclick = event => goCompanyLogin(event, 'login');
 if ($('guestNavCreate')) $('guestNavCreate').onclick = event => goCompanyLogin(event, 'create');
-if ($('coModeLogin')) $('coModeLogin').onclick = () => setCompanyAuthMode('login', true);
-if ($('coModeCreate')) $('coModeCreate').onclick = () => setCompanyAuthMode('create', true);
+if ($('coModeLogin')) $('coModeLogin').onclick = () => { setCompanyAuthMode('login', true); syncGuestAuthPath(); };
+if ($('coModeCreate')) $('coModeCreate').onclick = () => { setCompanyAuthMode('create', true); syncGuestAuthPath(); };
 function openPinRecovery() {
   const dialog = $('coPinReset');
   dialog.querySelector('form').reset();
@@ -25667,6 +25727,38 @@ navigator.serviceWorker?.addEventListener('message', event => {
   await resumeWorkspaceAndCart();
 })();
 
+async function drawVerifiedWorkspace() {
+  const token = savedSessionToken();
+  const current = () => isCompanyLoggedIn() && savedSessionToken() === token;
+  try {
+    const essentials = await loadProducts({drawingOnly:true});
+    if (!current()) return;
+    state.bootstrappingCart = false;
+    if (state.view === 'cart') void refreshPreview();
+    await essentials?.auxiliary;
+    if (!current()) return;
+    state.bootstrappingCartCost = false;
+    if (state.view === 'cart') scheduleLivePrice({pricingOnly:true});
+    void refreshCutListOfflineTools();
+    void scheduleCutListOfflineSync();
+  } catch (_) {
+    if (!current()) return;
+    state.bootstrappingCart = false;
+    state.bootstrappingCartCost = false;
+    showWorkspaceStartup('Product or profile data did not arrive. Your draft is safe.', true);
+  }
+}
+
+function syncGuestAuthPath() {
+  if (isCompanyLoggedIn() || state.workspaceRestoreDeferred || window.WEOS_SCAN_TOKEN) return;
+  const url = new URL(location.href);
+  if (!['/', '/login', '/signup'].includes(url.pathname) || url.searchParams.has('scan') ||
+      url.searchParams.get('notifications') === '1') return;
+  url.pathname = state.workspaceAuthMode === 'create' ? '/signup' : '/login';
+  url.searchParams.delete('signup');
+  if (url.href !== location.href) try { history.replaceState(history.state, '', url); } catch (_) {}
+}
+
 function wantsCreateAccountLink(search, pathname = '') {
   const params = new URLSearchParams(search);
   return (pathname === '/signup' || pathname === '/signup/' || params.get('signup') === '1') &&
@@ -25677,7 +25769,7 @@ function finishSignupLanding(created) {
   const url = new URL(location.href);
   const fromSignup = wantsCreateAccountLink(url.search, url.pathname);
   const fromActivation = url.searchParams.get('install') === '1';
-  if (fromSignup || fromActivation) {
+  if (fromSignup || fromActivation || url.pathname === '/login') {
     url.pathname = '/';
     url.searchParams.delete('signup');
     url.searchParams.delete('install');
@@ -25710,7 +25802,8 @@ async function resumeWorkspaceAndCart(){
   viewPersistenceReady = true;
   if (!openSignup && resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
-  if (state.workspaceRestoreDeferred) return;
+  // The signed-out form has no dependency on product/profile data.
+  if (state.workspaceRestoreDeferred || (bootView === 'company' && !isCompanyLoggedIn())) return;
   void scheduleCutListOfflineSync();
   const deferredPreview = state.bootstrappingCart;
   let auxiliary;

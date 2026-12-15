@@ -36,6 +36,7 @@ class WebShellTest(TestCase):
         response = client.get("/signup?utm_source=facebook")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["x-robots-tag"], "noindex")
+        self.assertEqual(client.get("/login").headers["x-robots-tag"], "noindex")
         self.assertIn('id="coInstallShortcut"', response.text)
         self.assertIn('href="/static/cutlist.webmanifest"', response.text)
         activation = client.get("/activate-account")

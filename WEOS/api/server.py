@@ -7871,7 +7871,8 @@ def app_favicon() -> FileResponse:
 
 
 @app.get("/signup", response_class=HTMLResponse, include_in_schema=False)
-def website_signup(request: Request) -> Response:
+@app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+def website_auth(request: Request) -> Response:
     response = website_index(request)
     response.headers["X-Robots-Tag"] = "noindex"
     return response
