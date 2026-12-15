@@ -5954,6 +5954,20 @@ def api_owner_vendor_recovery_send(body: OwnerVendorRecoveryBody, request: Reque
     return {"ok": True, "message": "Recovery link sent to the vendor’s registered email."}
 
 
+@app.post("/api/company/getting-started/claim")
+def api_company_getting_started_claim() -> dict[str, bool]:
+    from WEOS.factory.company_store import claim_getting_started
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    gst = vendor_gst.get()
+    if not gst:
+        raise HTTPException(status_code=401, detail="Sign in to your company workspace.")
+    try:
+        return {"show": claim_getting_started(gst)}
+    except FileNotFoundError:
+        raise HTTPException(status_code=401, detail="Sign in to your company workspace.")
+
+
 @app.post("/api/company/work-activity", status_code=204)
 def api_company_work_activity(request: Request):
     """A foreground work signal for the authenticated workspace only."""
@@ -7936,6 +7950,19 @@ def api_cutlist_guest_demo(body: CutListDemoInput, request: Request) -> Response
 def cutlist_product_site() -> Response:
     return FileResponse(WEBSITE_DIR / "learn/index.html", media_type="text/html",
                         headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.get("/cutlist/guide", response_class=HTMLResponse, include_in_schema=False)
+def cutlist_in_app_guide() -> Response:
+    """Reuse the public walkthrough and practice canvas without navigation chrome."""
+    page = (WEBSITE_DIR / "learn/index.html").read_text(encoding="utf-8")
+    page = page.replace('<html lang="en">', '<html lang="en" class="cutlist-guide">', 1)
+    return HTMLResponse(page, headers={
+        "Cache-Control": "public, max-age=60",
+        "X-Robots-Tag": "noindex",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Content-Security-Policy": "frame-ancestors 'self'",
+    })
 
 
 @app.get("/signup", response_class=HTMLResponse, include_in_schema=False)

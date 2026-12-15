@@ -60,3 +60,62 @@ session='test-A';
 assert.equal(ctx.requestWorkspaceRefresh(),true);
 assert.equal(reloaded,1);
 console.log('PASS nested cart position and drawer restore, chosen item unaffected, write/dialog/dirty/offline/guest guards, valid refresh.');
+
+// Run the actual touch handlers with distinct browser and installed inputs.
+const bindStart = source.indexOf('function bindWorkspacePullRefresh');
+const bindSource = source.slice(bindStart, source.indexOf('const proposalNotificationsPath', bindStart));
+for (const standalone of [false, true]) {
+  class TestElement {
+    constructor({blocked=false, nested=false}={}) {
+      this.blocked = blocked; this.nested = nested; this.parentElement = null;
+      this.scrollHeight = nested ? 801 : 100; this.clientHeight = 100;
+    }
+    closest(selector) {
+      if (selector === '.main') return this;
+      return this.blocked && selector.includes('input,textarea') ? this : null;
+    }
+  }
+  const eventMap = {};
+  const win = {scrollY:0, addEventListener() {}};
+  let reload = 0, message = '', modal = false, loggedIn = true;
+  const handlerCtx = vm.createContext({
+    Element:TestElement, window:win, navigator:{standalone}, state:{view:'cart'},
+    document:{
+      body:{}, scrollingElement:{scrollTop:0},
+      querySelector:() => modal ? {} : null,
+      addEventListener:(type,fn) => eventMap[type]=fn,
+      removeEventListener:(type,fn) => { if(eventMap[type]===fn) delete eventMap[type]; },
+    },
+    $:() => ({}), getComputedStyle:node=>({overflowY:node.nested?'auto':'visible'}),
+    requestWorkspaceRefresh:()=>reload++,
+    workspaceRefreshStatus:value=>{message=value;},
+    isCompanyLoggedIn:()=>loggedIn,
+  });
+  vm.runInContext(bindSource + '\nbindWorkspacePullRefresh();',handlerCtx);
+  const f = (x,y,id=1)=>({clientX:x,clientY:y,identifier:id});
+  const fire = (type,target,touches,changedTouches=touches) => {
+    let prevented = false;
+    eventMap[type]?.({target,touches,changedTouches,cancelable:true,preventDefault:()=>{prevented=true;}});
+    return prevented;
+  };
+  const plain = new TestElement();
+  const touch = (x,y,id)=>[f(x,y,id)];
+  const start = (target=plain)=>fire('touchstart',target,touch(44,20));
+  const move = (x,y)=>fire('touchmove',plain,touch(x,y));
+  const end = (x,y,id=1)=>fire('touchend',plain,[],touch(x,y,id));
+  start(); assert.equal(move(44,29),true); assert.match(message,/Pull down/);
+  move(44,110); assert.match(message,/Release/); end(44,110); assert.equal(reload,1);
+  start(); move(44,110); move(44,25); end(44,25); assert.equal(reload,1);
+  start(); move(44,110); end(44,40); assert.equal(reload,1);
+  start(); assert.equal(move(97,27),false); move(44,115); end(44,115); assert.equal(reload,1);
+  start(); move(44,110); end(44,110,2); assert.equal(reload,1);
+  start(); move(44,110); fire('touchcancel',plain,[],touch(44,110)); assert.equal(reload,1);
+  start(); move(44,110); fire('touchstart',plain,[f(44,110),f(54,110,2)]); end(44,110); assert.equal(reload,1);
+  start(new TestElement({nested:true})); assert.equal(move(44,125),false); end(44,125);
+  start(new TestElement({blocked:true})); assert.equal(move(44,125),false); end(44,125);
+  win.scrollY=42; start(); assert.equal(move(44,125),false); end(44,125); win.scrollY=0;
+  modal=true; start(); assert.equal(move(44,125),false); end(44,125); modal=false;
+  loggedIn=false; start(); assert.equal(move(44,125),false); end(44,125);
+  assert.equal(reload,1);
+}
+console.log('PASS mobile browser and installed refresh gesture: tap/short/retracted/sideways/canceled/multitouch/nested/dialog/scrolled/guest gestures are ignored.');

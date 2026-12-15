@@ -879,8 +879,8 @@ textarea{max-width:100%}
 #workspaceRefreshButton svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* Body is not the viewport scroller. Its horizontal overflow creates an
    intermediate scroll box, so suppressing overscroll here swallows wheel input
-   before it can reach the viewport in standalone mode. */
-html.cutlist-standalone-refresh{overscroll-behavior-y:none}
+   before it can reach the viewport. Only the authenticated app owns pull refresh. */
+html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #workspacePullStatus{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:.4rem .7rem;border:1px solid #a3c3b7;border-radius:999px;background:#f4fbf7;color:#173f33;font-size:.77rem;text-align:center;pointer-events:none;box-shadow:0 2px 12px #19352b20}
 @media(max-width:700px){
  body:has(#view-cart:not(.hidden)) .top:has(#workspaceRefreshButton:not([hidden])){grid-template-columns:42px minmax(0,1fr) auto auto auto auto}
@@ -1327,6 +1327,14 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
 #proposalNoticeList .proposal-notice-link{color:#175f4d;font-size:.78rem;font-weight:700}
 #cpRequestsRows>section{padding:.65rem 0;border-top:1px solid #d9e5de;overflow-wrap:anywhere}
 #cpRequestsRows textarea{width:100%;margin:.35rem 0}
+
+#cutlistLearnDialog{padding:0;border:1px solid #b8d3c8;border-radius:16px;background:#f9fbf8;color:#163e33;width:min(900px,calc(100% - 24px));height:min(780px,calc(100dvh - 28px));max-width:none;max-height:none;overflow:hidden;box-sizing:border-box;margin:auto}
+#cutlistLearnDialog::backdrop{background:#12251fac}
+.cutlist-learn-card{display:flex;flex-direction:column;height:100%;min-height:0}
+.cutlist-learn-head{display:flex;align-items:center;justify-content:space-between;padding:.4rem .75rem .4rem 1rem;gap:.6rem;border-bottom:1px solid #d5e5de;flex:0 0 auto}
+#cutlistLearnClose{font:600 1.45rem/1 system-ui;min-width:44px;min-height:44px;padding:0;border-radius:10px;color:#143d32}
+#cutlistLearnFrame{width:100%;flex:1 1 0;min-height:0;border:0;display:block;background:#f7faf6}
+@media(max-width:540px){#cutlistLearnDialog{width:calc(100% - 16px);height:calc(100dvh - 24px);border-radius:13px}}
 </style>
 </head>
 <body>
@@ -1352,6 +1360,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
     <button class="navbtn" data-view="engines">Materials &amp; Hardware</button>
     <button class="navbtn" data-view="templates">PDF Templates</button>
     <button class="navbtn" data-view="company">Company Settings</button>
+    <button class="navbtn" type="button" id="cutlistLearnButton" aria-haspopup="dialog" aria-controls="cutlistLearnDialog">How to use CutList</button>
     <button type="button" id="cutlistInstallHelp" class="cutlist-install-button" aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Install CutList</button>
   </aside>
   <div class="main">
@@ -3746,10 +3755,12 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
             <div class="muted" id="coGstLoginHint" style="font-size:.72rem;margin-top:.2rem"></div>
           </div>
           <div id="coGstPinField">
-            <label class="l" for="coCredentialMode">Sign-in method</label>
-            <select id="coCredentialMode"><option value="4">4-digit PIN</option><option value="6">6-digit PIN</option><option value="password">Password</option></select>
-            <label class="l" id="coCredentialLabel" for="coGstPin">4-digit PIN</label>
-            <input id="coGstPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••" aria-describedby="coGstErr"/>
+            <div id="coCredentialModeWrap" hidden>
+              <label class="l" for="coCredentialMode">Choose 4-digit PIN, 6-digit PIN, or password</label>
+              <select id="coCredentialMode"><option value="4">4-digit PIN</option><option value="6" selected>6-digit PIN</option><option value="password">Password (12–64 characters)</option></select>
+            </div>
+            <label class="l" id="coCredentialLabel" for="coGstPin">PIN or password</label>
+            <input id="coGstPin" type="password" inputmode="text" maxlength="64" autocomplete="current-password" placeholder="Enter your PIN or password" aria-describedby="coGstErr"/>
           </div>
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
@@ -4283,6 +4294,15 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
 </dialog>
 
 
+<dialog id="cutlistLearnDialog" aria-labelledby="cutlistLearnTitle">
+  <div class="cutlist-learn-card">
+    <div class="cutlist-learn-head">
+      <strong id="cutlistLearnTitle">How to use CutList</strong>
+      <button class="btn ghost sm" type="button" id="cutlistLearnClose" aria-label="Close guide" autofocus>×</button>
+    </div>
+    <iframe id="cutlistLearnFrame" title="CutList guide, sample designs and videos" referrerpolicy="no-referrer"></iframe>
+  </div>
+</dialog>
 <dialog id="cutlistInstallDialog" class="cutlist-install-dialog" aria-labelledby="cutlistInstallTitle">
   <h2 id="cutlistInstallTitle">Add CutList to your Home Screen</h2>
   <p><strong>iPhone or iPad:</strong> Open CutList in Safari. Tap <strong>Share → Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
@@ -4729,7 +4749,7 @@ function syncRegistrationMode() {
     if (el) el.hidden = hide;
   }
   if (independent) {
-    $('coLoginInstructions').textContent = 'Use a different mobile for each company that shares an email. Open the activation link and set a PIN to finish signup.';
+    $('coLoginInstructions').textContent = 'Use a different mobile for each company that shares an email. Open the activation link to choose a 4-digit PIN, 6-digit PIN, or password.';
     $('btnCoGstAuth').textContent = 'Send activation link';
   } else if (creating) {
     $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a PIN or password and add your company name and email.';
@@ -4747,20 +4767,88 @@ function credentialProblem(value, mode) {
   const length = mode === '6' ? 6 : 4;
   return /^\d+$/.test(value) && value.length === length ? '' : 'Enter the ' + length + '-digit PIN.';
 }
+// No public identifier lookup. One salted identifier digest and method are
+// remembered locally only after this device has successfully authenticated.
+const credentialHintKeys = {salt:'cutlist.signInHintSalt.v1', hint:'cutlist.signInHint.v1'};
+let credentialHintRequest = 0;
+let credentialHintState = null;
+function credentialModeFor(value) {
+  for (const mode of ['4','6','password']) if (!credentialProblem(value,mode)) return mode;
+  return '';
+}
+function credentialIdentifier(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  const compact = raw.replace(/[^a-z0-9]/g,'');
+  return !raw.includes('@') && /^\d{2}[a-z0-9]{13}$/.test(compact) ? compact : raw;
+}
+async function credentialIdentifierDigest(identifier, createSalt = false) {
+  try {
+    if (!identifier || !globalThis.crypto?.subtle) return '';
+    let salt = localStorage.getItem(credentialHintKeys.salt);
+    if (!salt && createSalt) {
+      salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+      localStorage.setItem(credentialHintKeys.salt,salt);
+    }
+    if (!salt) return '';
+    const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt + ':' + identifier));
+    return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2,'0')).join('');
+  } catch (_) { return ''; }
+}
+async function rememberCredentialHint(identifier, mode) {
+  if (!mode) return;
+  const digest = await credentialIdentifierDigest(credentialIdentifier(identifier),true);
+  if (!digest) return;
+  try {
+    localStorage.setItem(credentialHintKeys.hint, JSON.stringify({
+      digest, mode, expires:Date.now()+30*24*60*60*1000,
+    }));
+  } catch (_) {}
+}
+function rememberLoginInputHint() {
+  const identifier = credentialIdentifier($('coGstLogin')?.value);
+  const req = ++credentialHintRequest;
+  credentialHintState = null;
+  if (!identifier || state.workspaceAuthMode !== 'login') return Promise.resolve();
+  try {
+    const hint = JSON.parse(localStorage.getItem(credentialHintKeys.hint) || 'null');
+    if (!hint || hint.expires < Date.now() || !['4','6','password'].includes(hint.mode)) return Promise.resolve();
+    return credentialIdentifierDigest(identifier).then(digest => {
+      if (req === credentialHintRequest && state.workspaceAuthMode === 'login' &&
+          digest && digest === hint.digest &&
+          credentialIdentifier($('coGstLogin')?.value) === identifier) {
+        credentialHintState = {identifier, mode:hint.mode, digest};
+      }
+    });
+  } catch (_) { return Promise.resolve(); }
+}
+function discardLoginInputHint(identifier) {
+  if (credentialHintState?.identifier !== credentialIdentifier(identifier)) return;
+  try {
+    const stored = JSON.parse(localStorage.getItem(credentialHintKeys.hint) || 'null');
+    if (stored?.digest === credentialHintState.digest) localStorage.removeItem(credentialHintKeys.hint);
+  } catch (_) {}
+  ++credentialHintRequest;
+  credentialHintState = null;
+}
 function syncCredentialMode(reset = false) {
   const picker = $('coCredentialMode'), field = $('coGstPin');
   if (!picker || !field) return;
   const creating = state.workspaceAuthMode === 'create';
+  const wrap = $('coCredentialModeWrap');
+  if (wrap) wrap.hidden = !creating;
   if (reset) {
-    picker.value = creating ? '6' : '4';
+    picker.value = '6';
     field.value = '';
   }
   const mode = picker.value, password = mode === 'password';
-  field.maxLength = password ? 64 : (mode === '6' ? 6 : 4);
-  field.inputMode = password ? 'text' : 'numeric';
+  field.maxLength = !creating || password ? 64 : (mode === '6' ? 6 : 4);
+  field.inputMode = !creating || password ? 'text' : 'numeric';
   field.autocomplete = creating ? 'new-password' : 'current-password';
-  field.placeholder = password ? '12–64 characters; letters and numbers' : '•'.repeat(field.maxLength);
-  if ($('coCredentialLabel')) $('coCredentialLabel').textContent = password ? 'Password' : field.maxLength + '-digit PIN';
+  field.placeholder = !creating ? 'Enter your PIN or password' :
+    (password ? '12–64 characters; letters and numbers' : '•'.repeat(field.maxLength));
+  if ($('coCredentialLabel')) $('coCredentialLabel').textContent = !creating ? 'PIN or password' :
+    (password ? 'Password' : field.maxLength + '-digit PIN');
+  if (!creating) void rememberLoginInputHint();
 }
 $('coCredentialMode')?.addEventListener('change', () => {
   $('coGstPin').value = '';
@@ -4768,14 +4856,25 @@ $('coCredentialMode')?.addEventListener('change', () => {
   $('coGstPin').removeAttribute('aria-invalid');
   syncCredentialMode();
 });
-$('coGstPin')?.addEventListener('input', event => {
-  const mode = $('coCredentialMode')?.value || '4';
-  if (mode !== 'password') {
-    event.target.value = event.target.value.replace(/[^0-9]/g,'').slice(0, mode === '6' ? 6 : 4);
+$('coGstLogin')?.addEventListener('input', rememberLoginInputHint);
+$('coGstPin')?.addEventListener('input', async event => {
+  if (state.workspaceAuthMode === 'create') {
+    const mode = $('coCredentialMode')?.value || '6';
+    if (mode !== 'password') event.target.value = event.target.value.replace(/[^0-9]/g,'').slice(0, Number(mode));
+    return;
   }
-  if (!event.isComposing && state.workspaceAuthMode === 'login' && !isCompanyLoggedIn() &&
-      !state._companyAuthBusy && mode !== 'password' && $('coGstLogin')?.value.trim() &&
-      !credentialProblem(event.target.value, mode)) {
+  if (event.isComposing || isCompanyLoggedIn() || state._companyAuthBusy) return;
+  const field = event.target;
+  const value = field.value;
+  const identifier = credentialIdentifier($('coGstLogin')?.value);
+  if (!identifier || !/^\d{4}(?:\d{2})?$/.test(value)) return;
+  if (credentialHintState?.identifier !== identifier) await rememberLoginInputHint();
+  // The user may switch workspaces or continue typing while the digest resolves.
+  if (credentialHintState?.identifier === identifier &&
+      (credentialHintState.mode === '4' || credentialHintState.mode === '6') &&
+      value.length === Number(credentialHintState.mode) && value === field.value &&
+      identifier === credentialIdentifier($('coGstLogin')?.value) &&
+      state.workspaceAuthMode === 'login' && !isCompanyLoggedIn() && !state._companyAuthBusy) {
     $('btnCoGstAuth')?.click();
   }
 });
@@ -4825,6 +4924,10 @@ function isCompanyLoggedIn() {
   return !!(state.workspaceRestored && savedSessionToken() && (state.companyGst || savedCompanyGst()));
 }
 function wipeLoggedOutUi({keepOffline=false}={}) {
+  if ($('cutlistLearnDialog')?.open) $('cutlistLearnDialog').close();
+  // A different account never inherits practice examples from this tab.
+  const guideFrame = $('cutlistLearnFrame');
+  if (guideFrame?.hasAttribute?.('src')) guideFrame.removeAttribute('src');
   if (keepOffline) window.CutListOffline?.park();
   else window.CutListOffline?.clear();
   $('cutlistOfflineTools')?.classList.add('hidden');
@@ -4936,6 +5039,7 @@ function updateWorkspacePill() {
   if ($('workspaceRefreshButton')) {
     const loggedIn = isCompanyLoggedIn();
     $('workspaceRefreshButton').hidden = !loggedIn;
+    document.documentElement.classList.toggle('cutlist-workspace-refresh', loggedIn);
     if (!loggedIn) workspaceRefreshState.dirty.clear();
   }
 }
@@ -5739,7 +5843,7 @@ async function loadPlatformUsage() {
 }
 
 
-document.querySelectorAll('.navbtn').forEach(b => b.onclick = () => setView(b.dataset.view));
+document.querySelectorAll('.navbtn[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 if ($('burger')) $('burger').onclick = toggleSideNav;
 document.addEventListener('pointerdown', ev => {
   const side = $('side'), burger = $('burger');
@@ -23358,7 +23462,9 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   const rawIdent = (($('coGstLogin') && $('coGstLogin').value) || ($('coGst') && $('coGst').value) || '').trim();
   const pin = $('coGstPin')?.value || '';
   if (!rawIdent) { showCompanyAuthFieldError('coGstLogin', wantCreate ? 'Enter the company GSTIN.' : 'Enter GSTIN, company name, or mobile.'); return; }
-  const credentialError = credentialProblem(pin, $('coCredentialMode')?.value || '4');
+  const submittedMode = wantCreate ? ($('coCredentialMode')?.value || '6') : credentialModeFor(pin);
+  const credentialError = submittedMode ? credentialProblem(pin, submittedMode) :
+    'Enter your 4- or 6-digit PIN, or your password with letters and numbers.';
   if (credentialError) { showCompanyAuthFieldError('coGstPin', credentialError); return; }
   // Keep full typed GSTIN — never drop the check digit. Compact only when it looks like a GSTIN.
   const compact = rawIdent.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
@@ -23408,6 +23514,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       return;
     }
     await applyWorkspacePayload(ws, {loadCatalogue:false});
+    if (isCompanyLoggedIn()) void rememberCredentialHint(ident, submittedMode);
     restoreCartSession();
     state.bootstrappingCart = true;
     state.bootstrappingCartCost = true;
@@ -23420,6 +23527,8 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     if (isCompanyLoggedIn()) finishSignupLanding(ws.created);
     if ($('coGstStatus')) $('coGstStatus').textContent = ws.company?.withoutGst ? 'Workspace open' : (ws.created ? 'Created · ' : 'Opened · ') + 'GSTIN ' + ws.gstNo;
   } catch(e) {
+    // A credential may have changed elsewhere. Drop a stale local hint on rejection.
+    if (!wantCreate && e?.httpStatus === 401) discardLoginInputHint(ident);
     // Keep what the user typed (including last GST check digit) after a failed login.
     if ($('coGstLogin') && ident) $('coGstLogin').value = ident;
     if ($('coGstErr')) $('coGstErr').textContent = e.message;
@@ -25301,7 +25410,7 @@ function bindWorkspacePullRefresh() {
     const field = event.target;
     if (!event.isTrusted || !(field instanceof Element) || !isCompanyLoggedIn()) return;
     if (!field.matches('input,select,textarea,[contenteditable="true"]') || field.matches('[readonly], [disabled]') ||
-        refreshDraftSetupFields.has(field.id) || /(?:Search|Filter|Sort|Fy)$/.test(field.id)) return;
+        refreshDraftSetupFields.has(field.id) || /(?:Search|Filter|Sort|Fy)$/.test(field.id)) return;
     const view = field.closest('section[id^="view-"]');
     if (!view || !['cart','setup','company','customers','library','templates','engines'].includes(state.view)
         || view.id !== 'view-' + state.view) return;
@@ -25327,9 +25436,9 @@ function bindWorkspacePullRefresh() {
   document.addEventListener('pointerdown', event => {
     if (event.target?.closest?.('#livePreview')) markCartCanvas(event);
   }, true);
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  if (!standalone) return;
-  document.documentElement.classList.add('cutlist-standalone-refresh');
+  // Use the same safe gesture in ordinary mobile tabs and installed CutList.
+  // The document uses a single viewport scroller; nested widgets keep their
+  // usual scrolling and never initiate a workspace reload.
   let touch = null;
   const noPull = 'input,textarea,select,button,a,summary,[contenteditable],canvas,svg,dialog,[role="dialog"],#side,#adminProdList,.cart-inspector,.cart-lines-panel,.design-stage,.canvas-wrap,.pdf-machine';
   const atTop = () => (window.scrollY || document.scrollingElement?.scrollTop || 0) <= 1;
@@ -25340,9 +25449,18 @@ function bindWorkspacePullRefresh() {
     }
     return !document.querySelector('dialog[open],.pdf-machine.active,#side.open,#view-cart.lines-open');
   };
+  const pullThreshold = 72, engageThreshold = 5;
+  const distance = (finger, start) => {
+    const dy = finger.clientY - start.y, dx = Math.abs(finger.clientX - start.x);
+    return dy < -6 || dx > Math.max(12, dy * .75) ? null : dy;
+  };
   const end = (event, canceled = false) => {
     if (!touch) return;
-    const run = !canceled && touch.pull >= 72 && event.changedTouches[0]?.identifier === touch.id;
+    const finger = Array.from(event.changedTouches || []).find(f => f.identifier === touch.id);
+    // Crossing the line once is not enough: the finger must still be far
+    // enough down when released, with no second finger or scroll change.
+    const run = !canceled && event.touches?.length === 0 && touch.armed && finger &&
+      distance(finger, touch) >= pullThreshold && atTop() && canStart(touch.target);
     touch = null;
     document.removeEventListener('touchmove', move, true);
     if (run) requestWorkspaceRefresh();
@@ -25351,19 +25469,25 @@ function bindWorkspacePullRefresh() {
   function move(event) {
     if (!touch || event.touches.length !== 1 || !atTop()) { end(event,true); return; }
     const finger = event.touches[0];
-    const dy = finger.clientY - touch.y, dx = Math.abs(finger.clientX - touch.x);
-    if (dy < -6 || dx > Math.max(12,dy * .75)) { end(event,true); return; }
-    if (dy < 9) return;
+    const dy = distance(finger, touch);
+    if (dy == null || finger.identifier !== touch.id) { end(event,true); return; }
+    if (dy < engageThreshold) {
+      touch.armed = false;
+      if (touch.intercepted && event.cancelable) event.preventDefault();
+      if (touch.intercepted) workspaceRefreshStatus('');
+      return;
+    }
     if (!event.cancelable) { end(event,true); return; }
     event.preventDefault();
-    touch.pull = dy;
-    workspaceRefreshStatus(dy >= 72 ? 'Release to refresh' : 'Pull down to refresh');
+    touch.intercepted = true;
+    touch.armed = dy >= pullThreshold;
+    workspaceRefreshStatus(touch.armed ? 'Release to refresh' : 'Pull down to refresh');
   }
   document.addEventListener('touchstart', event => {
     if (touch) { end(event,true); return; }
-    if (event.touches.length !== 1 || !isCompanyLoggedIn() || !canStart(event.target) || workspaceRefreshBlock()) return;
+    if (event.touches.length !== 1 || !isCompanyLoggedIn() || !canStart(event.target)) return;
     const f = event.touches[0];
-    touch = {id:f.identifier,x:f.clientX,y:f.clientY,pull:0};
+    touch = {id:f.identifier,x:f.clientX,y:f.clientY,target:event.target,armed:false,intercepted:false};
     document.addEventListener('touchmove',move,{capture:true,passive:false});
   },{capture:true,passive:true});
   document.addEventListener('touchend',event => end(event),{capture:true,passive:true});
@@ -25843,6 +25967,53 @@ function wantsCreateAccountLink(search, pathname = '') {
     !params.has('scan') && params.get('notifications') !== '1';
 }
 
+let cutlistGuideClaim = null;
+function openCutListGuide() {
+  const dialog = $('cutlistLearnDialog'), frame = $('cutlistLearnFrame');
+  if (!dialog || !frame) return;
+  if ($('side')?.classList.contains('open')) closeSideNav();
+  if (!frame.hasAttribute('src')) frame.src = '/cutlist/guide';
+  if (!dialog.open) dialog.showModal();
+}
+function claimCutListGuide() {
+  const session = savedSessionToken();
+  if (!session || !isCompanyLoggedIn() || state.company?.gettingStartedPending !== true ||
+      cutlistGuideClaim === session) return;
+  cutlistGuideClaim = session;
+  void fetch(API_BASE + '/api/company/getting-started/claim', {
+    method:'POST', credentials:'omit', cache:'no-store', headers:{'X-WEOS-Session':session},
+  }).then(async res => {
+    if (!res.ok) return;
+    const data = await res.json();
+    if (savedSessionToken() !== session || !isCompanyLoggedIn()) return;
+    if (state.company) state.company.gettingStartedPending = false;
+    if (data.show && !document.querySelector('dialog[open]:not(#cutlistLearnDialog)')) openCutListGuide();
+  }).catch(() => {}).finally(() => {
+    if (cutlistGuideClaim === session) cutlistGuideClaim = null;
+  });
+}
+$('cutlistLearnButton')?.addEventListener('click',openCutListGuide);
+$('cutlistLearnClose')?.addEventListener('click',() => $('cutlistLearnDialog')?.close());
+const cutlistLearnDialog = $('cutlistLearnDialog');
+let cutlistLearnDown = false;
+cutlistLearnDialog?.addEventListener('pointerdown', event => { cutlistLearnDown = event.target === cutlistLearnDialog; });
+cutlistLearnDialog?.addEventListener('click', event => {
+  if (cutlistLearnDown && event.target === cutlistLearnDialog) cutlistLearnDialog.close();
+  cutlistLearnDown = false;
+});
+cutlistLearnDialog?.addEventListener('close', () => {
+  try { $('cutlistLearnFrame')?.contentDocument?.querySelectorAll('video').forEach(v => v.pause()); } catch (_) {}
+  $('burger')?.focus({preventScroll:true});
+});
+$('cutlistLearnFrame')?.addEventListener('load', () => {
+  try {
+    $('cutlistLearnFrame')?.contentDocument?.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && cutlistLearnDialog?.open &&
+          !$('cutlistLearnFrame')?.contentDocument?.fullscreenElement) cutlistLearnDialog.close();
+    });
+  } catch (_) {}
+});
+
 function finishSignupLanding(created) {
   const url = new URL(location.href);
   const fromSignup = wantsCreateAccountLink(url.search, url.pathname);
@@ -25853,7 +26024,9 @@ function finishSignupLanding(created) {
     url.searchParams.delete('install');
     try { history.replaceState(history.state, '', url); } catch (_) {}
   }
-  if ((created || fromSignup || fromActivation) && !isInstalledCutList() &&
+  if (state.company?.gettingStartedPending === true) {
+    claimCutListGuide();
+  } else if ((created || fromSignup || fromActivation) && !isInstalledCutList() &&
       (matchMedia('(pointer: coarse)').matches || /iPhone|iPad|Android/i.test(navigator.userAgent || ''))) {
     document.dispatchEvent(new Event('cutlist-install-guide'));
   }
@@ -25877,6 +26050,7 @@ async function resumeWorkspaceAndCart(){
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
   if (openSignup) setCompanyAuthMode('create');
   setView(bootView);
+  if (isCompanyLoggedIn()) claimCutListGuide();
   viewPersistenceReady = true;
   if (!openSignup && resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();

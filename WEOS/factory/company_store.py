@@ -366,6 +366,8 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bo
         if create_only and isinstance(current, dict):
             raise PermissionError("Workspace already exists; log in with its PIN.")
         doc = {**_empty(), **(current or {})}
+        if create_only:
+            doc["gettingStartedPending"] = True
         if workspace_access_paused(doc) and (_reset_hash is not None or payload.get("pinResetHash")):
             raise ValueError("Workspace access is disabled.")
         if _reset_hash is not None and (
@@ -418,6 +420,23 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bo
     doc["persisted"] = True
     doc["storage"] = "db"
     return public_company_profile(doc)
+
+
+def claim_getting_started(gst: str) -> bool:
+    """Atomically show the first-run guide only once per newly created workspace."""
+    from WEOS.db.durable_store import mutate_json
+
+    claimed = False
+
+    def edit(doc, _session):
+        nonlocal claimed
+        if isinstance(doc, dict) and doc.get("gettingStartedPending") is True and not workspace_access_paused(doc):
+            claimed = True
+            return {**doc, "gettingStartedPending": False}
+        return doc
+
+    mutate_json(company_gst_key(gst), "company", edit)
+    return claimed
 
 
 def load_company() -> dict[str, Any]:

@@ -29,3 +29,17 @@
 }
 .walk-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.walk-grid article{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:.9rem}.walk-grid p{font-size:.87rem;color:var(--muted);min-height:2.75em}.walk-grid video{width:100%;aspect-ratio:3/2;object-fit:contain;border-radius:7px}@media(max-width:750px){.walk-grid{grid-template-columns:1fr}.walk-grid p{min-height:0}}
 .guest-video-link{display:inline-block;margin-top:.4rem;font-weight:640}
+
+/* In-app guide: reuse the actual public walkthroughs and demo in a scrollable frame. */
+.guide-only{display:none}
+.cutlist-guide .guide-only{display:block;order:0}
+.cutlist-guide header.top,.cutlist-guide .hero,.cutlist-guide .feature-bg,
+.cutlist-guide .start,.cutlist-guide .footer,.cutlist-guide .guest-video-link{display:none}
+.cutlist-guide #main{display:flex;flex-direction:column}
+.cutlist-guide #walkthrough{order:1}
+.cutlist-guide #try{order:2}
+.cutlist-guide .section{padding-top:clamp(18px,4vw,32px);padding-bottom:clamp(18px,4vw,32px)}
+.cutlist-guide .guide-only h1{font-size:clamp(27px,5.8vw,47px);margin:.2rem 0 .55rem}
+.cutlist-guide .guide-steps{padding-inline-start:1.4rem;line-height:1.5;margin:.65rem 0 .95rem}
+.cutlist-guide .guide-steps li+li{margin-top:.34rem}
+.cutlist-guide .guide-only .fine{margin:.6rem 0 0}

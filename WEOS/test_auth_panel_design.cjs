@@ -16,7 +16,7 @@ const el=id=>{
 let authenticated=false;
 const storage=new Map();
 const ctx=vm.createContext({state:{workspaceAuthMode:'login'},$:el,isCompanyLoggedIn:()=>authenticated,
-   sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
+   isInstalledCutList:()=>false, sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
 vm.runInContext("const COMPANY_GREETING_KEY='cutlist.verifiedCompanyGreeting'",ctx);
 for (const fn of ['safeAuthGreeting','paintCompanyAuthGreeting','renderWorkspaceAccess',
   'setCompanyAuthMode','syncRegistrationMode','syncCompanyAuthButton']) vm.runInContext(code(fn),ctx);
@@ -37,6 +37,7 @@ assert.equal(el('coAuthGreeting').textContent,'Welcome, Test Windows');
 el('coNoGst').checked=true;
 ctx.syncRegistrationMode();
 assert.equal(el('coGstPinField').hidden,true);
+assert.match(el("coLoginInstructions").textContent,/4-digit PIN, 6-digit PIN, or password/);
 assert.equal(el('btnCoGstAuth').textContent,'Send activation link');
 ctx.setCompanyAuthMode('login',true);
 assert.equal(el('coLoginFold').dataset.motion,'1');
