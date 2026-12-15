@@ -1218,6 +1218,21 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .product-profile-card label{font-size:.75rem;min-width:0}
 .product-profile-card input{display:block;width:100%;min-width:0;box-sizing:border-box}
 .product-profiles-editor > button{margin-top:.4rem}
+#gateBom .fabricated-detail-table{min-width:0;width:100%;table-layout:fixed;font-size:.78rem}
+#gateBom .fabricated-detail-table :is(th,td){overflow-wrap:anywhere}
+#gateBom .fabricated-detail-table td{width:28%;text-align:right}
+#gateBom .fabricated-detail-table small{display:block;font-weight:400}
+#gateBom:has(.fabricated-detail-table){max-height:none}
+#gateTools .gate-design-reference{margin:0 0 .35rem;font-size:.75rem}
+#gtCustomBlock{border:1px solid var(--line);border-radius:8px;padding:.45rem;margin:.35rem 0}
+#gtCustomBlock p{font-size:.75rem;margin:.25rem 0}
+.gate-custom-head{display:flex;justify-content:space-between;align-items:center;gap:.35rem}
+.gate-custom-member{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;align-items:end;border-top:1px solid var(--line);margin-top:.4rem;padding-top:.4rem}
+.gate-custom-member > :is(div,label){min-width:0}
+.gate-custom-member :is(input,select){width:100%;box-sizing:border-box;font-size:16px;min-height:39px}
+.gate-custom-member .sec-picker > select[data-custom-section]{width:1px;min-height:0}
+#sharedMaterialRow.hidden,#windowFrameMaterialField[hidden],#shLegacySaleUnit[hidden],#shLegacySell[hidden]{display:none!important}
+
 </style>
 <style>
 .weos-project-list{overflow:auto;margin-top:.8rem}
@@ -1829,6 +1844,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                       <option value="sqm">Per Sq.M.</option>
                       <option value="opening">Per Opening</option>
                       <option value="rft">Per Running Ft</option>
+                      <option value="kg" hidden disabled>Per kg</option>
                     </select>
                   </div>
                   <div class="quote-rate-field">
@@ -1853,7 +1869,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <div class="quote-rate-grid">
                     <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter rate" aria-describedby="partRateSummary"></div>
                     <div class="quote-rate-field"><label class="l" for="partMarkup">Profit % on cost</label><input id="partMarkup" data-partition-field="markupPercent" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></div>
-                    <div class="quote-rate-field"><label class="l" for="partSaleUnit">Sale unit</label><select id="partSaleUnit"><option value="sqft">Per sq ft</option><option value="opening">Per opening</option></select></div>
+                    <div class="quote-rate-field"><label class="l" for="partSaleUnit">Sale unit</label><select id="partSaleUnit"><option value="sqft">Per sq ft</option><option value="opening">Per opening</option><option value="kg">Per kg (verified weight)</option></select></div>
                     <div class="quote-rate-field"><label class="l" for="partGlassRate">Glass ₹/billed sq ft</label><input id="partGlassRate" data-partition-field="glassRate" type="number" min="0" step=".01" inputmode="decimal"></div>
                     <div class="quote-rate-field"><label class="l" for="partMaking">Making ₹/billed sq ft</label><input id="partMaking" data-partition-field="labourPerSqft" type="number" min="0" step=".01" inputmode="decimal"></div>
                     <div class="quote-rate-field"><label class="l" for="partInstall">Fixing ₹/set</label><input id="partInstall" data-partition-field="installationPerSet" type="number" min="0" step=".01" inputmode="decimal"></div>
@@ -1907,7 +1923,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div class="grow"><label class="l" for="lineProduct">Product / series</label><select id="lineProduct"></select></div>
             </div>
           <div class="row" id="sharedMaterialRow" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
-            <div><label class="l">Frame material</label>
+            <div id="windowFrameMaterialField"><label class="l" for="lineFrameMaterial">Frame material</label>
               <select id="lineFrameMaterial" style="width:120px" title="Aluminium or UPVC">
                 <option value="aluminium" selected>Aluminium</option>
                 <option value="upvc">UPVC</option>
@@ -3048,20 +3064,23 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
               <div class="rt-row">
                 <div><label class="l">HW brand</label><input id="shHwBrand" placeholder="optional" style="width:110px"/></div>
-                <div id="shLegacySaleUnit"><label class="l">Sale unit</label>
+                <div id="shLegacySaleUnit" hidden><label class="l">Sale unit</label>
                   <select id="shSaleUnit" style="width:80px"><option value="sqft" selected>sft</option><option value="opening">opening</option></select>
                 </div>
-                <div id="shLegacySell"><label class="l">Selling rate *</label><input id="shSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
+                <div id="shLegacySell" hidden><label class="l">Selling rate *</label><input id="shSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
               </div>
               <div id="showerBom" class="rt-bom"></div>
               <div class="err" id="showerErr" style="font-size:.75rem"></div>
             </div>
           </div>
           <div id="gateTools" class="rail-tools hidden">
-            <div class="rt-row" style="flex-wrap:wrap">
-              <button class="btn ghost sm" type="button" id="gtReferenceBifold">Start 2+2 patio bifold</button>
-              <button class="btn ghost sm" type="button" id="gtReferenceWave">Study frameless wave</button>
-            </div>
+            <details class="gate-design-reference">
+              <summary>Design references</summary>
+              <div class="rt-row">
+                <button class="btn ghost sm" type="button" id="gtReferenceBifold">Start 2+2 patio bifold</button>
+                <button class="btn ghost sm" type="button" id="gtReferenceWave">Study frameless wave</button>
+              </div>
+            </details>
             <dialog id="gtWaveStudy" style="width:min(92vw,850px)">
               <form method="dialog"><button class="btn ghost sm" type="submit">Close</button></form>
               <h3>Four-bay wave · elevation study</h3>
@@ -3144,20 +3163,37 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <select id="gtDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
                 </div>
               </div>
+              <div class="rt-row" id="gtPatternChoice">
+                <div><label class="l" for="gtPatternType">Profile pattern</label>
+                  <select id="gtPatternType">
+                    <option value="single">Same profile throughout</option>
+                    <option value="mixed">Repeat mixed profiles</option>
+                    <option value="custom">Custom vertical + horizontal</option>
+                    <option value="legacy" hidden>Saved legacy spacing</option>
+                  </select>
+                </div>
+              </div>
               <div class="rt-row" id="gtLouverRow">
-                <div class="grow"><label class="l">Louver / blade</label><select id="gtLouverSec" style="width:100%;min-width:140px"></select></div>
+                <div class="grow" id="gtLouverSingle"><label class="l" for="gtLouverSec">Louver profile</label><select id="gtLouverSec" style="width:100%;min-width:140px"></select></div>
                 <div class="grow"><label class="l">Support rod</label><select id="gtSupportSec" style="width:100%;min-width:120px"></select></div>
               </div>
               <div id="gtPatternBlock" style="display:none;margin:.25rem 0;padding:.35rem;border:1px dashed #cbd5e1;border-radius:6px">
                 <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .25rem">
-                  <label class="l" style="margin:0">Repeating profile pattern</label>
-                  <button type="button" class="btn sm" id="gtPatternAdd">Add profile</button>
+                  <label class="l" style="margin:0">Profile sequence</label>
+                  <button type="button" class="btn sm" id="gtPatternAdd">+ Profile &amp; gap</button>
                 </div>
                 <div id="gtPatternRows"></div>
-                <div class="muted" style="font-size:.68rem;margin-top:.2rem">Section + clear gap after each blade; the sequence repeats in the selected direction.</div>
+                <div class="muted" style="font-size:.68rem;margin-top:.2rem">Select material and profile, then set its clear gap. The sequence repeats in the chosen direction. Gaps can adjust by up to 2 mm to fit; profile faces never change.</div>
               </div>
+              <section id="gtCustomBlock" style="display:none">
+                <div class="gate-custom-head"><strong>Custom profile positions</strong>
+                  <button class="btn ghost sm" id="gtCustomAdd" type="button">+ Profile</button>
+                </div>
+                <p class="muted">Measure from the bottom-left inside edge of each panel. Set the direction, offset, start and end in mm. Profiles can touch but cannot overlap on the same plane.</p>
+                <div id="gtCustomMembers"></div>
+              </section>
               <div class="rt-row" id="gtGrillRow" style="display:none">
-                <div class="grow"><label class="l">Grill bar</label><select id="gtGrillSec" style="width:100%;min-width:140px"></select></div>
+                <div class="grow" id="gtGrillSingle"><label class="l" for="gtGrillSec">Grill bar</label><select id="gtGrillSec" style="width:100%;min-width:140px"></select></div>
                 <div><label class="l">Grill style</label>
                   <select id="gtGrillStyle" style="width:100px">
                     <option value="straight" selected>Straight</option>
@@ -3192,17 +3228,19 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtInstalledWidth" class="muted" aria-live="polite"></div>
               </div>
               <div class="rt-row">
-                <div><label class="l">Gap mode</label>
+                <div id="gtLegacyGapField" style="display:none"><label class="l" for="gtGapMode">Saved spacing mode</label>
                   <select id="gtGapMode" style="width:110px">
-                    <option value="fixed_gap" selected>Clear gap</option>
+                    <option value="pattern_fit" selected>Fit to clear opening (±2 mm)</option>
+                    <option value="custom_members">Custom profile positions</option>
+                    <option value="fixed_gap">Clear gap</option>
                     <option value="equal_spacing">Equal spacing</option>
                     <option value="edge_spacing">Equal gaps · fixed edges</option>
                     <option value="pattern">Repeat profiles</option>
                     <option value="pattern_proportional">Repeat · proportional gaps</option>
                   </select>
                 </div>
-                <div><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
-                <div><label class="l">Blades</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
+                <div id="gtSingleGap"><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
+                <div id="gtBladeCountField"><label class="l" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <div class="rt-row" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
                 <div class="gate-rate-heading" style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
@@ -6941,6 +6979,16 @@ function lineBillableQty(ln, qty) {
   const q = Math.max(1, Number(qty != null ? qty : (ln.qty || ln.quantity || 1)) || 1);
   const w = Number(ln.width || 0), h = Number(ln.height || 0);
   const unit = String(ln.saleUnit || 'sqft').toLowerCase();
+  const quote = ln.options?.gateQuote || ln.options?.showerQuote;
+  const commercial = quote?.commercial;
+  const sameSize = Number(quote?.widthMm) === w && Number(quote?.heightMm) === h;
+  if (sameSize && commercial?.saleUnit === unit && Number(quote.qty) > 0 &&
+      commercial.billableQty != null && Number.isFinite(Number(commercial.billableQty)))
+    return Number(commercial.billableQty) / Number(quote.qty) * q;
+  if (unit === 'kg') {
+    const unitWeight = Number(commercial?.unitWeightKg);
+    return sameSize && unitWeight > 0 ? unitWeight * q : 0;
+  }
   if (unit === 'sqft' || unit === 'sft') return (w > 0 && h > 0) ? (w * h / 1e6) * 10.7639 * q : 0;
   if (unit === 'sqm') return (w > 0 && h > 0) ? (w * h / 1e6) * q : 0;
   if (unit === 'rft') return (isRailCartLine(ln) ? (w / 304.8) : (2 * (w + h) / 304.8)) * q;
@@ -6994,6 +7042,13 @@ function lineProductAmount(ln) {
   const qty = Math.max(1, Number(ln.qty || ln.quantity || 1) || 1);
   const rate = Number(ln.sellingRate != null ? ln.sellingRate : (ln.selling && ln.selling.sellingRate));
   const partition = ln.options?.showerQuote;
+  const specialty = ln.options?.gateQuote || partition;
+  const commercial = specialty?.commercial;
+  if (ln.commercialPricing === true && commercial && Number(specialty.qty) === qty &&
+      Number(specialty.widthMm) === Number(ln.width) && Number(specialty.heightMm) === Number(ln.height) &&
+      commercial.saleUnit === (ln.saleUnit || 'sqft') && ln.sellingRate != null &&
+      Number(commercial.sellingRate) === rate && commercial.sellingAmount != null) return Number(commercial.sellingAmount);
+  if (ln.commercialPricing === true && ln.sellingRate == null) return null;
   if (partition?.fixingDepthMm && Number(partition.qty) === qty &&
       Number(partition.widthMm) === Number(ln.width) && Number(partition.heightMm) === Number(ln.height) &&
       (ln.saleUnit || 'sqft') === partition.saleUnit && rate === Number(partition.sellingPerUnit) &&
@@ -7014,6 +7069,7 @@ function lineProductAmount(ln) {
   if (sq && Number(sq.sellingTotal) > 0) return Number(sq.sellingTotal);
   const vq = ln.options && ln.options.ventilatorQuote;
   if (vq && Number(vq.sellingTotal) > 0) return Number(vq.sellingTotal);
+  if (ln.commercialPricing === true) return null;
   const stored = Number(ln.commercialTotal || ln.sellingAmount || (ln.selling && ln.selling.sellingAmount) || 0);
   const add = lineAddonsTotal(ln);
   if (stored > 0) return Math.max(0, Math.round((stored - add) * 100) / 100);
@@ -9828,6 +9884,7 @@ function applyProductWorld(opts) {
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
   if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
+  syncFabricatedQuoteFields(world);
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
   if (world !== 'window') renderWindowUnitWeight(null);
@@ -10302,9 +10359,15 @@ function syncDraftFromLine(ln) {
     $('shPartitionGlass').value = sh.partitionGlassFinish || 'none';
     $('shPartitionSupply').checked = !!sh.partitionSupplyOnly;
     $('partSell').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : '';
-    $('partSaleUnit').value = sh.saleUnit === 'opening' ? 'opening' : 'sqft';
+    $('partSaleUnit').value = ['opening','kg'].includes(ln.saleUnit || sh.saleUnit) ? (ln.saleUnit || sh.saleUnit) : 'sqft';
+    $('partMarkup').value = sh.partitionConfig ? (sh.partitionUserOverrides?.markupPercent ?? sh.partitionSetup?.markupPercent ?? '') : '';
     for (const el of partitionFields()) el.value = (sh.partitionUserOverrides || sh.partitionSetup)?.[el.dataset.partitionField] ?? '';
     $('shSellRate').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : (sh.manualRatePerUnit || sh.sellingRate || ln.sellingRate || '');
+    if (!sh.partitionConfig) {
+      $('lineSaleUnit').value = ln.saleUnit || sh.saleUnit || 'sqft';
+      $('lineProfitPct').value = ln.quoteMarkupPct ?? sh.markupPercent ?? '';
+      $('lineSellRate').value = $('lineProfitPct').value === '' ? (ln.specialInputRate ?? sh.manualRatePerUnit ?? ln.sellingRate ?? sh.sellingRate ?? '') : '';
+    }
     if (sh.partitionConfig && sh.glassThicknessMm != null) {
       $('shPartitionGlassPick').dataset.restoreThickness = sh.glassThicknessMm;
       $('shPartitionGlassType').dataset.restoreGlass = sh.glassId || '';
@@ -11028,6 +11091,93 @@ function scheduleLivePrice({pricingOnly = false} = {}) {
   }, 350);
 }
 
+function fabricatedRateInputs() {
+  const value = id => {
+    const raw = $(id)?.value;
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const markupPercent = value('lineProfitPct');
+  return {commercialPricing:true, saleUnit:$('lineSaleUnit')?.value || 'sqft', sellingRate:markupPercent == null ? value('lineSellRate') : null, markupPercent};
+}
+function fabricatedSaleUnitLabel(unit) {
+  return ({sqft:'sq ft',sft:'sq ft',sqm:'sq m',opening:'unit',pc:'unit',kg:'kg',rft:'running ft',rmt:'running m'})[unit] || unit || 'sq ft';
+}
+function queueFabricatedQuote(world, ms = 280) {
+  if (state.view !== 'cart' || designerWorld() !== world) return;
+  const timer = world === 'gate' ? '_gateT' : '_shT';
+  clearTimeout(state[timer]);
+  // Invalidate the previous geometry/rate now, not after the debounce.
+  ++_previewGen;
+  setAutoPriceStatus('Updating cost and rate…');
+  state[timer] = setTimeout(() => {
+    if (state.view !== 'cart' || designerWorld() !== world) return;
+    if (world === 'gate') void gateCalc();
+    else void showerCalc();
+  }, ms);
+}
+function renderFabricatedPricing(q, {gate = false} = {}) {
+  const c = q.commercial;
+  if (!c) return false;
+  const qty = Math.max(1, Number(q.qty) || 1);
+  const label = fabricatedSaleUnitLabel(c.saleUnit);
+  const selectableUnit = $(q.partitionConfig ? 'partSaleUnit' : 'lineSaleUnit');
+  const kg = selectableUnit?.querySelector('option[value="kg"]');
+  if (kg) {
+    kg.disabled = !(Number(c.unitWeightKg) > 0) && c.saleUnit !== 'kg';
+    kg.title = kg.disabled ? 'Verified weight is unavailable for this design' : '';
+  }
+  const cost = c.costTotal;
+  const sell = c.sellingAmount;
+  const rate = c.sellingRate;
+  const hasCost = cost != null && Number.isFinite(Number(cost));
+  const hasSell = sell != null && Number.isFinite(Number(sell));
+  const available = v => v != null && Number.isFinite(Number(v));
+  const perRate = v => available(v) ? money(v) + ' / ' + label : '₹ —';
+  $('liveCost').textContent = hasCost ? money(cost) : '₹ —';
+  $('lineCostRate').textContent = perRate(c.costPerUnit);
+  const costPerOpening = gate ? cost / qty :
+    (q.partitionConfig && q.unitCost != null ? q.unitCost : cost / qty);
+  $('livePerWin').textContent = hasCost && available(costPerOpening) ? money(costPerOpening) : '₹ —';
+  $('liveCostBreak').style.display = hasCost ? '' : 'none';
+  $('liveCostParts').hidden = false;
+  $('liveCostParts').style.display = '';
+  $('liveWasteHint').hidden = true;
+  $('liveProfitRow').hidden = !hasSell || !hasCost;
+  $('liveProfitAmt').textContent = hasSell && hasCost ? money(c.marginAmount ?? (sell-cost)) : '₹ —';
+  state._lastUnitCost = c.costPerUnit == null ? null : Number(c.costPerUnit);
+  const rateInput = $(q.partitionConfig ? 'partSell' : 'lineSellRate');
+  const markupInput = $(q.partitionConfig ? 'partMarkup' : 'lineProfitPct');
+  if (q.partitionConfig) {
+    rateInput.placeholder = available(rate) && markupInput.value !== '' ? perRate(rate) : (hasCost ? 'Cost '+perRate(c.costPerUnit) : 'Enter rate');
+    $('partRateSummary').textContent = 'Cost ' + perRate(c.costPerUnit) + (hasSell ? ' · Selling ' + perRate(rate) : '');
+  } else if (markupInput?.value !== '' && rateInput) {
+    rateInput.value = available(rate) ? String(rate) : '';
+  }
+  $('lineRateMode').textContent = markupInput?.value !== '' ? '· auto from profit %' : available(rate) ? '· manual' : '· not set';
+  const weight = available(c.unitWeightKg) ? Number(c.unitWeightKg) : null;
+  const metrics = [q.widthMm + ' × ' + q.heightMm + ' mm', 'Qty ' + qty];
+  if (available(c.billableQty)) metrics.push(Number(c.billableQty.toFixed?.(3) ?? c.billableQty) + ' ' + label);
+  if (weight != null && weight > 0) metrics.push((c.weightScope === 'metal' ? 'Metal' : 'Estimated unit') + ' weight ' + weight.toFixed(2) + ' kg');
+  if (q.costComplete === false || (gate && q.cost?.factoryReady === false)) metrics.push('Partial cost');
+  $('liveMeta').textContent = metrics.join(' · ');
+  $('liveMargin').textContent = hasSell ? 'Selling ' + perRate(rate) : 'Enter a selling rate or profit %';
+  setSellDisplay(hasSell ? money(sell) : '₹ —');
+  updateStickyProfit(hasCost ? Number(cost) : NaN, hasSell ? Number(sell) : 0, hasCost && hasSell);
+  const costs = gate ? [
+    ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.cost?.coating],
+    ['Fabrication / installation', q.cost?.fabricationInstall], ['Hardware', q.cost?.hardware],
+  ].filter(([,v])=>available(v)).map(([label,amount])=>({label,amount,totalAmount:amount})) : (q.items || []);
+  $('liveCostRows').innerHTML = costs.map(row=>`<tr><th scope="row">${esc(row.label || row.key)}${row.qty != null ?
+    '<small>'+esc(row.chargeBasis==='package' ? 'One-time package' : row.qty+' '+(row.unit||'')+' / opening')+'</small>' : ''}</th>
+    <td>${available(row.totalAmount) ? money(row.totalAmount) : available(row.amount) ? money(Number(row.amount)*qty) : 'Add rate'}</td></tr>`).join('');
+  const errors = Array.isArray(c.errors) ? c.errors : [];
+  const notes = [...errors, ...(q.missingRates || []), ...(q.patternFits === false ? q.warnings || [] : [])];
+  setAutoPriceStatus([...new Set(notes)].join(' · '));
+  updateLiveCartTotal();
+  return true;
+}
 function applySpecialLivePrice(kind) {
   let q = {};
   let label = '';
@@ -11036,6 +11186,7 @@ function applySpecialLivePrice(kind) {
     label = `Railing · ${q.shape||'straight'} · ${q.lengthMm||0} mm · ${q.panelCount||0} panels · ${String(q.saleUnit||'rft').toUpperCase()}`;
   } else if (kind === 'shower') {
     q = (state.shower && state.shower.quote) || {};
+    if (renderFabricatedPricing(q)) return;
     label = `Shower · ${q.shape||''} · ${q.widthMm||0}×${q.heightMm||0}`;
   } else {
     q = (state.ventilator && state.ventilator.quote) || {};
@@ -11201,6 +11352,7 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
   const priceSession = savedSessionToken();
   const priceCurrent = () => requestId === (state.livePriceRequestId || 0) &&
     priceSession === savedSessionToken() && state.view === 'cart';
+  if (typeof isGateMode === 'function' && isGateMode()) { await gateCalc(); return; }
   const markup = $('lineProfitPct').value !== '';
   $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual · stays fixed');
   if (isRailingMode()) {
@@ -11621,10 +11773,10 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
     </dl>
     ${reviewLabel ? '<p class="copy-pricing-note" title="'+esc((Array.isArray(review.issues) ? review.issues : []).join(' · '))+'">'+reviewLabel+'</p>' : ''}
     <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
-    ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary><div class="qlc-pricing">
+    ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary>${ln.commercialPricing ? '<p class="muted">Use Edit → Location &amp; rates to change verified rates.</p>' : `<div class="qlc-pricing">
        <div><label class="l" for="canvasRate${i}">Rate</label><input id="canvasRate${i}" data-ql-rate="${i}" type="number" min="0" step=".1" value="${rateVal === '' ? '' : esc(formatRateInput(rateVal))}"${noActions}></div>
        <div><label class="l" for="canvasAmount${i}">Line amount</label><input id="canvasAmount${i}" data-ql-amt="${i}" type="number" min="0" step=".01" value="${amt>0 ? esc(amt) : ''}"${noActions}></div>
-       <div><label class="l" for="canvasUnit${i}">Sale unit</label><select id="canvasUnit${i}" data-ql-unit="${i}"${noActions}>${['sqft','sqm','opening','rft'].map(u=>'<option value="'+u+'"'+(unit===u?' selected':'')+'>'+u+'</option>').join('')}</select></div></div>
+       <div><label class="l" for="canvasUnit${i}">Sale unit</label><select id="canvasUnit${i}" data-ql-unit="${i}"${noActions}>${(['gate','shower'].includes(productWorldOf(null,ln)) ? ['sqft','opening','kg',...(['sqm','rft'].includes(unit)?[unit]:[])] : ['sqft','sqm','opening','rft']).map(u=>'<option value="'+u+'"'+(unit===u?' selected':'')+'>'+u+'</option>').join('')}</select></div></div>`}
        <div class="qlc-actions"><button class="btn ghost sm" type="button" data-cancel="${i}">${status?'Restore line':'Cancel line'}</button><button class="btn ghost sm" type="button" data-del="${i}">Remove</button></div></details>`}
   </article>`;
 }
@@ -11809,14 +11961,14 @@ async function submitCanvasCopy(event) {
       clearLinePriceStamp(copy);
       copy.width = w;
       copy.height = h;
-      copy.sellingRate = q.sellingPerUnit;
-      copy.commercialTotal = q.sellingTotal || null;
+      copy.sellingRate = q.commercial ? q.commercial.sellingRate : q.sellingPerUnit;
+      copy.commercialTotal = q.commercial ? q.commercial.sellingAmount : (q.sellingTotal || null);
       copy.shower = copy.options.shower = {...draft, partitionSetup:q.partitionSetup, partitionDesign:q.partitionDesignSnapshot || draft.partitionDesign};
       copy.options.showerQuote = q;
       copy.windowUnitWeight = q.windowUnitWeight;
       copy.description = `Telescopic ${q.partitionConfig} · ${w}×${h} mm · ${q.glassLabel}`;
       if (result.svg) stampLinePreviewSvg(copy,result.svg);
-      if (!(q.sellingTotal > 0) && Number(from.commercialTotal) > 0) {
+      if (!(copy.commercialTotal > 0) && Number(from.commercialTotal) > 0) {
         scope.unpriced = {copy, from, w, h, qty, loc};
         $('cartCopyUnpriced').hidden = false;
         throw new Error('Add a selling price before approval. ' + (q.missingRates || []).join(', '));
@@ -16503,8 +16655,27 @@ function syncPartitionRates(partition) {
     setAutoPriceStatus();
   }
   $('standardQuoteRateFields').hidden = !!partition;
-  $('partUnitCaption').textContent = partition ? 'Cost / sq ft' : 'Cost per unit';
-  $('partOpeningCaption').textContent = partition ? 'Cost / opening' : 'Cost per window';
+  $('partUnitCaption').textContent = partition ? 'Cost / selected unit' : 'Cost per unit';
+  const world = designerWorld();
+  $('partOpeningCaption').textContent = partition || world === 'shower' || world === 'gate' ? 'Cost / opening' : 'Cost per window';
+}
+function syncFabricatedQuoteFields(world) {
+  const special = world === 'gate' || world === 'shower';
+  if ($('sharedMaterialRow')) $('sharedMaterialRow').classList.toggle('hidden', world === 'shower');
+  if ($('windowFrameMaterialField')) $('windowFrameMaterialField').hidden = special;
+  if ($('wrapUpvcReinf') && special) $('wrapUpvcReinf').style.display = 'none';
+  const sale = $('lineSaleUnit');
+  if (!sale) return;
+  const kg = sale.querySelector('option[value="kg"]');
+  if (kg) { kg.hidden = !special; kg.disabled = !special; }
+  // Preserve existing sqm/rft quotes; new gate/shower estimates use a real
+  // square-foot, opening or weight basis rather than a window-perimeter rate.
+  for (const el of sale.options) {
+    if (!['sqm','rft'].includes(el.value)) continue;
+    el.hidden = special && sale.value !== el.value;
+    el.disabled = el.hidden;
+  }
+  if (!special && (sale.value === 'kg' || !sale.value)) sale.value = 'sqft';
 }
 function showShowerTools(on) {
   const el = $('showerTools');
@@ -16794,6 +16965,7 @@ function _mountGateSectionPickers(all) {
   mountGateSectionPicker('gtGrillSec', { preferMaterial: 'iron', preferShapes: ['solid_round', 'solid_sq', 'flat', 'hollow_sq'], preferIds: preferRound12 });
   mountGateSectionPicker('gtTrackChSec', { preferMaterial: 'iron', preferShapes: ['c_channel'], preferIds: preferCh });
   mountGateSectionPicker('gtTrackBarSec', { preferMaterial: 'iron', preferShapes: ['solid_round'], preferIds: preferTrackBar.filter(id => String(id).includes('20')) });
+  document.querySelectorAll('#gtCustomMembers [data-custom-section], #gtPatternRows [data-pat-sec]').forEach(refreshGateSectionPicker);
 }
 function _applyGateSecsPack(pack, { remount = true } = {}) {
   const all = (pack && pack.sections) || [];
@@ -16885,10 +17057,16 @@ function populateGateTools(cfg) {
   $('gtLeftGate').value = toDisp(cfg.leftGateWidthMm);
   $('gtRightGate').value = toDisp(cfg.rightGateWidthMm);
   set('gtGap', cfg.louverGapMm ?? cfg.grillSpacingMm ?? 25);
-  const gapMode = (Array.isArray(cfg.louverPattern) && cfg.louverPattern.length)
-    ? (cfg.louverSpacingMode === 'pattern_proportional' ? 'pattern_proportional' : 'pattern')
-    : (cfg.louverSpacingMode || cfg.spacingMode || 'fixed_gap');
+  const hasPattern = Array.isArray(cfg.louverPattern) && cfg.louverPattern.length > 0;
+  const savedMode = cfg.louverSpacingMode || cfg.spacingMode || 'fixed_gap';
+  const gapMode = ['pattern_fit','custom_members'].includes(savedMode) ? savedMode :
+    hasPattern && savedMode !== 'pattern_proportional' ? 'pattern' : savedMode;
   set('gtGapMode', gapMode);
+  set('gtPatternType', gapMode === 'custom_members' ? 'custom' : gapMode === 'pattern_fit' ? (hasPattern ? 'mixed' : 'single') : 'legacy');
+  $('gtCustomMembers')?.replaceChildren();
+  if (gapMode === 'custom_members')
+    for (const member of cfg.customMembers || []) addGateCustomMember(member);
+  if (cfg.finish && [...$('lineColour').options].some(o => o.value === cfg.finish)) $('lineColour').value = cfg.finish;
   if (cfg.bladeCount != null) set('gtBladeCount', cfg.bladeCount);
   set('gtQty', cfg.qty != null ? cfg.qty : 1);
   set('gtGrillStyle', cfg.grillStyle);
@@ -16970,8 +17148,9 @@ async function restoreCartLineOntoCanvas(ln) {
   restorePick('lineColour', ln.colour);
   if (ln.handle && $('lineHandle')) $('lineHandle').value = ln.handle;
   if (ln.saleUnit && $('lineSaleUnit')) $('lineSaleUnit').value = ln.saleUnit;
+  syncFabricatedQuoteFields(productWorldOf(null,ln));
   if ($('lineProfitPct')) $('lineProfitPct').value = ln.quoteMarkupPct ?? '';
-  if ($('lineSellRate')) $('lineSellRate').value = ln.sellingRate != null ? ln.sellingRate : '';
+  if ($('lineSellRate')) $('lineSellRate').value = ln.commercialPricing ? (ln.specialInputRate ?? '') : (ln.sellingRate ?? '');
   if ($('lineDesc')) $('lineDesc').value = ln.description || '';
   if ($('lineSeries')) $('lineSeries').value = ln.sectionSeries || '';
   if ($('lineLocation')) $('lineLocation').value = ln.locationName || ln.positionName || (ln.options && (ln.options.locationName || ln.options.positionName)) || '';
@@ -17090,6 +17269,43 @@ function addGatePatternRow(prefSec, gapMm = 25) {
 function ensureGatePatternRow() {
   if (!$('gtPatternRows').children.length) addGatePatternRow();
 }
+function addGateCustomMember(member = {}) {
+  const host = $('gtCustomMembers');
+  if (!host || host.children.length >= 100) return;
+  const row = document.createElement('div');
+  row.className = 'gate-custom-member';
+  row.innerHTML = `
+    <div><span class="l">Material / profile</span><select data-custom-section aria-label="Material and profile"></select></div>
+    <label><span class="l">Direction</span><select data-custom-axis><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
+    <label><span class="l">Offset (mm)</span><input data-custom-offset type="number" inputmode="decimal" min="0" step="any" aria-label="Offset from the inside edge in millimetres"></label>
+    <label><span class="l">Start (mm)</span><input data-custom-start type="number" inputmode="decimal" min="0" step="any"></label>
+    <label><span class="l">End (mm)</span><input data-custom-end type="number" inputmode="decimal" min="0" step="any"></label>
+    <button class="btn ghost sm" type="button" data-custom-remove>Remove profile</button>`;
+  host.appendChild(row);
+  row.querySelector('[data-custom-axis]').value = member.axis || 'vertical';
+  row.querySelector('[data-custom-offset]').value = member.offsetMm ?? '';
+  row.querySelector('[data-custom-start]').value = member.startMm ?? 0;
+  row.querySelector('[data-custom-end]').value = member.endMm ?? '';
+  const pick = row.querySelector('[data-custom-section]');
+  if (member.sectionId) pick.add(new Option(member.sectionId,member.sectionId,true,true));
+  mountGateSectionPicker(pick,{preferIds:member.sectionId ? [member.sectionId] : [],requireSelection:true});
+  row.addEventListener('input', event => { if (event.target.matches('input[type="number"]')) queueFabricatedQuote('gate'); });
+  row.addEventListener('change', event => { if (event.target.matches('[data-custom-section],[data-custom-axis],input[type="number"]')) queueFabricatedQuote('gate'); });
+  row.querySelector('[data-custom-remove]').onclick = () => { row.remove(); queueFabricatedQuote('gate'); };
+}
+function gateCustomMembers() {
+  const rows = [...$('gtCustomMembers').children];
+  if (!rows.length) throw new Error('Add at least one custom profile.');
+  return rows.map((row,index)=>{
+    const get = key => row.querySelector('[data-custom-'+key+']');
+    const sectionId = get('section').value, axis = get('axis').value;
+    const dimensions = ['offset','start','end'].map(get);
+    const [offsetMm,startMm,endMm] = dimensions.map(el=>Number(el.value));
+    if (!sectionId || dimensions.some(el=>el.value === '' || !el.validity.valid) || !(endMm > startMm))
+      throw new Error('Profile '+(index+1)+': select a section and enter offset, start and end. End must be after start.');
+    return {sectionId,axis,offsetMm,startMm,endMm};
+  });
+}
 // Toggle whole field wrappers so the mobile Gate field pairs reflow without gaps.
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
@@ -17101,24 +17317,41 @@ function syncGateUiRows() {
   const chokhat = !fixed && $('gtChokhat').value === '1';
   const gapMode = $('gtGapMode').value;
   const equal = gapMode === 'equal_spacing';
-  const pattern = ['pattern', 'pattern_proportional'].includes(gapMode) && !diagonal;
-  const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+  const oldSplit = $('gtPatternType').value === 'legacy' &&
+    [Number($('gtFoldLeft').value),Number($('gtFoldRight').value)].every(n=>Number.isInteger(n) && n>=0 && n<=12) &&
+    Number($('gtFoldLeft').value)+Number($('gtFoldRight').value)>1;
+  const simple = ['swing_gate','sliding_gate'].includes(bay) && !oldSplit;
+  const custom = gapMode === 'custom_members' && !diagonal;
+  const pattern = (['pattern', 'pattern_proportional'].includes(gapMode) ||
+    (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
+  const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
+  show('gtPatternChoice', !diagonal);
+  show('gtLegacyGapField', !['pattern_fit','custom_members'].includes(gapMode) && !diagonal);
+  show('gtSingleGap', !pattern && !custom);
+  show('gtBladeCountField', !diagonal && !custom);
+  show('gtLouverSingle', !pattern && !custom);
+  show('gtGrillSingle', !pattern && !custom);
+  show('gtCustomBlock', custom);
+  if (custom && state._gateSecsLoaded && !$('gtCustomMembers').children.length && !$('gtCustomMembers').dataset.started) {
+    $('gtCustomMembers').dataset.started = '1';
+    addGateCustomMember();
+  }
   show('gtGrillRow', grill);
   show('gtLouverRow', !grill);
   show('gtPatternBlock', pattern);
   show('gtInfillField', !fixed);
-  show('gtDirectionField', !diagonal);
+  show('gtDirectionField', !diagonal && !custom);
   show('gtChokhatField', !fixed);
   show('gtFrameSectionField', fixed || chokhat);
   show('gtPostField', !fixed && $('gtChokhat').value === '0');
   show('gtSwingSideField', mixed);
   show('gtHingesField', !fixed && (!sliding || mixed));
   show('gtLeafField', !fixed);
-  show('gtLeftGateField', !fixed);
-  show('gtRightGateField', !fixed);
+  show('gtLeftGateField', !fixed && !simple);
+  show('gtRightGateField', !fixed && !simple);
   show('gtHandleSideField', !fixed && !mixed);
   show('gtTrackRow', sliding);
-  show('gtSlideSplitRow', sliding && !mixed);
+  show('gtSlideSplitRow', sliding && !mixed && !simple);
   $('gtFrameSectionLabel').textContent = fixed ? 'Outer frame section' : 'Chokhat section';
   $('gtWidth').readOnly = false;
   $('gtWidth').title = 'Opening width before adding any pillar';
@@ -17126,12 +17359,12 @@ function syncGateUiRows() {
     $(id).placeholder = 'Auto';
     $(id).title = mixed ? 'Enter either panel width to calculate the other from the opening width' : 'Bay width';
   }
-  document.querySelectorAll('[data-gate-leaf-count]').forEach(el => { el.hidden = fixed || mixed; });
+  document.querySelectorAll('[data-gate-leaf-count]').forEach(el => { el.hidden = fixed || mixed || simple; });
   const pillarOn = $('gtMidPillarEn').value === '1';
   $('gtMidPillar').disabled = !pillarOn;
   const position = $('gtPillarPosition');
-  const left = Number($('gtFoldLeft').value) || 0;
-  const right = Number($('gtFoldRight').value) || 0;
+  const left = simple ? 1 : Number($('gtFoldLeft').value) || 0;
+  const right = simple ? 0 : Number($('gtFoldRight').value) || 0;
   const count = fixed || mixed ? 2 : Math.max(1, Math.min(24, left + right));
   const previous = position.dataset.saved || position.value;
   position.replaceChildren(new Option('Left edge', '0'));
@@ -17141,7 +17374,7 @@ function syncGateUiRows() {
   delete position.dataset.saved;
   position.disabled = !pillarOn;
   $('gtGapMode').disabled = diagonal;
-  $('gtGap').disabled = equal || pattern || diagonal;
+  $('gtGap').disabled = (equal || pattern) && !diagonal;
   $('gtBladeCount').readOnly = !equal || diagonal;
   $('gtBladeCount').style.background = equal && !diagonal ? '#fff' : '#f1f5f9';
   if (pattern && state._gateSecsLoaded) ensureGatePatternRow();
@@ -17159,7 +17392,7 @@ function gateCfgFromUi() {
   let trackDia = 20;
   const m = /round[_ ]?(\d+)/i.exec(trackBarId) || /Ø(\d+)/i.exec(($('gtTrackBarSec') && $('gtTrackBarSec').selectedOptions[0] && $('gtTrackBarSec').selectedOptions[0].text) || '');
   if (m) trackDia = parseFloat(m[1]) || 20;
-  const gapModeRaw = s('gtGapMode') || 'fixed_gap';
+  const gapModeRaw = s('gtGapMode') || 'pattern_fit';
   const gapMode = gapModeRaw === 'pattern' ? 'fixed_gap' : gapModeRaw;
   const unit = gateSizeUnit();
   const widthMm = gateToMm(n('gtWidth', unit === 'ft' ? 13 : (unit === 'mm' ? 3962 : 156)), unit);
@@ -17175,7 +17408,24 @@ function gateCfgFromUi() {
   const rightGateMm = (rightEl && rightEl.value !== '') ? gateToMm(rightEl.value, unit) : undefined;
   const fillType = bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
   const grillStyle = s('gtGrillStyle') || 'straight';
-  const pattern = ['pattern', 'pattern_proportional'].includes(gapModeRaw) && !(fillType === 'grill' && grillStyle !== 'straight') ? gatePatternRows() : [];
+  const diagonal = fillType === 'grill' && grillStyle !== 'straight';
+  const patternRequired = !diagonal && (['pattern', 'pattern_proportional'].includes(gapModeRaw) ||
+    (gapModeRaw === 'pattern_fit' && s('gtPatternType') === 'mixed'));
+  const pattern = patternRequired ? gatePatternRows() : [];
+  const oldSplit = s('gtPatternType') === 'legacy' &&
+    [n('gtFoldLeft',0),n('gtFoldRight',0)].every(n=>Number.isInteger(n) && n>=0 && n<=12) &&
+    n('gtFoldLeft',0)+n('gtFoldRight',0)>1;
+  const simple = ['sliding_gate','swing_gate'].includes(bay) && !oldSplit;
+  const folding = bay.startsWith('folding');
+  const leftCount = simple ? 1 : n('gtFoldLeft', 2), rightCount = simple ? 0 : n('gtFoldRight', 2);
+  if (folding && (![leftCount,rightCount].every(v=>Number.isInteger(v) && v>=0 && v<=12) || leftCount+rightCount<1))
+    throw new Error('Enter 0–12 panels per side, with at least one panel.');
+  if (patternRequired) {
+    const rows = [...$('gtPatternRows').querySelectorAll('[data-pattern-row]')];
+    if (!rows.length || rows.some(row=>!row.querySelector('[data-pat-sec]').value ||
+        row.querySelector('[data-pat-gap]').value === '' || !row.querySelector('[data-pat-gap]').validity.valid))
+      throw new Error('Select a profile and enter a valid gap on every pattern row.');
+  }
   const chokhat = !bay.startsWith('fixed_') && s('gtChokhat') === '1';
   const handleSide = s('gtHandleSide') || s('gtHandleSideAll') || 'R';
   if ($('gtHandleSide') && $('gtHandleSideAll') && document.activeElement === $('gtHandleSideAll')) {
@@ -17183,21 +17433,25 @@ function gateCfgFromUi() {
   }
   return {
     bayType: bay,
-    foldLeft: n('gtFoldLeft', 2),
-    foldRight: n('gtFoldRight', 2),
+    foldLeft: leftCount,
+    foldRight: rightCount,
     sizeUnit: unit,
     widthMm,
     heightMm,
     widthFt: widthMm / 304.8,
     heightFt: heightMm / 304.8,
-    leftGateWidthMm: Number.isFinite(leftGateMm) && leftGateMm > 0 ? leftGateMm : undefined,
-    rightGateWidthMm: Number.isFinite(rightGateMm) && rightGateMm > 0 ? rightGateMm : undefined,
+    leftGateWidthMm: !simple && Number.isFinite(leftGateMm) && leftGateMm > 0 ? leftGateMm : undefined,
+    rightGateWidthMm: !simple && Number.isFinite(rightGateMm) && rightGateMm > 0 ? rightGateMm : undefined,
     louverGapMm: gapMm,
     grillSpacingMm: gapMm,
-    louverSpacingMode: gapMode,
-    spacingMode: gapMode,
+    louverSpacingMode: diagonal ? 'fixed_gap' : gapMode,
+    spacingMode: diagonal ? 'fixed_gap' : gapMode,
     bladeCount: Number.isFinite(bladeN) && bladeN > 0 ? bladeN : undefined,
+    ...fabricatedRateInputs(),
+    finish: s('lineColour') || 'wood_finish',
+    finishLabel: colourLabel(),
     louverPattern: pattern.length ? pattern : undefined,
+    customMembers: !diagonal && gapModeRaw === 'custom_members' ? gateCustomMembers() : undefined,
     patternMode: pattern.length ? 'repeat' : 'uniform',
     fillType,
     chokhatEnabled: chokhat,
@@ -17218,8 +17472,8 @@ function gateCfgFromUi() {
     trackChannelSectionId: s('gtTrackChSec') || undefined,
     trackBarSectionId: trackBarId || undefined,
     trackBarDiaMm: trackDia,
-    slidingMainWidthMm: Number.isFinite(slideMainMm) && slideMainMm > 0 ? slideMainMm : undefined,
-    swingLeafWidthMm: gateToMm(n('gtSwingLeaf', 0), unit) || 0,
+    slidingMainWidthMm: !simple && Number.isFinite(slideMainMm) && slideMainMm > 0 ? slideMainMm : undefined,
+    swingLeafWidthMm: simple ? 0 : (gateToMm(n('gtSwingLeaf', 0), unit) || 0),
     handleSide,
     sideWallWidthMm: gateToMm(n('gtSideWall', unit === 'ft' ? 230 / 304.8 : 230), unit),
     midPillarEnabled: s('gtMidPillarEn') === '1',
@@ -17240,10 +17494,47 @@ function gateCfgFromUi() {
     mitreLeafFrames: true,
   };
 }
+function renderGateDraftDetails(q) {
+  const host = $('gateBom');
+  if (!host) return;
+  const fills = q.fillMetas || [];
+  const gaps = [...new Set(fills.flatMap(f=>f.layout?.gaps || []).map(g=>Number(g.gapMm))
+    .filter(Number.isFinite).map(v=>Math.round(v*100)/100))].sort((a,b)=>a-b);
+  const gapText = q.patternFits === false ? 'Pattern does not fit' : q.louverSpacingMode === 'custom_members'
+    ? 'Custom profile positions' : gaps.length
+    ? (gaps.length === 1 ? gaps[0] : gaps[0]+'–'+gaps.at(-1)) + ' mm' : (q.louverGapMm != null ? q.louverGapMm+' mm' : '—');
+  const specs = [['Clear opening', q.widthMm+' × '+q.heightMm+' mm'], ['Finish', String(q.coating?.finish || state.gate?.finish || '').replaceAll('_',' ')],
+    [q.louverSpacingMode === 'custom_members' ? 'Pattern' : 'Clear gaps', gapText], ['Fill pieces', q.bladeCountTotal || 0]];
+  $('lineSpecs').innerHTML = specs.map(([k,v])=>`<div><span class="muted">${esc(k)}</span><div>${esc(v)}</div></div>`).join('');
+  const cuts = new Map();
+  for (const cut of q.cuts || []) {
+    if (!(cut.pieces > 0)) continue;
+    const key = cut.sectionId || cut.sectionName;
+    const entry = cuts.get(key) || {name:cut.sectionName || key,pieces:0,kg:0,known:true,lengths:new Set()};
+    entry.pieces += Number(cut.pieces);
+    entry.lengths.add(cut.cutLengthMm);
+    if (cut.usedKg == null) entry.known = false;
+    else entry.kg += Number(cut.usedKg);
+    cuts.set(key,entry);
+  }
+  const rows = [...cuts].map(([key,x])=>{
+    const nest = q.nests?.[key];
+    const profileCost = nest?.costAmount != null ? Number(nest.costAmount) : null;
+    const pcRate = profileCost == null ? '' : '<small>'+money(profileCost/(x.pieces*Math.max(1,q.qty||1)))+' / cut</small>';
+    return `<tr><th scope="row">${esc(x.name)}<small>${x.pieces} pc / unit · ${[...x.lengths].map(esc).join(', ')} mm · ${x.known?x.kg.toFixed(2)+' kg':'weight not verified'}</small></th><td>${profileCost == null ? '—' : money(profileCost)}${pcRate}</td></tr>`;
+  });
+  for (const hw of q.hardware || []) rows.push(`<tr><th scope="row">${esc(hw.name)}<small>${esc(hw.qty)} ${esc(hw.isPackage?'set':'pc')} / unit${hw.includedInPackage?' · in package':''}</small></th><td>${hw.includedInPackage?'Included':hw.amount != null?money(hw.amount*Math.max(1,q.qty||1)):'—'}</td></tr>`);
+  const known = q.weight || {};
+  host.innerHTML = `<details><summary>Material and hardware details</summary>
+    <p>Metal used across this line: MS ${esc(known.ironKg ?? '—')} kg · Aluminium ${esc(known.aluminiumKg ?? '—')} kg.</p>
+    <table class="fabricated-detail-table"><tbody>${rows.join('')}</tbody></table></details>` +
+    ((q.incomplete || []).length ? '<p class="err">'+esc(q.incomplete.slice(0,8).join(' · '))+'</p>' : '');
+}
 async function gateCalc() {
   const err = $('gateErr');
   if (err) err.textContent = '';
-  const gen = ++_previewGen;
+  const gen = ++_previewGen, session = savedSessionToken();
+  const current = () => gen === _previewGen && session === savedSessionToken() && state.view === 'cart' && isGateMode();
   try {
     // Mid-edit empty/partial W/H — keep last good SVG, do not recalc/wipe.
     if (!gateUiSizeValid()) {
@@ -17256,13 +17547,14 @@ async function gateCalc() {
     const secsP = ensureGateSectionOptions();
     syncGateUiRows();
     await secsP;
+    if (!current()) return null;
     syncGateUiRows();
     const cfg = gateCfgFromUi();
     state.gate = cfg;
     state.gateMode = true;
     const fabricationPreview = !!$('gtFabricationView')?.checked;
-    const res = await api('/api/gate/quote', { method: 'POST', body: {...cfg, fabricationPreview} });
-    if (gen !== _previewGen) return null;
+    const res = await readCanvasEndpoint('/api/gate/quote', {...cfg, fabricationPreview}, 15000);
+    if (!current()) return null;
     const q = (res && res.quote) || {};
     state._gateQuote = q;
     if (cfg.bayType === 'sliding_swing_gate') {
@@ -17278,82 +17570,30 @@ async function gateCalc() {
       setGatePreviewSvg(res.fabricationSvg || res.svg);
       state._gateLastSvg = res.svg;
       markSpecialPreview();
-      const selLn = state.lines && state.lines[state.selectedLine];
-      if (selLn && (selLn.productType === 'gate' || (selLn.options && selLn.options.productType === 'gate')
-        || String(selLn.product || '').indexOf('gate') >= 0)) {
-        stampLinePreviewSvg(selLn, res.svg);
-        selLn.options = Object.assign({}, selLn.options || {}, { gate: cfg, gateQuote: q, productType: 'gate' });
-        selLn.gate = q;
-      }
+      // A live draft must not overwrite another quoted item's geometry or amount.
+      state._previewLineId = null;
+      state._previewKey = null;
     } else if (state._gateLastSvg) {
       setGatePreviewSvg(state._gateLastSvg);
     }
     if ($('gtBladeCount')) $('gtBladeCount').value = String(q.bladeCountPerLeaf != null ? q.bladeCountPerLeaf : (q.grill && q.grill.bladeCount) || 0);
-    const bom = $('gateBom');
-    if (bom) {
-      const w = q.weight || {};
-      const bars = q.bars || {};
-      const cost = q.cost || {};
-      const track = q.track || {};
-      const mas = q.masonry || {};
-      const leafW = (q.leaves || []).map(L => Math.round(L.outerWidthMm || 0)).join('+') || '—';
-      const bayTxt = (q.bayDims || []).map(b => `${b.label || b.side} ${Math.round(b.widthMm || 0)}`).join(' · ') || '—';
-      const inc = (q.incomplete || cost.incomplete || []);
-      const sellRate = ($('lineSellRate') && $('lineSellRate').value !== '') ? Number($('lineSellRate').value) : null;
-      const saleUnit = (($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft');
-      const area = Number(q.areaSft || 0) * Math.max(Number(cfg.qty || 1), 1);
-      let sellAmt = null;
-      if (sellRate != null && Number.isFinite(sellRate)) {
-        if (saleUnit === 'opening' || saleUnit === 'pc') sellAmt = sellRate * Math.max(Number(cfg.qty || 1), 1);
-        else if (saleUnit === 'sqm') sellAmt = sellRate * (area / 10.7639);
-        else sellAmt = sellRate * area;
-      }
-      bom.innerHTML = [
-        `<div><b>Blades/leaf</b> ${q.bladeCountPerLeaf || 0} · gap ${q.louverGapMm || 0} mm · mode ${q.louverSpacingMode || 'fixed_gap'} · leaves ${(q.foldLeft||0)}+${(q.foldRight||0)} · widths ${leafW}</div>`,
-        `<div><b>Gate clear</b> ${bayTxt} · quote ${Math.round(q.widthMm || 0)}×${Math.round(q.heightMm || 0)} mm</div>`,
-        `<div><b>Sections</b> frame ${q.frameSectionId || '—'} · leaf ${q.leafFrameSectionId || '—'} · fill ${q.louverSectionId || q.grillSectionId || '—'} · handle ${q.handleSectionId || '—'}</div>`,
-        `<div><b>Masonry</b> walls top +${mas.aboveGateMm || 100} → ground · mid ${mas.midPillarEnabled ? (mas.midPillarWidthMm + ' mm') : 'off'} · handle stile ${q.handleSide || '—'}</div>`,
-        `<div><b>Bars</b> MS ${bars.ms || 0} · Al ${bars.aluminium || 0} · <b>kg used</b> Fe ${w.ironKg || 0} · Al ${w.aluminiumKg || 0}</div>`,
-        track.channelSectionId ? `<div><b>Track</b> ${Math.round(track.lengthMm || 0)} mm (2×W+1ft) · pocket ${track.pocketSide || '—'} · Ø${track.barDiaMm} · wheels @ ${track.wheelInsetMm || 300} mm</div>` : '',
-        `<div style="margin-top:.25rem;padding:.3rem;background:#f1f5f9;border-radius:4px"><b>Material cost</b> Fe ₹${cost.iron||0} · Al ₹${cost.aluminium||0} · Coat ₹${cost.coating||0} · HW ₹${cost.hardware||0} · Fab ₹${cost.fabricationInstall||0}<br/><b>Cost total</b> ₹${cost.total||0} · ₹${cost.perSft||q.costPerSft||0}/sft · ${q.areaSft || 0} sft${inc.length ? `<br/><span style="color:#b45309">Incomplete: ${inc.slice(0,4).join('; ')}</span>` : ''}</div>`,
-        `<div style="padding:.3rem;background:#ecfdf5;border-radius:4px;margin-top:.2rem"><b>Customer selling</b> ${sellAmt != null ? ('₹' + Math.round(sellAmt)) : '— enter rate / profit % on quote panel'} · basis ${saleUnit}${sellRate != null ? (' @ ₹' + sellRate) : ''}</div>`,
-      ].filter(Boolean).join('');
-    }
-    // Drive quote cost / profit UI from live gate BOM cost (sell rate stays user-controlled)
-    const costTotal = Number((q.cost && q.cost.total) || 0);
-    const areaSft = Number(q.areaSft || 0) * Math.max(Number(cfg.qty || q.qty || 1), 1);
-    const unitCost = areaSft > 0 ? (costTotal / areaSft) : (costTotal / Math.max(Number(cfg.qty || 1), 1));
-    state._lastUnitCost = (typeof roundRate1 === 'function' ? roundRate1(unitCost) : Math.round(unitCost * 10) / 10);
-    if ($('liveCost')) $('liveCost').textContent = costTotal > 0 ? (typeof money === 'function' ? money(costTotal) : ('₹' + costTotal)) : '₹ —';
-    if ($('lineCostRate')) {
-      $('lineCostRate').textContent = state._lastUnitCost != null
-        ? ((typeof rateMoney === 'function' ? rateMoney(state._lastUnitCost) : ('₹' + state._lastUnitCost)) + ' / ' + (($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft'))
-        : '₹ —';
-    }
-    if ($('lineProfitPct') && $('lineProfitPct').value !== '' && typeof applyProfitPercentToSellRate === 'function') {
-      applyProfitPercentToSellRate({ unitCost: state._lastUnitCost });
-    }
-    if (typeof updateStickyProfit === 'function') {
-      const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
-      const explicit = rateRaw !== '';
-      let sellN = 0;
-      if (explicit && typeof lineLiveAmount === 'function') {
-        sellN = lineLiveAmount({
-          width: q.widthMm, height: q.heightMm, qty: cfg.qty || 1,
-          saleUnit: ($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft',
-          sellingRate: +rateRaw,
-        }) || 0;
-      }
-      updateStickyProfit(costTotal, sellN, explicit);
-    }
+    renderGateDraftDetails(q);
+    renderFabricatedPricing(q, {gate:true});
+    const issues = [...(q.warnings || []), ...(q.commercial?.errors || [])];
+    if (err) err.textContent = [...new Set(issues)].join(' · ');
     if ($('lineW')) $('lineW').value = Math.round(q.widthMm || cfg.widthFt * 304.8);
     if ($('lineH')) $('lineH').value = Math.round(q.heightMm || cfg.heightFt * 304.8);
     if ($('lineWidth')) $('lineWidth').value = Math.round(q.widthMm || cfg.widthFt * 304.8);
     if ($('lineHeight')) $('lineHeight').value = Math.round(q.heightMm || cfg.heightFt * 304.8);
     return q;
   } catch (e) {
+    if (!current()) return null;
     const msg = (e && e.message) || String(e);
     if (err) err.textContent = msg;
+    clearSellReadout();
+    $('liveCost').textContent = '₹ —';
+    $('lineCostRate').textContent = '₹ —';
+    setAutoPriceStatus(msg, true);
     // Keep last good frame — never show missing-sections / blank canvas.
     if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
     return null;
@@ -17362,18 +17602,15 @@ async function gateCalc() {
 async function gateAdd(opts) {
   opts = opts || {};
   if (!gateUiSizeValid()) return;
-  if (['pattern', 'pattern_proportional'].includes($('gtGapMode').value) && !$('gtGapMode').disabled) {
-    const slots = $('gtPatternRows').querySelectorAll('[data-pat-sec]');
-    if (!slots.length || Array.from(slots).some(slot => !slot.value)) {
-      $('gateErr').textContent = 'Select a material, shape and section for each pattern row.';
-      return;
-    }
-  }
   clearTimeout(state._gateT);
   const q = await gateCalc();
   if (!q) return;
+  if (q.patternFits === false || (q.commercial?.errors || []).length) {
+    toast('Resolve the pattern or sale unit before adding.');
+    return;
+  }
   const cfg = state.gate || gateCfgFromUi();
-  const rateRaw = $('lineSellRate') ? $('lineSellRate').value : '';
+  const pricing = q.commercial || {};
   const descBits = [];
   if (q.description) descBits.push(q.description);
   else descBits.push((q.bayType || 'gate').replace(/_/g, ' '));
@@ -17396,9 +17633,12 @@ async function gateAdd(opts) {
     notes: cfg.notes,
     options: { gate: cfg, gateQuote: q, productType: 'gate' },
     gate: q,
-    commercialTotal: (q.cost && q.cost.total) || 0,
-    sellingRate: rateRaw === '' ? null : +rateRaw,
-    saleUnit: ($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft',
+    commercialPricing: true,
+    specialInputRate: cfg.sellingRate ?? null,
+    commercialTotal: pricing.sellingAmount ?? null,
+    sellingRate: pricing.sellingRate ?? null,
+    quoteMarkupPct: cfg.markupPercent ?? null,
+    saleUnit: pricing.saleUnit || cfg.saleUnit || 'sqft',
     locationName: (typeof currentLocationName === 'function' ? currentLocationName() : null) || null,
   };
   stampLineAmount(line);
@@ -17407,9 +17647,8 @@ async function gateAdd(opts) {
   const added = ensureLineId(line);
   const svg = state._gateLastSvg || (q && q.svg);
   if (svg) stampLinePreviewSvg(added, svg);
-  if (typeof placeCartLine === 'function') placeCartLine(added, opts);
-  else if (typeof addCartLine === 'function') addCartLine(added);
-  else { state.lines = state.lines || []; state.lines.push(added); }
+  const placed = placeCartLine(added, opts);
+  if (!placed.updated) resetDraftPlacementAfterAdd();
   invalidatePdfCache();
   persistCartSession();
   renderCart();
@@ -18398,8 +18637,8 @@ function parseShowerGlass(id) {
 }
 function showerConfig() {
   const g = parseShowerGlass(($('shGlass') && $('shGlass').value) || '8mm_grey_toughened');
-  const rateRaw = $('shSellRate') ? $('shSellRate').value : '';
-  const rate = rateRaw === '' ? null : +rateRaw;
+  const pricing = fabricatedRateInputs();
+  const rate = pricing.sellingRate;
   const cfg = {
     shape: state.shShape || 'straight',
     operation: state.shOp || 'sliding',
@@ -18427,8 +18666,7 @@ function showerConfig() {
     lock: !!( $('shLock') && $('shLock').checked ),
     hardwareOrigin: ($('shOrigin') && $('shOrigin').value) || '',
     hardwareBrand: ($('shHwBrand') && $('shHwBrand').value.trim()) || '',
-    saleUnit: ($('shSaleUnit') && $('shSaleUnit').value) || 'sqft',
-    sellingRate: rate,
+    ...pricing,
     manualRatePerUnit: rate,
     qty: ($('shQty') && +$('shQty').value) || 1,
     ...g,
@@ -18449,6 +18687,8 @@ function showerConfig() {
       shape: 'straight', operation: 'sliding', frameKind: 'profile', frameless: false,
       partitionConfig: $('shPartition').value, partitionGlassFinish, partitionDesign: currentPartitionDesign(),
       saleUnit: $('partSaleUnit').value,
+      sellingRate: $('partSell').value === '' ? null : Number($('partSell').value),
+      markupPercent: $('partMarkup').value === '' ? null : Number($('partMarkup').value),
       manualRatePerUnit: $('partSell').value === '' ? null : Number($('partSell').value),
       partitionSupplyOnly: $('shPartitionSupply').checked,
       partitionSetup: Object.fromEntries(partitionFields().filter(el => el.value !== '').map(el => [el.dataset.partitionField, el.value])),
@@ -18721,25 +18961,25 @@ function renderShowerLineSpecs(q, cfg) {
       ? `${q.hingeCount} · ${q.hingeSide || 'opp. handle'}`
       : ((q && q.operation) === 'hinged' || c.operation === 'hinged' ? '—' : '')],
     ['Lock', (q && q.lock) ? 'Yes' : 'No'],
-    ['Sale', `₹${(q && q.sellingPerUnit) != null ? q.sellingPerUnit : '—'} / ${String((q && q.saleUnit) || 'sqft').toUpperCase()}`],
-    ['Amount', (q && q.sellingTotal) != null ? `₹${q.sellingTotal}` : '—'],
+    ...(q.commercial?.unitWeightKg > 0 ? [['Unit weight', q.commercial.unitWeightKg + ' kg']] : []),
   ].filter(([, v]) => v !== '' && v != null);
   $('lineSpecs').innerHTML = rows.map(([k, v]) =>
     `<div><span class="muted">${esc(k)}</span><div>${esc(v ?? '—')}</div></div>`
   ).join('');
 }
 async function showerCalc() {
-  const gen = ++_previewGen;
+  const gen = ++_previewGen, session = savedSessionToken();
+  const current = () => gen === _previewGen && session === savedSessionToken() && state.view === 'cart' && isShowerMode();
   if ($('showerErr')) $('showerErr').textContent = '';
   try {
     state.showerMode = true;
     showShowerTools(true);
     if ($('shPartition')?.value) await loadPartitionGlassRules();
-    if (gen !== _previewGen) return null;
+    if (!current()) return null;
     syncShowerUi();
     const cfg = showerConfig();
-    const res = await api('/api/shower/quote', { method: 'POST', body: cfg });
-    if (gen !== _previewGen) return null;
+    const res = await readCanvasEndpoint('/api/shower/quote', cfg, 15000);
+    if (!current()) return null;
     const q = res.quote || {};
     // Keep resolved snap metadata in the editable draft as well as the saved
     // quote. The next drag must retain the original anchor for stale checking.
@@ -18777,7 +19017,7 @@ async function showerCalc() {
     applySpecialLivePrice('shower');
     return res;
   } catch (e) {
-    if (gen !== _previewGen) return null;
+    if (!current()) return null;
     if ($('showerErr')) $('showerErr').textContent = e.message || String(e);
     if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Shower preview failed</span>';
   }
@@ -18787,6 +19027,8 @@ async function showerAdd(opts) {
   const res = await showerCalc();
   if (!res || !state.shower) return;
   const { cfg, quote: q } = state.shower;
+  const pricing = q.commercial || {};
+  if ((pricing.errors || []).length) { toast(pricing.errors.join(' · ')); return; }
   const prod = (($('lineProduct') && $('lineProduct').value) || 'shower_partition');
   const p = (state.products || []).find(x => x && x.id === prod);
   const qty = (cfg && cfg.qty) || 1;
@@ -18797,14 +19039,16 @@ async function showerAdd(opts) {
     category: q.partitionConfig ? 'Glass Partition Systems' : 'Bathrooms',
     displayName: q.partitionConfig ? `Glass Partition · Telescopic ${q.partitionConfig}` : ((p && p.displayName) || 'Shower Partition'),
     width: q.widthMm, height: q.heightMm, qty,
-    saleUnit: q.saleUnit, sellingRate: q.sellingPerUnit,
-    commercialTotal: Number(q.sellingTotal || 0) || null,
+    saleUnit: pricing.saleUnit || q.saleUnit, sellingRate: q.commercial ? pricing.sellingRate : q.sellingPerUnit,
+    commercialPricing: !!q.commercial, quoteMarkupPct: cfg.markupPercent ?? null,
+    commercialTotal: q.commercial ? pricing.sellingAmount : (q.sellingTotal ?? null),
+    ...(q.commercial ? {specialInputRate:cfg.sellingRate ?? null} : {}),
     colour: q.colour || cfg.colour,
     glass: cfg.glassId || cfg.glassLabel,
     locationName: currentLocationName() || null,
     positionName: currentLocationName() || null,
     description: q.partitionConfig ? `Telescopic ${q.partitionConfig} · ${q.widthMm}×${q.heightMm} mm · ${q.glassLabel}`
-      : `Shower · ${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm}×${q.heightMm} mm · ${q.glassLabel || ''} · ₹${q.sellingPerUnit}/${String(q.saleUnit || 'sqft').toUpperCase()}`,
+      : `Shower · ${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm}×${q.heightMm} mm · ${q.glassLabel || ''}`,
     options: { shower: cfg, showerQuote: q, productType: 'shower_partition', locationName: currentLocationName() || null },
     shower: cfg,
     ...(q.partitionConfig ? {windowUnitWeight:q.windowUnitWeight} : {}),
@@ -19113,6 +19357,13 @@ $('gtBayType').addEventListener('change', () => {
 });
 if ($('gtFabricationView')) $('gtFabricationView').onchange = () => gateCalc();
 if ($('gtGapMode')) $('gtGapMode').addEventListener('change', () => { syncGateUiRows(); });
+$('gtPatternType').addEventListener('change', () => {
+  if ($('gtPatternType').value !== 'legacy')
+    $('gtGapMode').value = $('gtPatternType').value === 'custom' ? 'custom_members' : 'pattern_fit';
+  syncGateUiRows();
+  queueFabricatedQuote('gate');
+});
+$('gtCustomAdd').onclick = () => addGateCustomMember();
 if ($('gtPatternAdd')) $('gtPatternAdd').onclick = () => { addGatePatternRow(); if (state.gateMode) gateCalc(); };
 if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   // Convert currently displayed values from previous unit → mm → new unit
@@ -19292,7 +19543,10 @@ $('partSell').addEventListener('input', () => {
   if ($('partSell').value !== '') $('partMarkup').value = '';
   schedulePartitionPrice();
 });
-$('partSaleUnit').addEventListener('change', schedulePartitionPrice);
+$('partSaleUnit').addEventListener('change', () => {
+  $('partSell').value = '';
+  schedulePartitionPrice();
+});
 for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
   $(id).addEventListener('change', () => { $('partGlassRate').value = ''; });
 }
@@ -19804,6 +20058,13 @@ $('lineProductFamily')?.addEventListener('change', e => {
       // Select fires change for the real switch; avoid double rebuild on input.
       return;
     }
+    const special = designerWorld();
+    if (['lineProfitPct','lineSellRate','lineSaleUnit'].includes(id) && (special === 'gate' || special === 'shower')) {
+      if (id === 'lineSellRate') $('lineProfitPct').value = '';
+      if (id === 'lineProfitPct' || id === 'lineSaleUnit') $('lineSellRate').value = '';
+      queueFabricatedQuote(special);
+      return;
+    }
     if (id === 'lineProfitPct') {
       handleQuoteMarkupInput();
       return;
@@ -19875,6 +20136,15 @@ $('lineProductFamily')?.addEventListener('change', e => {
       forceCanvasRebuild('series-change');
     }
     if (id === 'lineFrameMaterial') applyFrameMaterialUi();
+    const special = designerWorld();
+    if (['lineProfitPct','lineSellRate','lineSaleUnit'].includes(id) && (special === 'gate' || special === 'shower')) {
+      if (id === 'lineSaleUnit') {
+        $('lineSellRate').value = '';
+        syncFabricatedQuoteFields(special);
+      }
+      queueFabricatedQuote(special);
+      return;
+    }
     if (id === 'lineProfitPct') return; // input already handled the markup live
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();

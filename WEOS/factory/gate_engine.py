@@ -869,6 +869,170 @@ def _parse_louver_pattern(cfg: Mapping[str, Any], default_sec: Mapping[str, Any]
     return slots
 
 
+PATTERN_FIT_TOLERANCE_MM = 2.0
+MAX_PATTERN_FIT_BLADES = 500
+
+
+def _fit_repeating_pattern(
+    span_mm: float,
+    slots: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Use an ordered repeat prefix and shift every internal requested gap equally."""
+    eps = 1e-7
+    span = max(span_mm, 0.0)
+    tol = PATTERN_FIT_TOLERANCE_MM
+    faces = [float(slot["sizeMm"]) for slot in slots]
+    gaps = [float(slot["gapAfterMm"]) for slot in slots]
+    if any(not math.isfinite(x) or x < 1 for x in faces):
+        raise ValueError("Each pattern profile needs a valid catalogue face width of at least 1 mm.")
+    if any(not math.isfinite(g) or g < 0 for g in gaps):
+        raise ValueError("Enter a valid, non-negative clear gap for every pattern profile.")
+    if not math.isfinite(span):
+        raise ValueError("Enter valid clear opening dimensions.")
+
+    # Search the possible counts rather than rounding the pitch; mixed faces and
+    # mixed requested gaps can otherwise pick the wrong final profile.
+    best: tuple[float, int, float] | None = None
+    nominal_count = 0
+    nominal_width = 0.0
+    face_sum = gap_sum = 0.0
+    lowest_gap = math.inf
+    for n in range(1, MAX_PATTERN_FIT_BLADES + 1):
+        face_sum += faces[(n - 1) % len(slots)]
+        if n > 1:
+            last_gap = gaps[(n - 2) % len(slots)]
+            gap_sum += last_gap
+            lowest_gap = min(lowest_gap, last_gap)
+        requested_width = face_sum + gap_sum
+        min_adjustment = max(-tol, -lowest_gap)
+        if requested_width + (n - 1) * min_adjustment > span + eps:
+            break
+        if requested_width <= span + eps:
+            nominal_count, nominal_width = n, requested_width
+        delta = (span - requested_width) / (n - 1) if n > 1 else 0.0
+        if (n == 1 and abs(span - requested_width) <= eps
+                or n > 1 and min_adjustment - eps <= delta <= tol + eps):
+            candidate = (abs(delta), -n, delta)
+            if best is None or candidate < best:
+                best = candidate
+
+    fitted = best is not None
+    n = -best[1] if best else nominal_count
+    delta = best[2] if best else 0.0
+    edge_gap = 0.0 if fitted else max((span - nominal_width) / 2, 0.0)
+    cursor = edge_gap
+    placements = []
+    for i in range(n):
+        slot = i % len(slots)
+        gap = max(0.0, gaps[slot] + delta) if i < n - 1 else None
+        placements.append({"start": cursor, "width": faces[slot], "gap": gap})
+        cursor += faces[slot] + (gap or 0.0)
+    warning = "" if fitted else (
+        f"Pattern cannot fill the {span:g} mm clear span within ±{tol:g} mm per gap. "
+        "Change a profile, gap or opening size. Preview only; not ready to quote."
+    )
+    return placements, {
+        "fits": fitted,
+        "toleranceMm": tol,
+        "spanMm": round(span, 3),
+        "edgeGapMm": round(edge_gap, 3),
+        "gapAdjustmentMm": round(delta, 4) if fitted else None,
+        "warning": warning,
+    }
+
+
+def _custom_gate_members(
+    cfg: Mapping[str, Any], *, bay_id: str, leaf_id: str, clear_w: float,
+    clear_h: float, patterned_grill: bool,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Explicit same-plane members. Layout coordinates are CAD top-left internally."""
+    raw = cfg.get("customMembers")
+    blades: list[dict[str, Any]] = []
+    cuts: list[dict[str, Any]] = []
+    usage: dict[tuple[str, float], dict[str, Any]] = {}
+    warning = None
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 100:
+        warning = "Enter 1 to 100 custom members for the clear panel."
+    else:
+        for index, row in enumerate(raw, 1):
+            if not isinstance(row, Mapping):
+                warning = f"Member {index}: enter a catalogue profile, direction and coordinates."
+                break
+            sid, axis = _s(row.get("sectionId")), _s(row.get("axis"))
+            sec = get_structural_section(sid) if sid else None
+            if not sec or axis not in ("vertical", "horizontal"):
+                warning = f"Member {index}: select a valid catalogue profile and direction."
+                break
+            try:
+                coords = [row.get(k) for k in ("offsetMm", "startMm", "endMm")]
+                if any(not isinstance(v, (int, float, str)) or isinstance(v, bool) for v in coords):
+                    raise ValueError
+                offset, start, end = map(float, coords)
+                if not all(math.isfinite(v) and abs(v) <= 1e6 for v in (offset, start, end)):
+                    raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                warning = f"Member {index}: enter valid distances in mm."
+                break
+            face = _section_face(sec, 0.0)
+            length = round(end - start, 8)
+            x, y, w, h = ((offset, start, face, length) if axis == "vertical"
+                          else (start, offset, length, face))
+            if face <= 0 or length <= 0 or min(x, y) < 0 or x+w > clear_w+1e-7 or y+h > clear_h+1e-7:
+                warning = f"Member {index} is outside the {clear_w:g} × {clear_h:g} mm clear panel or has no cut length."
+                break
+            for previous in blades:
+                px, py, pw, ph = (previous[k] for k in ("xMm", "yMm", "widthMm", "heightMm"))
+                if (min(x+w, px+pw) - max(x, px) > 1e-7
+                        and min(y+h, py+ph) - max(y, py) > 1e-7):
+                    warning = f"Members {previous['memberIndex']} and {index} overlap. Shorten or move a member so faces only touch."
+                    break
+            if warning:
+                break
+            depth = _f(sec.get("depthMm") or sec.get("heightMm"), face)
+            thickness = _f(sec.get("thicknessMm"))
+            blades.append({
+                "axis": axis, "memberIndex": index, "sectionId": sid,
+                "xMm": x, "yMm": y, "widthMm": w, "heightMm": h,
+                "x0": x, "y0": clear_h-y-h, "x1": x+w, "y1": clear_h-y,
+                "sizeMm": face, "depthMm": depth, "thicknessMm": thickness,
+                "lengthMm": length, "cutLengthMm": length,
+            })
+            cut = _cut_row(design_id=f"{leaf_id}-custom-{index}", bay_id=bay_id,
+                           leaf_id=leaf_id, role="grill_bar" if patterned_grill else "louver_blade",
+                           section=sec, cut_mm=length, pcs=1, end_cut="butt", joint="between",
+                           note=f"{axis} custom member · {face:g} mm face")
+            cut.update(cutLengthMm=length, axis=axis, widthMm=w, heightMm=h, xMm=x, yMm=y)
+            cuts.append(cut)
+            entry = usage.setdefault((sid, length), {
+                "sectionId": sid, "sectionName": cut["sectionName"], "material": cut["material"],
+                "faceMm": face, "depthMm": depth, "thicknessMm": thickness,
+                "cutLengthMm": length, "pieces": 0, "usedM": 0.0, "usedKg": 0.0,
+            })
+            entry["pieces"] += 1
+            entry["usedM"] = round(entry["usedM"] + cut["usedM"], 4)
+            entry["usedKg"] = (round(entry["usedKg"] + cut["usedKg"], 3)
+                               if entry["usedKg"] is not None and cut["usedKg"] is not None else None)
+    if warning:
+        blades, cuts, usage = [], [], {}
+    counts: dict[str, int] = {}
+    for blade in blades:
+        sid = blade["sectionId"]
+        counts[sid] = counts.get(sid, 0) + 1
+    meta = {
+        "bayId": bay_id, "leafId": leaf_id,
+        "orientation": "mixed" if len({b["axis"] for b in blades}) > 1 else (blades[0]["axis"] if blades else "mixed"),
+        "spacingMode": "custom_members", "patternMode": "custom_members",
+        "fillType": "grill" if patterned_grill else "louvers",
+        "clearWidthMm": clear_w, "clearHeightMm": clear_h,
+        "bladeCount": len(blades), "supportRodCount": 0,
+        "layout": {"mode": "custom_members", "blades": blades, "gaps": [], "bladeCount": len(blades)},
+        "pack": {"mode": "custom_members", "bladeCount": len(blades), "countsBySectionId": counts},
+        "countsBySectionId": counts, "profileUsage": list(usage.values()),
+        "patternFit": {"fits": warning is None, "warning": warning, "mode": "custom_members"},
+    }
+    return cuts, meta
+
+
 def _louver_fill_cuts(
     *,
     leaf_id: str,
@@ -887,6 +1051,9 @@ def _louver_fill_cuts(
     if orient not in ("vertical", "horizontal"):
         orient = "vertical"
     spacing_mode = _s(cfg.get("louverSpacingMode") or cfg.get("spacingMode"), "fixed_gap").lower()
+    if spacing_mode == "custom_members":
+        return _custom_gate_members(cfg, bay_id=bay_id, leaf_id=leaf_id, clear_w=clear_w,
+                                    clear_h=clear_h, patterned_grill=patterned_grill)
     usable = clear_w if orient == "vertical" else clear_h
     blade_len = clear_h if orient == "vertical" else clear_w
 
@@ -894,6 +1061,20 @@ def _louver_fill_cuts(
     section_by_id: dict[str, Mapping[str, Any]] = {}
     cuts: list[dict[str, Any]] = []
     pack: dict[str, Any] | None = None
+
+    pattern_fit = None
+    profile_usage: dict[str, dict[str, Any]] = {}
+    if spacing_mode == "pattern_fit" and not pattern_slots:
+        pattern_slots = [{
+            "sectionId": _s(louver_sec.get("sectionId")),
+            "section": louver_sec,
+            "shape": "round" if str(louver_sec.get("shape") or "").endswith("round") else "rect",
+            "sizeMm": face,
+            "depthMm": _f(louver_sec.get("depthMm") or louver_sec.get("heightMm"), face),
+            "thicknessMm": _f(louver_sec.get("thicknessMm"), 1.2),
+            "gapAfterMm": max(gap, 0.0),
+            "depthOffsetMm": 0.0,
+        }]
 
     if pattern_slots:
         # Multi-section repeating pattern — BOM from each canvas blade's own section
@@ -921,20 +1102,34 @@ def _louver_fill_cuts(
         for s in pattern_slots:
             section_by_id[_s(s["sectionId"])] = s["section"]
         placements = None
-        if spacing_mode == "pattern_proportional":
+        if spacing_mode == "pattern_fit":
+            placements, pattern_fit = _fit_repeating_pattern(usable, pattern_slots)
+        elif spacing_mode == "pattern_proportional":
             from WEOS.factory.fabrication import pattern_positions
 
             placements = pattern_positions(usable, [slot["sizeMm"] for slot in pattern_slots],
                                            [slot["gapAfterMm"] for slot in pattern_slots], mode="proportional")
         layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill, placements=placements)
         n = int(layout.get("bladeCount") or 0)
+        if pattern_fit is not None:
+            for i, record in enumerate(layout.get("gaps") or []):
+                requested = pattern_slots[i % len(pattern_slots)]["gapAfterMm"]
+                record["requestedGapMm"] = requested
+                record["adjustmentMm"] = round(record["gapMm"] - requested, 4)
+            first_gap = next(iter(layout.get("gaps") or []), None)
+            if first_gap is not None:
+                layout["gapMm"] = first_gap["gapMm"]
         counts: dict[str, int] = {}
         for i, blade in enumerate(layout.get("blades") or []):
             sid = _s(blade.get("sectionId") or pattern_slots[i % len(pattern_slots)]["sectionId"])
             sec = section_by_id.get(sid) or get_structural_section(sid) or louver_sec
             section_by_id[sid] = sec
             counts[sid] = counts.get(sid, 0) + 1
-            cuts.append(_cut_row(
+            actual_gap = (layout.get("gaps") or [])[i] if i < n - 1 else None
+            if pattern_fit is not None:
+                blade["nominalGapAfterMm"] = (actual_gap or {}).get("requestedGapMm")
+                blade["actualGapAfterMm"] = (actual_gap or {}).get("gapMm")
+            cut = _cut_row(
                 design_id=f"{leaf_id}-louver-{i+1}",
                 bay_id=bay_id,
                 leaf_id=leaf_id,
@@ -944,10 +1139,24 @@ def _louver_fill_cuts(
                 pcs=1,
                 end_cut="butt",
                 joint="between",
-                note=f"pattern blade · face {_section_face(sec, 25):g} · gap after clear",
-            ))
+                note=(f"pattern blade · face {blade['sizeMm']:g} mm · gap {actual_gap['gapMm']:.2f} mm"
+                      if pattern_fit is not None and actual_gap is not None
+                      else f"pattern blade · face {_section_face(sec, 25):g} · gap after clear"),
+            )
+            cuts.append(cut)
+            if pattern_fit is not None:
+                usage = profile_usage.setdefault(sid, {
+                    "sectionId": sid, "sectionName": cut["sectionName"], "material": cut["material"],
+                    "faceMm": blade["sizeMm"], "depthMm": blade["depthMm"],
+                    "thicknessMm": blade["thicknessMm"], "cutLengthMm": cut["cutLengthMm"],
+                    "pieces": 0, "usedM": 0.0, "usedKg": 0.0,
+                })
+                usage["pieces"] += cut["pieces"]
+                usage["usedM"] = round(usage["usedM"] + cut["usedM"], 4)
+                usage["usedKg"] = (round(usage["usedKg"] + cut["usedKg"], 3)
+                                   if usage["usedKg"] is not None and cut["usedKg"] is not None else None)
         pack = {
-            "mode": "repeat_pattern",
+            "mode": "pattern_fit" if pattern_fit is not None else "repeat_pattern",
             "bladeCount": n,
             "marginMm": layout.get("marginMm"),
             "actualGapMm": layout.get("gapMm"),
@@ -1050,6 +1259,9 @@ def _louver_fill_cuts(
         "countsBySectionId": (pack or {}).get("countsBySectionId"),
         "fillType": "grill" if patterned_grill else "louvers",
     }
+    if pattern_fit is not None:
+        meta.update(bayId=bay_id, leafId=leaf_id, patternFit=pattern_fit,
+                    profileUsage=list(profile_usage.values()))
     return cuts, meta
 
 
@@ -1390,32 +1602,44 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     leaf_face = _section_face(leaf_frame_sec, face)
     post_face = _section_face(wall_post_sec, face)
     handle_face = _section_face(handle_sec, HANDLE_FACE_MM)
-    left_n = max(_i(c.get("foldLeft"), 0), 0)
-    right_n = max(_i(c.get("foldRight"), 0), 0)
-    if bay_type.startswith("folding") or bay_type == "folding_privacy":
-        if left_n + right_n <= 0:
-            left_n, right_n = 2, 2
+    fixed = bay_type in ("fixed_grill", "fixed_louvers")
     mixed = bay_type == "sliding_swing_gate"
-    if mixed:
-        left_n = right_n = 1
-    leaf_count = left_n + right_n
-    if bay_type.startswith("swing"):
-        if leaf_count <= 0:
-            leaf_count = max(_i(c.get("leafCount"), 1), 1)
-            left_n, right_n = leaf_count, 0
-    if bay_type.startswith("sliding"):
-        # Honour Fold L/R from UI (e.g. 1+1); fall back to leafCount
-        if leaf_count <= 0:
+    folding = bay_type.startswith("folding")
+    new_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() in ("pattern_fit", "custom_members")
+
+    def panel_count(key: str, default: int = 0) -> int:
+        value = _f(c.get(key), float(default))
+        if c.get(key) not in (None, ""):
+            value = _f(c[key], float("nan"))
+        if not math.isfinite(value) or value != int(value) or not 0 <= value <= 12:
+            raise ValueError("Panel counts must be whole numbers from 0 to 12 per side.")
+        return int(value)
+
+    if fixed or mixed:
+        left_n = right_n = 1 if mixed else 0
+    elif not folding and new_mode:
+        panel_count("foldLeft")
+        panel_count("foldRight")
+        panel_count("leafCount")
+        left_n, right_n = 1, 0
+    else:
+        left_n, right_n = panel_count("foldLeft"), panel_count("foldRight")
+        if folding:
+            if c.get("foldLeft") in (None, "") and c.get("foldRight") in (None, ""):
+                left_n, right_n = 2, 2
+            elif left_n + right_n == 0:
+                raise ValueError("Choose at least one folding panel.")
+        elif left_n + right_n == 0:
+            # Retain valid historical multi-leaf configurations from older quotes.
             swing_w0 = _ft_or_mm(c, "swingLeafWidthMm", "swingLeafWidthFt", 0.0)
-            leaf_count = max(_i(c.get("leafCount"), 2 if swing_w0 > 0 else 1), 1)
-            if swing_w0 > 0 and leaf_count < 2:
-                leaf_count = 2
-            left_n, right_n = leaf_count // 2, leaf_count - leaf_count // 2
-            if left_n == 0 and right_n:
-                left_n, right_n = right_n, 0
-    if bay_type in ("fixed_grill", "fixed_louvers"):
-        leaf_count = 0
-        left_n = right_n = 0
+            if bay_type.startswith("sliding"):
+                count = max(panel_count("leafCount", 2 if swing_w0 > 0 else 1), 2 if swing_w0 > 0 else 1)
+                left_n, right_n = count // 2, count - count // 2
+                if left_n == 0:
+                    left_n, right_n = right_n, 0
+            else:
+                left_n, right_n = max(panel_count("leafCount", 1), 1), 0
+    leaf_count = left_n + right_n
 
     # Left/right clear gate sizes take priority; quote W = sum of gate bays (walls/pillar preview-only).
     left_bay_w = _ft_or_mm(c, "leftGateWidthMm", "leftGateWidthFt", 0.0)
@@ -1492,7 +1716,11 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     elif bay_type == "fixed_louvers":
         fill_type = "louvers"
 
-    patterned_grill = fill_type == "grill" and _s(c.get("grillStyle"), "straight") == "straight" and bool(c.get("louverPattern"))
+    fitted_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode"), "fixed_gap").lower() in ("pattern_fit", "custom_members")
+    custom_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() == "custom_members"
+    patterned_grill = (fill_type == "grill" and (custom_mode or (
+        _s(c.get("grillStyle"), "straight") == "straight"
+        and (fitted_mode or bool(c.get("louverPattern"))))))
     head_spans = [{"x0Mm": mid_w if pillar_after == 0 else 0.0, "lengthMm": W}]
     if chokhat and mid_w and 0 < pillar_after < leaf_count:
         split = post_face + wall_clear + sum(plan["outerWidthMm"] for plan in leaf_plans[:pillar_after])
@@ -1921,6 +2149,25 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 elif c.get("msRatePerKg") is not None:
                     hit = _apply_ms_rates(hit, c)
                 sections_map[sid] = hit
+    if fitted_mode:
+        # New fit input rates follow the chosen profile's material, not the UI role
+        # (an iron louver is still bought by kg; an Al grille still uses Al stock).
+        for sid, fallback in list(sections_map.items()):
+            if not sid:
+                continue
+            sec = dict(get_structural_section(sid) or fallback)
+            if str(sec.get("material") or "").lower().startswith("al"):
+                if c.get("alRatePerBar") is not None:
+                    sec.update(purchaseRate=_f(c["alRatePerBar"]), purchaseRateUnit="full_length")
+                if c.get("alStockFt") is not None:
+                    stock_ft = _f(c["alStockFt"])
+                    if stock_ft > 0:
+                        sec.update(stockLengthFt=stock_ft, stockLengthMm=stock_ft * MM_PER_FT)
+            else:
+                sec = _apply_ms_rates(sec, c)
+                if c.get("msRatePerKg") is not None:
+                    sec["purchaseRateUnit"] = "kg"
+            sections_map[sid] = sec
     kerf = _f(c.get("kerfMm"), DEFAULT_KERF_MM)
     trim = _f(c.get("trimMm"), DEFAULT_TRIM_MM)
     from WEOS.factory.fabrication import gate_profiles
@@ -2007,6 +2254,14 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     selling_total = cost_total
     selling_per_sft = cost_per_sft
 
+    # Do not promote a provisional centered preview to a manufacturing quote.
+    fitted_fills = [meta for meta in fill_metas if meta.get("patternFit") is not None]
+    pattern_warnings = [
+        f"{meta.get('bayId', 'Panel')} / {meta.get('leafId', 'fill')}: {meta['patternFit']['warning']}"
+        for meta in fitted_fills if not meta["patternFit"]["fits"]
+    ]
+    incomplete.extend(pattern_warnings)
+
     # Blade summary
     blade_count_total = sum(int(m.get("bladeCount") or 0) for m in fill_metas)
     al_bars = 0
@@ -2083,6 +2338,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "bladeCountPerLeaf": (fill_metas[0].get("bladeCount") if fill_metas else 0),
         "louverGapMm": fill_metas[0].get("gapMm") if fill_metas else _f(c.get("louverGapMm"), 25),
         "fillMetas": fill_metas,
+        **({"patternFits": not pattern_warnings, "warnings": pattern_warnings} if fitted_fills else {}),
         "hardware": hardware,
         "weight": {
             "ironKg": round(iron_kg, 3),
@@ -2448,6 +2704,8 @@ def _svg_louver_from_layout(
                 f'height="{max(abs(sy(by1)-sy(by0)), 0.7):.2f}" fill="none" stroke="{stroke}" '
                 f'stroke-width="0.7" data-role="{blade_role}" data-section="{escape(_s(b.get("sectionId")))}"/>'
             )
+        return
+    if (layout or {}).get("mode") == "custom_members":
         return
     # Uniform fallback
     bc = max(int(fallback_count), 0)

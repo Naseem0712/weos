@@ -868,7 +868,14 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
         cfg["qty"] = line.get("qty")
     if line.get("colour") and not cfg.get("finish"):
         cfg["finish"] = line.get("colour")
+    from WEOS.factory.special_commercial import apply_special_commercial, merge_special_inputs, requested, special_commercial
+
+    candidate = merge_special_inputs(dict(cfg), line)
+    if requested(candidate):
+        cfg = candidate
     q = compute_gate(cfg)
+    if requested(cfg):
+        q["commercial"] = special_commercial(q, cfg, "gate")
     if q.get("bayType") == "sliding_swing_gate":
         cfg.update(widthMm=q["widthMm"], widthFt=q["widthFt"])
     qty = int(line.get("qty") or line.get("quantity") or q.get("qty") or 1)
@@ -973,6 +980,8 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
             (cost_total / max(qty, 1)) if str(sale_unit).lower() in ("opening", "pc", "nos") else cost_per_sft
         ),
     }
+    if requested(cfg):
+        return apply_special_commercial(result, q["commercial"])
     return apply_selling_to_line_result(result, line)
 
 
@@ -1011,7 +1020,18 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
     # Cart selling rate is the commercial override when the designer didn't set manual.
     if not partition and cfg.get("manualRatePerUnit") in (None, "") and line.get("sellingRate") not in (None, ""):
         cfg["sellingRate"] = line.get("sellingRate")
-    q = compute_shower(cfg)
+    from WEOS.factory.special_commercial import apply_special_commercial, merge_special_inputs, requested, special_commercial
+
+    candidate = merge_special_inputs(dict(cfg), line)
+    if requested(candidate):
+        cfg = candidate
+        # Compute geometry/cost normally while the commercial layer bills it.
+        calculation_cfg = {**cfg, "manualRatePerUnit": None, "sellingRate": None}
+    else:
+        calculation_cfg = cfg
+    q = compute_shower(calculation_cfg)
+    if requested(cfg):
+        q["commercial"] = special_commercial(q, cfg, "shower")
     qty = int(line.get("qty") or line.get("quantity") or 1)
     unit_total = float(q.get("sellingTotal") or 0.0)
     # compute_shower already multiplies qty when saleUnit=opening; for sqft it uses area×qty.
@@ -1098,6 +1118,8 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
             weight={k: round(v * qty, 3) for k, v in q["windowUnitWeight"].items() if k.endswith("Kg")},
         )
         result["price"].update(unitTotal=round(subtotal / qty, 2), markupPercent=q["partitionSetup"]["markupPercent"])
+    if requested(cfg):
+        return apply_special_commercial(result, q["commercial"])
     return result
 
 
@@ -1754,8 +1776,8 @@ def combine_lines(line_results: list[dict[str, Any]]) -> dict[str, Any]:
         currency = (r.get("price") or {}).get("currency", currency)
         total = float((r.get("price") or {}).get("total") or 0)
         grand += total
-        if r.get("status") == "pergola":
-            # A procurement estimate must never become a customer quote by default.
+        if r.get("status") == "pergola" or r.get("commercialPricing") is True:
+            # An unpriced designer line must not fall back to factory cost.
             has_commercial = True
             quoted = float(r.get("commercialTotal") or 0)
         elif r.get("commercialTotal") is not None and r.get("selling"):

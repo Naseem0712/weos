@@ -146,6 +146,29 @@ def line_sell_amount(
     selling = line.get("selling") if isinstance(line.get("selling"), Mapping) else {}
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
     rq = opts.get("railingQuote") if isinstance(opts, Mapping) and isinstance(opts.get("railingQuote"), Mapping) else {}
+    from WEOS.factory.special_commercial import sale_unit as normalized_special_unit
+
+    commercial = line.get("commercial") if isinstance(line.get("commercial"), Mapping) else None
+    if commercial is None:
+        for key in ("gateQuote", "showerQuote"):
+            snapshot = opts.get(key)
+            if isinstance(snapshot, Mapping) and isinstance(snapshot.get("commercial"), Mapping):
+                commercial = snapshot["commercial"]
+                break
+    explicit_unit = normalized_special_unit(sale_unit or line.get("saleUnit") or selling.get("saleUnit"))
+    if commercial is not None and normalized_special_unit(commercial.get("saleUnit")) == explicit_unit:
+        same_qty = commercial.get("qty") == q
+        try:
+            same_rate = selling_rate in (None, "") or float(selling_rate) == float(commercial.get("sellingRate"))
+        except (TypeError, ValueError):
+            same_rate = False
+        if same_qty and same_rate and commercial.get("sellingAmount") is not None:
+            return {k: commercial[k] for k in
+                    ("saleUnit", "saleUnitLabel", "sellingRate", "billableQty", "sellingAmount", "qty")}
+        if explicit_unit == "kg" or line.get("commercialPricing") is True:
+            return None
+    if explicit_unit == "kg":
+        return None
     rate = selling_rate
     if rate is None or str(rate).strip() == "":
         rate = line.get("sellingRate") or selling.get("sellingRate") or line.get("customerRate")
@@ -274,6 +297,19 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         payload.setdefault("colour", line.get("colour") or "white")
         payload.setdefault("handle", line.get("handle") or "standard")
     calc = calculate_line(payload, include_preview=False)
+    if calc.get("commercialPricing") is True:
+        commercial = calc["commercial"]
+        return {
+            "product": product_id, "displayName": calc.get("displayName"),
+            "metrics": area_metrics(calc.get("width"), calc.get("height")),
+            "qty": calc.get("qty"), "saleUnit": commercial["saleUnit"],
+            "saleUnitLabel": commercial["saleUnitLabel"],
+            "saleUnits": {**SALE_UNITS, "kg": {"label": "Per kg", "short": "₹/kg"}},
+            "selling": calc.get("selling"), "margin": calc.get("margin"), "commercial": commercial,
+            "cost": {"currency": "INR", "total": commercial["costTotal"],
+                     "unitTotal": commercial["costPerUnit"], "status": calc.get("status")},
+            "gate": calc.get("gate"), "shower": calc.get("shower"),
+        }
 
     from WEOS.factory.line_kind import line_world
 

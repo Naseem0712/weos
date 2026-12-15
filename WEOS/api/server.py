@@ -1455,7 +1455,10 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
             height=float(raw.get("height") or raw.get("heightMm") or 0) or None,
         )
+        from WEOS.factory.special_commercial import special_commercial
+
         quote = compute_shower(cfg)
+        quote["commercial"] = special_commercial(quote, cfg, "shower")
         svg = shower_svg(cfg, quote=quote)
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover
@@ -1474,7 +1477,10 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
             height=float(raw.get("height") or raw.get("heightMm") or 0) or None,
         )
+        from WEOS.factory.special_commercial import special_commercial
+
         quote = compute_gate(cfg)
+        quote["commercial"] = special_commercial(quote, cfg, "gate")
         svg = gate_svg(cfg, quote=quote)
         if raw.get("fabricationPreview"):
             from WEOS.factory.fabrication import gate_geometry, marking_svg
