@@ -93,8 +93,9 @@ async def bind_workspace(request: Request, call_next):
     from WEOS.factory.company_store import gst_for_session_token
     from WEOS.factory.tenant_catalogue import http_request, vendor_gst
 
-    token = request.headers.get("X-WEOS-Session")
-    if not token and request.method in {"GET", "HEAD"}:
+    guest_demo = request.url.path.rstrip("/") == "/api/cutlist/demo"
+    token = None if guest_demo else request.headers.get("X-WEOS-Session")
+    if not guest_demo and not token and request.method in {"GET", "HEAD"}:
         token = request.cookies.get("weos_workspace")
     gst = await run_in_threadpool(gst_for_session_token, token) if token else None
     public_window_path = request.url.path.rstrip("/") in {
@@ -7886,6 +7887,23 @@ def _weos_seed_defaults() -> None:
 @app.get("/favicon.ico", include_in_schema=False)
 def app_favicon() -> FileResponse:
     return FileResponse(WEBSITE_DIR / "cutlist-icon-32.png", media_type="image/png")
+
+
+from WEOS.factory.cutlist_guest_demo import CutListDemoInput
+
+
+@app.post("/api/cutlist/demo")
+def api_cutlist_guest_demo(body: CutListDemoInput, request: Request) -> Response:
+    """The public demo can only calculate approved fixtures in the shared catalogue."""
+    from WEOS.factory.cutlist_guest_demo import cutlist_demo
+
+    _limit_pin_attempts(request, "cutlist-demo", "", limit=90,
+                        message="Too many demo requests. Try again in five minutes.")
+    try:
+        data = cutlist_demo(body)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Demo unavailable for this size or choice. Try a different size or layout.") from exc
+    return JSONResponse(data, headers={"Cache-Control":"no-store"})
 
 
 @app.get("/cutlist", response_class=HTMLResponse, include_in_schema=False)

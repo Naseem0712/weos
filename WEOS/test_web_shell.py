@@ -53,7 +53,16 @@ class WebShellTest(TestCase):
         self.assertIn('href="/signup"', public.text)
         self.assertIn('href="/login"', public.text)
         self.assertIn('id="trial"', public.text)
+        self.assertIn("Guest Design Canvas", public.text)
+        for label in ("25 mm sliding", "29 mm sliding", "35 mm Gulf sliding", "16×45 telescopic partition"):
+            self.assertIn(label, public.text)
+        demo = client.get("/static/learn/demo.js?v=2")
+        self.assertIn("/api/cutlist/demo", demo.text)
+        self.assertIn("credentials:'omit'", demo.text)
         self.assertNotIn('id="coGstPin"', public.text)
         self.assertEqual(client.get("/static/cutlist.webmanifest").json()["start_url"], "/")
-        for filename in ("design.webp", "quote.webp", "workshop.webp", "walkthrough.mp4", "walkthrough.vtt"):
+        for topic in ("window", "shower", "telescopic"):
+            self.assertIn(f"cutlist-{topic}.mp4", public.text)
+        for filename in ("design.webp", "quote.webp", "workshop.webp",
+                         *(f"cutlist-{topic}.{ext}" for topic in ("window", "shower", "telescopic") for ext in ("mp4", "webp"))):
             self.assertEqual(client.get("/static/learn/" + filename).status_code, 200)
