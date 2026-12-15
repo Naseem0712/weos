@@ -54,6 +54,22 @@ def partition_library_rate(item):
     return None
 
 
+def partition_fixing_requirements(config, installed_kg):
+    """Backing is decided per installed opening, not the quote's aggregate weight."""
+    layers = partition_catalogue()["supportPlyLayersMm"]
+    mandatory = config != "1+1" or (installed_kg is not None and installed_kg > 70)
+    if mandatory:
+        ply = " + ".join(map(str, layers))
+        return layers, (f"Customer to provide level, aligned {ply} mm plywood backing before fitting. "
+                        "Direct fixing to the beam is not permitted. "
+                        "Backing and site preparation are not included in this quote. "
+                        "Verify the substrate and anchors for the installed load.")
+    return [], ("Level plywood backing is recommended, not required. If omitted, the customer must "
+                "provide a properly levelled and aligned beam for fitting. "
+                "Backing and site preparation are not included in this quote. "
+                "Verify the substrate and anchors for the installed load.")
+
+
 def compute_partition(cfg):
     basis = partition_catalogue()
     overrides = cfg.get("partitionSetup") or {}
@@ -151,7 +167,6 @@ def compute_partition(cfg):
     track_count = kit.get("trackCount", n)
     depth_per_lane = setting("laneDepthMm", minimum=1)
     fixing_depth = track_count * depth_per_lane
-    support = basis["supportPlyLayersMm"] if key != "1+1" else []
     track_ft = ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
     masses = {key: setting(key) for key in ("verticalStockKg", "horizontalStockKg", "dividerStockKg",
               "trackKgPerFt", "cornerConnectorKg", "hardwareKgPerSet", "glassDensityKgM3")}
@@ -473,10 +488,7 @@ def compute_partition(cfg):
     unit_weight = dict(aluminiumKg=round(alu_kg, 4), glassKg=round(glass_kg, 4),
                        hardwareKg=round(hardware_kg, 4), totalKg=round(alu_kg + glass_kg + hardware_kg, 4),
                        estimatedGeometry=True)
-    ply = "+".join(map(str, support))
-    fixing_note = (f"Level {ply} mm plywood backing required; no direct beam fixing. "
-                   "Verify substrate and anchors for the estimated installed load before fitting."
-                   if support else "Plywood backing not mandatory for 1+1; verify level substrate and anchors before fitting.")
+    support, fixing_note = partition_fixing_requirements(key, alu_kg + glass_kg + hardware_kg)
     outdated_dimensions = check_member_anchors(marked_dimensions,panels,w,h,key)
     return dict(partitionConfig=key, partitionSetup=snapshot, shape="straight", operation="sliding",
                 frameKind="profile", doorSide=cfg.get("doorSide") or "right", handle=bool(cfg.get("handle", True)),
@@ -488,7 +500,7 @@ def compute_partition(cfg):
                 unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
-                fixingNote=fixing_note, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
+                fixingNote=fixing_note, fixingNoteVersion=2, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
                 markedDimensions=marked_dimensions, outdatedMemberDimensions=outdated_dimensions, extraWork=extra_work,
                 partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,
                                          **({"assemblyPaths":assembly_paths} if assembly_paths else {}),

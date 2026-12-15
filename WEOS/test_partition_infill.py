@@ -345,3 +345,69 @@ def test_member_dimensions_check_drag_delete_reopen_and_pdf():
     assert deleted["outdatedMemberDimensions"]==[0,2]
     assert '340 mm' in shower_svg(cfg,deleted)
     assert 'data-cad-dimension=' not in shower_svg({**cfg,"widthMm":1220},compute_shower({**cfg,"widthMm":1220}))
+
+
+@pytest.mark.parametrize("weight,required", [(69.99, False), (70, False), (70.0001, True)])
+def test_partition_ply_threshold_is_strict_and_customer_scope(weight, required):
+    from WEOS.factory.glass_partition_engine import partition_fixing_requirements
+
+    layers, note = partition_fixing_requirements("1+1", weight)
+    assert layers == ([18, 18] if required else [])
+    assert "not included in this quote" in note
+    assert "Customer to provide" in note if required else "properly levelled and aligned beam" in note
+    assert partition_fixing_requirements("1+2", 40)[0] == [18, 18]
+
+
+@pytest.mark.parametrize("mode", ["markup", "manual", "none"])
+def test_partition_pdf_special_charges_adopt_customer_amount_not_internal_cost(tmp_path, mode):
+    fitz = pytest.importorskip("pymupdf")
+    from WEOS.factory.marqt_pdf import render_marqt_pdf
+    from WEOS.factory.project_engine import calculate_line
+
+    design = {"panels":{"P1":{"glass":{"1":{"type":"inherit","surchargeName":"Art etching","surchargeRate":10}}}},
+              "extraWork":[{"name":"Design package","amount":1000,"billing":"package"},
+                           {"name":"Bending","amount":200}]}
+    cfg = {**example(design,qty=2), "partitionConfig":"1+1","widthMm":1200,"heightMm":2000,
+           "partitionSetup":{"markupPercent":50 if mode == "markup" else 0}}
+    if mode == "manual":
+        cfg["manualRatePerUnit"] = 25000
+        cfg["saleUnit"] = "opening"
+
+    line = calculate_line({"product":"shower_partition","width":1200,"height":2000,"qty":2,
+                           "options":{"shower":cfg}})
+    q = line["options"]["showerQuote"]
+    draw = render_marqt_pdf({}, {"lines":[line], "quoteNumber":"TEST-SPECIAL", "customer":"Test"})
+    (tmp_path/"charges.pdf").write_bytes(draw)
+    doc = fitz.open(stream=draw, filetype="pdf")
+    page = next(p for p in doc if "SITE REQUIREMENT" in p.get_text())
+    raw = " ".join(page.get_text().split())
+    assert "Price / unit (avg.)" in raw and "Rate / sq ft" not in raw
+    assert "not included in this quote" in raw
+    assert "properly levelled and aligned beam" in raw  # Qty 2 does not make backing mandatory
+    assert "Art etching" in raw and raw.count("SPECIAL CHARGE:") == 3
+    if mode == "markup":
+        assert "Design package · ₹ 1,500.00 (one-time; included in total)" in raw
+        assert "Bending · ₹ 600.00" in raw
+        baseline = compute_shower({**cfg,"partitionDesign":{}})
+        surcharge = next(r["totalAmount"] for r in q["items"] if r["key"].startswith("glass_special_zone_"))
+        assert q["sellingTotal"] - baseline["sellingTotal"] == pytest.approx(2100 + surcharge*1.5, abs=.03)
+    elif mode == "manual":
+        assert "Design package · ₹ 1,000.00 (one-time; included in total)" in raw
+        assert "Bending · ₹ 400.00" in raw and "included in manual price" in raw
+        assert q["sellingTotal"] == 51000
+    else:
+        assert raw.count("Not priced") == 3 and q["sellingTotal"] == 0
+    assert f"{q['sellingTotal']:,.2f}" in raw
+
+
+def test_partition_quote_heavy_opening_and_legacy_snapshot_backing():
+    from WEOS.factory.marqt_pdf import _spec_rows
+    cfg = {**example(qty=1),"partitionConfig":"1+1","widthMm":1600,"heightMm":2200,"glassThicknessMm":8}
+    q = compute_shower(cfg)
+    assert q["windowUnitWeight"]["totalKg"] > 70
+    assert q["fixingPlyMm"] == [18,18]
+    assert "18 + 18 mm" in q["fixingNote"]
+    q.pop("fixingNoteVersion")
+    q["fixingNote"] = "Old note without a requirement"
+    line = {"product":"shower_partition","options":{"shower":cfg,"showerQuote":q}}
+    assert dict(_spec_rows(line))["SITE REQUIREMENT"].startswith("Customer to provide")

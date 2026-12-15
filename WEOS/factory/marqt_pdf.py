@@ -528,6 +528,37 @@ def draw_line_elevation(
     return False
 
 
+def _partition_special_charge_rows(quote, config):
+    """Break out amounts already included in the quoted total; never add them again."""
+    quoted = float(quote.get("sellingTotal") or 0) > 0
+    manual = config.get("manualRatePerUnit") not in (None, "")
+    markup = float((quote.get("partitionSetup") or {}).get("markupPercent") or 0)
+    factor = 1 if manual else 1 + markup / 100
+    qty = int(quote.get("qty") or 1)
+    rows = []
+    for item in quote.get("items") or []:
+        key = str(item.get("key") or "")
+        if not key.startswith(("extra_work_", "glass_special_zone_")):
+            continue
+        amount = item.get("amount")
+        if amount is None:
+            continue
+        package = item.get("chargeBasis") == "package"
+        if not amount and not key.startswith("extra_work_"):
+            continue
+        label = item.get("label") or "Special work"
+        if not quoted:
+            value = f"{label} · Not priced"
+        else:
+            amount_per = round(float(amount) * factor, 2)
+            billing = "one-time" if package else (f"{_money(amount_per)} × {qty}" if qty > 1 else "per opening")
+            total = _money(round(amount_per * (1 if package else qty), 2))
+            included = "in manual price" if manual and not package else "in total"
+            value = f"{label} · {total} ({billing}; included {included})"
+        rows.append(("SPECIAL CHARGE", value))
+    return rows
+
+
 def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[tuple[str, str]]:
     """Structured SPECIFICATIONS rows: (LABEL, value) for tabular PDF layout.
 
@@ -931,13 +962,20 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
                 add("GLASS", q.get("glassLabel"))
             if q.get("customLayoutChecks"):
                 add("FABRICATION", "Confirm custom templates and divider joints before production.")
-            if q.get("extraWork"):
-                add("EXTRA WORK", ", ".join(work["name"] + (" (one-time package)" if work.get("billing") == "package" else "")
-                                            for work in q["extraWork"]))
+            for label, value in _partition_special_charge_rows(q, cfg_s):
+                add(label, value)
             add("FINISH", str(q.get("colour") or "").replace("_", " ").title())
             if q.get("fixingDepthMm"):
                 add("TOP FIXING", f"{q['trackCount']} full-width tracks · {_mm(q['fixingDepthMm'])} mm clear depth")
-                add("SITE REQUIREMENT", q.get("fixingNote"))
+                note = q.get("fixingNote")
+                if q.get("fixingNoteVersion") != 2:
+                    from WEOS.factory.glass_partition_engine import partition_fixing_requirements
+
+                    weight = (q.get("windowUnitWeight") or line.get("windowUnitWeight") or {}).get("totalKg")
+                    if weight is not None:
+                        weight = float(weight)
+                    _, note = partition_fixing_requirements(q["partitionConfig"], weight)
+                add("SITE REQUIREMENT", note)
             return rows
         add("", format_shower_description(q, cfg_s))
         add("TYPE", f"{q.get('shape') or 'straight'} · {q.get('operation') or 'sliding'}"
@@ -1573,8 +1611,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit"}.get(unit, unit)
         places = 2
         numeric_rate = float(rate or 0)
-        if payload.get("pdfPriceDisplay") == "unit":
-            price_label = "Price / unit"
+        has_partition_charges = partition_line and any(label == "SPECIAL CHARGE" for label, _ in spec_rows)
+        if has_partition_charges or payload.get("pdfPriceDisplay") == "unit":
+            price_label = "Price / unit (avg.)" if has_partition_charges and qty > 1 else "Price / unit"
             # Show the quoted selling price per item, never production cost.
             price_text = money_text(float(amount or 0) / qty) if qty > 0 else "—"
         else:

@@ -35,7 +35,7 @@ class GlassPartitionTest(unittest.TestCase):
                 tracks = 2 if key == "2+2" else count
                 self.assertEqual(drawing.count('data-plan-track='), tracks)
                 self.assertEqual(q["fixingDepthMm"], tracks * 50)
-                self.assertEqual(q["fixingPlyMm"], [] if key == "1+1" else [18, 18])
+                self.assertEqual(q["fixingPlyMm"], [18, 18])
                 self.assertEqual((q["cuts"][-1]["length_mm"], q["cuts"][-1]["quantity"]), (1500, tracks))
                 track = next(r for r in q["items"] if r["key"] == "track")
                 self.assertEqual((track["qty"], track["amount"]), (8 * tracks, 8 * tracks * 130))
