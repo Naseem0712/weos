@@ -36,6 +36,7 @@ def main():
             counts = Counter()
             preview_order = []
             held_options = []
+            held_products = []
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             payloads = {
@@ -51,6 +52,9 @@ def main():
                     return r.fulfill(status=200,content_type="text/html",body=HTML)
                 if path == SCRIPT_PATH:
                     return r.fulfill(status=200, content_type="application/javascript", body=SCRIPT)
+                if cart and path == "/api/products":
+                    held_products.append(r)
+                    return
                 if cart and path in ("/api/glass/cart-options", "/api/finishes", "/api/company/window-service-rates"):
                     held_options.append((r, path))
                     return
@@ -70,11 +74,15 @@ def main():
             page.route("**/*",route)
             page.goto("http://127.0.0.1:8000/", wait_until="domcontentloaded" if cart else "networkidle")
             if cart:
-                # Auxiliary requests stay blocked until the preview SVG is visibly mounted.
+                # The original SVG must appear even with the product list still held.
                 page.locator('#livePreview [data-test-drawing="rendered"]').wait_for(state="attached", timeout=6000)
-                assert len(held_options) == 3, [p for _, p in held_options]
+                assert len(held_products) == 1
                 assert counts["/api/quote/live"] == 0, counts
-                for held_route, held_path in held_options:
+                assert counts["/api/preview"] == 1
+                held_products[0].fulfill(status=200, json=payloads["/api/products"])
+                page.locator("#lineProduct option[value='29mm_sliding']").wait_for(state="attached")
+                page.wait_for_timeout(200)
+                for held_route, held_path in list(held_options):
                     held_route.fulfill(status=200, json={"options": [{"id":"6mm_toughened","label":"6 mm"}]})
                 page.wait_for_load_state("networkidle")
             assert counts["/api/company/workspace/open"] == 1, counts
@@ -95,7 +103,7 @@ def main():
                 assert not page.locator("#workspaceStartupNotice").is_visible()
             elif cart:
                 assert counts["/api/projects"] == 1, counts
-                assert counts["/api/preview"] == 1, counts
+                assert 1 <= counts["/api/preview"] <= 2, counts
                 before_preview, preview = preview_order[0]
                 assert before_preview == 1 and preview["product"] == "29mm_sliding", preview_order
                 assert (preview["width"], preview["height"]) == (1500, 1200), preview

@@ -299,8 +299,14 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .cart-topbar #prevZoomLabel{min-width:2.4rem;font-size:.66rem}
 .cart-topbar #quotePdfRateDisplay{flex:0 0 auto;max-width:7rem}
 #btnCartContext{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#cartContextDialog{width:min(520px,calc(100% - 20px));max-height:90dvh;overflow:auto;border:1px solid #d3ddd8;border-radius:14px;padding:16px;background:#fff;color:#152822}
+#cartContextDialog{width:min(520px,calc(100% - 20px));max-height:90dvh;overflow:auto;border:1px solid #d3ddd8;border-radius:14px;padding:0;background:#fff;color:#152822}
 #cartContextDialog::backdrop{background:#15282288}
+#cartContextDialog .cart-context-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:6px 9px;flex-wrap:wrap;padding:9px 12px;background:#fff;border-bottom:1px solid #dce7e2}
+#cartContextDialog .cart-context-actions{display:flex;align-items:center;gap:6px;margin-inline-start:auto}
+#cartContextDialog .cart-context-actions .btn{width:auto;min-height:40px;padding-inline:.5rem;white-space:nowrap}
+#cartContextDialog .cart-context-body{padding:0 12px 12px}
+#cartContextDialog #cartContextMessage:not(:empty){flex:1 0 100%;font-size:.82rem;margin:0}
+#cartContextDialog #cartContextMessage:empty{margin:0;width:0;height:0}
 #coResetMessage[data-state="submitted"]{background:#e8f5ed;color:#154e35;padding:.65rem .75rem;border-radius:8px}
 #coResetMessage[data-state="error"]{background:#fff0ee;color:#87271e;padding:.65rem .75rem;border-radius:8px}
 #cartContextDialog label{display:block;margin-top:.3rem}
@@ -918,17 +924,30 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 }
 .top #wsPill{grid-column:4}
  body:has(#view-cart:not(.hidden)) .top #projPill{display:none}
- #view-cart .cart-topbar{display:grid;grid-template-columns:1fr;gap:.35rem;padding:.4rem}
- #view-cart .cart-topbar .cart-tb-group{display:flex;flex-wrap:wrap;gap:.3rem;max-width:none;width:100%;overflow:visible;justify-content:flex-start;margin:0}
- #view-cart .cart-topbar .cart-tb-export{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.3rem}
- #view-cart .cart-topbar .cart-tb-export #btnCalc{grid-column:1}
- #view-cart .cart-topbar .cart-tb-export #btnCartContext{grid-column:2;min-width:0;max-width:none;width:100%}
+ body:has(#view-cart:not(.hidden)) .top{gap:.28rem}
+ body:has(#view-cart:not(.hidden)) .top :is(.burger,#enginePill,#wsPill,#proposalNoticeButton,#workspaceRefreshButton){box-sizing:border-box;width:36px;height:36px;min-width:36px;min-height:36px;margin:0;padding:0;border-radius:9px}
+ body:has(#view-cart:not(.hidden)) .top .grow{min-width:0}
+ body:has(#view-cart:not(.hidden)) .top h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ body:has(#view-cart:not(.hidden)) #proposalNoticeButton{position:relative}
+ body:has(#view-cart:not(.hidden)) #proposalNoticeCount{position:absolute;inset:-.22rem -.22rem auto auto}
+ #view-cart .cart-topbar{display:grid;grid-template-columns:minmax(0,1fr);gap:.3rem;padding:.35rem}
+ #view-cart .cart-topbar .cart-tb-group{gap:.25rem;max-width:none;width:100%;min-width:0;overflow:visible;margin:0}
+ #view-cart .cart-topbar .cart-tb-export{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;align-items:stretch;justify-content:stretch}
+ #view-cart .cart-topbar .cart-tb-export #btnCartContext{grid-area:1/1;display:block;width:100%;min-width:0;max-width:none;text-align:center}
+ #view-cart .cart-topbar .cart-tb-export #btnPrintCopyToggle{grid-area:1/2}
  #view-cart .cart-topbar .cart-tb-export>label.l{display:none}
- #view-cart .cart-topbar .cart-tb-export #btnPrintCopyToggle{grid-column:1}
- #view-cart .cart-topbar .cart-tb-export #quotePdfRateDisplay{grid-column:1;min-width:0;max-width:none;width:100%}
- #view-cart .cart-topbar .cart-tb-export .actions-inline{grid-column:2;min-width:0}
- #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{width:100%;justify-content:center}
- #view-cart .cart-topbar .btn,#view-cart .cart-topbar select{min-height:36px}
+ #view-cart .cart-topbar .cart-tb-export #quotePdfRateDisplay{grid-area:2/1;box-sizing:border-box;width:100%;height:36px;min-width:0;max-width:none;align-self:stretch;padding:.15rem .4rem}
+ #view-cart .cart-topbar .cart-tb-export .actions-inline{grid-area:2/2;min-width:0;align-items:stretch;overflow-x:auto;scrollbar-width:none}
+ #view-cart .cart-topbar .cart-tb-export .actions-inline::-webkit-scrollbar{display:none}
+ #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{width:100%;height:36px;box-sizing:border-box;justify-content:center}
+ #view-cart .cart-topbar .cart-tb-stage{grid-template-columns:minmax(0,1fr) max-content}
+ #view-cart .cart-topbar .stage-tools{gap:.16rem}
+ #view-cart .cart-topbar #prevZoomLabel{min-width:1.85rem}
+ #view-cart .cart-topbar #prevZoomLabel:empty{display:none}
+ #view-cart .cart-topbar .cart-tb-quote{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;justify-content:stretch}
+ #view-cart .cart-topbar .cart-tb-quote>.btn{grid-column:span 2;min-width:0;white-space:normal;text-align:center}
+ #view-cart .cart-topbar .cart-tb-quote :is(#btnToggleInspector,#btnToggleQuoteLines){grid-column:span 3}
+ #view-cart .cart-topbar>.cart-tb-group>.btn,#view-cart .cart-topbar .actions-inline>.btn,#view-cart .cart-topbar .stage-tools>.btn{min-height:36px;padding-inline:.32rem}
  #view-cart .cart-inspector.cart-tools{overflow:visible!important;contain:none}
  #view-cart .cart-inspector .inspector-sticky.rates-pinned{position:sticky!important;top:calc(env(safe-area-inset-top, 0px) + 8px)!important;z-index:30!important;box-shadow:0 3px 12px rgba(0,0,0,.10)}
  #view-cart .cart-inspector .setup-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;padding:.4rem}
@@ -1640,10 +1659,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="cart-tb-group cart-tb-export">
             <button class="btn ghost sm" id="btnCartContext" type="button" aria-haspopup="dialog" aria-controls="cartContextDialog">Customer Details</button>
             <dialog id="cartContextDialog" aria-labelledby="cartContextHeading">
-              <div class="row" style="margin:0;justify-content:space-between;align-items:center">
+              <header class="cart-context-header">
                 <strong id="cartContextHeading">Customer details</strong>
-                <button class="btn ghost sm" id="cartContextClose" type="button">Close</button>
-              </div>
+                <div class="cart-context-actions">
+                  <button class="btn ghost sm" id="cartContextClose" type="button" autofocus>Close</button>
+                  <button class="btn sm" id="btnCartApplyBillTo" type="button">Save to quote</button>
+                </div>
+                <p class="muted" id="cartContextMessage" role="status"></p>
+              </header>
+              <div class="cart-context-body">
               <p class="muted" id="cartContextCurrent"></p>
               <div id="cartContextProject" class="billto-grid">
                 <div class="billto-wide"><label class="l" for="cartContextTitle">Project title (required on Save Quote)</label><input id="cartContextTitle" maxlength="120" placeholder="e.g. Aditya Villa" autocomplete="off"></div>
@@ -1659,7 +1683,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
                 <p class="muted">Your designs stay as they are. Save Quote stores the quote; Quote PDF does not.</p>
               </div>
-              <div class="row"><button class="btn sm" id="btnCartApplyBillTo" type="button">Use on quote</button></div>
               <details class="quote-advanced" id="cartContextSaved">
                 <summary>Use a saved customer or quote</summary>
               <label class="l" for="cartVersionPick">Saved quote / customer</label>
@@ -1668,8 +1691,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" id="btnLoadQuote" type="button" disabled>Open saved quote</button>
                 <button class="btn ghost sm" id="btnCartUseCustomer" type="button" disabled>Use customer only</button>
               </div>
-              <p class="muted" id="cartContextMessage" role="status"></p>
               </details>
+              </div>
             </dialog>
             <button class="btn ghost sm" id="btnPrintCopyToggle" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
             <select id="quotePdfRateDisplay" aria-label="Quote PDF price" title="Changes only the printed price column, not the quote amounts">
@@ -5569,10 +5592,7 @@ function setView(v, options = {}) {
     renderCart();
     if (state.bootstrappingCart) {
       paintRestoredCartPreview();
-      if (!state.projectId && !state.lines.length && $('lineSystem')?.value === 'sliding' &&
-          (!$('lineProduct')?.value || designerWorld() === 'window')) {
-        paintOpeningSketch(currentLineDraft({pricingOnly:true}), {initial:!$('lineProduct')?.value});
-      }
+      void startVerifiedWindowDrawing();
     }
     refreshPreview();
     refreshSetupSummary();
@@ -7625,12 +7645,13 @@ function loadProducts({drawingOnly = false} = {}) {
 async function loadWorkspaceProducts(workspace, session) {
   const current = () => workspace === savedCompanyGst() && session === savedSessionToken();
   // These independent reads need one network round rather than three.
-  const sectionsPromise = api('/api/sections', {timeoutMs:10000});
+  const sectionsPromise = api('/api/sections', {timeoutMs:10000}).catch(() => null);
   const productsPromise = api('/api/products', {timeoutMs:10000});
   const ratesPromise = Promise.resolve(loadWindowServiceRates(workspace)).catch(() => {});
-  const [data, sec] = await Promise.all([productsPromise, sectionsPromise]);
+  const data = await productsPromise;
   if (!current()) return;
-  state.series = sec?.series || [];
+  // The selector metadata can arrive after the engine already draws the model.
+  // Do not block the canvas on the sections library or transient picker errors.
   if (state._cartProductsWorkspace !== workspace) state._savedCartProducts = Object.create(null);
   state._cartProductsWorkspace = workspace;
   state.products = data.products || [];
@@ -7652,9 +7673,13 @@ async function loadWorkspaceProducts(workspace, session) {
     }
     if (!current()) return;
   }
-  renderCartSeriesOptions(state.lines?.[state.selectedLine]?.sectionSeries);
+  const sectionsReady = sectionsPromise.then(sec => {
+    if (!current() || !sec) return;
+    state.series = sec.series || [];
+    renderCartSeriesOptions($('lineSeries')?.value || state.lines?.[state.selectedLine]?.sectionSeries);
+  });
   const options = sel ? [loadCartGlassOptions(), loadCartColourOptions()] : [];
-  return {auxiliary: Promise.allSettled([ratesPromise, ...options])};
+  return {auxiliary: Promise.allSettled([ratesPromise, sectionsReady, ...options])};
 }
 
 /** Populate #lineGlass from product glassOptions, else shared cart catalogue (no 3-option cap). */
@@ -9822,7 +9847,7 @@ function applyProductWorld(opts) {
     if ($('livePreview') && (world === 'window' || world === 'louver' || world === 'pergola' || world === 'surface'
       || world === 'railing' || world === 'staircase_railing' || world === 'shower' || world === 'ventilator')) {
       if (!(state.bootstrappingCart && world === 'window' &&
-          $('livePreview').querySelector('svg[data-opening-sketch]'))) {
+          $('livePreview').querySelector('svg'))) {
         $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
       }
     } else if ($('livePreview') && world === 'gate') {
@@ -12262,10 +12287,10 @@ function renderRailingLineSpecs(q, cfg) {
 // Join identical in-flight calculations in the same signed-in session. A new
 // workspace or changed dimensions always starts its own request; no rate cache.
 const pendingCanvasReads = new Map();
-function readCanvasEndpoint(path, body) {
+function readCanvasEndpoint(path, body, timeoutMs = 0) {
   const key = JSON.stringify([savedCompanyGst(), savedSessionToken(), path, body]);
   if (pendingCanvasReads.has(key)) return pendingCanvasReads.get(key);
-  const task = api(path, {method:'POST', body}).finally(() => pendingCanvasReads.delete(key));
+  const task = api(path, {method:'POST', body, timeoutMs}).finally(() => pendingCanvasReads.delete(key));
   pendingCanvasReads.set(key, task);
   return task;
 }
@@ -12278,32 +12303,48 @@ function paintRestoredCartPreview() {
   markLivePreviewLine(line, line.preview.key);
 }
 
-// Browser-only opening sketch while authoritative profiles and pricing load.
-// It is never stamped onto a quote line or returned by the PDF/cut-list engine.
-function paintOpeningSketch(line, {initial = false} = {}) {
+// Start the actual geometry renderer independently of the pickers. This
+// display-only result never adds a line, enables export, or calculates a price.
+async function startVerifiedWindowDrawing() {
   const preview = $('livePreview');
-  if (!preview || preview.querySelector('svg:not([data-opening-sketch]), img')) return;
-  const w = Number(line?.width), h = Number(line?.height);
-  const simple = line?.system === 'sliding' && !line.mesh && !line.meshShutters &&
-    !line.fixShutters && !line.partitions?.length && !line.grid && !line.curvedTop && Number(line.trackCount || 2) === 2 &&
-    Number(line.glassShutters || 2) === 2;
-  if (!simple || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
-    if (preview.querySelector('[data-opening-sketch]')) preview.textContent = 'Drawing…';
-    return;
+  if (!preview || preview.querySelector('svg') || !state.bootstrappingCart || !isCompanyLoggedIn()) return;
+  const startedSession = savedSessionToken(), startedWorkspace = savedCompanyGst();
+  const selected = state.lines?.[state.selectedLine];
+  const project = state.projectId;
+  if (selected && (productWorldOf(null, selected) !== 'window' || !selected.product ||
+      !(Number(selected.width) > 0 && Number(selected.height) > 0))) return;
+  if (!selected && (project || state.lines?.length || $('lineSystem')?.value !== 'sliding' ||
+      $('lineProduct')?.value)) return;
+  const width = Number(selected?.width || $('lineW')?.value);
+  const height = Number(selected?.height || $('lineH')?.value);
+  if (!(width > 0 && height > 0)) return;
+  const matches = () => state.bootstrappingCart && state.view === 'cart' &&
+    isCompanyLoggedIn() && savedSessionToken() === startedSession &&
+    savedCompanyGst() === startedWorkspace && state.projectId === project &&
+    state.lines?.[state.selectedLine] === selected &&
+    (selected || (!$('lineProduct')?.value && Number($('lineW')?.value) === width &&
+      Number($('lineH')?.value) === height));
+  preview.textContent = 'Loading detailed drawing…';
+  try {
+    const request = selected ? previewRequestForLine(selected) : {
+      product:'25mm_prestige', width, height, system:'sliding',
+      trackCount:2, glassShutters:2, mesh:false, colour:'white',
+      glass:$('lineGlass')?.value || '5mm_clear',
+    };
+    // A short grace period avoids a duplicate request on an already warm catalogue.
+    await new Promise(resolve => setTimeout(resolve,120));
+    if (!matches() || preview.querySelector('svg')) return;
+    const result = await api('/api/preview', {method:'POST', body:request, timeoutMs:8500});
+    if (!matches() || preview.querySelector('svg') || !result?.svg) return;
+    preview.innerHTML = result.svg;
+    const svg = preview.querySelector('svg');
+    if (svg && !selected) svg.setAttribute('data-startup-example','true');
+    if ($('previewLabel')) $('previewLabel').textContent = width + '×' + height + ' mm · ' +
+      (selected ? 'Loading details' : '25 mm Prestige · Starter drawing');
+    fitPreviewToStage({immediate:true});
+  } catch (_) {
+    // The normal active-series preview still runs as soon as the product list is ready.
   }
-  const key = w + 'x' + h;
-  if (preview.querySelector('svg[data-opening-sketch]')?.dataset.openingSketch === key) return;
-  const scale = Math.min(400 / w, 260 / h), width = Math.max(w * scale, 4), height = Math.max(h * scale, 4);
-  const x = (440 - width) / 2, y = (284 - height) / 2, rim = Math.min(width / 20, height / 20, 9);
-  const mid = x + width / 2, dx = rim / 2, innerH = height - 2 * rim;
-  preview.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" data-opening-sketch="${key}"
-    role="img" aria-label="Opening layout only; detailed drawing is loading" viewBox="0 0 440 313">
-    <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#edf4f6" stroke="#40545a" stroke-width="1.5"/>
-    <rect x="${x+rim}" y="${y+rim}" width="${width/2-rim+dx}" height="${innerH}" fill="#e1eef1" stroke="#667b80"/>
-    <rect x="${mid-dx}" y="${y+rim}" width="${width/2-rim+dx}" height="${innerH}" fill="#eef7f8" stroke="#667b80"/>
-    <text x="220" y="299" text-anchor="middle" font-size="12" font-family="system-ui" fill="#40545a">${w} × ${h} mm · Layout preview</text></svg>`;
-  if (initial && $('previewLabel')) $('previewLabel').textContent = w + '×' + h + ' mm · Opening layout';
-  fitPreviewToStage({immediate:true});
 }
 
 let _previewGen = 0;
@@ -12311,13 +12352,13 @@ function markSpecialPreview() {
   fitPreviewToStage({ immediate: true });
 }
 
-async function refreshPreview() {
+async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   if (state.bootstrappingCart) return;
   const gen = ++_previewGen;
   const workspaceToken = savedSessionToken();
   const active = () => gen === _previewGen && workspaceToken === savedSessionToken() && state.view === 'cart';
   // One canvas calculation for a burst of changes from the same UI action.
-  await new Promise(resolve => setTimeout(resolve, 100));
+  if (!immediate) await new Promise(resolve => setTimeout(resolve, 100));
   if (!active() || state.bootstrappingCart) return;
   const world = designerWorld();
   syncPreviewRoomy(world);
@@ -12395,14 +12436,13 @@ async function refreshPreview() {
     $('previewLabel').textContent = lbl;
     $('previewLabel').title = lbl;
   }
-  if (world === 'window') paintOpeningSketch(ln);
   if (!(ln.width > 0 && ln.height > 0)) return; // empty intermediate size while typing
   if (ln.system === 'pergola' && !$('livePreview')?.querySelector('svg[data-model-system="pergola"]')) {
     showPergolaFootprintPreview(ln);
     fitPreviewToStage({immediate:true});
   }
   try {
-    const prev = await readCanvasEndpoint('/api/preview', previewRequestForLine(ln, true));
+    const prev = await readCanvasEndpoint('/api/preview', previewRequestForLine(ln, true), timeoutMs);
     if (!active()) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
@@ -12534,6 +12574,7 @@ async function refreshPreview() {
     // Remount add-on editor only when focus is not already inside it (avoids 1-char focus loss).
     const addonFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#lineAddonsList');
     if (!addonFocus && typeof renderLineAddonsPanel === 'function') renderLineAddonsPanel();
+    return Boolean(prev.svg || prev.heroImage);
   } catch(e) {
     if (!active()) return;
     const msg = (e && e.message) || String(e);
@@ -12552,8 +12593,8 @@ async function refreshPreview() {
     const keep = $('livePreview')?.querySelector('svg');
     if (keep) {
       if ($('previewLabel')) {
-        $('previewLabel').textContent = keep.hasAttribute('data-opening-sketch')
-          ? 'Layout only · detailed drawing unavailable'
+        $('previewLabel').textContent = keep.hasAttribute('data-startup-example')
+          ? 'Starter drawing · selected series unavailable'
           : 'Last drawing shown · latest changes not rendered';
         $('previewLabel').title = msg;
       }
@@ -13493,15 +13534,16 @@ async function refreshCutListOfflineTools() {
   const tok = savedSessionToken(), draft = await window.CutListOffline.read();
   if (tok !== savedSessionToken() || !isCompanyLoggedIn()) return;
   const dirty = !!draft?.dirty;
-  if (window.CutListOffline.isRecoveryBlocked()) offlineSyncTrouble = 'Could not unlock the encrypted device draft. It has not been overwritten.';
+  const deviceDraftNotice = window.CutListOffline.isRecoveryBlocked()
+    ? 'Could not unlock the encrypted device draft. It has not been overwritten.' : '';
   $('cutlistOfflineMerge').classList.add('hidden');
   $('cutlistOfflineOpen').classList.toggle('hidden', !(dirty && offlineSyncBlocked));
   if ($('cutlistOfflineOpen')) {
     $('cutlistOfflineOpen').href = '/static/cutlist-offline-v3.html?offlineHold=1';
     $('cutlistOfflineOpen').textContent = 'Review device edits';
   }
-  panel.classList.toggle('hidden', !(dirty || offlineSyncTrouble || (!navigator.onLine && draft)));
-  message.textContent = offlineSyncTrouble || (dirty
+  panel.classList.toggle('hidden', !(dirty || deviceDraftNotice || offlineSyncTrouble || (!navigator.onLine && draft)));
+  message.textContent = deviceDraftNotice || offlineSyncTrouble || (dirty
     ? (navigator.onLine ? 'Connecting to sync this device’s draft edits…' : 'Offline edits are safe on this device.')
     : 'Connection unavailable. Opening the offline editor…');
 }
@@ -20564,7 +20606,7 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
       }
       for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextEmail:'customerEmail',cartContextGst:'customerGst'}))
         $(target).value = doc[key] || '';
-      note.textContent = 'Customer details copied. Use on quote keeps your items and does not change the saved quote.';
+      note.textContent = 'Customer details copied. Save to quote applies them without changing your items.';
     } catch (error) { if (round === phase) note.textContent = error.message || String(error); }
     finally { if (round === phase) { busy = false; toggles(); } }
   };
@@ -20581,6 +20623,7 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     persistCartSession();
     syncProjectHeader();
     dialog.close();
+    toast('Details added to this quote');
   };
 }
 if ($('btnSetupLoadList')) $('btnSetupLoadList').onclick = loadSetupList;
@@ -25429,6 +25472,36 @@ function workspaceRefreshStatus(message, hideAfter = 0) {
   el.hidden = !message;
   if (message && hideAfter) workspaceRefreshState.navTimer = setTimeout(() => workspaceRefreshStatus(''), hideAfter);
 }
+async function refreshWindowInPlace(revision, session) {
+  const finish = message => {
+    workspaceRefreshState.triggered = false;
+    workspaceRefreshStatus(message, 2700);
+  };
+  let sameBuild = false;
+  try {
+    const check = await api('/weos-app/' + revision + '.js', {method:'HEAD', cache:'no-store', timeoutMs:3500});
+    // api resolves the empty successful response as a Blob; a stale bundle or
+    // expired session rejects and takes the normal, safe restoration path.
+    sameBuild = check != null;
+  } catch (error) {
+    if (error?.httpStatus !== 404 && error?.httpStatus !== 401) {
+      finish('Could not reach CutList. Your current work stays open.');
+      return true;
+    }
+  }
+  if (session !== savedSessionToken() || state.view !== 'cart') {
+    finish('');
+    return true;
+  }
+  if (!sameBuild) return false;
+  const blocked = workspaceRefreshBlock();
+  if (blocked) { finish(blocked); return true; }
+  const rendered = await refreshPreview({immediate:true, timeoutMs:7500}).catch(() => false);
+  if (session !== savedSessionToken() || state.view !== 'cart') { finish(''); return true; }
+  if (rendered) scheduleLivePrice({pricingOnly:true});
+  finish(rendered ? 'Drawing refreshed' : 'Drawing could not refresh. Your work stays open.');
+  return true;
+}
 function requestWorkspaceRefresh() {
   const reason = workspaceRefreshBlock();
   if (reason) { workspaceRefreshStatus(reason, 3800); return false; }
@@ -25451,11 +25524,18 @@ function requestWorkspaceRefresh() {
   }
   workspaceRefreshState.triggered = true;
   workspaceRefreshStatus('Refreshing workspace…');
-  requestAnimationFrame(() => {
+  const reloadApp = () => requestAnimationFrame(() => {
     const cache = typeof window === 'object' && window.CutListCatalogueCache;
     if (cache) void cache.refresh().finally(() => location.reload());
     else location.reload();
   });
+  const revision = document.querySelector('script[src^="/weos-app/"]')?.getAttribute?.('src')
+    ?.match(/^\/weos-app\/([a-f0-9]{64})\.js$/)?.[1];
+  if (revision && state.view === 'cart' && !state.bootstrappingCart &&
+      typeof designerWorld === 'function' && designerWorld() === 'window' &&
+      $('lineProduct')?.value && $('livePreview')?.querySelector('svg:not([data-startup-example])')) {
+    void refreshWindowInPlace(revision, savedSessionToken()).then(done => { if (!done) reloadApp(); });
+  } else reloadApp();
   return true;
 }
 function bindWorkspacePullRefresh() {
@@ -26026,7 +26106,7 @@ async function drawVerifiedWorkspace() {
     const essentials = await loadProducts({drawingOnly:true});
     if (!current()) return;
     state.bootstrappingCart = false;
-    if (state.view === 'cart') void refreshPreview();
+    if (state.view === 'cart') void refreshPreview({immediate:true});
     await essentials?.auxiliary;
     if (!current()) return;
     state.bootstrappingCartCost = false;
@@ -26177,14 +26257,14 @@ async function resumeWorkspaceAndCart(){
         maybeSeedStarterWindow();
         renderCart();
         updatePdfLinks();
-        if (deferredPreview && state.view === 'cart') refreshPreview();
+        if (deferredPreview && state.view === 'cart') refreshPreview({immediate:true});
       } finally {
         endQuoteHydrate();
       }
     }).catch(() => { endQuoteHydrate(); });
   } else {
     maybeSeedStarterWindow();
-    if (deferredPreview && state.view === 'cart') refreshPreview();
+    if (deferredPreview && state.view === 'cart') refreshPreview({immediate:true});
   }
   persistCartSession();
   await auxiliary; // Price waits for rates and options, but the first drawing does not.

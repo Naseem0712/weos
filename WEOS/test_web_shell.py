@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 from unittest import TestCase
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -30,6 +31,20 @@ class WebShellTest(TestCase):
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.headers["cache-control"], "no-store")
 
+
+    def test_authenticated_header_check_is_light_and_never_cached(self):
+        client = TestClient(app)
+        page = client.get("/")
+        js_path = re.search(r'<script defer src="(/weos-app/[0-9a-f]{64}\.js)"', page.text)[1]
+        self.assertEqual(client.head(js_path).status_code, 401)
+        with patch("WEOS.factory.company_store.gst_for_session_token",
+                   return_value="36ABCDE1234F1Z9"):
+            headers = {"X-WEOS-Session": "verified-fixture"}
+            got = client.head(js_path, headers=headers)
+            self.assertEqual(got.status_code, 204)
+            self.assertEqual(got.content, b"")
+            self.assertEqual(got.headers["cache-control"], "private, no-store")
+            self.assertEqual(client.head("/weos-app/" + "0" * 64 + ".js", headers=headers).status_code, 404)
 
     def test_public_signup_uses_existing_workspace_shell(self):
         client = TestClient(app)

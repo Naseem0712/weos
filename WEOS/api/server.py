@@ -7991,6 +7991,22 @@ def cutlist_push_service_worker() -> FileResponse:
                                  "X-Content-Type-Options": "nosniff"})
 
 
+@app.head("/weos-app/{revision}.js", include_in_schema=False)
+def website_script_revision(revision: str) -> Response:
+    """Cheap authenticated revision check before refreshing the editor in place."""
+    from WEOS.api.web_shell import _assets
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    headers = {"Cache-Control":"private, no-store"}
+    if not vendor_gst.get():
+        return Response(status_code=401, headers=headers)
+    index = WEBSITE_DIR / "index.html"
+    if not index.is_file():
+        return Response(status_code=404, headers=headers)
+    _, current, _, _ = _assets(index)
+    return Response(status_code=204 if revision == current else 404, headers=headers)
+
+
 @app.get("/weos-app/{revision}.js", include_in_schema=False)
 def website_script(revision: str) -> Response:
     from WEOS.api.web_shell import serve_script
