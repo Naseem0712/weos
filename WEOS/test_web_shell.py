@@ -42,3 +42,18 @@ class WebShellTest(TestCase):
         activation = client.get("/activate-account")
         self.assertIn('location.replace("/?install=1")', activation.text)
         self.assertIn('location.replace("/")', client.get("/pin-reset").text)
+
+    def test_public_cutlist_product_site_is_separate_from_workspace(self):
+        client = TestClient(app)
+        public = client.get("/cutlist")
+        self.assertEqual(public.status_code, 200)
+        self.assertNotIn("x-robots-tag", public.headers)
+        self.assertNotIn("set-cookie", public.headers)
+        self.assertIn('href="https://weos.allukraft.com/cutlist"', public.text)
+        self.assertIn('href="/signup"', public.text)
+        self.assertIn('href="/login"', public.text)
+        self.assertIn('id="trial"', public.text)
+        self.assertNotIn('id="coGstPin"', public.text)
+        self.assertEqual(client.get("/static/cutlist.webmanifest").json()["start_url"], "/")
+        for filename in ("design.webp", "quote.webp", "workshop.webp", "walkthrough.mp4", "walkthrough.vtt"):
+            self.assertEqual(client.get("/static/learn/" + filename).status_code, 200)

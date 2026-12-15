@@ -7870,6 +7870,12 @@ def app_favicon() -> FileResponse:
     return FileResponse(WEBSITE_DIR / "cutlist-icon-32.png", media_type="image/png")
 
 
+@app.get("/cutlist", response_class=HTMLResponse, include_in_schema=False)
+def cutlist_product_site() -> Response:
+    return FileResponse(WEBSITE_DIR / "learn/index.html", media_type="text/html",
+                        headers={"Cache-Control": "public, max-age=300"})
+
+
 @app.get("/signup", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
 def website_auth(request: Request) -> Response:

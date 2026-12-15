@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CutList | Window Design, Costing, Quotes & Fabrication Cut Lists</title>
+<meta name="description" content="Design aluminium windows, calculate costs from your own rates, prepare quotes and export workshop cut lists. Try the CutList design and cost demo without signing in.">
+<meta name="theme-color" content="#0b3229">
+<link rel="canonical" href="https://weos.allukraft.com/cutlist">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CutList: design, cost, quote and cut">
+<meta property="og:description" content="An aluminium fabrication workspace. Try a window layout and estimate without an account.">
+<meta property="og:image" content="https://weos.allukraft.com/static/learn/design.webp">
+<link rel="icon" href="/static/cutlist-icon-32.png">
+<link rel="apple-touch-icon" href="/static/cutlist-icon-180.png">
+<link rel="manifest" href="/static/cutlist.webmanifest">
+<link rel="stylesheet" href="/static/learn/style.css?v=1">
+<script defer src="/static/learn/demo.js?v=1"></script>
+<script defer src="/static/cutlist-install.js?v=signup1"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap nav">
+<a class="brand" href="/cutlist"><img src="/static/cutlist-icon-192.png" alt="" width="38" height="38">CutList</a>
+<nav aria-label="Main">
+<a class="plain" href="#try">Try demo</a><a class="plain" href="#features">Features</a><a class="plain" href="/login">Sign in</a>
+<a class="button primary small" href="/">Open CutList</a>
+</nav></div></header>
+<main id="main">
+<section class="hero"><div class="wrap hero-grid">
+<div>
+<p class="eyebrow">DESIGN · COST · QUOTE · CUT</p>
+<h1>Window design and costing for fabricators</h1>
+<p class="lead">Rate andaaze se nahi, hisaab se do. Design a window, price it with your own profiles and rates, and turn it into a customer quote and a workshop cut list.</p>
+<div class="actions"><a class="button primary" href="#try">Try without login</a><a class="button secondary" href="/signup">Create account</a></div>
+<p class="fine">No GSTIN? You can still create a CutList account using email and mobile.</p>
+</div>
+<figure class="hero-art"><img src="/static/learn/design.webp" alt="CutList telescopic partition elevation with dimensions and multi-track fixing plan" width="900" height="570" fetchpriority="high"><figcaption>Sample CutList drawing · 16×45 telescopic partition</figcaption></figure>
+</div></section>
+<section class="wrap section" id="try">
+<div class="intro"><p class="eyebrow">01 / TRY IT</p><h2>Draw a window and estimate its cost</h2>
+<p>Change the size, layout or rates. This guest demo uses your sample inputs, not a vendor’s catalogue. It doesn’t save a project or produce manufacturing dimensions.</p></div>
+<div class="sandbox">
+<form id="trial" aria-label="Window design and cost demo">
+<div class="field"><label for="layout">Layout</label><select id="layout"><option value="2">2-track · 2 sliding shutters</option><option value="3">3-track · 3 sliding shutters</option><option value="4">4-track · 4 sliding shutters</option><option value="fixed">Fixed glass</option></select></div>
+<div class="fields">
+<div class="field"><label for="width">Width (mm)</label><input id="width" type="number" inputmode="numeric" value="1500" min="300" max="12000" step="1" required></div>
+<div class="field"><label for="height">Height (mm)</label><input id="height" type="number" inputmode="numeric" value="1200" min="300" max="6000" step="1" required></div>
+<div class="field"><label for="finish">Frame finish</label><select id="finish"><option value="black">Matt black</option><option value="white">White</option><option value="bronze">Bronze</option></select></div>
+<div class="field"><label for="glass">Glass appearance</label><select id="glass"><option value="clear">Clear</option><option value="grey">Grey tint</option><option value="brown">Brown tint</option></select></div>
+</div>
+<fieldset><legend>Sample rates you can edit</legend><div class="fields">
+<div class="field"><label for="material">Frame + hardware (₹/sq ft)</label><input id="material" type="number" inputmode="decimal" value="430" min="0" max="100000" step="0.01" required></div>
+<div class="field"><label for="glassrate">Glass (₹/sq ft)</label><input id="glassrate" type="number" inputmode="decimal" value="110" min="0" max="100000" step="0.01" required></div>
+<div class="field"><label for="making">Making (₹/sq ft)</label><input id="making" type="number" inputmode="decimal" value="120" min="0" max="100000" step="0.01" required></div>
+<div class="field"><label for="fitting">Installation (₹/sq ft)</label><input id="fitting" type="number" inputmode="decimal" value="30" min="0" max="100000" step="0.01" required></div>
+<div class="field"><label for="markup">Markup on cost (%)</label><input id="markup" type="number" inputmode="decimal" value="25" min="0" max="1000" step="0.1" required></div>
+<div class="field"><label for="qty">Quantity</label><input id="qty" type="number" inputmode="numeric" value="1" min="1" max="1000" step="1" required></div>
+</div><label class="check"><input id="supply" type="checkbox"> Supply only (exclude installation)</label></fieldset>
+<p class="fine">Illustrative area-based estimate, before tax. The full app prices your actual profiles, glass, hardware, coating and labour from your setup.</p>
+<noscript><p>Turn on JavaScript to use the demo, or <a href="/">open CutList</a>.</p></noscript>
+</form>
+<div class="preview">
+<p class="eyebrow">LIVE LAYOUT</p>
+<svg id="drawing" viewBox="0 0 540 300" role="img" aria-labelledby="drawing-title"><title id="drawing-title">Window layout preview</title></svg>
+<div class="estimate" aria-live="polite">
+<div><span>Area / unit</span><strong id="area">—</strong></div>
+<div><span>Cost / unit</span><strong id="cost">—</strong></div>
+<div><span>Selling / unit</span><strong id="sell">—</strong></div>
+<div><span>Total selling</span><strong id="total">—</strong></div>
+</div>
+<p class="fine" id="demoStatus">Change the glass rate separately if you switch glass type.</p>
+<a class="button primary" href="/">Open full design & quoting</a>
+</div></div></section>
+<section class="feature-bg" id="features"><div class="wrap section">
+<div class="intro"><p class="eyebrow">02 / THE WORKSPACE</p><h2>From opening size to workshop paperwork</h2><p>These are examples from CutList using sample data, not customer records.</p></div>
+<div class="gallery">
+<article><img loading="lazy" src="/static/learn/design.webp" alt="CutList elevation and top track plan for a sample partition" width="900" height="570"><div><h3>Design and measure</h3><p>Set sizes, choose tracks and shutters, add glass and dividers, and mark dimensions on the drawing.</p></div></article>
+<article><img loading="lazy" src="/static/learn/quote.webp" alt="Sample CutList quote PDF showing design, glass, finish and line amount" width="900" height="570"><div><h3>Cost and quote</h3><p>Set your rates, add markup or a manual selling price, duplicate a design for another opening and export a customer PDF.</p></div></article>
+<article><img loading="lazy" src="/static/learn/workshop.webp" alt="CutList workshop report showing sections and glass cutting sizes" width="900" height="570"><div><h3>Order materials and cut</h3><p>See what to order and what to cut, with separate profile, glass and hardware details where the system has verified rules.</p></div></article>
+</div>
+<div class="extra">
+<article><h3>Set up your own series</h3><p>Add local profiles, deductions, glass margins, hardware and rates. Keep workshop rules specific to the series you actually use.</p></article>
+<article><h3>Follow approvals and payments</h3><p>Send a saved quote with its QR for verified customer access. Review approvals, payment entries, adjustments and balances in the app.</p></article>
+<article><h3>Work beyond windows</h3><p>Explore sliding and casement windows, showers and telescopic partitions, railings, louvers, grills, gates and pergolas. Tools and export coverage vary by system.</p></article>
+</div></div></section>
+<section class="wrap section walk" id="walkthrough">
+<div class="intro"><p class="eyebrow">03 / WATCH</p><h2>See a sample job go from design to cut list</h2><p>Short, silent walkthrough using a sample partition. Captions explain the three screens.</p></div>
+<video controls playsinline preload="none" poster="/static/learn/design.webp" width="900" height="570" aria-label="CutList design, quote and workshop walkthrough">
+<source src="/static/learn/walkthrough.mp4" type="video/mp4">
+<track kind="captions" src="/static/learn/walkthrough.vtt" srclang="en" label="English" default>
+</video>
+<details class="transcript"><summary>Read the walkthrough</summary><ol><li>Review the partition elevation, dimensions and installation depth.</li><li>Prepare a customer quote with its drawing, product details and amount.</li><li>Open the workshop output to review profiles and glass sizes before cutting.</li></ol></details>
+</section>
+<section class="start"><div class="wrap section"><p class="eyebrow">04 / START WORKING</p><h2>Open CutList on your device</h2><p>Already signed in? Open your workspace. If you’re signed out, you’ll see the sign-in screen. On a phone, install the web app from your browser.</p>
+<div class="actions"><a class="button primary" href="/">Open CutList</a><a class="button secondary" href="/signup">Create account</a><button type="button" class="button secondary" id="cutlistInstallHelp" aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Add to Home Screen</button></div>
+</div></section>
+</main>
+<footer class="wrap footer"><span>CutList by AlluKraft</span><div><a href="/login">Sign in</a><a href="/signup">Create account</a><a href="#try">Guest demo</a></div></footer>
+<dialog id="cutlistInstallDialog" aria-labelledby="installTitle">
+<h2 id="installTitle">Add CutList to your Home Screen</h2>
+<p>If you opened this page inside Facebook or Instagram, open it in your phone browser first.</p>
+<p><strong>iPhone:</strong> In Safari, tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
+<p><strong>Android:</strong> In Chrome, tap ⋮ → Install app or Add to Home screen.</p>
+<p class="fine">For a shortcut that opens the workspace, open CutList first and add it from there. The app may ask you to sign in again if you switch browsers.</p>
+<p id="cutlistInstallStatus" role="status"></p>
+<div class="actions"><button class="button primary" type="button" id="cutlistNativeInstall" hidden>Install now</button><a class="button primary" href="/">Open CutList</a><form method="dialog"><button type="submit" class="button secondary">Close</button></form></div>
+</dialog>
+</body>
+</html>
