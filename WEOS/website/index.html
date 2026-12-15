@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/cutlist-icon-32.png"/>
 <link rel="apple-touch-icon" sizes="180x180" href="/static/cutlist-icon-180.png"/>
 <link rel="manifest" href="/static/cutlist.webmanifest"/>
-<script defer src="/static/cutlist-install.js"></script>
+<script defer src="/static/cutlist-install.js?v=signup1"></script>
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
@@ -3758,6 +3758,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           <div class="co-login-detail" id="coGuestPhone" hidden><label class="l" for="coGstLoginPhone">Company mobile (for PIN recovery)</label><input id="coGstLoginPhone" type="tel" autocomplete="tel" placeholder="e.g. +91 9876543210"/></div>
           <div class="co-login-actions">
           <div id="coCreateSubmit" hidden></div>
+          <button class="btn ghost sm" id="coInstallShortcut" type="button" hidden aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Add to Home Screen</button>
           <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
           <button class="btn ghost sm" id="btnCoGstRefresh" type="button">Refresh hub</button>
         </div>
@@ -4283,6 +4284,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
   <h2 id="cutlistInstallTitle">Add CutList to your Home Screen</h2>
   <p><strong>iPhone or iPad:</strong> Open CutList in Safari. Tap <strong>Share → Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
   <p><strong>Android:</strong> Open CutList in Chrome. Tap <strong>⋮ → Install and create shortcut → Install</strong>. Your menu may instead say <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+  <p class="muted">Opened from Facebook or Instagram? Use its menu to open CutList in Safari or Chrome before adding it.</p>
   <p class="muted">Open the CutList icon to use the same account. CutList needs an internet connection.</p>
   <div class="install-actions">
     <button type="button" class="btn" id="cutlistNativeInstall" hidden>Install now</button>
@@ -4729,6 +4731,7 @@ function syncRegistrationMode() {
   } else if (creating) {
     $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.';
   }
+  if ($('coInstallShortcut')) $('coInstallShortcut').hidden = !creating || isInstalledCutList();
   const label = $('coGuestPhone')?.querySelector?.('label');
   if (label) label.textContent = independent ? 'Mobile (required)' : 'Company mobile (for PIN recovery)';
 }
@@ -23276,6 +23279,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     if ($('coGstPin')) $('coGstPin').value = '';
     if ($('coGstErr')) $('coGstErr').textContent = '';
     toast(ws.created ? 'Company created — logged in' : (ws.enrolledPin ? 'PIN saved — logged in' : 'Logged in'));
+    if (isCompanyLoggedIn()) finishSignupLanding(ws.created);
     if ($('coGstStatus')) $('coGstStatus').textContent = ws.company?.withoutGst ? 'Workspace open' : (ws.created ? 'Created · ' : 'Opened · ') + 'GSTIN ' + ws.gstNo;
   } catch(e) {
     // Keep what the user typed (including last GST check digit) after a failed login.
@@ -25663,9 +25667,26 @@ navigator.serviceWorker?.addEventListener('message', event => {
   await resumeWorkspaceAndCart();
 })();
 
-function wantsCreateAccountLink(search) {
+function wantsCreateAccountLink(search, pathname = '') {
   const params = new URLSearchParams(search);
-  return params.get('signup') === '1' && !params.get('scan') && params.get('notifications') !== '1';
+  return (pathname === '/signup' || pathname === '/signup/' || params.get('signup') === '1') &&
+    !params.has('scan') && params.get('notifications') !== '1';
+}
+
+function finishSignupLanding(created) {
+  const url = new URL(location.href);
+  const fromSignup = wantsCreateAccountLink(url.search, url.pathname);
+  const fromActivation = url.searchParams.get('install') === '1';
+  if (fromSignup || fromActivation) {
+    url.pathname = '/';
+    url.searchParams.delete('signup');
+    url.searchParams.delete('install');
+    try { history.replaceState(history.state, '', url); } catch (_) {}
+  }
+  if ((created || fromSignup || fromActivation) && !isInstalledCutList() &&
+      (matchMedia('(pointer: coarse)').matches || /iPhone|iPad|Android/i.test(navigator.userAgent || ''))) {
+    document.dispatchEvent(new Event('cutlist-install-guide'));
+  }
 }
 
 async function resumeWorkspaceAndCart(){
@@ -25680,8 +25701,9 @@ async function resumeWorkspaceAndCart(){
   const resumeView = readViewPosition();
   const wantsOfflineReview = cutListOfflineIntent && isCompanyLoggedIn() && (await window.CutListOffline?.read())?.dirty;
   const openSignup = !isCompanyLoggedIn() && !state.workspaceRestoreDeferred &&
-    !window.WEOS_SCAN_TOKEN && wantsCreateAccountLink(location.search);
-  const bootView = openSignup ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'cart' : 'company')));
+    !window.WEOS_SCAN_TOKEN && wantsCreateAccountLink(location.search, location.pathname);
+  const activationLogin = !isCompanyLoggedIn() && !window.WEOS_SCAN_TOKEN && new URLSearchParams(location.search).get('install') === '1';
+  const bootView = (openSignup || activationLogin) ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'cart' : 'company')));
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
   if (openSignup) setCompanyAuthMode('create');
   setView(bootView);

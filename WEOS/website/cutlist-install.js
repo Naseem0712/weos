@@ -30,10 +30,14 @@
   });
   standalone.addEventListener?.('change', update);
 
-  help.addEventListener('click', () => {
+  function openGuide() {
+    if (installed || standalone.matches || navigator.standalone === true) return;
     status.textContent = '';
     if (!dialog.open) dialog.showModal();
-  });
+  }
+  help.addEventListener('click', openGuide);
+  document.getElementById('coInstallShortcut')?.addEventListener('click', openGuide);
+  document.addEventListener('cutlist-install-guide', openGuide);
   install.addEventListener('click', async () => {
     if (!pendingPrompt) return;
     const prompt = pendingPrompt;

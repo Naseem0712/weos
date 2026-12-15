@@ -6109,7 +6109,7 @@ document.getElementById('go').onclick = async function(){{
     if (!res.ok) {{ err.textContent = j.detail || j.message || 'Could not save'; return; }}
     err.style.color = '#0a5a48';
     err.textContent = {json.dumps(activate)} ? 'Account activated. Log in with your email and PIN.' : j.notificationSent ? 'PIN saved. Confirmation email sent.' : 'PIN saved. Confirmation email was not sent.';
-    setTimeout(function(){{ location.href = '/'; }}, 1200);
+    setTimeout(function(){{ location.replace({json.dumps('/?install=1' if activate else '/')}); }}, 1200);
   }} catch (e) {{ err.textContent = e.message || 'Network error'; }}
 }};
 </script>
@@ -7868,6 +7868,13 @@ def _weos_seed_defaults() -> None:
 @app.get("/favicon.ico", include_in_schema=False)
 def app_favicon() -> FileResponse:
     return FileResponse(WEBSITE_DIR / "cutlist-icon-32.png", media_type="image/png")
+
+
+@app.get("/signup", response_class=HTMLResponse, include_in_schema=False)
+def website_signup(request: Request) -> Response:
+    response = website_index(request)
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
 
 
 @app.get("/", response_class=HTMLResponse)

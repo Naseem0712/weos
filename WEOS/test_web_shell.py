@@ -29,3 +29,15 @@ class WebShellTest(TestCase):
         missing = client.get("/weos-app/" + "0" * 64 + ".js")
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.headers["cache-control"], "no-store")
+
+
+    def test_public_signup_uses_existing_workspace_shell(self):
+        client = TestClient(app)
+        response = client.get("/signup?utm_source=facebook")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-robots-tag"], "noindex")
+        self.assertIn('id="coInstallShortcut"', response.text)
+        self.assertIn('href="/static/cutlist.webmanifest"', response.text)
+        activation = client.get("/activate-account")
+        self.assertIn('location.replace("/?install=1")', activation.text)
+        self.assertIn('location.replace("/")', client.get("/pin-reset").text)

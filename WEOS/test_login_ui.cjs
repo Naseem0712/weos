@@ -11,13 +11,13 @@ function source(name) {
 }
 const elements = new Map();
 const $ = id => {
-  if (!elements.has(id)) elements.set(id, {value:'old customer',textContent:'old project',hidden:false,title:'old project',dataset:{},style:{},classList:{add(){},remove(){}},setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];}});
+  if (!elements.has(id)) elements.set(id, {value:'old customer',textContent:'old project',hidden:false,title:'old project',dataset:{},style:{},replaceChildren(){},classList:{add(){},remove(){}},setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];}});
   return elements.get(id);
 };
 function storage(){const data=new Map();return {getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};}
 let loggedIn=false, offlineCleared=0;
 const state={workspaceRestored:false,projectId:null,lines:[]};
-const ctx=vm.createContext({window:{CutListOffline:{clear(){offlineCleared++;}}},URLSearchParams,state,$,isCompanyLoggedIn:()=>loggedIn,savedCompanyGst:()=> 'COMPANY_A',sessionStorage:storage(),localStorage:storage(),WEOS_CART_KEY:'weos.cart.v1',cancelScrollRestore:null,WEOS_VIEW_KEY:'view',WEOS_GST_KEY:'gst',WEOS_SESSION_KEY:'session',clearTimeout,hydrateCartLines:x=>x,clearDraftSellingPrice(){},adoptCartQuoteGroups(){},isPlaceholderProjectName:x=>!x,console});
+const ctx=vm.createContext({window:{CutListOffline:{clear(){offlineCleared++;}}},URLSearchParams,state,$,isCompanyLoggedIn:()=>loggedIn,isInstalledCutList:()=>false,paintCompanyAuthGreeting(){},safeAuthGreeting:x=>x,savedCompanyGst:()=> 'COMPANY_A',sessionStorage:storage(),localStorage:storage(),WEOS_CART_KEY:'weos.cart.v1',cancelScrollRestore:null,WEOS_VIEW_KEY:'view',WEOS_GST_KEY:'gst',WEOS_SESSION_KEY:'session',clearTimeout,hydrateCartLines:x=>x,clearDraftSellingPrice(){},adoptCartQuoteGroups(){},isPlaceholderProjectName:x=>!x,console});
 for(const name of ['restoreCartSession','persistCartSession','projectDisplayName','refreshSetupSummary','updatePdfLinks','wipeLoggedOutUi','pingEngine','renderWorkspaceAccess','setCompanyAuthMode','syncCompanyAuthButton','syncRegistrationMode','companySignupMissingField','wantsCreateAccountLink'])vm.runInContext(source(name),ctx);
 const pack={companyGst:'COMPANY_A',projectId:'P1',name:'Private project',customer:'Private customer',lines:[{lineId:'1'}]};
 ctx.sessionStorage.setItem('weos.cart.v1',JSON.stringify(pack));
@@ -43,12 +43,15 @@ state.workspaceAccessReason='expired';ctx.renderWorkspaceAccess();
 assert.equal($('coGuestNoticeTitle').textContent,'Your session ended');
 assert.equal(ctx.wantsCreateAccountLink('?signup=1&utm_source=instagram'),true);
 assert.equal(ctx.wantsCreateAccountLink('?signup=0'),false);
+assert.equal(ctx.wantsCreateAccountLink('?utm_source=facebook','/signup'),true);
+assert.equal(ctx.wantsCreateAccountLink('?scan=','/signup'),false);
 assert.equal(ctx.wantsCreateAccountLink('?signup=1&scan=quote'),false);
 assert.equal(ctx.wantsCreateAccountLink('?signup=1&notifications=1'),false);
 assert.match(source('resumeWorkspaceAndCart'),/!isCompanyLoggedIn\(\).*?!state\.workspaceRestoreDeferred/s);
 ctx.setCompanyAuthMode('create');
 assert.equal($('btnCoGstAuth').textContent,'Create account');
 assert.equal($('coGuestEmail').hidden,false);
+assert.equal($('coInstallShortcut').hidden,false);
 const registration={looksGst:true,compact:'36TESTA0000A1ZZ',regName:'Example company',regEmail:'vendor@example.test',emailValid:true};
 assert.equal(ctx.companySignupMissingField({...registration,regName:''})[0],'coGstLoginName');
 assert.equal(ctx.companySignupMissingField({...registration,regEmail:''})[0],'coGstLoginEmail');
