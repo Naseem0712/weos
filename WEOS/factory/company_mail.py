@@ -65,7 +65,7 @@ def send_pin_reset_email(*, to_email: str, company_name: str, reset_url: str, as
     """Send the PIN reset link. Returns True when SMTP accepted the message."""
     name = (company_name or "CutList company").strip() or "CutList company"
     intro = ("CutList support requested PIN recovery for your workspace." if assisted else
-             "A 4-digit company login PIN reset was requested for this CutList workspace.")
+             "A company PIN or password reset was requested for this CutList workspace.")
     body = (
         f"Hello {name},\n\n{intro}\n\n"
         f"Set a new PIN here (link expires in 1 hour):\n{reset_url}\n\n"

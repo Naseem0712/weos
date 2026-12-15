@@ -101,10 +101,38 @@ def normalise_login_pin(pin: str | None) -> str:
 
 
 def validate_login_pin(pin: str | None) -> str:
-    digits = str(pin or "").strip()
-    if not re.fullmatch(r"[0-9]{4}", digits):
-        raise ValueError("Company login PIN must be exactly 4 digits")
-    return digits
+    """Wire compatibility: the historical pin field carries either login credential."""
+    typed = str(pin or "")
+    if re.fullmatch(r"[0-9]{4}|[0-9]{6}", typed.strip()):
+        return typed.strip()
+    if (12 <= len(typed) <= 64 and not any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in typed)
+            and any(c.isalpha() for c in typed) and any(c.isdecimal() for c in typed)):
+        return typed
+    raise ValueError("Use a 4- or 6-digit PIN, or a 12–64 character password with letters and numbers.")
+
+
+def _login_kdf(typed: str, gst: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(f"{gst}\0{typed}".encode("utf-8"), salt=salt,
+                          n=2**15, r=8, p=1, maxmem=64*1024*1024, dklen=32)
+
+
+def _new_login_hash(typed: str, gst: str) -> str:
+    salt = secrets.token_bytes(16)
+    return f"scrypt-v1${salt.hex()}${_login_kdf(typed, gst, salt).hex()}"
+
+
+def _matches_login_hash(stored: str, typed: str, gst: str) -> bool:
+    if stored.startswith("scrypt-v1$"):
+        try:
+            _, salt, digest = stored.split("$")
+            if len(salt) != 32 or len(digest) != 64:
+                return False
+            return secrets.compare_digest(bytes.fromhex(digest), _login_kdf(typed, gst, bytes.fromhex(salt)))
+        except (ValueError, UnicodeError):
+            return False
+    # Existing SHA-256 records are only valid for historical four-digit PINs.
+    return (bool(re.fullmatch(r"[0-9]{4}", typed)) and bool(re.fullmatch(r"[0-9a-f]{64}", stored))
+            and secrets.compare_digest(stored, hash_login_pin(typed, gst)))
 
 
 def verify_login_pin(gst: str, pin: str | None) -> bool:
@@ -117,9 +145,7 @@ def verify_login_pin(gst: str, pin: str | None) -> bool:
         return False
     doc = load_company_by_gst(g) or {}
     stored = str(doc.get("loginPinHash") or "").strip()
-    if not stored:
-        return False
-    return stored == hash_login_pin(typed, g)
+    return _matches_login_hash(stored, typed, g)
 
 
 def company_has_login_pin(gst: str | None = None, doc: Mapping[str, Any] | None = None) -> bool:
@@ -456,7 +482,7 @@ def _apply_delete_pin(doc: dict[str, Any], payload: Mapping[str, Any], *, gst: s
 
 
 def _apply_login_pin(doc: dict[str, Any], payload: Mapping[str, Any], *, gst: str) -> None:
-    """Store hashed 4-digit login PIN; never persist the typed PIN."""
+    """Store a salted hash; never persist the typed PIN or password."""
     if payload.get("clearLoginPin"):
         doc.pop("loginPinHash", None)
         doc["hasLoginPin"] = False
@@ -467,7 +493,7 @@ def _apply_login_pin(doc: dict[str, Any], payload: Mapping[str, Any], *, gst: st
     if raw is None:
         return
     pin = validate_login_pin(raw)
-    doc["loginPinHash"] = hash_login_pin(pin, gst)
+    doc["loginPinHash"] = _new_login_hash(pin, normalise_gstin(gst))
     doc["hasLoginPin"] = True
 
 
@@ -833,11 +859,12 @@ def mint_workspace_session(gst: str, *, login_pin: str | None = None,
         doc = dict(current or {})
         if workspace_access_paused(doc):
             raise PermissionError("Workspace access is disabled.")
-        if login_pin is not None and not secrets.compare_digest(
-                str(doc.get("loginPinHash") or ""), hash_login_pin(login_pin, g)):
-            raise PermissionError("Incorrect company PIN.")
+        if login_pin is not None:
+            stored = str(doc.get("loginPinHash") or "")
+            if not _matches_login_hash(stored, login_pin, g):
+                raise PermissionError("Incorrect PIN or password.")
         if previous_token and not _session_matches(doc.get("loginSessions"), g, previous_token.strip()):
-            raise PermissionError("Workspace session expired. Log in with its PIN.")
+            raise PermissionError("Workspace session expired. Log in with its PIN or password.")
         now = datetime.now(timezone.utc)
         sessions = [item for item in (doc.get("loginSessions") or []) if isinstance(item, dict)
                     and str(item.get("expiresAt") or "") > now.isoformat()]
@@ -858,7 +885,7 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
     g = normalise_gstin(gst)
     raw = str(token or "").strip()
     if not g or not raw:
-        raise PermissionError("Workspace session expired. Log in with its PIN.")
+        raise PermissionError("Workspace session expired. Log in with its PIN or password.")
     digest = hash_session_token(raw, g)
     key = _session_key(raw)
 
@@ -873,7 +900,7 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
         previous = next((item for item in current_sessions
                          if secrets.compare_digest(str(item.get("hash") or ""), digest)), None)
         if previous is None:
-            raise PermissionError("Workspace session expired. Log in with its PIN.")
+            raise PermissionError("Workspace session expired. Log in with its PIN or password.")
         expiry = (now + timedelta(days=INSTALLED_SESSION_IDLE_DAYS)).isoformat()
         renewed = {**previous, "expiresAt": expiry, "indexKey": key}
         _replace_sessions(doc, [item for item in current_sessions if item is not previous] + [renewed], session)
@@ -884,7 +911,7 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
     try:
         mutate_json(company_gst_key(g), "company", edit)
     except FileNotFoundError as exc:
-        raise PermissionError("Workspace session expired. Log in with its PIN.") from exc
+        raise PermissionError("Workspace session expired. Log in with its PIN or password.") from exc
     return raw
 
 

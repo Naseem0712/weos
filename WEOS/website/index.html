@@ -1435,8 +1435,8 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
             <form id="ownerVendorActionForm">
               <h3 id="ownerVendorTitle">Confirm vendor account action</h3>
               <p id="ownerVendorActionNote"></p>
-              <label class="l" for="ownerVendorActionPin">Your owner PIN</label>
-              <input id="ownerVendorActionPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+              <label class="l" for="ownerVendorActionPin">Your owner PIN or password</label>
+              <input id="ownerVendorActionPin" type="password" maxlength="64" autocomplete="off" required>
               <p id="ownerVendorActionStatus" role="status"></p>
               <div class="row" style="gap:.45rem;flex-wrap:wrap">
                 <button id="ownerVendorActionCancel" class="btn ghost sm" type="button">Cancel</button>
@@ -1446,7 +1446,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           </dialog>
           <details id="vendorRecovery" style="margin-top:.75rem">
             <summary>Vendor PIN recovery</summary>
-            <p class="muted">Send a one-time link to a vendor’s registered email. Only the vendor sets the new PIN.</p>
+            <p class="muted">Send a one-time link to a vendor’s registered email. Only the vendor sets the new PIN or password.</p>
             <form id="vendorRecoveryLookup">
               <div class="row" style="flex-wrap:wrap;align-items:end;gap:.5rem">
                 <div class="grow"><label class="l" for="vendorRecoveryId">Vendor GSTIN or registered mobile</label><input id="vendorRecoveryId" required maxlength="35" autocomplete="off"></div>
@@ -1456,7 +1456,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
             <form id="vendorRecoverySend" hidden>
               <p id="vendorRecoveryRecipient"></p>
               <div class="row" style="flex-wrap:wrap;align-items:end;gap:.5rem">
-                <div><label class="l" for="vendorRecoveryOwnerPin">Confirm your owner PIN</label><input id="vendorRecoveryOwnerPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></div>
+                <div><label class="l" for="vendorRecoveryOwnerPin">Confirm your owner PIN or password</label><input id="vendorRecoveryOwnerPin" type="password" maxlength="64" autocomplete="off" required></div>
                 <button type="submit" class="btn sm">Send recovery link</button>
               </div>
             </form>
@@ -3736,7 +3736,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           <div class="co-auth-form">
             <div class="co-auth-brand"><img src="/static/cutlist-icon-192.png" width="32" height="32" alt=""/> <span>CutList</span></div>
             <h2 class="co-auth-title" id="coAuthTitle" tabindex="-1">Sign in</h2>
-        <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your 4-digit PIN.</p>
+        <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your PIN or password.</p>
         <div class="co-login-layout">
         <div class="co-login-primary" id="coLoginPrimary">
           <div id="coGstLoginField">
@@ -3745,8 +3745,10 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
             <div class="muted" id="coGstLoginHint" style="font-size:.72rem;margin-top:.2rem"></div>
           </div>
           <div id="coGstPinField">
-            <label class="l" for="coGstPin">4-digit PIN</label>
-            <input id="coGstPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••"/>
+            <label class="l" for="coCredentialMode">Sign-in method</label>
+            <select id="coCredentialMode"><option value="4">4-digit PIN</option><option value="6">6-digit PIN</option><option value="password">Password</option></select>
+            <label class="l" id="coCredentialLabel" for="coGstPin">4-digit PIN</label>
+            <input id="coGstPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••" aria-describedby="coGstErr"/>
           </div>
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
@@ -3759,7 +3761,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           <div class="co-login-actions">
           <div id="coCreateSubmit" hidden></div>
           <button class="btn ghost sm" id="coInstallShortcut" type="button" hidden aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Add to Home Screen</button>
-          <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN</button>
+          <button class="btn ghost sm" id="btnCoGstForgot" type="button">Forgot PIN or password</button>
           <button class="btn ghost sm" id="btnCoGstRefresh" type="button">Refresh hub</button>
         </div>
         </div>
@@ -3927,10 +3929,10 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
           </div>
           <p class="muted" style="margin:.25rem 0 0;font-size:.72rem">Prints on the quote under Bank Details, same layout as before.</p>
           <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l" for="coOldLoginPin">Current PIN</label><input id="coOldLoginPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"/></div>
-            <div class="grow"><label class="l" for="coDeletePin">New PIN (4 digits)</label><input id="coDeletePin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="Set or change PIN"/></div>
+            <div class="grow"><label class="l" for="coOldLoginPin">Current PIN or password</label><input id="coOldLoginPin" type="password" maxlength="64" autocomplete="current-password"/></div>
+            <div class="grow"><label class="l" for="coDeletePin">New PIN or password</label><input id="coDeletePin" type="password" maxlength="64" autocomplete="new-password" placeholder="Set or change credential"/></div>
           </div>
-          <p class="muted" id="coDeletePinHint" style="margin:.35rem 0 0;font-size:.75rem">4-digit PIN is required to log in on any system. Forgot PIN? use the registered email link above. To delete a project, type DELETE — PIN is not used for delete.</p>
+          <p class="muted" id="coDeletePinHint" style="margin:.35rem 0 0;font-size:.75rem">A PIN or password is required to log in on any system. Forgot PIN? use the registered email link above. To delete a project, type DELETE — PIN is not used for delete.</p>
           <div class="row" style="margin-top:.5rem">
             <div class="grow" style="flex-basis:100%"><label class="l">Default Terms &amp; Conditions (prints on every quote unless overridden)</label>
               <textarea id="coTerms" rows="5" placeholder="One term per line… or tap Regular terms" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:.55rem;font:inherit"></textarea>
@@ -4682,7 +4684,7 @@ function renderWorkspaceAccess({area = '', focus = false} = {}) {
   const restoring = !!state.workspaceRestoreDeferred;
   $('coGuestNoticeTitle').textContent = expired ? 'Your session ended' :
     (restoring ? 'Workspace not connected' : 'Log in or create an account');
-  $('coGuestNoticeText').textContent = expired ? 'Log in again with your 4-digit PIN to reopen your workspace.' :
+  $('coGuestNoticeText').textContent = expired ? 'Log in again with your PIN or password to reopen your workspace.' :
     (restoring ? 'Retry the connection above. Your local draft has not been cleared.' :
       (area ? 'Log in or create a company account to open ' + area + '.' :
         'Log in to open your CutList workspace, or create a company account to get started.'));
@@ -4707,10 +4709,10 @@ function setCompanyAuthMode(mode, focus = false) {
   if ($('coModeCreate')) $('coModeCreate').setAttribute('aria-pressed', String(creating));
   if ($('coGstLoginLabel')) $('coGstLoginLabel').textContent = creating ? '15-character GSTIN' : 'GSTIN / mobile / email';
   if ($('coGstLogin')) $('coGstLogin').placeholder = creating ? 'Enter your 15-character GSTIN' : 'GSTIN, mobile, email, or company name';
-  if ($('coGstPin')) $('coGstPin').autocomplete = creating ? 'new-password' : 'current-password';
+  if (typeof syncCredentialMode === 'function') syncCredentialMode(previous !== state.workspaceAuthMode);
   if ($('coLoginInstructions')) $('coLoginInstructions').textContent = creating
-    ? 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.'
-    : 'Use your GSTIN, mobile, email, or company name and your 4-digit PIN.';
+    ? 'Enter your GSTIN, choose a PIN or password and add your company name and email.'
+    : 'Use your GSTIN, mobile, email, or company name and your PIN or password.';
   if ($('coGstErr')) $('coGstErr').textContent = '';
   syncCompanyAuthButton();
   syncRegistrationMode();
@@ -4729,12 +4731,53 @@ function syncRegistrationMode() {
     $('coLoginInstructions').textContent = 'Use a different mobile for each company that shares an email. Open the activation link and set a PIN to finish signup.';
     $('btnCoGstAuth').textContent = 'Send activation link';
   } else if (creating) {
-    $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a 4-digit PIN and add your company name and email.';
+    $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a PIN or password and add your company name and email.';
   }
   if ($('coInstallShortcut')) $('coInstallShortcut').hidden = !creating || isInstalledCutList();
   const label = $('coGuestPhone')?.querySelector?.('label');
   if (label) label.textContent = independent ? 'Mobile (required)' : 'Company mobile (for PIN recovery)';
 }
+function credentialProblem(value, mode) {
+  if (mode === 'password') {
+    if (value.length >= 12 && value.length <= 64 && /\p{L}/u.test(value) &&
+        /\p{Nd}/u.test(value) && !/[\x00-\x1f\x7f]/.test(value)) return '';
+    return 'Use 12–64 characters with at least one letter and one number.';
+  }
+  const length = mode === '6' ? 6 : 4;
+  return /^\d+$/.test(value) && value.length === length ? '' : 'Enter the ' + length + '-digit PIN.';
+}
+function syncCredentialMode(reset = false) {
+  const picker = $('coCredentialMode'), field = $('coGstPin');
+  if (!picker || !field) return;
+  const creating = state.workspaceAuthMode === 'create';
+  if (reset) {
+    picker.value = creating ? '6' : '4';
+    field.value = '';
+  }
+  const mode = picker.value, password = mode === 'password';
+  field.maxLength = password ? 64 : (mode === '6' ? 6 : 4);
+  field.inputMode = password ? 'text' : 'numeric';
+  field.autocomplete = creating ? 'new-password' : 'current-password';
+  field.placeholder = password ? '12–64 characters; letters and numbers' : '•'.repeat(field.maxLength);
+  if ($('coCredentialLabel')) $('coCredentialLabel').textContent = password ? 'Password' : field.maxLength + '-digit PIN';
+}
+$('coCredentialMode')?.addEventListener('change', () => {
+  $('coGstPin').value = '';
+  $('coGstErr').textContent = '';
+  $('coGstPin').removeAttribute('aria-invalid');
+  syncCredentialMode();
+});
+$('coGstPin')?.addEventListener('input', event => {
+  const mode = $('coCredentialMode')?.value || '4';
+  if (mode !== 'password') {
+    event.target.value = event.target.value.replace(/[^0-9]/g,'').slice(0, mode === '6' ? 6 : 4);
+  }
+  if (!event.isComposing && state.workspaceAuthMode === 'login' && !isCompanyLoggedIn() &&
+      !state._companyAuthBusy && mode !== 'password' && $('coGstLogin')?.value.trim() &&
+      !credentialProblem(event.target.value, mode)) {
+    $('btnCoGstAuth')?.click();
+  }
+});
 if ($('coNoGst')) $('coNoGst').onchange = () => setCompanyAuthMode('create');
 $('coGstLoginName')?.addEventListener('input', paintCompanyAuthGreeting);
 for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone','coGstLoginTaxId']) {
@@ -4919,8 +4962,8 @@ function updateDeletePinHint(co) {
   const hint = $('coDeletePinHint');
   if (!hint) return;
   hint.textContent = (co && co.hasLoginPin)
-    ? 'Login PIN is set. Type a new 4-digit PIN here to change it. Forgot PIN? use the registered email link. Delete a project by typing DELETE.'
-    : 'Set a 4-digit PIN to lock this company. You need it to log in on any system. Delete a project by typing DELETE.';
+    ? 'Login PIN is set. Set a new PIN or password here. Forgot PIN? use the registered email link. Delete a project by typing DELETE.'
+    : 'Set a PIN or password to lock this company. You need it to log in on any system. Delete a project by typing DELETE.';
 }
 async function confirmPinDelete(projectId, label) {
   const typed = prompt('Type DELETE to permanently remove this project:\n' + (label || projectId));
@@ -5543,7 +5586,7 @@ $('vendorRecoverySend')?.addEventListener('submit', async (event) => {
   const review = ownerRecoveryReview;
   if (!review) return;
   const pinField = $('vendorRecoveryOwnerPin');
-  const ownerPin = pinField.value.trim();
+  const ownerPin = pinField.value;
   pinField.value = '';
   const session = savedSessionToken(), request = platformUsageRequest;
   const button = event.submitter;
@@ -22931,9 +22974,11 @@ if ($('btnCoSave')) $('btnCoSave').onclick = async () => {
     };
     const pin = ($('coDeletePin') && $('coDeletePin').value) || '';
     if (pin.trim()) {
-      if (!/^\d{4}$/.test(pin.trim())) { $('coErr').textContent = 'Login PIN must be exactly 4 digits'; return; }
-      body.loginPin = pin.trim();
-      body.oldLoginPin = ($('coOldLoginPin')?.value || '').trim();
+      const mode = /^[0-9]{4}$/.test(pin.trim()) ? '4' : /^[0-9]{6}$/.test(pin.trim()) ? '6' : 'password';
+      const problem = credentialProblem(mode === 'password' ? pin : pin.trim(), mode);
+      if (problem) { $('coErr').textContent = problem; return; }
+      body.loginPin = mode === 'password' ? pin : pin.trim();
+      body.oldLoginPin = $('coOldLoginPin')?.value || '';
     }
     const saved = await api('/api/company', {method:'PUT', body});
     if (saved && saved.gstNo) persistCompanyGst(saved.gstNo);
@@ -23279,9 +23324,10 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
     return;
   }
   const rawIdent = (($('coGstLogin') && $('coGstLogin').value) || ($('coGst') && $('coGst').value) || '').trim();
-  const pin = (($('coGstPin') && $('coGstPin').value) || '').trim();
+  const pin = $('coGstPin')?.value || '';
   if (!rawIdent) { showCompanyAuthFieldError('coGstLogin', wantCreate ? 'Enter the company GSTIN.' : 'Enter GSTIN, company name, or mobile.'); return; }
-  if (!/^\d{4}$/.test(pin)) { showCompanyAuthFieldError('coGstPin','Enter the 4-digit PIN.'); return; }
+  const credentialError = credentialProblem(pin, $('coCredentialMode')?.value || '4');
+  if (credentialError) { showCompanyAuthFieldError('coGstPin', credentialError); return; }
   // Keep full typed GSTIN — never drop the check digit. Compact only when it looks like a GSTIN.
   const compact = rawIdent.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   const looksGst = !rawIdent.includes('@') && (wantCreate || /[A-Z]/i.test(compact)) && /^\d{2}[A-Z0-9]{10,}$/i.test(compact);

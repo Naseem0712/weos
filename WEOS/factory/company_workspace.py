@@ -126,7 +126,7 @@ def open_workspace(
 ) -> dict[str, Any]:
     """Login / open seller company workspace by GSTIN, name, or mobile + PIN.
 
-    First-time create requires an explicit ``create=True`` plus a valid 4-digit PIN.
+    First-time create requires an explicit ``create=True`` plus a valid login PIN or password.
     Returning companies with a login PIN need that PIN, or a valid session token
     with no PIN typed. A typed PIN that does not match is always rejected — a
     leftover session must never override a wrong PIN.
@@ -161,7 +161,7 @@ def open_workspace(
     if not gst:
         raise ValueError("Enter company GSTIN, registered name, or mobile to log in.")
 
-    pin_raw = str(pin or "").strip()
+    pin_raw = str(pin or "")
     pin_provided = bool(pin_raw)
     pin_digits: str | None = None
     if pin_provided:
@@ -180,7 +180,7 @@ def open_workspace(
         if not create or is_independent_workspace(gst):
             raise FileNotFoundError("No company workspace matches that login.")
         if not pin_digits:
-            raise PermissionError("Set a 4-digit PIN to create this company workspace.")
+            raise PermissionError("Choose a PIN or password to create this company workspace.")
         payload = dict(prof)
         payload["gstNo"] = gst
         if not (payload.get("companyName") or "").strip():
@@ -194,9 +194,9 @@ def open_workspace(
             # Typed PIN always wins: wrong PIN must never open via stale session.
             if pin_provided:
                 if not verify_login_pin(gst, pin_digits):
-                    raise PermissionError("Incorrect company PIN.")
+                    raise PermissionError("Incorrect PIN or password.")
             elif not session_ok:
-                raise PermissionError("Enter the 4-digit company PIN to open this workspace.")
+                raise PermissionError("Enter your PIN or password to open this workspace.")
         else:
             raise PermissionError("Use Forgot PIN to verify Company Setup and set a PIN.")
         if pin_provided or session_ok:
@@ -250,7 +250,7 @@ def require_company_gst(request: Any, gst: str | None = None) -> str:
     if q and q != session_gst:
         raise HTTPException(
             status_code=401,
-            detail="Log in with GST / name / mobile and the 4-digit PIN.",
+            detail="Log in with GST / name / mobile and your PIN or password.",
         )
     return session_gst
 

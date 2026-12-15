@@ -5676,9 +5676,9 @@ def api_save_company(body: CompanyBody, request: Request, response: Response, gs
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _limit_pin_attempts(request, "change", g, limit=8)
         if company_has_login_pin(g) and not verify_login_pin(g, old_pin):
-            raise HTTPException(status_code=400, detail="Current PIN is incorrect.")
+            raise HTTPException(status_code=400, detail="Current PIN or password is incorrect.")
         if verify_login_pin(g, new_pin):
-            raise HTTPException(status_code=400, detail="Choose a different new PIN.")
+            raise HTTPException(status_code=400, detail="Choose a different PIN or password.")
         payload.update(loginSessions=[], pinResetHash=None, pinResetExpiresAt=None, pinResetSentTo=None)
     payload.pop("deletePin", None)
     payload["gstNo"] = g
@@ -5750,7 +5750,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
 
 @app.post("/api/company/workspace/open")
 def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request, response: Response) -> dict[str, Any]:
-    """Seller login: GST / company name / mobile + 4-digit PIN (or session)."""
+    """Seller login: GST / company name / mobile + PIN or password (or session)."""
     from WEOS.factory.company_workspace import open_workspace
 
     dumped = body.model_dump(exclude_none=True)
@@ -5843,9 +5843,10 @@ class CompanyPinResetConfirmBody(BaseModel):
 
 
 @app.post("/api/company/workspace/pin-reset/confirm")
-def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, response: Response) -> dict[str, Any]:
+def api_company_pin_reset_confirm(body: CompanyPinResetConfirmBody, request: Request, response: Response) -> dict[str, Any]:
     from WEOS.factory.company_workspace import confirm_pin_reset
 
+    _limit_pin_attempts(request, "reset-confirm", "", limit=20)
     try:
         workspace = confirm_pin_reset(body.token, body.pin)
         _set_workspace_cookie(response, workspace.get("sessionToken"))
@@ -6068,9 +6069,9 @@ def _set_pin_page(token: str, *, activate: bool = False) -> HTMLResponse:
 
     token = token if re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else ""
     endpoint = "/api/company/workspace/signup/confirm" if activate else "/api/company/workspace/pin-reset/confirm"
-    title = "Activate your CutList account" if activate else "Set a new 4-digit PIN"
-    intro = ("Choose a PIN, then log in with your email or mobile." if activate else
-             "Set a new PIN and then log in with your registered details.")
+    title = "Activate your CutList account" if activate else "Set a new PIN or password"
+    intro = ("Choose a PIN or password, then log in with your email or mobile." if activate else
+             "Choose a new PIN or password, then log in with your registered details.")
     return HTMLResponse(
         f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -6088,18 +6089,34 @@ button{{margin-top:.85rem;background:#0a5a48;color:#fff;border:0;border-radius:1
 <div class="card">
   <h1 style="font-size:1.2rem;margin:.1rem 0 .35rem">{title}</h1>
   <p class="muted">{intro}</p>
-  <label>New PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"/>
-  <label>Confirm PIN</label><input id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"/>
-  <button type="button" id="go">Save PIN</button>
-  <p class="err" id="err"></p>
+  <label for="mode">Choose sign-in method</label>
+  <select id="mode"><option value="6">6-digit PIN</option><option value="4">4-digit PIN</option><option value="password">Password (12–64 characters)</option></select>
+  <label for="pin">New PIN or password</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"/>
+  <label for="pin2">Confirm PIN or password</label><input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"/>
+  <button type="button" id="go">Save sign-in details</button>
+  <p class="err" id="err" role="status"></p>
 </div>
 <script>
+const mode = document.getElementById('mode');
+const fields = ['pin','pin2'].map(id => document.getElementById(id));
+mode.onchange = () => {{
+  for (const field of fields) {{
+    field.value = '';
+    field.inputMode = mode.value === 'password' ? 'text' : 'numeric';
+    field.maxLength = mode.value === 'password' ? 64 : Number(mode.value);
+  }}
+}};
 document.getElementById('go').onclick = async function(){{
   var err = document.getElementById('err'); err.textContent = '';
-  var a = (document.getElementById('pin').value||'').trim();
-  var b = (document.getElementById('pin2').value||'').trim();
-  if (!/^\\d{{4}}$/.test(a)) {{ err.textContent = 'PIN must be exactly 4 digits'; return; }}
-  if (a !== b) {{ err.textContent = 'PINs do not match'; return; }}
+  var a = fields[0].value, b = fields[1].value;
+  if (mode.value === 'password' && !(a.length >= 12 && a.length <= 64 && /\\p{{L}}/u.test(a) && /\\p{{Nd}}/u.test(a))) {{
+    err.textContent = 'Use 12–64 characters with letters and numbers.'; return;
+  }}
+  if (mode.value !== 'password' && (!/^[0-9]+$/.test(a) || a.length !== Number(mode.value))) {{
+    err.textContent = 'Enter exactly ' + mode.value + ' digits.'; return;
+  }}
+  if (a !== b) {{ err.textContent = 'The entries do not match.'; return; }}
+  this.disabled = true;
   try {{
     var res = await fetch({json.dumps(endpoint)}, {{
       method:'POST', headers:{{'Content-Type':'application/json'}},
@@ -6108,9 +6125,10 @@ document.getElementById('go').onclick = async function(){{
     var j = await res.json();
     if (!res.ok) {{ err.textContent = j.detail || j.message || 'Could not save'; return; }}
     err.style.color = '#0a5a48';
-    err.textContent = {json.dumps(activate)} ? 'Account activated. Log in with your email and PIN.' : j.notificationSent ? 'PIN saved. Confirmation email sent.' : 'PIN saved. Confirmation email was not sent.';
+    err.textContent = {json.dumps(activate)} ? 'Account activated. Log in with your email and chosen credential.' : j.notificationSent ? 'PIN saved. Confirmation email sent.' : 'PIN saved. Confirmation email was not sent.';
     setTimeout(function(){{ location.replace({json.dumps('/?install=1' if activate else '/')}); }}, 1200);
   }} catch (e) {{ err.textContent = e.message || 'Network error'; }}
+  finally {{ this.disabled = false; }}
 }};
 </script>
 </body></html>""",
