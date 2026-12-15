@@ -289,7 +289,6 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .cart-topbar .actions-inline #linkCustPrint,
 .cart-topbar .actions-inline #linkCustXlsx,
 .cart-topbar .actions-inline #linkFact,
-.cart-topbar .actions-inline #linkQuote{display:none}
 .cart-topbar .btn,.cart-topbar a.btn,.cart-topbar label.btn{
   padding:.18rem .38rem;font-size:.68rem;border-radius:7px;min-height:26px;line-height:1.05;white-space:nowrap
 }
@@ -1182,6 +1181,30 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .cutlist-install-dialog p{line-height:1.45}
 .cutlist-install-dialog .install-actions{display:flex;flex-wrap:wrap;gap:.55rem}
 
+/* Compact quote inspector; keep long specifications within the available width. */
+#view-cart #setupSummaryBar{grid-template-columns:repeat(2,minmax(0,1fr))}
+#view-cart #setupSummaryBar > .btn{grid-column:auto;min-width:0;white-space:normal}
+#view-cart #toggleQuoteRatePin{background:#fff0d3!important;border:1px solid #ad7928!important;color:#683d06!important}
+#view-cart #toggleQuoteRatePin[aria-pressed=true]{background:#795017!important;color:#fff!important}
+#view-cart #toggleQuoteRatePanel{background:#dcebf7!important;border:1px solid #5081bb!important;color:#163e68!important}
+#view-cart #toggleQuoteRatePanel[aria-expanded=true]{background:#224d80!important;color:#fff!important}
+#view-cart #quoteGroupBar,#view-cart #lineSpecs,#view-cart #lineAddonsPanel{min-width:0;max-width:100%;box-sizing:border-box}
+#view-cart #lineSpecs{grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem .65rem;line-height:1.28}
+#view-cart #lineSpecs:empty{display:none}
+#view-cart #lineSpecs > *{min-width:0;overflow-wrap:anywhere}
+#view-cart #lineSpecs > :is(.spec-wide,details,#lineSpecsAddons){grid-column:1 / -1}
+#view-cart #lineSpecs > div > .muted{display:block;font-size:.72rem}
+#view-cart .quote-design-tools > summary,#view-cart #lineAddonsPanel > summary,.product-profiles-editor > summary{cursor:pointer;font-size:.8rem;font-weight:650}
+#view-cart .quote-design-tool-actions{flex-wrap:wrap;margin-top:.45rem;gap:.35rem}
+#view-cart .quote-design-tool-actions > *{min-width:0;white-space:normal}
+#view-cart #lineAddonsPanel{margin-top:.2rem}
+#view-cart #lineAddonsPanel:not([open]) > :not(summary){display:none}
+#view-cart #btnAddLineAddon{margin:.45rem 0}
+.product-profiles-editor{margin:.65rem 0}
+.product-profile-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.42rem;padding:.55rem;border:1px solid var(--line);border-radius:10px;margin:.45rem 0}
+.product-profile-card label{font-size:.75rem;min-width:0}
+.product-profile-card input{display:block;width:100%;min-width:0;box-sizing:border-box}
+.product-profiles-editor > button{margin-top:.4rem}
 </style>
 <style>
 .weos-project-list{overflow:auto;margin-top:.8rem}
@@ -1386,7 +1409,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
     <button class="navbtn" data-view="setup">Project Settings</button>
     <button class="navbtn active" data-view="dashboard">Dashboard</button>
     <button class="navbtn" data-view="library">Product Library</button>
-    <button class="navbtn" data-view="product">Product Specs</button>
     <button class="navbtn" data-view="engines">Materials &amp; Hardware</button>
     <button class="navbtn" data-view="templates">PDF Templates</button>
     <button class="navbtn" data-view="company">Company Settings</button>
@@ -1708,7 +1730,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Materials + hardware list for products on this quote (catalogue names, customer, date, colour)">📋 Materials list</button>
                 <button class="btn ghost sm" type="button" id="btnStockViewer" title="Reusable aluminium remnants / stock (series · section · colour · lengths &gt; ~3 ft)">📦 Stock</button>
                 <button class="btn ghost sm" id="btnCalc" title="Recalculate and save quotation before export, if needed">Recalculate quote</button>
-                <a class="btn ghost sm" id="linkQuote" href="#" target="_blank" title="Raw quotation data (JSON) — for integrations.">Quote data</a>
               </div>
             <dialog id="quoteCopyDialog" aria-label="Quotation description and terms">
               <header class="quote-copy-header">
@@ -1765,15 +1786,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div class="setup-summary" id="setupSummaryBar">
               <span class="muted">Active setup</span>
               <strong id="setupSummaryText">No setup yet</strong>
-              <button class="btn sm" id="btnFabricationReport" type="button">Workshop · Fabrication Designer</button>
               <button class="btn ghost sm" id="btnEditSetup" type="button">Edit Project Settings</button>
               <button class="btn ghost sm" id="btnCartOutsideQuote" type="button">Add outside quote</button>
             </div>
             <div class="inspector-sticky" id="inspectorStickyBar">
               <div class="quote-location-toolbar">
                 <strong>Location &amp; rates</strong>
-                <button class="btn ghost sm" id="toggleQuoteRatePin" type="button" aria-pressed="true">Unpin</button>
-                <button class="btn ghost sm" id="toggleQuoteRatePanel" type="button" aria-expanded="true" aria-controls="quoteLocationFields">Hide</button>
+                <button class="btn sm rate-pin-toggle" id="toggleQuoteRatePin" type="button" aria-label="Pin location and rates" aria-pressed="true">Unpin</button>
+                <button class="btn sm rate-visibility-toggle" id="toggleQuoteRatePanel" type="button" aria-expanded="true" aria-controls="quoteLocationFields">Hide</button>
               </div>
               <div id="quoteLocationFields">
                 <div class="insp-sticky-loc">
@@ -3279,28 +3299,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div class="err" id="ventErr" style="font-size:.75rem"></div>
             </div>
           </div>
-          <div class="bulk-sizes-box" id="bulkSizesBox">
-            <div>
-              <strong style="font-size:.82rem">Multi-size for this design</strong>
-              <div class="muted" style="font-size:.72rem;margin-top:.1rem">Configure once above, then add many W×H / qty / location / rate rows as separate quote lines.</div>
-            </div>
-            <div class="bulk-sizes-actions">
-              <button class="btn ghost sm" type="button" id="btnBulkAddRow" title="Add another size row">+ row</button>
-              <button class="btn ghost sm" type="button" id="btnBulkClearRows" title="Clear all size rows">Clear</button>
-              <button class="btn sm" type="button" id="btnAddAllSizes" title="Add every size row using the current design">Add all sizes to quote</button>
-            </div>
-            <div class="bulk-table-wrap">
-              <table>
-                <thead><tr><th>W</th><th>H</th><th>Qty</th><th>Loc / name</th><th>Rate</th><th></th></tr></thead>
-                <tbody id="bulkSizesBody"></tbody>
-              </table>
-            </div>
-            <div class="muted" id="bulkSizesHint" style="font-size:.7rem;margin-top:.3rem">Empty rate uses the form selling rate above.</div>
-          </div>
-<div class="quote-group-bar" id="quoteGroupBar">
-            <span class="muted" style="font-size:.75rem">Quote sections</span>
-            <div class="pkg-tabs" id="quoteGroupTabs" role="tablist" aria-label="Quote sections"></div>
-            <div class="row" style="margin-top:.55rem;gap:.35rem">
+          <div class="quote-group-bar" id="quoteGroupBar">
+            <details class="quote-design-tools"><summary>Design tools</summary>
+            <div class="row quote-design-tool-actions">
               <button class="btn ghost sm" id="btnUndo" title="Undo last change">Undo</button>
               <button class="btn ghost sm" id="btnRedo" title="Redo">Redo</button>
               <label class="btn ghost sm" style="margin:0" title="Import lines from CSV/Excel">Import<input id="importFile" type="file" accept=".csv,.xlsx" hidden/></label><label class="btn ghost sm" style="margin:0" title="Import DETA windows section catalogue">Sections Excel<input id="sectionsFile" type="file" accept=".xlsx" hidden/></label>
@@ -3312,16 +3313,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <button class="btn ghost sm" id="btnClearDesignPhoto" type="button" style="display:none">Remove photo</button>
             <span class="muted" id="lineDesignPhotoName" style="font-size:.75rem"></span>
           </div>
-            <div class="specs" id="lineSpecs" style="margin-top:.8rem"></div>
-            <div id="lineAddonsPanel" class="line-addons-panel" style="margin-top:.65rem;display:none">
-            <div class="row" style="align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap">
-              <strong style="font-size:.82rem">Add-ons for this window / door</strong>
-              <button class="btn ghost sm" type="button" id="btnAddLineAddon">+ add-on</button>
-            </div>
-            <div class="muted" style="font-size:.7rem;margin:.2rem 0 .35rem">Name, optional note, qty × rate → amount. Shows under this line in preview + quote PDF.</div>
-            <div id="lineAddonsList"></div>
-          </div>
-            <pre class="optbox" id="optBox">Optimization after Calculate</pre>
+            <details id="lineAddonsPanel" class="line-addons-panel" style="display:none">
+              <summary>Optional charges</summary>
+              <button class="btn ghost sm" type="button" id="btnAddLineAddon">+ Add charge</button>
+              <div id="lineAddonsList"></div>
+            </details>
+            </details>
+            <div class="specs" id="lineSpecs" aria-label="Product details"></div>
           <div class="err" id="cartErr"></div>
           </div>
         </div>
@@ -3489,7 +3487,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <button class="tab active" data-tab="meta">Catalogue</button>
           <button class="tab" data-tab="setup">Series Setup</button>
           <button class="tab" data-tab="materials">Materials + Formulas</button>
-          <button class="tab" data-tab="rules">Rules</button>
         </div>
         <div id="admin-meta">
           <div class="row">
@@ -3534,7 +3531,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           </div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
           <strong style="font-size:.9rem">Catalogue (editable anytime)</strong>
-          <p class="muted" style="margin:.15rem 0 .5rem;font-size:.8rem">Size, weight, rate, standard length &amp; profiles — persisted to the product store.</p>
+          <p class="muted" style="margin:.15rem 0 .5rem;font-size:.8rem">Size, weight, rate, standard length &amp; profiles. Changes apply only to this account.</p>
           <div class="row">
             <div><label class="l">Section size (mm)</label><input id="adCatSize" type="number" step="0.1" style="width:120px"/></div>
             <div><label class="l">Weight (kg/mtr)</label><input id="adCatWeight" type="number" step="0.001" style="width:120px"/></div>
@@ -3552,8 +3549,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="row" style="margin-top:.5rem">
             <div class="grow"><label class="l">Section series id</label><input id="adSectionSeries" placeholder="e.g. 29mm_premium_euro"/></div>
           </div>
-          <label class="l" style="margin-top:.5rem">Profiles (JSON list — name, usage, sectionDepthMm, widthMm, weightKgPerMtr, standardLength)</label>
-          <textarea id="adCatProfiles" style="width:100%;min-height:130px;font-family:ui-monospace,monospace;font-size:.75rem;border:1px solid var(--line);border-radius:10px;padding:.6rem"></textarea>
+          <details id="productProfilesEditor" class="product-profiles-editor">
+            <summary>Profiles <span class="muted" id="productProfileCount"></span></summary>
+            <div id="productProfileRows"></div>
+            <button class="btn ghost sm" type="button" id="btnProductProfileAdd">+ Add profile</button>
+          </details>
         </div>
         <div id="admin-setup" class="hidden">
           <div class="row" style="align-items:flex-end">
@@ -3587,10 +3587,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <table class="mat-table"><thead><tr><th>Item</th><th>Category</th><th>Unit</th><th>Qty formula</th><th>Rate</th><th>Weight</th><th>Source</th><th></th></tr></thead>
             <tbody id="matBody"></tbody></table>
           </div>
-        </div>
-        <div id="admin-rules" class="hidden">
-          <p class="muted" style="margin:0 0 .5rem">Engineering rules JSON (advanced).</p>
-          <textarea id="adRulesJson" style="width:100%;min-height:280px;font-family:ui-monospace,monospace;font-size:.78rem;border:1px solid var(--line);border-radius:10px;padding:.6rem"></textarea>
         </div>
         <div class="err" id="adminErr" style="margin-top:.5rem"></div>
       </div>
@@ -4110,7 +4106,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div><label class="l">H</label><input id="tplH" type="number" style="width:70px"/></div>
             </div>
             <button class="btn ghost sm" id="btnTplDelBlock" style="margin-top:.6rem">Delete block</button>
-            <pre class="optbox" id="tplJson" style="margin-top:.8rem;max-height:180px"></pre>
           </div>
         </div>
           </div>
@@ -4407,7 +4402,6 @@ const state = {
   cartQuoteGroups: ['Main', 'Premium', 'Budget', 'UPVC', 'Grills'],
   activeQuoteGroup: 'Main',
   quoteGroupFilter: 'All',
-  bulkSizeRows: [{ width: '', height: '', qty: 1, location: '', rate: '' }],
   editingLineId: null,
   _quoteCopySource: 'proj',
   shLayout: '',
@@ -4999,7 +4993,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   });
   if ($('projPill')) { $('projPill').textContent = ''; $('projPill').title = ''; $('projPill').hidden = true; }
   if ($('setupSummaryText')) $('setupSummaryText').textContent = 'Log in to open a project';
-  ['linkQuote','linkCust','linkCustPrint','linkCustXlsx','linkFact'].forEach(id => { if ($(id)) $(id).removeAttribute('href'); });
+  ['linkCust','linkCustPrint','linkCustXlsx','linkFact'].forEach(id => { if ($(id)) $(id).removeAttribute('href'); });
   state._hasArchitectContact = false;
   const lookup = $('setupClientBox'); if (lookup) lookup.replaceChildren();
   state.selectedCustomer = null;
@@ -5010,6 +5004,9 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._gateSecsLoaded = false;
   state._gateSecFacets = null;
   state._catalogueWorkspace = null;
+  state.adminProduct = null;
+  state.adminProductSession = null;
+  renderProductProfileForm([]);
   if ($('coStampStatus')) $('coStampStatus').textContent = '';
   if ($('coStampRemove')) $('coStampRemove').hidden = true;
   if ($('coStampLabel')) $('coStampLabel').textContent = 'Upload company stamp';
@@ -5570,9 +5567,9 @@ function setView(v, options = {}) {
     master:['Payments & Ledger','Review advances, GST and balance for each project'],
     projects:['Saved Quotes','Open, duplicate or archive a quote'],
     cart:['Window Design & Quote','Design windows, add customer details, then save or export'],
-    library:['Product Library','One catalogue — browse, import, edit materials and rules'],
+    library:['Product Library','Browse and edit products in your account'],
     product:['Product Specs','Dimensions, profiles and specifications'],
-    admin:['Product Library','One catalogue — browse, import, edit materials and rules'],
+    admin:['Product Library','Browse and edit products in your account'],
     customers:['Customers','Details auto-fill quotes · all quotes & versions per customer'],
     company:['Company Settings',isCompanyLoggedIn() ? 'Manage your business details' : 'Sign in or create a CutList workspace'],
     scan:['Live quote','Public scan record — always the latest project from the database'],
@@ -9132,8 +9129,8 @@ function ensureCartQuoteGroups() {
   if (!state.cartQuoteGroups.includes(state.activeQuoteGroup)) {
     state.cartQuoteGroups.push(state.activeQuoteGroup);
   }
-  const filt = String(state.quoteGroupFilter || 'All');
-  if (filt !== 'All' && !state.cartQuoteGroups.includes(filt)) state.quoteGroupFilter = 'All';
+  // A legacy filter must never hide items now that the section tabs are gone.
+  state.quoteGroupFilter = 'All';
   return state.cartQuoteGroups;
 }
 function lineQuoteGroup(ln) {
@@ -9152,11 +9149,8 @@ function stampQuoteGroup(ln, group) {
   return ln;
 }
 function targetQuoteGroupForAdd() {
-  ensureCartQuoteGroups();
-  if (state.quoteGroupFilter && state.quoteGroupFilter !== 'All') {
-    state.activeQuoteGroup = state.quoteGroupFilter;
-  }
-  return normalizeQuoteGroupName(state.activeQuoteGroup || 'Main');
+  // New lines use Main; edits keep the existing line's group for historical PDFs.
+  return 'Main';
 }
 function quoteGroupLineCount(group) {
   const g = normalizeQuoteGroupName(group);
@@ -9177,70 +9171,6 @@ function visibleCartLineEntries() {
     return a.i - b.i;
   });
 }
-function renderQuoteGroupTabs() {
-  const tabs = $('quoteGroupTabs');
-  if (!tabs) return;
-  ensureCartQuoteGroups();
-  const filt = String(state.quoteGroupFilter || 'All');
-  const bits = [{ id: 'All', label: 'All' }].concat(
-    state.cartQuoteGroups.map(g => ({ id: g, label: g + (quoteGroupLineCount(g) ? ` (${quoteGroupLineCount(g)})` : '') }))
-  );
-  tabs.innerHTML = bits.map(b =>
-    `<button type="button" class="${b.id === filt ? 'active' : ''}" data-qg="${esc(b.id)}" title="${b.id === 'All' ? 'Show every section' : 'Show / add into ' + esc(b.id)}">${esc(b.label)}</button>`
-  ).join('');
-  tabs.querySelectorAll('[data-qg]').forEach(btn => {
-    btn.onclick = () => {
-      const id = btn.dataset.qg || 'All';
-      state.quoteGroupFilter = id;
-      if (id !== 'All') state.activeQuoteGroup = id;
-      renderQuoteGroupTabs();
-      renderCart();
-      const hint = $('quoteGroupHint');
-      if (hint) {
-        hint.textContent = id === 'All'
-          ? 'Viewing all sections. Pick a section tab so new lines land there.'
-          : `Active section: ${id}. New cart lines (and bulk sizes) go here. PDF prints section headers.`;
-      }
-    };
-  });
-  const hint = $('quoteGroupHint');
-  if (hint && filt !== 'All') {
-    hint.textContent = `Active section: ${filt}. New cart lines (and bulk sizes) go here. PDF prints section headers.`;
-  }
-}
-function addCartQuoteGroup() {
-  ensureCartQuoteGroups();
-  const name = prompt('New quote section name (e.g. Premium, Budget, UPVC, Grills)', '');
-  if (name == null) return;
-  const g = normalizeQuoteGroupName(name);
-  if (!state.cartQuoteGroups.includes(g)) state.cartQuoteGroups.push(g);
-  state.activeQuoteGroup = g;
-  state.quoteGroupFilter = g;
-  renderQuoteGroupTabs();
-  renderCart();
-  scheduleSave();
-  toast('Section “' + g + '” ready — new lines go here');
-}
-function renameActiveQuoteGroup() {
-  ensureCartQuoteGroups();
-  const cur = state.quoteGroupFilter !== 'All' ? state.quoteGroupFilter : state.activeQuoteGroup;
-  const name = prompt('Rename section', cur || 'Main');
-  if (name == null) return;
-  const next = normalizeQuoteGroupName(name);
-  if (!next || next === cur) return;
-  (state.lines || []).forEach(ln => {
-    if (lineQuoteGroup(ln) === cur) stampQuoteGroup(ln, next);
-  });
-  state.cartQuoteGroups = state.cartQuoteGroups.map(g => g === cur ? next : g);
-  if (!state.cartQuoteGroups.includes(next)) state.cartQuoteGroups.push(next);
-  state.activeQuoteGroup = next;
-  if (state.quoteGroupFilter === cur) state.quoteGroupFilter = next;
-  renderQuoteGroupTabs();
-  renderCart();
-  invalidatePdfCache();
-  scheduleSave();
-  toast('Renamed to “' + next + '”');
-}
 function adoptCartQuoteGroups(doc) {
   const fromDoc = doc && Array.isArray(doc.cartQuoteGroups) ? doc.cartQuoteGroups : null;
   const fromLines = [];
@@ -9256,7 +9186,6 @@ function adoptCartQuoteGroups(doc) {
   state.cartQuoteGroups = merged.length ? merged : DEFAULT_CART_QUOTE_GROUPS.slice();
   if (doc && doc.activeQuoteGroup) state.activeQuoteGroup = normalizeQuoteGroupName(doc.activeQuoteGroup);
   ensureCartQuoteGroups();
-  renderQuoteGroupTabs();
 }
 
 function quoteQtyBreakdown(lines) {
@@ -9832,11 +9761,6 @@ function applyProductWorld(opts) {
   $('partitionCanvasTools').hidden = true;
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
-  const bulk = $('bulkSizesBox');
-  if (bulk) {
-    const hideBulk = world === 'railing' || world === 'staircase_railing' || world === 'shower' || world === 'ventilator' || world === 'gate';
-    bulk.style.display = hideBulk ? 'none' : '';
-  }
   setSpecialProductToolMode(world);
   // Always clear live canvas association when the product world / tools change,
   // including early-return specialty worlds (prevents stale SVG sticking).
@@ -12163,7 +12087,6 @@ function renderCart() {
   $('cartMeta').textContent = `${filtEntries.length} lines · ${items} items${groupTxt}${sectionTxt}` + (state.projectId?` · ${state.projectId}`:'');
   updateLiveCartTotal();
   updatePdfLinks();
-  renderQuoteGroupTabs();
 }
 
 function updateLocalTotalHint(){
@@ -12563,14 +12486,17 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
       if (/(?:\d+(?:\.\d+)?\s*[-\s]*track.*){2,}/i.test(val)) return false;
       return true;
     }).slice(0, 5);
-    const rows = [...specEntries, ...extra];
+    const friendly = {profileseries:'Series', sectionsizemm:'Section size (mm)', standardlength:'Stock length', wallthicknessmm:'Wall thickness (mm)', track:'Track'};
+    const seen = new Set();
+    const rows = [...specEntries, ...extra].map(([label,value]) => [friendly[String(label).toLowerCase()] || label,value])
+      .filter(([label]) => { if (seen.has(label)) return false; seen.add(label); return true; });
     const addonRows = normalizeLineAddons(ln).map(a => {
       const note = a.note ? (' — ' + a.note) : '';
       const label = String(a.name || '').trim() || 'Add-on';
       return ['Add-on', `+ ${label}${note} · ${a.qty}×${money(a.rate)} = ${money(a.amount)}`];
     });
     if (isLineCancelled(ln)) rows.unshift(['Status', 'CANCELLED']);
-    $('lineSpecs').innerHTML = [...rows, ...addonRows].map(([k,v])=>`<div><span class="muted">${k}</span><div>${v??'—'}</div></div>`).join('');
+    $('lineSpecs').innerHTML = [...rows, ...addonRows].map(([k,v])=>`<div${/^(Panels|Partitions|Note|Add-on|Track)$/.test(k)?' class="spec-wide"':''}><span class="muted">${esc(k)}</span><div>${esc(v??'—')}</div></div>`).join('');
     // Remount add-on editor only when focus is not already inside it (avoids 1-char focus loss).
     const addonFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#lineAddonsList');
     if (!addonFocus && typeof renderLineAddonsPanel === 'function') renderLineAddonsPanel();
@@ -12628,7 +12554,6 @@ function updatePdfLinks(){
   if (!id) return;
   const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
   const q = '?brand='+encodeURIComponent(brand);
-  if ($('linkQuote')) $('linkQuote').href = `${API_BASE}/api/projects/${id}/quotation`;
   if ($('linkCust')) $('linkCust').href = `${API_BASE}/api/projects/${id}/customer-pdf`+q;
   if ($('linkCustPrint')) $('linkCustPrint').href = `${API_BASE}/api/projects/${id}/customer-pdf`+q;
   if ($('linkCustXlsx')) $('linkCustXlsx').href = `${API_BASE}/api/projects/${id}/customer.xlsx`+q;
@@ -14588,7 +14513,6 @@ async function openProject(id, beforeAdopt) {
       if (doc.lastCalculation?.price) {
       state.lastResult = doc.lastCalculation;
       $('cartTotal').textContent = money(doc.lastCalculation.price.total);
-      $('optBox').textContent = JSON.stringify(doc.lastCalculation.optimization || {}, null, 2);
     }
     state.quoteVersionChoices = buildQuoteVersionChoices(doc);
     state.loadedQuoteVersion = 'current';
@@ -14685,14 +14609,6 @@ async function calculate() {
       ? ' · ' + c.qtyByGroup.map(g => `${g.label} ${g.qty}`).join(' · ')
       : '';
     $('cartMeta').textContent = `${(state.lines || []).length} lines · ${c.totalItems || (state.lines || []).reduce((s,l)=>s+(+l.qty||0),0)} items${gtxt} · Alu ${c.weight?.aluminiumKg || '—'} kg · ${ms} ms`;
-    const opt = result.optimization || {};
-    $('optBox').textContent = JSON.stringify({
-      quotationId: result.quotationId,
-      aluminium: {newBars: opt.aluminium?.newBars, wastePercent: opt.aluminium?.wastePercent, leftovers: opt.aluminium?.leftoversUsed?.length},
-      glass: {sheets: opt.glass?.sheetsNeeded, wastePercent: opt.glass?.wastePercent},
-      purchaseList: opt.purchaseList,
-      ms
-    }, null, 2);
     updatePdfLinks();
     saveProject(true).catch(() => {});
     toast(result.quoteNumberVersioned
@@ -14753,7 +14669,7 @@ function clearLineEdit() {
 }
 function commitCartLine(line, opts) {
   // Sole path that mutates quote membership (new line or Update). Callers must be
-  // explicit Add to Quote / Add all sizes / specialty Add / library Add to Quote.
+  // explicit Add to Quote / specialty Add / library Add to Quote.
   opts = opts || {};
   const idx = opts.forceNew ? -1 : editingTargetIndex();
   if (idx >= 0) {
@@ -14963,137 +14879,6 @@ function addDraftLineToCart(overrides, opts) {
   return placed.line;
 }
 
-function emptyBulkSizeRow(seed) {
-  seed = seed || {};
-  return {
-    width: seed.width != null ? seed.width : '',
-    height: seed.height != null ? seed.height : '',
-    qty: seed.qty != null ? seed.qty : 1,
-    location: seed.location != null ? seed.location : '',
-    rate: seed.rate != null ? seed.rate : '',
-  };
-}
-function ensureBulkSizeRows() {
-  if (!Array.isArray(state.bulkSizeRows) || !state.bulkSizeRows.length) {
-    state.bulkSizeRows = [emptyBulkSizeRow({
-      width: ($('lineW') && $('lineW').value) || '',
-      height: ($('lineH') && $('lineH').value) || '',
-      qty: ($('lineQty') && $('lineQty').value) || 1,
-      location: ($('lineLocation') && $('lineLocation').value) || '',
-      rate: ($('lineSellRate') && $('lineSellRate').value) || '',
-    })];
-  }
-  return state.bulkSizeRows;
-}
-function syncBulkSizeRowsFromDom() {
-  const body = $('bulkSizesBody');
-  if (!body) return ensureBulkSizeRows();
-  const rows = [];
-  body.querySelectorAll('tr[data-bulk]').forEach(tr => {
-    const q = (sel) => {
-      const el = tr.querySelector(sel);
-      return el ? el.value : '';
-    };
-    rows.push(emptyBulkSizeRow({
-      width: q('[data-bf="width"]'),
-      height: q('[data-bf="height"]'),
-      qty: q('[data-bf="qty"]') || 1,
-      location: q('[data-bf="location"]'),
-      rate: q('[data-bf="rate"]'),
-    }));
-  });
-  state.bulkSizeRows = rows.length ? rows : [emptyBulkSizeRow()];
-  return state.bulkSizeRows;
-}
-function renderBulkSizeRows() {
-  const body = $('bulkSizesBody');
-  if (!body) return;
-  const rows = ensureBulkSizeRows();
-  body.innerHTML = rows.map((r, i) => `
-    <tr data-bulk="${i}">
-      <td><input data-bf="width" type="number" value="${r.width !== '' && r.width != null ? r.width : ''}" placeholder="W"/></td>
-      <td><input data-bf="height" type="number" value="${r.height !== '' && r.height != null ? r.height : ''}" placeholder="H"/></td>
-      <td><input data-bf="qty" type="number" min="1" value="${r.qty != null ? r.qty : 1}"/></td>
-      <td><input data-bf="location" type="text" value="${esc(r.location || '')}" placeholder="Loc"/></td>
-      <td><input data-bf="rate" type="number" step="0.01" value="${r.rate !== '' && r.rate != null ? r.rate : ''}" placeholder="Rate"/></td>
-      <td><button class="btn ghost sm" type="button" data-bulk-del="${i}" title="Remove row">×</button></td>
-    </tr>`).join('');
-  body.querySelectorAll('input[data-bf]').forEach(inp => {
-    inp.addEventListener('change', () => syncBulkSizeRowsFromDom());
-    inp.addEventListener('input', () => { clearTimeout(state._bulkSyncT); state._bulkSyncT = setTimeout(syncBulkSizeRowsFromDom, 200); });
-  });
-  body.querySelectorAll('[data-bulk-del]').forEach(btn => {
-    btn.onclick = () => {
-      syncBulkSizeRowsFromDom();
-      const i = +btn.dataset.bulkDel;
-      state.bulkSizeRows.splice(i, 1);
-      if (!state.bulkSizeRows.length) state.bulkSizeRows = [emptyBulkSizeRow()];
-      renderBulkSizeRows();
-    };
-  });
-}
-function addBulkSizeRow() {
-  syncBulkSizeRowsFromDom();
-  const last = state.bulkSizeRows[state.bulkSizeRows.length - 1] || {};
-  state.bulkSizeRows.push(emptyBulkSizeRow({
-    width: last.width || (($('lineW') && $('lineW').value) || ''),
-    height: last.height || (($('lineH') && $('lineH').value) || ''),
-    qty: 1,
-    location: '',
-    rate: last.rate != null ? last.rate : (($('lineSellRate') && $('lineSellRate').value) || ''),
-  }));
-  renderBulkSizeRows();
-  const body = $('bulkSizesBody');
-  if (body) {
-    const lastLoc = body.querySelector('tr:last-child [data-bf="location"]');
-    if (lastLoc) lastLoc.focus();
-  }
-}
-function clearBulkSizeRows() {
-  state.bulkSizeRows = [emptyBulkSizeRow({
-    width: ($('lineW') && $('lineW').value) || '',
-    height: ($('lineH') && $('lineH').value) || '',
-    qty: ($('lineQty') && $('lineQty').value) || 1,
-    rate: ($('lineSellRate') && $('lineSellRate').value) || '',
-  })];
-  renderBulkSizeRows();
-}
-function addAllBulkSizesToCart() {
-  if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
-  if (isRailingMode() || isVentMode() || state.ventMode || isShowerMode() || state.showerMode) {
-    toast('Multi-size works for windows / louvers / ACP-style products — switch product first');
-    return;
-  }
-  syncBulkSizeRowsFromDom();
-  const rows = (state.bulkSizeRows || []).filter(r => +r.width > 0 && +r.height > 0);
-  if (!rows.length) {
-    toast('Enter at least one row with W and H');
-    return;
-  }
-  const group = targetQuoteGroupForAdd();
-  let n = 0;
-  rows.forEach((r, idx) => {
-    addDraftLineToCart({
-      width: +r.width,
-      height: +r.height,
-      qty: Math.max(1, +r.qty || 1),
-      location: r.location || '',
-      rate: r.rate,
-    }, {
-      quoteGroup: group,
-      skipLivePreview: true,
-      silentSeries: idx > 0,
-      skipReset: true,
-      skipRender: true,
-    });
-    n += 1;
-  });
-  try { saveCurrentSeriesDesign({ silent: true, name: ($('lineSavedDesignName') && $('lineSavedDesignName').value) || 'default' }); } catch (_) {}
-  resetDraftPlacementAfterAdd();
-  invalidatePdfCache();
-  renderCart(); scheduleSave(); refreshPreview(); scheduleLivePrice();
-  toast(`Added ${n} size${n === 1 ? '' : 's'} to “${group}”`);
-}
 $('btnSaveRate').onclick = async () => {
   const draft = currentLineDraft();
   const customer = ($('cartCustomer').value || '').trim();
@@ -15156,7 +14941,7 @@ async function openFabricationDesigner(event) {
     button.disabled = false;
   }
 }
-for (const id of ['btnFabricationReport', 'btnSetupFabrication']) {
+for (const id of ['btnSetupFabrication']) {
   if ($(id)) $(id).onclick = openFabricationDesigner;
 }
 if ($('btnAutosave')) $('btnAutosave').onclick = () => saveQuoteManual();
@@ -17094,7 +16879,6 @@ async function restoreCartLineOntoCanvas(ln) {
   if (ln.quoteGroup) {
     state.activeQuoteGroup = lineQuoteGroup(ln);
     if (state.quoteGroupFilter !== 'All') state.quoteGroupFilter = state.activeQuoteGroup;
-    renderQuoteGroupTabs();
   }
   syncDraftFromLine(ln);
   const gcfg = (ln.options && ln.options.gate) || null;
@@ -19616,12 +19400,6 @@ if ($('btnDeleteSeriesDesign')) $('btnDeleteSeriesDesign').onclick = () => delet
 if ($('lineSavedDesign')) $('lineSavedDesign').addEventListener('change', () => {
   if ($('lineSavedDesign').value) loadSelectedSeriesDesign({ keepDims: true });
 });
-if ($('btnBulkAddRow')) $('btnBulkAddRow').onclick = () => addBulkSizeRow();
-if ($('btnBulkClearRows')) $('btnBulkClearRows').onclick = () => clearBulkSizeRows();
-if ($('btnAddAllSizes')) $('btnAddAllSizes').onclick = () => addAllBulkSizesToCart();
-if ($('btnQuoteGroupAdd')) $('btnQuoteGroupAdd').onclick = () => addCartQuoteGroup();
-if ($('btnQuoteGroupRename')) $('btnQuoteGroupRename').onclick = () => renameActiveQuoteGroup();
-try { renderBulkSizeRows(); renderQuoteGroupTabs(); } catch (_) {}
 if ($('lineCurvedTop')) {
   $('lineCurvedTop').addEventListener('change', () => {
     syncCurvedTopUi();
@@ -20438,7 +20216,6 @@ function resetSetupFormForNew() {
   state.cartQuoteGroups = DEFAULT_CART_QUOTE_GROUPS.slice();
   state.activeQuoteGroup = 'Main';
   state.quoteGroupFilter = 'All';
-  state.bulkSizeRows = [emptyBulkSizeRow()];
   state._quoteCopySource = 'proj';
   clearDraftSellingPrice();
   if ($('cartName')) $('cartName').value = '';
@@ -21500,12 +21277,15 @@ if ($('pdfBrand')) $('pdfBrand').onchange = updatePdfLinks;
 
 /* ── Admin Product Library ── */
 async function initAdmin() {
+  const session = savedSessionToken(), request = state.adminProductRequest;
   if (!state.adminMeta) state.adminMeta = await api('/api/admin/meta');
   await loadProducts();
-  $('adminProdSelect').innerHTML = state.products.map(p => `<option value="${p.id}">${p.displayName}</option>`).join('');
+  if (session !== savedSessionToken() || state.view !== 'library') return;
+  $('adminProdSelect').innerHTML = state.products.map(p => `<option value="${esc(p.id)}">${esc(p.displayName)}</option>`).join('');
   if (state.selectedProduct) $('adminProdSelect').value = state.selectedProduct;
   renderAdminList();
-  await loadAdminProduct($('adminProdSelect').value || (state.products[0] && state.products[0].id) || '29mm_sliding');
+  if (request === state.adminProductRequest)
+    await loadAdminProduct($('adminProdSelect').value || (state.products[0] && state.products[0].id) || '29mm_sliding');
 }
 function renderAdminList() {
   const box = $('adminProdList'); if (!box) return;
@@ -21547,28 +21327,19 @@ async function deleteLibraryProduct(productId) {
   if (!id) return;
   const errEl = $('adminErr');
   if (errEl) errEl.textContent = '';
+  const session = savedSessionToken();
+  if (!session || !isCompanyLoggedIn()) return;
   let usage = { referenced: false, count: 0 };
   try { usage = await api('/api/admin/products/'+encodeURIComponent(id)+'/usage'); } catch (_) {}
   const used = !!(usage && usage.referenced);
   const msg = used
     ? ('Remove "'+id+'" from the Product Library?\n\nIt is used on '+(usage.count||0)+' quote(s). It will be archived/hidden so historical quotes do not break.\n\nOK = remove from library (archive)\nCancel = keep')
-    : ('Remove "'+id+'" from the Product Library?\n\nOK = archive/hide (safe)\nCancel = keep\n\nTip: unused items can be permanently deleted after archive if you confirm again.');
-  if (!confirm(msg)) return;
+    : ('Remove "'+id+'" from your Product Library? This won’t affect other accounts.');
+  if (session !== savedSessionToken() || !confirm(msg)) return;
   try {
     const res = await api('/api/admin/products/'+encodeURIComponent(id)+'?hard=false', {method:'DELETE'});
+    if (session !== savedSessionToken()) return;
     toast((res && res.status === 'archived') ? ('Removed from library · archived '+id) : ('Removed '+id));
-    if (!used) {
-      const hardOk = confirm('Also permanently delete files for "'+id+'"? Only do this if you are sure no quotes need it.\n\nOK = hard delete\nCancel = keep archived copy');
-      if (hardOk) {
-        try {
-          await api('/api/admin/products/'+encodeURIComponent(id)+'?hard=true', {method:'DELETE'});
-          toast('Permanently deleted '+id);
-        } catch (e2) {
-          if (errEl) errEl.textContent = e2.message || String(e2);
-          toast(e2.message || 'Hard delete blocked');
-        }
-      }
-    }
     await loadProducts();
     renderAdminList();
     const next = (state.products || []).find(p => {
@@ -21582,10 +21353,66 @@ async function deleteLibraryProduct(productId) {
     toast(e.message || 'Delete failed');
   }
 }
+const PRODUCT_PROFILE_FIELDS = [
+  ['name','Profile name'], ['usage','Usage'], ['sectionDepthMm','Depth (mm)',true],
+  ['widthMm','Width (mm)',true], ['weightKgPerMtr','Weight (kg/m)',true], ['standardLength','Standard length']
+];
+let productProfileRows = [];
+function renderProductProfileForm(rows) {
+  productProfileRows = rows.map(profile => ({...profile}));
+  const host = $('productProfileRows');
+  $('productProfileCount').textContent = productProfileRows.length ? '· ' + productProfileRows.length : '';
+  host.innerHTML = productProfileRows.map((profile, i) => {
+    const fields = PRODUCT_PROFILE_FIELDS.map(([key, label, numeric]) => `<label>${label}
+      <input data-profile-key="${key}" type="${numeric?'number':'text'}" ${numeric?'step="any" min="0" inputmode="decimal"':''} value="${esc(profile[key] ?? '')}">
+    </label>`).join('');
+    return `<div class="product-profile-card" data-profile-row="${i}">${fields}
+      <button class="btn ghost sm" type="button" data-remove-profile="${i}" aria-label="Remove profile ${i + 1}">Remove profile</button></div>`;
+  }).join('');
+  host.querySelectorAll('[data-remove-profile]').forEach(button => {
+    button.onclick = () => renderProductProfileForm(readProductProfileForm(false).filter((_, i) => i !== +button.dataset.removeProfile));
+  });
+}
+function readProductProfileForm(validate = true) {
+  return [...$('productProfileRows').querySelectorAll('[data-profile-row]')].map(row => {
+    const profile = {...productProfileRows[+row.dataset.profileRow]};
+    row.querySelectorAll('[data-profile-key]').forEach(input => {
+      const key = input.dataset.profileKey;
+      const value = input.value.trim();
+      if (input.type === 'number') {
+        if (validate && !input.validity.valid) throw new Error('Enter a valid profile size or weight.');
+        if (!value) { if (profile[key] != null) delete profile[key]; }
+        else profile[key] = Number(value);
+      } else if (value) {
+        if (String(profile[key] ?? '') !== value) {
+          profile[key] = value;
+          if (key === 'usage' && profile.usageLabel) delete profile.usageLabel;
+        }
+      } else if (profile[key] != null) {
+        delete profile[key];
+        if (key === 'usage') delete profile.usageLabel;
+      }
+    });
+    if (validate && !profile.name) throw new Error('Enter a name for every profile, or remove the empty row.');
+    return profile;
+  });
+}
+$('btnProductProfileAdd').onclick = () => {
+  const rows = readProductProfileForm(false);
+  rows.push({});
+  renderProductProfileForm(rows);
+  $('productProfileRows').lastElementChild?.querySelector('input')?.focus();
+};
 async function loadAdminProduct(id) {
   $('adminErr').textContent = '';
-  const p = await api('/api/admin/products/'+id);
+  const session = savedSessionToken();
+  const request = (state.adminProductRequest || 0) + 1;
+  state.adminProductRequest = request;
+  state.adminProductSession = null;
+  const p = await api('/api/admin/products/'+encodeURIComponent(id));
+  if (session !== savedSessionToken() || request !== state.adminProductRequest) return;
   state.adminProduct = p;
+  state.adminProductSession = session;
   state.selectedProduct = id;
   state.materials = JSON.parse(JSON.stringify(p.materials || []));
   $('adName').value = p.displayName || '';
@@ -21601,7 +21428,6 @@ async function loadAdminProduct(id) {
   $('adGallery').value = (p.gallery || []).join(', ');
   $('adPdfCust').value = (p.pdfLayout || {}).customer || '';
   $('adPdfFact').value = (p.pdfLayout || {}).factory || '';
-  $('adRulesJson').value = JSON.stringify(p.rules || {}, null, 2);
   const cat = p.catalogue || {};
   if ($('adCatSize')) $('adCatSize').value = cat.sizeMm ?? '';
   if ($('adCatWeight')) $('adCatWeight').value = cat.weightKgPerMtr ?? '';
@@ -21609,7 +21435,7 @@ async function loadAdminProduct(id) {
   if ($('adCatSaleUnit')) $('adCatSaleUnit').value = cat.saleUnit || 'sqft';
   if ($('adCatStdLen')) $('adCatStdLen').value = cat.standardLength || '';
   if ($('adSectionSeries')) $('adSectionSeries').value = p.sectionSeries || cat.sectionSeries || '';
-  if ($('adCatProfiles')) $('adCatProfiles').value = JSON.stringify(cat.profiles || [], null, 2);
+  renderProductProfileForm(Array.isArray(cat.profiles) ? cat.profiles : []);
   // Series setup — load structured setup (round-trips through the product store)
   const setup = (p.setup && typeof p.setup === 'object') ? JSON.parse(JSON.stringify(p.setup)) : {};
   const stype = setup.type || ({ 'casements':'casement','casement':'casement','telescopic':'telescopic','telescopic_sliding':'telescopic','style':'style','style_slide_door':'style','fold':'fold','synchron':'synchron' }[p.productType] || 'sliding');
@@ -22702,7 +22528,7 @@ function updateSetupDerived(){
 }
 document.querySelectorAll('#adminTabs .tab').forEach(t => t.onclick = () => {
   document.querySelectorAll('#adminTabs .tab').forEach(x => x.classList.toggle('active', x===t));
-  ['meta','setup','materials','rules'].forEach(id => $('admin-'+id).classList.toggle('hidden', id!==t.dataset.tab));
+  ['meta','setup','materials'].forEach(id => $('admin-'+id).classList.toggle('hidden', id!==t.dataset.tab));
   if (t.dataset.tab === 'setup') renderSetup();
 });
 if ($('setupType')) $('setupType').onchange = () => {
@@ -22742,22 +22568,21 @@ $('btnAdminNew').onclick = async () => {
 $('btnAdminSave').onclick = async () => {
   $('adminErr').textContent = '';
   try {
+    const session = savedSessionToken(), productId = state.adminProduct?.id;
+    if (!productId || !isCompanyLoggedIn() || !session || state.adminProductSession !== session)
+      throw new Error('Open a product in your current account before saving.');
     const productType = ($('adProductType') && $('adProductType').value) || '';
     if (!productType) throw new Error('Select a product type (railing / staircase railing / windows / door / …) before saving');
-    let rules = undefined;
-    try { rules = JSON.parse($('adRulesJson').value || '{}'); } catch(e) { throw new Error('Rules JSON invalid: '+e.message); }
-    let profiles = [];
-    try { profiles = JSON.parse($('adCatProfiles').value || '[]'); } catch(e) { throw new Error('Profiles JSON invalid: '+e.message); }
     const num = (id) => { const v = $(id).value; return v==='' ? null : +v; };
     const catalogue = {
-      ...(state.adminProduct?.fabricationInputs ? state.adminProduct.catalogue : {}),
+      ...(state.adminProduct?.catalogue || {}),
       sizeMm: num('adCatSize'),
       weightKgPerMtr: num('adCatWeight'),
       ratePerUnit: num('adCatRate'),
       saleUnit: $('adCatSaleUnit').value,
       standardLength: $('adCatStdLen').value || null,
       sectionSeries: $('adSectionSeries').value || null,
-      profiles,
+      profiles: readProductProfileForm(),
     };
     // Assemble the series setup (structured, per-type) for persistence.
     // Railing / staircase / pergolas never inherit window series setup or catalogue.
@@ -22789,11 +22614,12 @@ $('btnAdminSave').onclick = async () => {
       sectionSeries: isRailWorld ? null : ($('adSectionSeries').value || undefined),
       specifications: isRailWorld ? {} : undefined,
       setup: isRailWorld ? {} : setup,
-      rules,
       syncHardware: true,
     };
-    const p = await api('/api/admin/products/'+state.selectedProduct, {method:'PUT', body});
-    toast('Saved '+p.id+' v'+p.version);
+    const p = await api('/api/admin/products/'+encodeURIComponent(productId), {method:'PUT', body});
+    if (session !== savedSessionToken()) return;
+    if (state.adminProduct?.id === productId) state.adminProduct = p;
+    toast('Saved to your product library');
     await loadProducts();
     renderAdminList();
   } catch(e) { $('adminErr').textContent = e.message; }
@@ -22884,7 +22710,6 @@ async function loadTemplate() {
   if ($('tplPhone')) $('tplPhone').value = b.phone || '';
   if ($('tplEmail')) $('tplEmail').value = b.email || '';
   renderCanvas();
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
 }
 function renderCanvas() {
   const canvas = $('tplCanvas');
@@ -22914,7 +22739,6 @@ function applyBlockProps() {
   b.x = +$('tplX').value; b.y = +$('tplY').value; b.w = +$('tplW').value; b.h = +$('tplH').value;
   const t = $('tplBlockText').value;
   if (b.type==='logo') b.label = t; else b.text = t;
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
   renderCanvas();
 }
 function startDrag(ev, i) {
@@ -22932,7 +22756,7 @@ document.addEventListener('mousemove', (ev) => {
   renderCanvas();
 });
 document.addEventListener('mouseup', () => {
-  if (state.drag) { state.drag = null; $('tplJson').textContent = JSON.stringify(state.template, null, 2); }
+  if (state.drag) state.drag = null;
 });
 $('btnTplLoad').onclick = loadTemplate;
 $('tplBrand').onchange = async () => { await refreshTplList(); $('tplSelect').value = $('tplBrand').value+'_'+$('tplKind').value; await loadTemplate(); markTplCalcActive(); };
@@ -22942,24 +22766,20 @@ $('tplCompany').onchange = () => {
   state.template.branding = state.template.branding || {};
   state.template.branding.companyName = $('tplCompany').value;
   state.template.branding.logoText = $('tplCompany').value;
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
 };
 if ($('tplPhone')) $('tplPhone').onchange = () => {
   state.template.branding = state.template.branding || {};
   state.template.branding.phone = $('tplPhone').value;
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
 };
 if ($('tplEmail')) $('tplEmail').onchange = () => {
   state.template.branding = state.template.branding || {};
   state.template.branding.email = $('tplEmail').value;
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
 };
 document.querySelectorAll('#tplSwatches [data-primary]').forEach(btn => {
   btn.onclick = () => {
     state.template.branding = state.template.branding || {};
     state.template.branding.primaryColor = btn.dataset.primary.split(',').map(Number);
     state.template.branding.accentColor = btn.dataset.accent.split(',').map(Number);
-    $('tplJson').textContent = JSON.stringify(state.template, null, 2);
     toast('Colours updated');
   };
 });
@@ -22969,7 +22789,6 @@ if ($('tplLogoFile')) $('tplLogoFile').onchange = async (ev) => {
   reader.onload = () => {
     state.template.branding = state.template.branding || {};
     state.template.branding.logoDataUrl = reader.result;
-    $('tplJson').textContent = JSON.stringify(state.template, null, 2);
     toast('Logo attached to template');
   };
   reader.readAsDataURL(f);
@@ -22984,7 +22803,6 @@ $('btnTplDelBlock').onclick = () => {
   state.template.blocks.splice(state.selectedBlock,1);
   state.selectedBlock = null;
   renderCanvas();
-  $('tplJson').textContent = JSON.stringify(state.template, null, 2);
 };
 $('btnTplSave').onclick = async () => {
   const id = state.template.id;
@@ -23027,7 +22845,7 @@ if ($('btnFxWeight')) $('btnFxWeight').onclick = async () => {
       const weight = res.weightKg == null ? '' : res.weightKg + ' kg';
       $('fxWeightOut').textContent = `${weight || res.message || ''}\nWeight Source: ${src}\n${res.formula?.expression || res.formula || ''}`;
     } else {
-      $('fxWeightOut').textContent = res.message || (res.missingHints||[]).join('; ') || JSON.stringify(res);
+      $('fxWeightOut').textContent = res.message || (res.missingHints||[]).join('; ') || 'Weight not available. Check the profile and dimensions.';
     }
   } catch(e) { $('fxWeightOut').textContent = e.message; }
 };
@@ -25307,7 +25125,7 @@ if ($('btnHrRun')) $('btnHrRun').onclick = async () => {
   const body={ rules, context:{ shutterCount:parseFloat($('hrShutters').value)||0, leafCount:parseFloat($('hrLeaves').value)||0 }, leafWeightsKg:weights };
   try {
     const r=await api('/api/hardware/rules/apply',{method:'POST',body});
-    $('hrOut').innerHTML = (r.lines||[]).map(l=>`${l.qty} × ${l.name} (${l.unit})`).join('<br>') + '<br><span style="color:#888">'+(r.trace||[]).map(t=>t.picked?('weight-pick: '+t.picked+' for '+JSON.stringify(t.leafWeights)):'').filter(Boolean).join('<br>')+'</span>';
+    $('hrOut').innerHTML = (r.lines||[]).map(l=>`${esc(l.qty)} × ${esc(l.name)} (${esc(l.unit)})`).join('<br>');
   } catch(e){ $('hrOut').textContent=e.message; }
 };
 
@@ -25403,7 +25221,7 @@ function restoreWorkspacePanel(panel) {
     if (typeof panel.linesOpen === 'boolean') setCartLinesOpen(panel.linesOpen);
     const groups = state.cartQuoteGroups || [];
     if (groups.includes(panel.group)) state.activeQuoteGroup = panel.group;
-    if (panel.groupFilter === 'All' || groups.includes(panel.groupFilter)) state.quoteGroupFilter = panel.groupFilter;
+    state.quoteGroupFilter = 'All';
     renderCart();
   } else if (state.view === 'company' && ['customers','projects','quotes','accounts'].includes(panel.hubTab)) {
     const current = $('hubTabs')?.querySelector('.tab.active')?.dataset.hubtab;
