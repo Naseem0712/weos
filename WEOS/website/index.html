@@ -71,7 +71,20 @@ a{color:inherit}
 #gateTools .rt-row>.grow:has(.sec-picker){flex:1 1 9rem;min-width:0}
 #gtPatternRows [data-pattern-row]{display:grid;grid-template-columns:minmax(0,1fr) 4.65rem auto}
 #gtPatternRows input[data-pat-gap]{width:100%;min-width:0}
-@media(max-width:800px){#gateTools .rt-row input{font-size:16px}}
+@media(max-width:800px){
+  /* Gate, grill and louver controls share the view. Keep these rules local:
+     the general mobile rail layout stacks fields, but these fit in pairs. */
+  #gateTools > .rt-body > .rt-row{column-gap:.42rem;row-gap:.3rem;align-items:flex-end}
+  #gateTools > .rt-body > .rt-row > div, #gateTools > .rt-body > .rt-row > div.grow{
+    flex:1 1 calc(50% - .23rem);min-width:0;max-width:100%;box-sizing:border-box
+  }
+  #gateTools > .rt-body > .rt-row > :is(.gate-rate-heading,#gtInstalledWidth){flex-basis:100%}
+  #gateTools #gtInstalledWidth:empty{display:none}
+  #gateTools > .rt-body > .rt-row:has(> div) :is(input:not([type=checkbox]),select){font-size:16px}
+  #gateTools > .rt-body > .rt-row > div > :is(input:not([type=checkbox]),select){min-height:40px}
+  #gateTools .rt-body .l{overflow-wrap:anywhere}
+  #gateTools .gate-size-unit,#gateTools .gate-size-qty{order:1}
+}
 .rail-tools .rt-row{display:flex;flex-wrap:wrap;gap:.35rem .5rem;align-items:flex-end;margin-top:.3rem}
 .rail-tools .rt-row input,.rail-tools .rt-row select{padding:.3rem .4rem;font-size:.78rem;border-radius:7px}
 .rail-tools .rt-seg{font-size:.72rem;width:100%;margin-top:.25rem}
@@ -3091,7 +3104,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div data-gate-leaf-count><label class="l" for="gtFoldRight">Right panels</label><input id="gtFoldRight" type="number" min="0" value="2" style="width:52px"/></div>
               </div>
               <div class="rt-row">
-                <div><label class="l">Unit</label>
+                <div class="gate-size-unit"><label class="l" for="gtSizeUnit">Unit</label>
                   <select id="gtSizeUnit" style="width:72px" title="Size input unit (stored as mm)">
                     <option value="ft" selected>ft</option>
                     <option value="mm">mm</option>
@@ -3101,7 +3114,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
                 <div><label class="l" id="gtWidthLbl">W total</label><input id="gtWidth" type="number" step="any" value="13" style="width:72px" title="Total clear gate width (or use Left/Right below)"/></div>
                 <div><label class="l" id="gtHeightLbl">H</label><input id="gtHeight" type="number" step="any" value="8" style="width:72px"/></div>
-                <div><label class="l">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
+                <div class="gate-size-qty"><label class="l" for="gtQty">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
               </div>
               <div class="rt-row">
                 <div id="gtLeftGateField"><label class="l" id="gtLeftGateLbl" for="gtLeftGate">Left gate</label><input id="gtLeftGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Left bay clear size (priority). Walls/pillar are preview only."/></div>
@@ -3192,7 +3205,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l">Blades</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <div class="rt-row" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
-                <div style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
+                <div class="gate-rate-heading" style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
                 <div><label class="l">MS ₹/kg</label><input id="gtMsRate" type="number" step="1" value="150" style="width:64px" title="Iron purchase rate — used kg × ₹/kg"/></div>
                 <div><label class="l">MS bar kg</label><input id="gtMsBarKg" type="number" step="0.1" value="25" style="width:64px"/></div>
                 <div><label class="l">MS stock ft</label><input id="gtMsStock" type="number" step="1" value="20" style="width:56px"/></div>
@@ -17077,6 +17090,7 @@ function addGatePatternRow(prefSec, gapMm = 25) {
 function ensureGatePatternRow() {
   if (!$('gtPatternRows').children.length) addGatePatternRow();
 }
+// Toggle whole field wrappers so the mobile Gate field pairs reflow without gaps.
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
   const fixed = bay.startsWith('fixed_');
