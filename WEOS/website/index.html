@@ -1330,6 +1330,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 
 #cutlistLearnDialog{padding:0;border:1px solid #b8d3c8;border-radius:16px;background:#f9fbf8;color:#163e33;width:min(900px,calc(100% - 24px));height:min(780px,calc(100dvh - 28px));max-width:none;max-height:none;overflow:hidden;box-sizing:border-box;margin:auto}
 #cutlistLearnDialog::backdrop{background:#12251fac}
+.owner-vendor-title{display:flex;align-items:center;gap:.3rem .55rem;flex-wrap:wrap}
+.owner-vendor-devices{display:inline-flex;gap:.22rem;align-items:center;flex-wrap:wrap}
+.owner-vendor-device{display:inline-grid;place-items:center;position:relative;width:25px;height:24px;border:1px solid #d1d9d6;border-radius:6px;background:#f5f7f6;color:#35534d}
+.owner-vendor-device[data-mode="installed"]{background:#e4f3e9;color:#145b43;border-color:#b7d8c2}
+.owner-vendor-device svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.owner-vendor-device .device-mode{position:absolute;width:10px;height:10px;right:-2px;bottom:-2px;border-radius:3px;background:inherit;box-shadow:0 0 0 1px #fff;stroke-width:1.6}
+.owner-vendor-device[data-mode="unseen"]{width:19px;height:19px;opacity:.68}
 .cutlist-learn-card{display:flex;flex-direction:column;height:100%;min-height:0}
 .cutlist-learn-head{display:flex;align-items:center;justify-content:space-between;padding:.4rem .75rem .4rem 1rem;gap:.6rem;border-bottom:1px solid #d5e5de;flex:0 0 auto}
 #cutlistLearnClose{font:600 1.45rem/1 system-ui;min-width:44px;min-height:44px;padding:0;border-radius:10px;color:#143d32}
@@ -4901,6 +4908,18 @@ const WEOS_SESSION_KEY = 'weos.workspaceSession';
 function isInstalledCutList() {
   return navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)')?.matches === true;
 }
+function cutListDeviceClass(n = navigator) {
+  // A coarse device category only; never send the raw UA or screen dimensions.
+  const ua = String(n.userAgent || '');
+  const platform = String(n.userAgentData?.platform || n.platform || '');
+  if (/SmartTV|Android TV/i.test(ua)) return 'other';
+  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) ||
+      (/Mac/i.test(platform) && Number(n.maxTouchPoints) > 1)) return 'tablet';
+  if (n.userAgentData?.mobile || /iPhone|iPod|Windows Phone|Mobile/i.test(ua)) return 'phone';
+  if (/Android/i.test(ua)) return 'tablet';
+  if (/Windows|Macintosh|X11|CrOS|Linux|Win32|MacIntel/i.test(ua + ' ' + platform)) return 'computer';
+  return 'other';
+}
 function persistCompanyGst(gst) {
   const g = (gst || '').trim().toUpperCase();
   if (!g) return;
@@ -5174,7 +5193,7 @@ async function restoreCompanyWorkspace(options = {}) {
     const ws = await api('/api/company/workspace/open', {
       method: 'POST',
       timeoutMs: onRefresh ? 8000 : 20000,
-      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh, installedApp: isInstalledCutList() },
+      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh, installedApp: isInstalledCutList(), clientDevice: cutListDeviceClass() },
     });
     if (gst !== savedCompanyGst() || token !== savedSessionToken() || ws?.needPick) return null;
     await applyWorkspacePayload(ws, options);
@@ -5584,6 +5603,35 @@ function wipeOwnerVendorDirectory() {
   if ($('ownerVendorStatus')) $('ownerVendorStatus').textContent = '';
   if ($('ownerVendorAction')?.open) $('ownerVendorAction').close();
 }
+function ownerVendorDeviceSymbols(devices) {
+  const paths = {
+    phone:'<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+    tablet:'<rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/>',
+    computer:'<rect x="3" y="4" width="18" height="12.5" rx="1.6"/><path d="M12 17v3m-4 0h8"/>',
+    other:'<rect x="4" y="5" width="16" height="14" rx="2"/>',
+    unseen:'<circle cx="12" cy="12" r="8"/><path d="M9.7 9.9a2.3 2.3 0 0 1 4.4.8c0 1.2-2.1 1.6-2.1 2.9m0 2.6h.01"/>',
+    browser:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.1" ry="9"/><path d="M3 12h18"/>',
+    installed:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7.8 12 2.8 3 5.7-6"/>',
+  };
+  const names = {phone:'Mobile',tablet:'Tablet',computer:'Laptop or desktop',other:'Other device'};
+  const svg = (key, cls = '') => '<svg viewBox="0 0 24 24" aria-hidden="true" class="' + cls + '">' + paths[key] + '</svg>';
+  const wrap = document.createElement('span');
+  wrap.className = 'owner-vendor-devices';
+  const add = (type, mode, label) => {
+    const icon = document.createElement('span');
+    icon.className = 'owner-vendor-device'; icon.dataset.mode = mode; icon.dataset.device = type;
+    icon.setAttribute('role','img'); icon.setAttribute('aria-label',label); icon.title = label;
+    icon.innerHTML = svg(type) + (mode === 'unseen' ? '' : svg(mode,'device-mode'));
+    wrap.append(icon);
+  };
+  for (const row of Array.isArray(devices) ? devices : []) {
+    if (!Object.hasOwn(names,row?.type) || !['browser','installed'].includes(row.mode)) continue;
+    const mode = row.mode === 'installed' ? 'opened as installed app' : 'opened in browser';
+    add(row.type,row.mode,names[row.type] + ' · ' + mode);
+  }
+  if (!wrap.childElementCount) add('unseen','unseen','No device use recorded yet');
+  return wrap;
+}
 async function loadOwnerVendors(offset = 0) {
   const request = ++ownerVendorFetch, session = savedSessionToken();
   const status = $('ownerVendorStatus'), rows = $('ownerVendorRows');
@@ -5605,6 +5653,9 @@ async function loadOwnerVendors(offset = 0) {
       item.style.cssText = 'border-top:1px solid var(--line);padding:.6rem 0';
       const title = document.createElement('strong');
       title.textContent = row.name;
+      const heading = document.createElement('div');
+      heading.className = 'owner-vendor-title';
+      heading.append(title, ownerVendorDeviceSymbols(row.activity?.devices));
       const meta = document.createElement('p');
       meta.className = 'muted';
       meta.style.margin = '.2rem 0 .4rem';
@@ -5643,7 +5694,7 @@ async function loadOwnerVendors(offset = 0) {
         ? [a.engagementStage, time, a.currentStreakDays + ' day streak', a.activeDays45 + ' of last 45 days · ~' + duration(total),
            'Today: ' + a.quoteSavesToday + ' quote saves · ' + a.quotePdfsToday + ' quote PDFs'].join(' | ')
         : time + ' · New usage history not recorded yet';
-      item.append(title, meta, activity, engagement, group);
+      item.append(heading, meta, activity, engagement, group);
       rows.append(item);
     }
     if (data.offset > 0) rows.append(button('Previous', () => loadOwnerVendors(Math.max(0,data.offset-data.limit))));
@@ -23507,6 +23558,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       phone: regPhone || undefined,
       create: wantCreate,
       installedApp: isInstalledCutList(),
+      clientDevice: cutListDeviceClass(),
     };
     const ws = await api('/api/company/workspace/open', {method:'POST', body});
     if (ws && ws.needPick) {

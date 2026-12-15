@@ -10,6 +10,8 @@ _ESTABLISHED_DAYS = 40
 _ESTABLISHED_MINUTES = 30 * 60
 _DAY_MINUTES = 24 * 60
 _OUTPUTS = {"quoteSaves", "quotePdfs"}
+_DEVICE_TYPES = ("phone", "tablet", "computer", "other")
+_DEVICE_MODES = ("browser", "installed")
 
 
 def output_kind(method: str, path: str) -> str | None:
@@ -25,7 +27,8 @@ def output_kind(method: str, path: str) -> str | None:
     return None
 
 
-def record(gst: str, action: str, *, now: datetime | None = None, output: str | None = None) -> None:
+def record(gst: str, action: str, *, now: datetime | None = None, output: str | None = None,
+           device: str | None = None, installed: bool = False) -> None:
     from WEOS.db.durable_store import mutate_json
     from WEOS.factory.company_store import is_independent_workspace
     from WEOS.factory.platform_usage import GST, owner_gst
@@ -33,8 +36,11 @@ def record(gst: str, action: str, *, now: datetime | None = None, output: str | 
     owner = owner_gst()
     if not owner or not (GST.fullmatch(gst) or is_independent_workspace(gst)):
         return
-    if action not in {"login", "work", "interaction"} or (output and (action != "work" or output not in _OUTPUTS)):
+    if action not in {"login", "launch", "work", "interaction"} or (output and (action != "work" or output not in _OUTPUTS)):
         raise ValueError("Unknown activity.")
+    device = device if device in _DEVICE_TYPES else None
+    if action == "launch" and device is None:
+        return
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     stamp = now.isoformat()
     local = now.astimezone(_IST)
@@ -44,8 +50,16 @@ def record(gst: str, action: str, *, now: datetime | None = None, output: str | 
 
     def edit(old, _session):
         row = dict(old or {})
-        if action == "login":
-            row["lastLoginAt"] = max(stamp, row.get("lastLoginAt") or "")
+        if action in {"launch", "login"}:
+            if device:
+                # Store only the eight possible device/mode pairs: no UA, IP,
+                # device identifiers, browser history or geographic information.
+                used = dict(row.get("devicesSeen") or {})
+                mode = "installed" if installed else "browser"
+                used[device + ":" + mode] = True
+                row["devicesSeen"] = used
+            if action == "login":
+                row["lastLoginAt"] = max(stamp, row.get("lastLoginAt") or "")
             return row
         if action == "work":
             previous = row.get("lastActivityAt")
@@ -93,9 +107,13 @@ def _summary(payload: dict, today) -> dict:
     established = len(active) >= _ESTABLISHED_DAYS and total_minutes >= _ESTABLISHED_MINUTES
     stage = ("Established" if established else "Regular" if streak >= _REGULAR_DAYS
              else "Getting started" if days else "Not enough data")
+    used = payload.get("devicesSeen") or {}
+    devices = [{"type": kind, "mode": mode} for kind in _DEVICE_TYPES for mode in _DEVICE_MODES
+               if used.get(kind + ":" + mode) is True]
     legacy_today = (int(payload.get("activeSeconds") or 0) // 60
                     if payload.get("activityDate") == date_key else None)
     return {
+        "devices": devices,
         "lastLoginAt": payload.get("lastLoginAt"),
         "lastActivityAt": payload.get("lastActivityAt"),
         "lastUseAt": max(payload.get("lastUseAt") or "", payload.get("lastActivityAt") or "") or None,

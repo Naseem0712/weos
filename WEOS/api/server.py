@@ -5739,6 +5739,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
     create: bool = False
     includeSummary: bool = True
     installedApp: bool = False
+    clientDevice: str | None = Field(None, max_length=24)
     companyName: str | None = None
     email: str | None = None
     phone: str | None = None
@@ -5767,6 +5768,7 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     login = dumped.pop("login", None)
     include_summary = dumped.pop("includeSummary", True)
     installed_app = dumped.pop("installedApp", False)
+    client_device = dumped.pop("clientDevice", None)
     if pin:
         _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
         _limit_pin_attempts(request, "login-global", "", limit=60)
@@ -5783,12 +5785,14 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
         )
         if workspace.get("sessionToken"):
             _set_workspace_cookie(response, workspace["sessionToken"])
-        if pin and not session_token and workspace.get("sessionToken") and workspace.get("gstNo"):
+        first_sign_in = bool(pin and not session_token)
+        if (first_sign_in or client_device) and workspace.get("sessionToken") and workspace.get("gstNo"):
             try:
                 from WEOS.factory.platform_vendor_activity import record
-                record(str(workspace["gstNo"]), "login")
+                record(str(workspace["gstNo"]), "login" if first_sign_in else "launch",
+                       device=client_device, installed=installed_app)
             except Exception:
-                _log.warning("Could not record workspace sign-in time")
+                _log.warning("Could not record workspace launch mode")
         return workspace
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
