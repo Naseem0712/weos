@@ -286,7 +286,7 @@ def compute_partition(cfg):
             roles.reverse()
 
     layouts, extra_work, assembly_paths = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
-    from WEOS.factory.partition_dimensions import read_dimensions
+    from WEOS.factory.partition_dimensions import check_member_anchors, read_dimensions
 
     layout_input = cfg.get("partitionDesign") or {}
     marked_dimensions = read_dimensions(layout_input.get("dimensions"),number,[f"P{i}" for i in range(1,n+1)],w,h,key)
@@ -477,6 +477,7 @@ def compute_partition(cfg):
     fixing_note = (f"Level {ply} mm plywood backing required; no direct beam fixing. "
                    "Verify substrate and anchors for the estimated installed load before fitting."
                    if support else "Plywood backing not mandatory for 1+1; verify level substrate and anchors before fitting.")
+    outdated_dimensions = check_member_anchors(marked_dimensions,panels,w,h,key)
     return dict(partitionConfig=key, partitionSetup=snapshot, shape="straight", operation="sliding",
                 frameKind="profile", doorSide=cfg.get("doorSide") or "right", handle=bool(cfg.get("handle", True)),
                 widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
@@ -488,7 +489,7 @@ def compute_partition(cfg):
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
                 fixingNote=fixing_note, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
-                markedDimensions=marked_dimensions, extraWork=extra_work,
+                markedDimensions=marked_dimensions, outdatedMemberDimensions=outdated_dimensions, extraWork=extra_work,
                 partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,
                                          **({"assemblyPaths":assembly_paths} if assembly_paths else {}),
                                          **({"dimensions":marked_dimensions} if marked_dimensions else {})}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,

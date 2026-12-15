@@ -37,7 +37,8 @@ def read_dimensions(raw, number, labels, width, height, configuration):
                     raise ValueError("Invalid panel reference in marked dimension")
             points.append({"x":round(number(p.get("x"),"marked X offset",0,opening[0]),3),
                            "y":round(number(p.get("y"),"marked Y offset",0,opening[1]),3),
-                           **({"panel":label} if label else {})})
+                           **({"panel":label} if label else {}),
+                           **({"memberAnchor":p["memberAnchor"]} if isinstance(p.get("memberAnchor"),bool) else {})})
         a,b = points
         dx,dy = b["x"]-a["x"], b["y"]-a["y"]
         value = abs(dx) if axis=="horizontal" else abs(dy) if axis=="vertical" else math.hypot(dx,dy)
@@ -49,6 +50,42 @@ def read_dimensions(raw, number, labels, width, height, configuration):
         result.append({"a":a,"b":b,"axis":axis,"opening":opening,"configuration":config,
                        "offset":round(number(dim.get("offset",80),"dimension offset (mm)",-12000,12000),3)})
     return result
+
+
+def check_member_anchors(dimensions, panels, width, height, configuration):
+    """Hide a mark if its snapped point no longer sits on a member.
+
+    Check actual clipped member centrelines in physical millimetres, not the
+    overlaps or perspective offsets in the elevation. Free points stay fixed.
+    """
+    from shapely.geometry import LineString, Point
+
+    if not dimensions:
+        return []
+    by_panel = {p["label"]:p for p in panels}
+    guides = {}
+    stale = []
+    for i, dim in enumerate(dimensions):
+        if dim["opening"] != [width,height] or dim["configuration"] != configuration:
+            continue
+        invalid = False
+        for anchor in (dim["a"], dim["b"]):
+            leaf = by_panel.get(anchor.get("panel"))
+            if leaf is None or anchor.get("memberAnchor") is False:
+                continue
+            label = leaf["label"]
+            if label not in guides:
+                guides[label] = [LineString(seg["path"]) for g in leaf.get("customDividers", [])
+                                 for seg in g["segments"]]
+            point = Point(anchor["x"] - leaf["xMm"], leaf["heightMm"] - (anchor["y"] - leaf["bottomGapMm"]))
+            on_member = any(line.distance(point) <= .75 for line in guides[label])
+            if "memberAnchor" not in anchor:
+                anchor["memberAnchor"] = on_member
+            elif anchor["memberAnchor"] and not on_member:
+                invalid = True
+        if invalid:
+            stale.append(i)
+    return stale
 
 
 def svg_dimensions(q, positions, x0, floor, scale, overall_w, overall_h):
@@ -72,7 +109,10 @@ def svg_dimensions(q, positions, x0, floor, scale, overall_w, overall_h):
     def xy(x,y):
         return f"{x:.3f},{y:.3f}"
 
+    stale = set(q.get("outdatedMemberDimensions") or [])
     for i,d in enumerate(q.get("markedDimensions") or []):
+        if i in stale:
+            continue
         a,b = d["a"],d["b"]
         if (d["opening"] != [q["widthMm"],q["heightMm"]] or d["configuration"] != q["partitionConfig"]
             or any(

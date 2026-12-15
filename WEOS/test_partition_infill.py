@@ -304,3 +304,44 @@ def test_partition_library_preserves_per_zone_rates_and_uses_only_compatible_gla
     assert compute_shower({**cfg,"partitionDesign":q["partitionDesignSnapshot"]})==q
     with pytest.raises(ValueError,match="does not match"):
         compute_shower({**cfg,"glassId":"8mm_toughened"})
+
+
+def test_member_dimensions_check_drag_delete_reopen_and_pdf():
+    fitz=pytest.importorskip("pymupdf")
+    from WEOS.factory.marqt_pdf import render_marqt_pdf
+    from WEOS.factory.project_engine import calculate_line
+    def dim(x, y, member_anchor=None):
+        d={"a":{"x":0,"y":y}, "b":{"x":x,"y":y,"panel":"P1"},
+           "axis":"horizontal","offset":-90,"opening":[1200,2000],"configuration":"1+1"}
+        if member_anchor is not None:
+            d["b"]["memberAnchor"]=member_anchor
+        return d
+    cfg={**example({"assemblyPaths":[{"points":[[400,12],[400,1900]]}],
+                    "dimensions":[dim(400,540),dim(340,800,False)]}),
+         "partitionConfig":"1+1","widthMm":1200,"heightMm":2000}
+    original=compute_shower(cfg)
+    assert original["markedDimensions"][0]["b"]["memberAnchor"] is True  # existing PDF mark
+    assert original["markedDimensions"][1]["b"]["memberAnchor"] is False
+    assert original["outdatedMemberDimensions"]==[]
+    assert '400 mm' in shower_svg(cfg,original)
+    cfg["partitionDesign"]=copy.deepcopy(original["partitionDesignSnapshot"])
+    cfg["partitionSetup"]["labourPerSqft"]=97
+    assert compute_shower(cfg)["outdatedMemberDimensions"]==[]
+    cfg["partitionDesign"]["assemblyPaths"][0]["points"]=[[500,12],[500,1900]]
+    moved=compute_shower(cfg)
+    assert moved["outdatedMemberDimensions"]==[0]
+    assert '400 mm' not in shower_svg(cfg,moved)
+    assert '340 mm' in shower_svg(cfg,moved)
+    cfg["partitionDesign"]=copy.deepcopy(moved["partitionDesignSnapshot"])
+    assert compute_shower(cfg)["outdatedMemberDimensions"]==[0]
+    cfg["partitionDesign"]["dimensions"].append(dim(500,540,True))
+    part=calculate_line({"product":"shower_partition","productType":"shower_partition","width":1200,"height":2000,
+                         "qty":1,"options":{"shower":cfg}})
+    pdf=render_marqt_pdf({},{"lines":[part],"customer":"Test customer","quoteNumber":"CAD-REVIEW"})
+    pages="\n".join(p.get_text() for p in fitz.open(stream=pdf,filetype="pdf"))
+    assert '500 mm' in pages and '340 mm' in pages and '400 mm' not in pages
+    cfg["partitionDesign"]["assemblyPaths"]=[]
+    deleted=compute_shower(cfg)
+    assert deleted["outdatedMemberDimensions"]==[0,2]
+    assert '340 mm' in shower_svg(cfg,deleted)
+    assert 'data-cad-dimension=' not in shower_svg({**cfg,"widthMm":1220},compute_shower({**cfg,"widthMm":1220}))

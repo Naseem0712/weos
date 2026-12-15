@@ -2758,7 +2758,10 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                 <label>Measure<select id="dimAxis"><option value="aligned">Point to point</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
                 <button id="dimNew" class="btn ghost sm" type="button">New dimension</button>
                 <button id="dimRemove" class="btn ghost sm" type="button" disabled>Remove selected dimension</button>
-                <span id="dimHiddenStatus" class="muted"></span>
+              </div>
+              <div id="dimReview" class="draft-toolbar" hidden>
+                <span id="dimHiddenStatus" class="muted" role="status"></span>
+                <button id="dimRemoveStale" class="btn ghost sm" type="button" hidden>Remove outdated marks</button>
               </div>
               <div id="draftParameters" class="draft-toolbar" hidden>
                 <label id="draftXLabel">X from left (mm)<input id="draftX" type="number" step="1" inputmode="decimal"></label>
@@ -17481,8 +17484,13 @@ function renderDimensionTools(){
     mark.setAttribute('r',3);mark.setAttribute('data-dim-start-marker','1');
     svg.append(mark);
   }
-  const hidden=(state.shower?.quote?.markedDimensions?.length||0)-effective.length;
-  $('dimHiddenStatus').textContent=hidden>0?`${hidden} mark${hidden===1?'':'s'} hidden after size/layout change. Re-measure on this opening.`:'';
+  const q=state.shower?.quote;
+  const hidden=(q?.markedDimensions?.length||0)-effective.length;
+  const stale=q?.outdatedMemberDimensions?.length||0;
+  $('dimReview').hidden=hidden<=0;
+  $('dimRemoveStale').hidden=!stale;
+  $('dimHiddenStatus').textContent=stale?`${stale} mark${stale===1?'':'s'} no longer touch the original member position. Not shown in PDF; re-mark if needed.`:
+    hidden>0?`${hidden} mark${hidden===1?'':'s'} hidden after size/layout change. Re-measure on this opening.`:'';
 }
 function resetDimensionSelection(){
   dimStart=null;dimSelected=null;dimForcePick=false;
@@ -17532,7 +17540,7 @@ function dimensionPickedPoint(e) {
       if(Number.isFinite(yy))y=yy;
     }
     x=clamp(x,p.widthMm);y=clamp(y,p.heightMm);
-    return {p:{x:clamp(p.xMm+x,q.widthMm),y:clamp(p.bottomGapMm+y,q.heightMm),panel:p.label},
+    return {p:{x:clamp(p.xMm+x,q.widthMm),y:clamp(p.bottomGapMm+y,q.heightMm),panel:p.label,memberAnchor:!!snap},
             screen:[sx+x*scale,sy-rail*scale-(y-rail)*ys],svg};
   }
   const margin=tol/s;
@@ -17587,6 +17595,12 @@ $('dimRemove').onclick=()=>{
     .then(ok=>{if(ok)draftStatus('Dimension removed. Tap two points to mark another.');});
 };
 $('dimAxis').onchange=()=>{resetDimensionSelection();draftStatus('Tap two points to measure on the chosen axis.');};
+$('dimRemoveStale').onclick=()=>{
+  const stale=new Set(state.shower?.quote?.outdatedMemberDimensions||[]);
+  if(!stale.size||state.partitionDesignBusy)return;
+  resetDimensionSelection();
+  editPartitionDesign(next=>{next.dimensions=(next.dimensions||[]).filter((_,i)=>!stale.has(i));});
+};
 
 $('livePreview').addEventListener('pointerdown',e=>{
   if(!activeDimensionTool()||e.button!==0||dimForcePick||dimStart)return;
@@ -18448,6 +18462,7 @@ function renderShowerBom(q) {
       <div class="muted">${esc(q.fixingNote)}</div>
       ${q.customLayoutChecks?.length ? '<div class="muted">Custom layout: confirm templates and divider joints before cutting.</div>' : ''}
       <div>Glass billed: ${q.glassStockAreaSqft.toFixed(2)} sq ft / set</div>
+      ${q.outdatedMemberDimensions?.length ? '<div class="err">Outdated CAD marks excluded from PDF. Re-mark in Drawing tools.</div>' : ''}
       ${q.missingRates.length ? '<div class="err">Missing: ' + q.missingRates.map(esc).join(', ') + '</div>' : ''}`;
     return;
   }
@@ -18504,6 +18519,10 @@ async function showerCalc() {
     const res = await api('/api/shower/quote', { method: 'POST', body: cfg });
     if (gen !== _previewGen) return null;
     const q = res.quote || {};
+    // Keep resolved snap metadata in the editable draft as well as the saved
+    // quote. The next drag must retain the original anchor for stale checking.
+    if(q.partitionConfig && q.markedDimensions?.length && state.partitionDesignDraft)
+      state.partitionDesignDraft.dimensions=structuredClone(q.markedDimensions);
     state.shower = { cfg: q.partitionConfig ? {...cfg, partitionUserOverrides: cfg.partitionSetup, partitionSetup: q.partitionSetup, partitionDesign:q.partitionDesignSnapshot || cfg.partitionDesign} : cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · ${q.partitionConfig ? 'Telescopic ' + q.partitionConfig : 'Shower'} · ${q.shape || cfg.shape} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0}`;
     if ($('livePreview') && (!q.partitionConfig || $('livePreview').dataset.partitionSvg !== res.svg ||
