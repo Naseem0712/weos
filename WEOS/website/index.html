@@ -1429,6 +1429,7 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
               <button class="btn ghost sm" type="submit">Search</button>
             </form>
             <p id="ownerVendorStatus" role="status" aria-live="polite"></p>
+            <p class="muted" style="font-size:.78rem">Active time is estimated from work interactions, not from leaving a tab open. Regular: 5 consecutive workdays. Established: 40 workdays and 30 active hours in the last 45 days. A workday needs 3 observed minutes or a saved quote/export.</p>
             <div id="ownerVendorRows"></div>
           </details>
           <dialog id="ownerVendorAction" aria-labelledby="ownerVendorTitle">
@@ -5109,6 +5110,26 @@ function withGstQuery(qs) {
   return params;
 }
 
+// Intentionally not a timed heartbeat: inactive, hidden and offline tabs do not count.
+const vendorWorkViews = new Set(['cart', 'setup', 'master', 'projects', 'customers', 'product', 'library', 'engines']);
+let vendorWorkPulse = {session:'', at:-Infinity};
+function noteVendorWorkInteraction(event) {
+  if (!event.isTrusted || document.visibilityState !== 'visible' || !document.hasFocus() ||
+      navigator.onLine === false || !isCompanyLoggedIn() || !vendorWorkViews.has(state.view) ||
+      !(event.target instanceof Element) || !event.target.closest('#view-' + state.view)) return;
+  const session = savedSessionToken();
+  const now = performance.now();
+  if (vendorWorkPulse.session === session && now - vendorWorkPulse.at < 60000) return;
+  vendorWorkPulse = {session, at:now};
+  // No values, document contents, client timestamps or cookie analytics.
+  void fetch(API_BASE + '/api/company/work-activity', {
+    method:'POST', headers:{'X-WEOS-Session':session}, credentials:'omit', cache:'no-store',
+  }).catch(() => {});
+}
+document.addEventListener('pointerdown', noteVendorWorkInteraction, {passive:true});
+document.addEventListener('input', noteVendorWorkInteraction, {passive:true});
+document.addEventListener('click', noteVendorWorkInteraction, {passive:true});
+
 async function api(path, opts={}) {
   const url = path.startsWith('http') ? path : (API_BASE + path);
   const cache = window.CutListCatalogueCache;
@@ -5503,11 +5524,22 @@ async function loadOwnerVendors(offset = 0) {
       const seen = iso => Number.isFinite(Date.parse(iso || ''))
         ? new Date(iso).toLocaleString('en-IN', {dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}) + ' IST'
         : 'Not recorded yet';
-      activity.textContent = 'Last sign-in: ' + seen(row.activity?.lastLoginAt)
-        + ' · Last quote activity: ' + seen(row.activity?.lastActivityAt)
-        + (row.activity?.estimatedActiveMinutes == null ? ''
-          : ' · Today’s estimated active quote time: ' + (row.activity.estimatedActiveMinutes || '<1') + ' min');
-      item.append(title, meta, activity, group);
+      const a = row.activity;
+      activity.textContent = 'Last sign-in: ' + seen(a?.lastLoginAt)
+        + ' · Last use: ' + seen(a?.lastUseAt)
+        + ' · Last quote activity: ' + seen(a?.lastActivityAt);
+      const engagement = document.createElement('p');
+      engagement.className = 'muted';
+      engagement.style.margin = '.2rem 0 .45rem';
+      const minutes = a?.observedActiveMinutesToday;
+      const total = Number(a?.activeMinutes45 || 0);
+      const duration = n => n < 60 ? n + ' min' : Math.floor(n/60) + ' h ' + (n%60) + ' min';
+      const time = minutes == null ? 'No work recorded today' : 'Today: ~' + duration(minutes) + ' active';
+      engagement.textContent = a?.trackingStarted
+        ? [a.engagementStage, time, a.currentStreakDays + ' day streak', a.activeDays45 + ' of last 45 days · ~' + duration(total),
+           'Today: ' + a.quoteSavesToday + ' quote saves · ' + a.quotePdfsToday + ' quote PDFs'].join(' | ')
+        : time + ' · New usage history not recorded yet';
+      item.append(title, meta, activity, engagement, group);
       rows.append(item);
     }
     if (data.offset > 0) rows.append(button('Previous', () => loadOwnerVendors(Math.max(0,data.offset-data.limit))));

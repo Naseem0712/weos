@@ -155,14 +155,18 @@ async def bind_workspace(request: Request, call_next):
             response.headers["Cache-Control"] = "private, no-store"
             if 200 <= response.status_code < 300:
                 from WEOS.factory.platform_usage import is_meaningful_use, owner_gst, record_workspace_day
-                if owner_gst() and is_meaningful_use(request.method, path):
+                from WEOS.factory.platform_vendor_activity import output_kind
+                meaningful = is_meaningful_use(request.method, path)
+                output = output_kind(request.method, path)
+                if owner_gst() and (meaningful or output):
                     from starlette.background import BackgroundTasks
 
                     def log_usage() -> None:
                         try:
-                            record_workspace_day(gst)
+                            if meaningful:
+                                record_workspace_day(gst)
                             from WEOS.factory.platform_vendor_activity import record
-                            record(gst, "work")
+                            record(gst, "work", output=output)
                         except Exception:
                             _log.warning("CutList daily activity could not be written.")
 
@@ -5948,6 +5952,28 @@ def api_owner_vendor_recovery_send(body: OwnerVendorRecoveryBody, request: Reque
         "owner": owner, "target": target, "sentAt": datetime.now(timezone.utc).isoformat(),
     })
     return {"ok": True, "message": "Recovery link sent to the vendor’s registered email."}
+
+
+@app.post("/api/company/work-activity", status_code=204)
+def api_company_work_activity(request: Request):
+    """A foreground work signal for the authenticated workspace only."""
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.platform_vendor_activity import record
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    gst = vendor_gst.get()
+    if not gst:
+        raise HTTPException(status_code=401, detail="Sign in to your company workspace.")
+    owner = owner_gst()
+    if not owner or owner == gst:
+        return Response(status_code=204)
+    _limit_pin_attempts(request, "work-activity", gst, limit=15, message="Activity already recorded recently.")
+    try:
+        record(gst, "interaction")
+    except Exception:
+        _log.warning("CutList workspace interaction could not be recorded.")
+        raise HTTPException(status_code=503, detail="Activity recording temporarily unavailable")
+    return Response(status_code=204)
 
 
 @app.get("/api/platform/vendors")
