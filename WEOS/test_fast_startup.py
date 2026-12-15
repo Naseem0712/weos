@@ -102,7 +102,7 @@ def main():
                 assert counts["/api/products"] == 1, counts
                 assert not page.locator("#workspaceStartupNotice").is_visible()
             elif cart:
-                assert counts["/api/projects"] == 1, counts
+                assert counts["/api/projects"] == 0, counts
                 assert 1 <= counts["/api/preview"] <= 2, counts
                 before_preview, preview = preview_order[0]
                 assert before_preview == 1 and preview["product"] == "29mm_sliding", preview_order

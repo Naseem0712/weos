@@ -25,6 +25,7 @@ async function run() {
       return {svg:'<svg data-real-engine="1"></svg>'};
     },
     previewRequestForLine:line=>({...line}),
+    readCanvasEndpoint:async (path,body,timeoutMs)=>ctx.api(path,{method:'POST',body,timeoutMs}),
     fitPreviewToStage:()=>fit++,
     workspaceRefreshStatus:value=>notice=value, workspaceRefreshBlock:()=>busy,
     refreshPreview:async opts=>{assert.equal(opts.immediate,true);assert.equal(opts.timeoutMs,7500);drawCalls++;return true;},

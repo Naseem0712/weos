@@ -15,7 +15,23 @@ def _prepare(index: Path, mtime_ns: int, size: int):
     script, end, tail = rest.rpartition("\n</script>")
     if not (start and end and tail.strip() == "</body>\n</html>"):
         # Keep the original page functional if its template layout changes.
-        return original, None, None, '"' + sha256(original.encode()).hexdigest() + '"'
+        return original, None, None, '"' + sha256(original.encode()).hexdigest() + '"', {}
+    # Classic scripts share the existing application's lexical scope. Each optional
+    # view is served under the exact same content revision to avoid mixing releases.
+    library_marker = "\n/* ── Admin Product Library ── */\n"
+    template_marker = "\n/* ── Template Designer ── */\n"
+    optional_end = "\nif ($('btnFxWeight'))"
+    leading, start, tail_script = script.partition(library_marker)
+    library, middle, tail_script = tail_script.partition(template_marker)
+    templates, end_optional, rest_script = tail_script.partition(optional_end)
+    bundles = {}
+    if start and middle and end_optional:
+        bundles = {
+            "library": (start + library).encode("utf-8"),
+            "templates": (middle + templates).encode("utf-8"),
+        }
+        fingerprint = ",".join(sha256(chunk).hexdigest() for chunk in bundles.values())
+        script = leading + end_optional + rest_script + "\n// Tool bundle hashes: " + fingerprint + "\n"
     js = script.encode("utf-8")
     revision = sha256(js).hexdigest()
     # A missing bundle (for example during a deploy) should show a useful message
@@ -29,12 +45,12 @@ def _prepare(index: Path, mtime_ns: int, size: int):
     )
     html = front.replace("</head>", script_tag + "\n</head>", 1) + tail
     etag = '"' + sha256(html.encode()).hexdigest() + '"'
-    return html, revision, js, etag
+    return html, revision, js, etag, bundles
 
 
 def _assets(index: Path):
     stats = index.stat()
-    return _prepare(index, stats.st_mtime_ns, stats.st_size)
+    return _prepare(index, stats.st_mtime_ns, stats.st_size)[:4]
 
 
 def serve_index(index: Path, request: Request) -> Response:
@@ -50,9 +66,12 @@ def serve_index(index: Path, request: Request) -> Response:
 
 def serve_script(index: Path, revision: str) -> Response:
     if index.is_file():
-        _, current, js, _ = _assets(index)
-        if js is not None and revision == current:
-            return Response(js, media_type="application/javascript", headers={
+        stats = index.stat()
+        _, current, js, _, bundles = _prepare(index, stats.st_mtime_ns, stats.st_size)
+        base, separator, chunk = revision.partition("-")
+        payload = bundles.get(chunk) if separator else js
+        if payload is not None and base == current:
+            return Response(payload, media_type="application/javascript", headers={
                 "Cache-Control": "public, max-age=31536000, immutable",
                 "X-Content-Type-Options": "nosniff",
             })

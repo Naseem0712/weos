@@ -4986,6 +4986,14 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state.selectedLine = null;
   state.lastResult = null;
   state.livePrice = null;
+  state.livePriceResolved = null;
+  state.livePriceDraft = null;
+  state._cartProductsWorkspace = null;
+  state._tplPreviewProjectId = null;
+  state.template = null;
+  state.quoteHydrating = false;
+  state.bootstrappingCart = false;
+  state.bootstrappingCartCost = false;
   if (state.saveTimer) clearTimeout(state.saveTimer);
   if (state.liveTimer) { clearTimeout(state.liveTimer); state.liveTimer = null; }
   ['cartName','cartCustomer','projCustName','projMobile','projCustAddress','projCustEmail','projCustGst','projArchitect','projQuoteNo','projDescription','projTerms'].forEach(id => {
@@ -5004,9 +5012,11 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._gateSecsLoaded = false;
   state._gateSecFacets = null;
   state._catalogueWorkspace = null;
+  state._designerDeferred = false;
   state.adminProduct = null;
   state.adminProductSession = null;
-  renderProductProfileForm([]);
+  state.pendingLibraryPanel = null;
+  if (typeof renderProductProfileForm === 'function') renderProductProfileForm([]);
   if ($('coStampStatus')) $('coStampStatus').textContent = '';
   if ($('coStampRemove')) $('coStampRemove').hidden = true;
   if ($('coStampLabel')) $('coStampLabel').textContent = 'Upload company stamp';
@@ -5193,7 +5203,7 @@ async function applyWorkspacePayload(ws, {loadCatalogue = true} = {}) {
     setFold('coSetupFold', configured);
   }
   if (ws.totals && typeof renderCompanyHub === 'function') renderCompanyHub(ws);
-  if (state.view === 'company') loadCompanyMedia();
+  if (loadCatalogue && state.view === 'company') loadCompanyMedia();
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
   if ($('coGstStatus')) $('coGstStatus').textContent = ws.company?.withoutGst ? 'Workspace open' : 'Workspace open · GSTIN ' + ws.gstNo;
   // Do not prefetch every quote/payment/customer on login — fetch the open view only.
@@ -5544,6 +5554,47 @@ window.addEventListener('pagehide', () => { saveViewPosition(); persistCartSessi
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveViewPosition(); });
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
+const workspaceToolLoads = new Map();
+async function openDeferredWorkspaceTool(view) {
+  const session = savedSessionToken();
+  const current = () => state.view === view && savedSessionToken() === session;
+  const getInit = () => view === 'library'
+    ? (typeof initAdmin === 'function' ? initAdmin : null)
+    : (typeof initTemplates === 'function' ? initTemplates : null);
+  const status = $(view === 'library' ? 'adminErr' : 'tplHint');
+  try {
+    if (!getInit()) {
+      const src = document.querySelector('script[src^="/weos-app/"]')?.getAttribute('src');
+      if (!/^\/weos-app\/[a-f0-9]{64}\.js$/.test(src || '')) throw Error('Missing tool bundle');
+      let loading = workspaceToolLoads.get(view);
+      if (!loading) {
+        loading = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = src.replace(/\.js$/, '-' + view + '.js');
+          const failure = () => { clearTimeout(timer); script.remove(); reject(Error('Panel download failed')); };
+          const timer = setTimeout(failure, 12000);
+          script.onerror = failure;
+          script.onload = () => { clearTimeout(timer); if (getInit()) resolve(); else failure(); };
+          document.head.appendChild(script);
+        }).catch(error => { workspaceToolLoads.delete(view); throw error; });
+        workspaceToolLoads.set(view, loading);
+      }
+      if (status) status.textContent = 'Loading panel…';
+      await loading;
+    }
+    if (!current()) return;
+    if (status?.textContent === 'Loading panel…') status.textContent = '';
+    await getInit()();
+    const saved = state.pendingLibraryPanel;
+    if (view === 'library' && current() && saved?.session === session) {
+      state.pendingLibraryPanel = null;
+      restoreWorkspacePanel(saved.panel);
+      restoreWorkspaceNestedScroll(saved.panel);
+    }
+  } catch (_) {
+    if (current() && status) status.textContent = 'Could not open this panel. Reopen it to retry.';
+  }
+}
 function setView(v, options = {}) {
   if (v === 'learning') v = 'engines';
   if (cancelScrollRestore) cancelScrollRestore();
@@ -5584,8 +5635,16 @@ function setView(v, options = {}) {
   if (v==='setup') { refreshSetupSummary(); loadSetupList(); renderPackageQuotes(); renderSetupDiscount(); lookupSetupClient(); refreshQuoteCopySuggestions(); }
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
-  if (v==='library') initAdmin();
+  if (v==='library') void openDeferredWorkspaceTool('library');
   if (v==='cart') {
+    // A non-designer launch must not fetch drawing data until the designer is opened.
+    const needsDesigner = isCompanyLoggedIn() && !state.bootstrappingCart &&
+      (state._designerDeferred || state._cartProductsWorkspace !== savedCompanyGst());
+    if (needsDesigner) {
+      state._designerDeferred = false;
+      state.bootstrappingCart = true;
+      state.bootstrappingCartCost = true;
+    }
     renderCart();
     if (state.bootstrappingCart) {
       paintRestoredCartPreview();
@@ -5595,6 +5654,7 @@ function setView(v, options = {}) {
     refreshSetupSummary();
     initCartLayoutChrome();
     requestAnimationFrame(()=>fitPreviewToStage({reset:true}));
+    if (needsDesigner) void drawVerifiedWorkspace();
   }
   if (typeof syncProjectHeader === 'function') syncProjectHeader();
   if (v==='customers') initCustomers(options.customerLedger);
@@ -5607,7 +5667,7 @@ function setView(v, options = {}) {
     if (!state.workspaceRestoreDeferred) initCompany();
   }
   if (v==='scan' && window.WEOS_SCAN_TOKEN) loadPublicScan(window.WEOS_SCAN_TOKEN);
-  if (v==='templates') initTemplates();
+  if (v==='templates') void openDeferredWorkspaceTool('templates');
   if (v==='engines') initEngines();
   saveViewPosition();
 }
@@ -10919,18 +10979,40 @@ function handleQuoteMarkupInput() {
   }
   scheduleLivePrice({pricingOnly:true});
 }
+const pendingWorkspacePrices = new Map();
+function dispatchLatestWorkspacePrice(session, revision, pricingOnly) {
+  if (session !== savedSessionToken() || state.view !== 'cart' ||
+      revision !== state.livePriceRequestId || state.bootstrappingCart || state.bootstrappingCartCost) return;
+  const running = pendingWorkspacePrices.get(session);
+  if (running) {
+    // Coalesce all pending edits, retaining a geometry refresh if any edit needs it.
+    running.next = { revision, pricingOnly:pricingOnly && (running.next?.pricingOnly ?? true) };
+    return;
+  }
+  const active = {next:null};
+  pendingWorkspacePrices.set(session, active);
+  void Promise.resolve().then(() => refreshLivePrice({pricingOnly})).catch(error => {
+    console.warn('Live price could not finish', error);
+  }).finally(() => {
+    pendingWorkspacePrices.delete(session);
+    if (active.next) dispatchLatestWorkspacePrice(session, active.next.revision, active.next.pricingOnly);
+  });
+}
 function scheduleLivePrice({pricingOnly = false} = {}) {
-  if ($('lineProfitPct')?.value) setAutoPriceStatus('Calculating selling rate…');
-  else setAutoPriceStatus();
-  if (state.bootstrappingCart || state.bootstrappingCartCost) return;
-  state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
-  const unchangedDrawing = pricingOnly && (!state.liveTimer || state.livePriceTimerPricingOnly);
+  const markup = !!$('lineProfitPct')?.value;
+  if (state.view !== 'cart' || state.bootstrappingCart || state.bootstrappingCartCost) return;
+  const session = savedSessionToken();
+  const revision = state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
+  const queued = pendingWorkspacePrices.get(session)?.next;
+  const unchangedDrawing = pricingOnly && (!state.liveTimer || state.livePriceTimerPricingOnly) && (queued?.pricingOnly ?? true);
   clearTimeout(state.liveTimer);
   state.livePriceTimerPricingOnly = unchangedDrawing;
+  if (!['railing','staircase_railing','shower','ventilator','pergola'].includes(designerWorld()))
+    setAutoPriceStatus(markup ? 'Calculating selling rate…' : 'Updating cost…');
   state.liveTimer = setTimeout(() => {
     state.liveTimer = null;
-    return refreshLivePrice({pricingOnly:unchangedDrawing});
-  }, 220);
+    dispatchLatestWorkspacePrice(session, revision, unchangedDrawing);
+  }, 350);
 }
 
 function applySpecialLivePrice(kind) {
@@ -11103,6 +11185,9 @@ function renderQuoteExpenseRows(live, design, qty) {
 async function refreshLivePrice({pricingOnly = false} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
+  const priceSession = savedSessionToken();
+  const priceCurrent = () => requestId === (state.livePriceRequestId || 0) &&
+    priceSession === savedSessionToken() && state.view === 'cart';
   const markup = $('lineProfitPct').value !== '';
   $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual · stays fixed');
   if (isRailingMode()) {
@@ -11135,14 +11220,14 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
   let draft;
   try { draft = currentLineDraft({pricingOnly}); }
   catch (_) {
-    if ($('lineProfitPct')?.value) setAutoPriceStatus('Cost unavailable. Check the window configuration, then recalculate.', true);
+    setAutoPriceStatus('Cost unavailable. Check the configuration, then recalculate.', true);
     return;
   }
   if (!draft.product || !draft.width || !draft.height || draftTrackSetupMissing(draft)) {
     if (!pricingOnly) renderWindowUnitWeight(null);
     if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
-    if ($('lineProfitPct')?.value) setAutoPriceStatus(draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.');
+    setAutoPriceStatus(draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
     if ($('liveCostParts')) $('liveCostParts').hidden = true;
@@ -11152,17 +11237,17 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
     updateStickyProfit(NaN, 0, false);
     return;
   }
-  if (draft.system === 'pergola') return; // preview supplies authoritative pergola cost and drawing
+  if (draft.system === 'pergola') { setAutoPriceStatus(); return; } // preview supplies authoritative pergola cost and drawing
   // Respect a deliberately cleared selling-rate field; never borrow an older rate.
   const localSell = lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft));
   const explicitRate0 = draft.sellingRate != null && Number(draft.sellingRate) >= 0 && $('lineSellRate') && $('lineSellRate').value !== '';
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
     const body = { ...draft, lookupSavedRate: false };
-    const live = await readCanvasEndpoint('/api/quote/live', body);
-    // A scheduled newer edit invalidates older requests. Comparing complete drafts
-    // here was unsafe: UI normalization/auto wheel selection can change derived fields.
-    if (requestId !== (state.livePriceRequestId || 0)) return;
+    const live = await readCanvasEndpoint('/api/quote/live', body, 10000);
+    // A newer edit or workspace invalidates all older responses.
+    if (!priceCurrent()) return;
+    setAutoPriceStatus();
     state.livePrice = live;
     // The server returns actual pre-profit cost separately from display/sale.
     const costN = Number(live.cost?.total ?? 0) || 0;
@@ -11281,13 +11366,13 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
       $('liveMargin').textContent = '';
     }
   } catch(e) {
-    if (requestId !== (state.livePriceRequestId || 0)) return;
+    if (!priceCurrent()) return;
     state.livePriceResolved = null;
     state._lastUnitCost = null;
     if ($('lineProfitPct').value !== '') {
       $('lineSellRate').value = '';
       setAutoPriceStatus('Could not calculate the selling rate. Retry after checking the connection.', true);
-    }
+    } else setAutoPriceStatus('Could not update cost. Check the connection and retry.', true);
     $('lineCostRate').textContent = '₹ —';
     $('liveMeta').textContent = 'Cost calculation unavailable: ' + (e && e.message ? e.message : 'retry');
     $('liveCost').textContent = '₹ —';
@@ -12257,11 +12342,12 @@ async function startVerifiedWindowDrawing() {
     // A short grace period avoids a duplicate request on an already warm catalogue.
     await new Promise(resolve => setTimeout(resolve,120));
     if (!matches() || preview.querySelector('svg')) return;
-    const result = await api('/api/preview', {method:'POST', body:request, timeoutMs:8500});
+    const result = await readCanvasEndpoint('/api/preview', request, 8500);
     if (!matches() || preview.querySelector('svg') || !result?.svg) return;
     preview.innerHTML = result.svg;
     const svg = preview.querySelector('svg');
     if (svg && !selected) svg.setAttribute('data-startup-example','true');
+    if (svg && selected && typeof lineIdentityKey === 'function') svg.setAttribute('data-startup-line-key', lineIdentityKey(selected));
     if ($('previewLabel')) $('previewLabel').textContent = width + '×' + height + ' mm · ' +
       (selected ? 'Loading details' : '25 mm Prestige · Starter drawing');
     fitPreviewToStage({immediate:true});
@@ -16910,10 +16996,13 @@ async function restoreCartLineOntoCanvas(ln) {
   else if (ln.options && ln.options.ventilator) populateVentTools(ln.options.ventilator);
   else if (String(ln.product || '').toLowerCase().includes('rail')) { state.railingMode = true; }
   if (linePreviewIsValid(ln) && $('livePreview')) {
-    $('livePreview').innerHTML = ln.preview.svg;
+    if (!state.bootstrappingCart || !$('livePreview').querySelector('svg'))
+      $('livePreview').innerHTML = ln.preview.svg;
     markLivePreviewLine(ln, ln.preview.key);
   } else if ($('livePreview') && !state.railingMode && !state.ventMode && !state.showerMode) {
-    $('livePreview').innerHTML = '<span class="muted">Drawing…</span>';
+    const drawing = $('livePreview').querySelector('svg');
+    if (!state.bootstrappingCart || drawing?.dataset.startupLineKey !== lineIdentityKey(ln))
+      $('livePreview').textContent = 'Loading detailed drawing…';
     state._previewLineId = null;
     state._previewKey = null;
   }
@@ -23422,6 +23511,7 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       email: regEmail || undefined,
       phone: regPhone || undefined,
       create: wantCreate,
+      includeSummary: false, // dashboard and Company Settings fetch their own data
       installedApp: isInstalledCutList(),
       clientDevice: cutListDeviceClass(),
     };
@@ -25252,7 +25342,7 @@ function workspaceRefreshNetworkStart(path, opts) {
   const method = String(opts?.method || 'GET').toUpperCase();
   if (!['POST','PUT','PATCH','DELETE'].includes(method)) return () => {};
   // Catalog/preview cost calculations are non-persisting and can poll while editing.
-  if (method === 'POST' && /^\/api\/(?:preview(?:[/?-]|$)|(?:railing|gate|shower|ventilator)\/quote(?:[?]|$)|notifications\/customer-proposals\/read(?:[?]|$))/.test(path)) return () => {};
+  if (method === 'POST' && /^\/api\/(?:preview(?:[/?-]|$)|(?:railing|gate|shower|ventilator)\/quote(?:[?]|$)|quote\/live(?:[?]|$)|notifications\/customer-proposals\/read(?:[?]|$))/.test(path)) return () => {};
   const r = workspaceRefreshState;
   r.writes++;
   const view = state.view, session = savedSessionToken(), revision = r.dirty.get(view);
@@ -25314,9 +25404,9 @@ async function refreshWindowInPlace(revision, session) {
   if (!sameBuild) return false;
   const blocked = workspaceRefreshBlock();
   if (blocked) { finish(blocked); return true; }
+  scheduleLivePrice({pricingOnly:true});
   const rendered = await refreshPreview({immediate:true, timeoutMs:7500}).catch(() => false);
   if (session !== savedSessionToken() || state.view !== 'cart') { finish(''); return true; }
-  if (rendered) scheduleLivePrice({pricingOnly:true});
   finish(rendered ? 'Drawing refreshed' : 'Drawing could not refresh. Your work stays open.');
   return true;
 }
@@ -25917,6 +26007,27 @@ navigator.serviceWorker?.addEventListener('message', event => {
   await resumeWorkspaceAndCart();
 })();
 
+async function restoreUnloadedQuote(token) {
+  const project = state.projectId;
+  const hasLines = state.lines?.some(ln => ln && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
+  if (!project || hasLines || state.quoteHydrating) { maybeSeedStarterWindow(); return; }
+  beginQuoteHydrate();
+  try {
+    const doc = await api('/api/projects/' + encodeURIComponent(project));
+    if (token !== savedSessionToken() || state.projectId !== project || doc?.projectId !== project) return;
+    adoptServerLines(doc.lines || [], {allowShrink:true});
+    const selected = state.lines?.[state.selectedLine];
+    if (selected && state.view === 'cart') await restoreCartLineOntoCanvas(selected);
+    if (token !== savedSessionToken() || state.projectId !== project) return;
+    renderCart();
+    updatePdfLinks();
+  } catch (_) {
+    // A failed read doesn't replace the saved quote or seed a default item.
+  } finally {
+    if (token === savedSessionToken() && project === state.projectId) endQuoteHydrate();
+  }
+}
+
 async function drawVerifiedWorkspace() {
   const token = savedSessionToken();
   const current = () => isCompanyLoggedIn() && savedSessionToken() === token;
@@ -25924,6 +26035,8 @@ async function drawVerifiedWorkspace() {
     const essentials = await loadProducts({drawingOnly:true});
     if (!current()) return;
     state.bootstrappingCart = false;
+    await restoreUnloadedQuote(token);
+    if (!current()) return;
     if (state.view === 'cart') void refreshPreview({immediate:true});
     await essentials?.auxiliary;
     if (!current()) return;
@@ -26043,8 +26156,11 @@ async function resumeWorkspaceAndCart(){
   if (!openSignup && resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
   // The signed-out form has no dependency on product/profile data.
-  if (state.workspaceRestoreDeferred || (bootView === 'company' && !isCompanyLoggedIn())) return;
+  if (state.workspaceRestoreDeferred || !isCompanyLoggedIn()) return;
   void scheduleCutListOfflineSync();
+  if (bootView !== 'cart') { state._designerDeferred = true; return; }
+  state._designerDeferred = false;
+  const bootToken = savedSessionToken();
   const deferredPreview = state.bootstrappingCart;
   let auxiliary;
   state.bootstrappingCartCost = deferredPreview;
@@ -26060,35 +26176,20 @@ async function resumeWorkspaceAndCart(){
     console.warn('Product catalog unavailable', e);
     return;
   } finally {
-    state.bootstrappingCart = false;
-    void refreshCutListOfflineTools();
+    if (bootToken === savedSessionToken()) {
+      state.bootstrappingCart = false;
+      void refreshCutListOfflineTools();
+    }
   }
-  const hasSavedLines = Array.isArray(state.lines) && state.lines.some(ln => ln && typeof ln === 'object' && (ln.lineId || ln.product || ln.itemSnapshot || ln.item_snapshot));
-  // Never auto-seed starter/default windows on editor load or empty-list flicker.
-  // Starter seed is gated behind explicit New Quote (allowStarterSeed) only.
-  if (state.projectId && !hasSavedLines) {
-    beginQuoteHydrate();
-    api('/api/projects/'+state.projectId).then((doc) => {
-      try {
-        if (!doc || state.projectId !== doc.projectId) return;
-        adoptServerLines(doc.lines || [], { allowShrink: true });
-        maybeSeedStarterWindow();
-        renderCart();
-        updatePdfLinks();
-        if (deferredPreview && state.view === 'cart') refreshPreview({immediate:true});
-      } finally {
-        endQuoteHydrate();
-      }
-    }).catch(() => { endQuoteHydrate(); });
-  } else {
-    maybeSeedStarterWindow();
-    if (deferredPreview && state.view === 'cart') refreshPreview({immediate:true});
-  }
+  if (!isCompanyLoggedIn() || bootToken !== savedSessionToken()) return;
+  await restoreUnloadedQuote(bootToken);
+  if (!isCompanyLoggedIn() || bootToken !== savedSessionToken()) return;
+  if (deferredPreview && state.view === 'cart') void refreshPreview({immediate:true});
   persistCartSession();
   await auxiliary; // Price waits for rates and options, but the first drawing does not.
+  if (!isCompanyLoggedIn() || bootToken !== savedSessionToken()) return;
   state.bootstrappingCartCost = false;
-  if (typeof refreshWheelOptionsFromLibrary === 'function') refreshWheelOptionsFromLibrary().catch(() => {});
-  scheduleLivePrice();
+  if (state.view === 'cart') scheduleLivePrice();
   void captureCutListOffline().then(() => { void refreshCutListOfflineTools(); void scheduleCutListOfflineSync(); });
 }
 </script>

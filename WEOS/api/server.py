@@ -1606,6 +1606,7 @@ def api_railing_quote(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/preview")
+@memoize_export_catalogue_reads
 def api_preview(body: PreviewRequest) -> dict[str, Any]:
     """Fast SVG preview for live cart — uses geometry engine only path via generate_job."""
     # Railing is not a window — never route it through generate_job.
@@ -5480,6 +5481,7 @@ def api_save_workspace_window_service_rates(request: Request, body: WindowServic
 
 
 @app.post("/api/quote/live")
+@memoize_export_catalogue_reads
 def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
     """Reactive cost + selling amount for product × size × qty."""
     from WEOS.factory.live_pricing import live_price
