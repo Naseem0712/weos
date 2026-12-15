@@ -21,6 +21,39 @@ def partition_catalogue():
     return json.loads((Path(__file__).resolve().parents[1] / "seed_data/glass_partition.json").read_text())
 
 
+def partition_glass_library_item(glass_id, thickness):
+    """Resolve the selected single pane within the caller's Glass Library scope."""
+    from WEOS.factory.glass_catalogue import get_glass
+
+    if glass_id == "5mm_toughened":
+        glass_id = "5mm_clear_toughened"  # historical 5 mm picker alias
+    if not glass_id or len(glass_id) > 160:
+        return {}
+    try:
+        item = get_glass(glass_id)
+    except FileNotFoundError:
+        return {}
+    if item.get("makeup", "single") != "single":
+        raise ValueError("Choose a single glass pane for this partition system")
+    if float(item.get("overallMm") or item.get("thicknessMm") or 0) != thickness:
+        raise ValueError("Selected glass does not match the chosen thickness")
+    return item
+
+
+def partition_library_rate(item):
+    if item.get("status", "active") != "active":
+        return None
+    unit = str(item.get("rateUnit") or "sqft").lower().strip()
+    rate = item.get("rate")
+    if rate in (None, ""):
+        return None
+    if unit in ("sqft", "sft", "sq ft"):
+        return float(rate)
+    if unit in ("sqm", "m2", "sq m"):
+        return float(rate) * .09290304
+    return None
+
+
 def compute_partition(cfg):
     basis = partition_catalogue()
     overrides = cfg.get("partitionSetup") or {}
@@ -137,13 +170,15 @@ def compute_partition(cfg):
         fluted_colour = glass_id.removeprefix("partition_fluted_")
         if fluted_colour not in fluted:
             raise ValueError("Fluted glass is available only in 6 mm or 8 mm")
+    library_item = {} if fluted_colour or treatment == "ready_nano" else partition_glass_library_item(glass_id, thickness)
+    colour = fluted_colour or library_item.get("colour") or cfg.get("glassColour") or "clear"
     if treatment == "ready_nano":
         if thickness != basis["readyNanoThicknessMm"]:
             raise ValueError("Ready-made nano-coated glass requires 10 mm glass")
         glass_rate = setting("readyNanoRate")
         treatment_rate = 0
     elif treatment == "none" or treatment in treatment_rates:
-        glass_rate = setting("glassRate", fluted.get(fluted_colour))
+        glass_rate = setting("glassRate", fluted.get(fluted_colour) if fluted_colour else partition_library_rate(library_item))
         treatment_rate = setting("glassFinishRate", treatment_rates.get(treatment, 0))
     else:
         raise ValueError("Choose a recognised glass finish")
@@ -152,11 +187,11 @@ def compute_partition(cfg):
 
     glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
         (f"{thickness:g} mm {fluted_colour} fluted glass" if fluted_colour else
-         str(cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
+         str(library_item.get("name") or cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
         + (f" + {treatment_labels[treatment]}" if treatment in treatment_rates else ""))
     default_glass = {"name":glass_label, "thickness":thickness, "rate":glass_rate,
                      "finish":treatment, "finishRate":treatment_rate, "fluted":bool(fluted_colour), "type":"fluted" if fluted_colour else "plain",
-                     "colour":fluted_colour or cfg.get("glassColour") or "clear"}
+                     "colour":colour}
 
     def zone_glass(value):
         if not value or value.get("type", "inherit") == "inherit":
@@ -170,7 +205,7 @@ def compute_partition(cfg):
         typ = value["type"]
         colour = str(value.get("colour") or "clear")
         coat = value.get("finish") or "none"
-        rate = glass_rate if mm == thickness and typ == "plain" and not fluted_colour and treatment != "ready_nano" else None
+        rate = None
         if typ == "fluted":
             rate = basis["flutedRates"].get(f"{mm:g}", {}).get(colour)
             if rate is None:
@@ -183,6 +218,18 @@ def compute_partition(cfg):
             name = f"{mm:g} mm ready-made nano-coated glass"
         elif typ == "plain":
             name = f"{mm:g} mm {colour} toughened glass"
+            standard_id = (f"{mm:g}mm_toughened" if colour == "clear" else f"{mm:g}mm_{colour}_toughened")
+            main_id = "5mm_toughened" if glass_id == "5mm_clear_toughened" else glass_id
+            rate = (glass_rate if mm == thickness and main_id == standard_id and treatment != "ready_nano"
+                    else partition_library_rate(partition_glass_library_item(standard_id, mm)))
+        elif typ == "catalogue":
+            picked_id = str(value.get("glassId") or "")
+            item = partition_glass_library_item(picked_id, mm)
+            if not item and not (value.get("effectiveName") and value.get("effectiveRate") is not None):
+                raise ValueError("Select glass from the library for this thickness")
+            name = str(value.get("effectiveName") or item.get("name") or picked_id)[:100]
+            colour = str(value.get("effectiveColour") or item.get("colour") or colour)
+            rate = partition_library_rate(item)
         elif typ == "custom":
             p = str(value.get("name") or "").strip()[:65]
             if not p:
@@ -190,7 +237,7 @@ def compute_partition(cfg):
             name = f"{mm:g} mm {p}"
         else:
             raise ValueError("Select a recognised glass type")
-        if colour not in ("clear", "grey", "black", "brown"):
+        if colour not in ("clear", "grey", "black", "brown") and typ != "catalogue":
             raise ValueError("Select a recognised glass colour")
         if coat != "none" and coat not in treatment_rates:
             raise ValueError("Select a recognised glass treatment")
@@ -305,6 +352,10 @@ def compute_partition(cfg):
                 spec = zone_glass(selection)
                 if selection and selection.get("type","inherit") != "inherit":
                     saved = frozen_layouts[name]["glass"][zone_parent]
+                    if saved.get("type") == "catalogue":
+                        suffix = " + " + treatment_labels.get(spec["finish"], "")
+                        saved["effectiveName"] = spec["name"].removesuffix(suffix) if spec["finish"] != "none" else spec["name"]
+                        saved["effectiveColour"] = spec["colour"]
                     saved.update(effectiveRate=spec["rate"],effectiveFinishRate=spec["finishRate"])
                 add_pane(name,zone_id,gw,zz_h,1,spec,nominal_area=None if rectangular else poly.area,
                          shape_cut=not rectangular)
@@ -349,7 +400,7 @@ def compute_partition(cfg):
     row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
     rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
     if not (layouts or assembly_paths):
-        row("glass", "Glass – stock billing area", glass_area, "sqft", glass_rate)
+        row("glass", str(glass_label) + " – rate per billed sq ft", glass_area, "sqft", glass_rate)
         if treatment_rate:
             row("glass_finish", treatment_labels[treatment], glass_area, "sqft", treatment_rate)
     else:
@@ -431,7 +482,7 @@ def compute_partition(cfg):
                 widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
                 panels=panels, footprint=dict(kind="straight", frontMm=w),
                 colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
-                glassColour=fluted_colour or cfg.get("glassColour"), glassStockAreaSqft=round(glass_area, 5),
+                glassColour=colour, glassStockAreaSqft=round(glass_area, 5),
                 areaSqft=round(area, 5), glassCuts=panes, cuts=cuts, items=rows, missingRates=missing,
                 unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,

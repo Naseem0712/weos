@@ -45,7 +45,7 @@ class GlassPartitionTest(unittest.TestCase):
         self.assertEqual([(g["widthMm"], g["billingWidthMm"], g["billingHeightMm"]) for g in q["glassCuts"]],
                          [(736, 762, 2440)]*2)
         self.assertAlmostEqual(q["glassStockAreaSqft"], 40.02625, places=3)
-        self.assertEqual(q["missingRates"], ["Glass – stock billing area"])
+        self.assertEqual(q["missingRates"], ["10 mm glass – rate per billed sq ft"])
         self.assertIsNone(q["sellingPerUnit"])
 
     def test_drawing_overlap_keeps_floor_gap_and_arrows_point_to_fixed(self):

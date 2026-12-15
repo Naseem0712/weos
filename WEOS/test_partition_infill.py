@@ -255,3 +255,52 @@ def test_draggable_profile_and_mirrored_arch_pass_through_cost_and_saved_design(
     assert changed["partitionDesignSnapshot"]["assemblyPaths"][1] == arch
     assert shower_svg(moved, changed) != svg
     assert any(p["templateRequired"] for p in changed["glassCuts"])
+
+
+def test_tinted_main_glass_cost_and_manual_or_markup_price():
+    cfg = {**example(), "partitionConfig":"1+1", "widthMm":1200, "heightMm":2000,
+           "glassId":"6mm_grey_toughened", "glassThicknessMm":6, "partitionSupplyOnly":True,
+           "partitionSetup":{"labourPerSqft":120, "installationPerSet":1000, "markupPercent":50}}
+    q = compute_shower(cfg)
+    rate = next(r for r in q["items"] if r["key"]=="glass")
+    assert rate["rate"] == 90
+    assert q["glassColour"] == "grey" and q["costComplete"]
+    assert q["sellingTotal"] == pytest.approx(q["costTotal"] * 1.5, abs=.01)
+    assert q["sellingPerSqft"] == pytest.approx(q["sellingTotal"] / q["areaSqft"], abs=.01)
+    assert q["costPerSqft"] == pytest.approx(q["costTotal"] / q["areaSqft"], abs=.01)
+    assert not any(r["key"]=="installation" for r in q["items"])
+    cfg["partitionSupplyOnly"] = False
+    cfg["partitionSetup"]["labourPerSqft"] = 150
+    cfg["partitionSetup"]["markupPercent"] = 0
+    full = compute_shower(cfg)
+    assert full["costTotal"] - q["costTotal"] == pytest.approx(1000 + q["glassStockAreaSqft"] * 30, abs=.01)
+    assert full["sellingPerUnit"] is None
+    manual = compute_shower({**cfg,"manualRatePerUnit":1580})
+    assert manual["sellingPerUnit"] == 1580
+    assert manual["sellingTotal"] == pytest.approx(1580 * q["areaSqft"], abs=.02)
+    unknown = compute_shower({**cfg,"glassId":"4mm_brown_toughened","glassThicknessMm":4})
+    assert not unknown["costComplete"] and unknown["sellingPerSqft"] is None
+    assert compute_shower({**cfg,"glassId":"4mm_brown_toughened","glassThicknessMm":4,
+                           "partitionSetup":{"glassRate":88}})["costComplete"]
+
+
+def test_partition_library_preserves_per_zone_rates_and_uses_only_compatible_glass(monkeypatch):
+    from WEOS.factory import glass_catalogue
+    lookup = glass_catalogue.get_glass
+    def custom(glass_id):
+        if glass_id == "designer":
+            return {"name":"Hammered designer", "thicknessMm":6,"makeup":"single","colour":"brown",
+                    "rate":200,"rateUnit":"sqft"}
+        return lookup(glass_id)
+    monkeypatch.setattr(glass_catalogue,"get_glass",custom)
+    cfg = {**example({"panels":{"P1":{"glass":{"1":{"type":"catalogue","glassId":"designer","thickness":6}}},
+                              "P2":{"glass":{"1":{"type":"plain","colour":"grey","thickness":10}}}}}),
+           "glassId":"6mm_toughened","glassThicknessMm":6}
+    q = compute_shower(cfg)
+    assert q["costComplete"]
+    assert any(r["rate"]==200 and "Hammered designer" in r["label"] for r in q["items"])
+    assert any(r["rate"]==165 and "grey toughened" in r["label"] for r in q["items"])
+    assert q["partitionDesignSnapshot"]["panels"]["P1"]["glass"]["1"]["effectiveRate"]==200
+    assert compute_shower({**cfg,"partitionDesign":q["partitionDesignSnapshot"]})==q
+    with pytest.raises(ValueError,match="does not match"):
+        compute_shower({**cfg,"glassId":"8mm_toughened"})

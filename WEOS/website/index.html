@@ -1775,13 +1775,14 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                 </div>
                 <div id="partitionQuoteRates" class="quote-window-service" hidden>
                   <div class="quote-rate-grid">
-                    <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter rate"></div>
+                    <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter rate" aria-describedby="partRateSummary"></div>
                     <div class="quote-rate-field"><label class="l" for="partMarkup">Profit % on cost</label><input id="partMarkup" data-partition-field="markupPercent" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></div>
                     <div class="quote-rate-field"><label class="l" for="partSaleUnit">Sale unit</label><select id="partSaleUnit"><option value="sqft">Per sq ft</option><option value="opening">Per opening</option></select></div>
                     <div class="quote-rate-field"><label class="l" for="partGlassRate">Glass ₹/billed sq ft</label><input id="partGlassRate" data-partition-field="glassRate" type="number" min="0" step=".01" inputmode="decimal"></div>
                     <div class="quote-rate-field"><label class="l" for="partMaking">Making ₹/billed sq ft</label><input id="partMaking" data-partition-field="labourPerSqft" type="number" min="0" step=".01" inputmode="decimal"></div>
                     <div class="quote-rate-field"><label class="l" for="partInstall">Fixing ₹/set</label><input id="partInstall" data-partition-field="installationPerSet" type="number" min="0" step=".01" inputmode="decimal"></div>
                   </div>
+                  <div class="muted" id="partRateSummary" role="status"></div>
                   <label class="quote-supply-toggle"><input id="shPartitionSupply" type="checkbox"> Supply only</label>
                 </div>
                 <details id="partitionExtraWork" hidden style="margin:.4rem 0">
@@ -2826,11 +2827,12 @@ html.cutlist-standalone-refresh{overscroll-behavior-y:none}
                 <details id="infillGlassDetails" style="margin:.45rem 0"><summary>Glass in this zone</summary>
                   <div class="quote-rate-grid">
                     <div><label class="l" for="infillGlassType">Type</label><select id="infillGlassType">
-                      <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="ready_nano">Ready nano</option><option value="custom">Custom texture / glass</option>
+                      <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="ready_nano">Ready nano</option><option value="catalogue">Glass Library / designer</option><option value="custom">Custom texture / glass</option>
                     </select></div>
                     <div><label class="l" for="infillGlassMm">Thickness</label><select id="infillGlassMm"></select></div>
                     <div><label class="l" for="infillGlassColour">Colour</label><select id="infillGlassColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></div>
                     <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
+                    <div id="infillLibraryGlassWrap" hidden><label class="l" for="infillLibraryGlass">Glass Library</label><select id="infillLibraryGlass"></select></div>
                     <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
                     <div><label class="l" for="infillGlassRate">₹ / billed sq ft</label><input id="infillGlassRate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue rate"></div>
                     <div><label class="l" for="infillGlassSpecialName">Special work name</label><input id="infillGlassSpecialName" maxlength="65" placeholder="e.g. Etched pattern"></div>
@@ -10021,6 +10023,7 @@ function syncDraftFromLine(ln) {
     if (sh.partitionConfig && sh.glassThicknessMm != null) {
       $('shPartitionGlassPick').dataset.restoreThickness = sh.glassThicknessMm;
       $('shPartitionGlassType').dataset.restoreGlass = sh.glassId || '';
+      $('shPartitionGlassType').dataset.restoreGlassLabel = sh.glassLabel || '';
     } else setSh('shGlass', sh.glassId);
     setSh('shQty', ln.qty || sh.qty);
     if (sh.layout === 'panels' || (Array.isArray(sh.panels) && sh.panels.length) || (Array.isArray(sh.legs) && sh.legs.length)) {
@@ -10737,7 +10740,15 @@ function applySpecialLivePrice(kind) {
   if ($('liveCost')) $('liveCost').textContent = q.partitionConfig ? money(costN) : (liveShown > 0 ? money(liveShown) : money(costN));
   if ($('liveMeta')) $('liveMeta').textContent = label;
   if (q.partitionConfig) {
-    $('lineCostRate').textContent = money(q.costPerSqft);
+    $('lineCostRate').textContent = q.costComplete ? money(q.costPerSqft) : 'Partial · ' + money(q.costPerSqft);
+    const costRate=q.saleUnit==='opening'?q.unitCost:q.costPerSqft;
+    const unit=q.saleUnit==='opening'?'opening':'sq ft';
+    const automatic=q.sellingPerUnit!=null && $('partSell').value==='';
+    $('partSell').placeholder=automatic ? money(q.sellingPerUnit)+' / '+unit :
+      (q.costComplete ? 'Cost '+money(costRate)+' / '+unit : 'Enter rate');
+    $('partRateSummary').textContent=(q.costComplete?'Cost ':'Partial cost ')+money(q.costPerSqft)+' / sq ft' +
+      (q.sellingPerSqft!=null ? ' · Selling '+money(q.sellingPerSqft)+' / sq ft' :
+        q.costComplete ? ' · Enter a rate or profit %' : ' · Add missing rate(s) for auto selling');
     $('livePerWin').textContent = money(q.unitCost);
     $('liveMeta').textContent = (q.costComplete ? '' : 'Partial cost · ') +
       (q.sellingPerSqft == null ? 'Selling rate not set' : 'Selling ' + money(q.sellingPerSqft) + '/sq ft') +
@@ -10755,7 +10766,7 @@ function applySpecialLivePrice(kind) {
 
   setSellDisplay(sellN > 0 ? money(sellN) : '₹ —');
   if ($('liveMargin')) {
-    $('liveMargin').textContent = q.sellingPerUnit != null
+    $('liveMargin').textContent = q.partitionConfig && q.sellingPerUnit == null && !q.costComplete ? 'Add missing rate(s) for auto selling' : q.sellingPerUnit != null
       ? `Rate ₹${q.sellingPerUnit}/${String(q.saleUnit||'sqft').toUpperCase()}`
       : '';
   }
@@ -17213,9 +17224,9 @@ function renderInfillGlassFields() {
   $('infillGlassFinish').value=raw.finish || 'none';
   $('infillGlassName').value=raw.name || '';
   $('infillGlassRate').value=raw.rate ?? '';
-  syncInfillGlassSize(raw.thickness);
+  syncInfillGlassSize(raw.thickness, raw.glassId);
 }
-function syncInfillGlassSize(wanted) {
+function syncInfillGlassSize(wanted, libraryId) {
   const type=$('infillGlassType').value;
   const sizes=type==='fluted' ? Object.keys(partitionGlassRules?.flutedColours || {}).map(Number) :
     (type==='ready_nano' ? [partitionGlassRules?.readyNanoThicknessMm] : partitionGlassRules?.thicknessMm || []);
@@ -17223,6 +17234,14 @@ function syncInfillGlassSize(wanted) {
   const n=Number(wanted || pick.value || $('shPartitionGlassPick').value);
   pick.replaceChildren(...sizes.map(mm=>new Option(mm+' mm',mm)));
   pick.value=String(sizes.includes(n) ? n : sizes[0]);
+  const lib=$('infillLibraryGlass'),useLibrary=type==='catalogue';
+  $('infillLibraryGlassWrap').hidden=!useLibrary;
+  const desired=libraryId ?? lib.value;
+  const choices=compatiblePartitionGlass(Number(pick.value));
+  lib.replaceChildren(new Option('Choose glass',''),...choices.map(g=>new Option(g.label,g.id)));
+  if(libraryId && !choices.some(g=>g.id===libraryId))lib.add(new Option('Saved glass',libraryId));
+  lib.value=[...lib.options].some(o=>o.value===desired)?desired:'';
+  $('infillGlassColour').disabled=useLibrary;
   $('infillGlassName').disabled=type!=='custom';
   $('infillGlassFinish').disabled=type==='ready_nano';
 }
@@ -18000,19 +18019,21 @@ $('infillDividerList').onclick=e=>{
     if (d.mode!=='trim') for(const z of Object.keys(p.glass)) if(branch(z) || (d.mode==='path' && z!=='1')) delete p.glass[z];
   });
 };
+$('infillGlassMm').addEventListener('input',()=>syncInfillGlassSize());
 let zoneGlassTimer;
 for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
-                 'infillGlassName','infillGlassSpecialName','infillGlassSpecialRate']) $(id).addEventListener('input',()=>{
+                 'infillLibraryGlass','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate']) $(id).addEventListener('input',()=>{
   const {panel,zone}=selectedInfill();
   if (!panel||!zone) return;
   clearTimeout(zoneGlassTimer);
   zoneGlassTimer=setTimeout(()=>{
     if (selectedInfill().panel!==panel || selectedInfill().zone!==zone) return;
     const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
+      ...($('infillGlassType').value==='catalogue'?{glassId:$('infillLibraryGlass').value}:{}),
       colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
       rate:$('infillGlassRate').value, name:$('infillGlassName').value,
       surchargeName:$('infillGlassSpecialName').value.trim(),surchargeRate:$('infillGlassSpecialRate').value};
-    if((spec.type==='custom' && !spec.name.trim()) || (spec.surchargeRate!=='' && !spec.surchargeName)) return;
+    if((spec.type==='catalogue' && !spec.glassId) || (spec.type==='custom' && !spec.name.trim()) || (spec.surchargeRate!=='' && !spec.surchargeName)) return;
     editPartitionDesign(next=>{
       const p=next.panels[panel] ||= {glass:{},dividers:[]};
       p.glass[zone]=spec;
@@ -18036,6 +18057,12 @@ $('partitionWorkList').onclick=e=>{
   const btn=e.target.closest('[data-part-work-remove]');
   if(btn) editPartitionDesign(next=>next.extraWork.splice(+btn.dataset.partWorkRemove,1));
 };
+function compatiblePartitionGlass(mm) {
+  return (state.glassOptions||[]).filter(g=>g.id && (g.makeup||'single')==='single' &&
+    Number(g.overallMm ?? g.thicknessMm)===mm &&
+    !/flut|dgu|igu|laminat/i.test(g.id+' '+g.label));
+}
+function partitionClearId(mm){return mm===5?'5mm_clear_toughened':mm+'mm_toughened';}
 function syncPartitionGlassPicker() {
   const picker = $('shPartitionGlassPick'), partition = !!$('shPartition')?.value;
   if (!picker) return;
@@ -18047,6 +18074,7 @@ function syncPartitionGlassPicker() {
   const limits = partitionGlassRules;
   const nano = $('shPartitionGlass').value === 'ready_nano';
   $('partGlassRate').disabled = nano;
+  $('partInstall').disabled = $('shPartitionSupply').checked;
   if (nano && !picker.disabled && picker.value)
     picker.dataset.normalThickness = picker.value;
   const sizes = nano ? [limits.readyNanoThicknessMm] : limits.thicknessMm;
@@ -18061,26 +18089,23 @@ function syncPartitionGlassPicker() {
   const type = $('shPartitionGlassType');
   const old = type.dataset.restoreGlass || type.value;
   const oldFluted = /^(?:fluted_\d+(?:mm)?_|\d+mm_fluted_)(clear|brown|grey|black)(?:_tuff)?$/.exec(old);
-  const current = oldFluted ? 'partition_fluted_' + oldFluted[1] : old;
+  const current = oldFluted ? 'partition_fluted_' + oldFluted[1] : (old==='5mm_toughened'?'5mm_clear_toughened':old);
   const mm = Number(picker.value);
-  const fallback = `${mm}mm_toughened`;
-  const choices = new Map([[fallback, 'Clear toughened']]);
+  const fallback = partitionClearId(mm);
+  const choices = new Map([[fallback, 'Clear toughened'],
+    ...['brown','grey','black'].map(c=>[mm+'mm_'+c+'_toughened',c[0].toUpperCase()+c.slice(1)+' tinted toughened'])]);
   for (const colour of limits.flutedColours?.[mm] || []) {
     choices.set('partition_fluted_' + colour, 'Fluted ' + colour);
   }
-
-  for (const opt of $('shGlass').options) {
-    const id = opt.value, label = opt.textContent.trim();
-    const item = state.glassOptions?.find(g=>g.id === id);
-    // Custom records may use an opaque ID; take their recorded overall size.
-    const size = Number(item?.overallMm ?? item?.thicknessMm ??
-      (label.match(/^(\d+(?:\.\d+)?)\s*mm\b/i)?.[1] || id.match(/(?:^|^fluted_)(\d+(?:\.\d+)?)(?:mm\b|mm_|_)/i)?.[1]));
-    if (size !== mm || !id || choices.has(id) || /flut/i.test(id + label) || /dgu|igu|laminat/i.test(id + label)) continue;
-    choices.set(id, label);
+  for (const item of compatiblePartitionGlass(mm)) {
+    if (!choices.has(item.id) && item.id!==mm+'mm_toughened') choices.set(item.id,item.label||item.id);
   }
+  if(type.dataset.restoreGlass && current && !choices.has(current) && !oldFluted &&
+     !/flut|dgu|igu|laminat/i.test(current)) choices.set(current,type.dataset.restoreGlassLabel||current);
   type.replaceChildren(...[...choices].map(([id,label])=>new Option(label,id)));
   type.value = choices.has(current) ? current : fallback;
   delete type.dataset.restoreGlass;
+  delete type.dataset.restoreGlassLabel;
 }
 const partitionFields = () => [...document.querySelectorAll('[data-partition-field]')];
 function syncShowerUi() {
