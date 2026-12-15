@@ -1466,6 +1466,7 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/gate/quote")
+@memoize_export_catalogue_reads
 def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
     """Gates / grills / privacy screens calculator + elevation SVG."""
     try:
@@ -1939,6 +1940,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
                     body.width,
                     body.height,
                     engine_id,
+                    drawing_only=True,
                     glass=body.glass,
                     colour=body.colour,
                     handle=body.handle,

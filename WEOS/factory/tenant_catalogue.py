@@ -40,6 +40,17 @@ def memoize_export_catalogue_reads(func):
             _export_reads.reset(token)
     return wrapped
 
+def calculation_snapshot(key, load):
+    """Reuse an internal read-only input inside the current calculation only."""
+    memo = _export_reads.get()
+    if memo is None:
+        return load()
+    scoped = (vendor_gst.get(), "calculation_snapshot", key)
+    if scoped not in memo:
+        memo[scoped] = load()
+    return memo[scoped]
+
+
 def memoize_export_normalization(func):
     """Reuse exact JSON profile normalization during this export only.
 

@@ -765,14 +765,25 @@ def section_facets(rows: list[Mapping[str, Any]] | None = None) -> dict[str, Any
     return {"materials": materials, "shapes": shapes}
 
 
+def _structural_rows():
+    from WEOS.factory.tenant_catalogue import calculation_snapshot
+
+    def load():
+        pack = load_structural_catalogue()
+        return [_tag_section(s) if "materialFamily" not in s else s for s in pack.get("sections", [])]
+
+    return calculation_snapshot("structural_rows", load)
+
+
 def list_structural_sections(
     *,
     material: str | None = None,
     shape: str | None = None,
     q: str | None = None,
 ) -> list[dict[str, Any]]:
-    pack = load_structural_catalogue()
-    rows = [_tag_section(s) if "materialFamily" not in s else s for s in (pack.get("sections") or [])]
+    import copy
+
+    rows = _structural_rows()
     mat = (material or "").strip().lower()
     shp = normalize_shape_id(shape) if shape else ""
     query = (q or "").strip().lower()
@@ -799,22 +810,25 @@ def list_structural_sections(
             ).lower()
             if query not in blob:
                 continue
-        out.append(s)
+        out.append(copy.deepcopy(s))
     return out
 
 
 def get_structural_section(section_id: str) -> dict[str, Any] | None:
     if not section_id:
         return None
+    import copy
+
     sid = str(section_id).strip()
-    for s in list_structural_sections():
+    rows = _structural_rows()
+    for s in rows:
         if s.get("sectionId") == sid or s.get("id") == sid or s.get("code") == sid:
-            return s
+            return copy.deepcopy(s)
     # Fuzzy: ms 75x75, al 25x25
     low = sid.lower()
-    for s in list_structural_sections():
+    for s in rows:
         if low in str(s.get("sectionId") or "").lower() or low in str(s.get("name") or "").lower():
-            return s
+            return copy.deepcopy(s)
     return None
 
 

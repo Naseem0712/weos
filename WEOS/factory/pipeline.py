@@ -150,6 +150,7 @@ def generate_job(
     casement_panels: Sequence[Mapping[str, Any]] | None = None,
     hinges_per_door: int | None = None,
     public_quote: bool = False,
+    drawing_only: bool = False,
 ) -> JobResult:
     from WEOS.factory.layout_options import resolve_mesh_track, resolve_shutter_config
 
@@ -434,6 +435,20 @@ def generate_job(
     else:
         meta["handle_finish"] = "silver"
     drawing.metadata = meta
+
+    # The editor needs this exact production geometry, but prices and cut lists
+    # belong to independent requests. Neither can affect the drawing below.
+    if drawing_only:
+        return JobResult(
+            profile_id=str(product.get("id", "")),
+            display_name=str(product.get("displayName", "")),
+            width=float(width),
+            height=float(height),
+            geometry_params=params,
+            layout_meta=layout.meta(),
+            drawing=drawing,
+            profile_path=str(product.get("_path", "")),
+        )
 
     # Glass / hardware quantities follow the actual glass shutter / leaf count
     geom["shutterCount"] = float(layout.glass_count)

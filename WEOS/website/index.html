@@ -11063,11 +11063,14 @@ function dispatchLatestWorkspacePrice(session, revision, pricingOnly) {
   if (running) {
     // Coalesce all pending edits, retaining a geometry refresh if any edit needs it.
     running.next = { revision, pricingOnly:pricingOnly && (running.next?.pricingOnly ?? true) };
+    // A completed typing burst must not wait for an obsolete price response.
+    // Independent quote/export requests don't use this editor-only signal.
+    running.controller.abort();
     return;
   }
-  const active = {next:null};
+  const active = {next:null, controller:new AbortController()};
   pendingWorkspacePrices.set(session, active);
-  void Promise.resolve().then(() => refreshLivePrice({pricingOnly})).catch(error => {
+  void Promise.resolve().then(() => refreshLivePrice({pricingOnly, signal:active.controller.signal})).catch(error => {
     console.warn('Live price could not finish', error);
   }).finally(() => {
     pendingWorkspacePrices.delete(session);
@@ -11077,6 +11080,7 @@ function dispatchLatestWorkspacePrice(session, revision, pricingOnly) {
 function scheduleLivePrice({pricingOnly = false} = {}) {
   const markup = !!$('lineProfitPct')?.value;
   if (state.view !== 'cart' || state.bootstrappingCart || state.bootstrappingCartCost) return;
+  if (designerWorld() === 'gate') { queueFabricatedQuote('gate'); return; }
   const session = savedSessionToken();
   const revision = state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
   const queued = pendingWorkspacePrices.get(session)?.next;
@@ -11104,7 +11108,7 @@ function fabricatedRateInputs() {
 function fabricatedSaleUnitLabel(unit) {
   return ({sqft:'sq ft',sft:'sq ft',sqm:'sq m',opening:'unit',pc:'unit',kg:'kg',rft:'running ft',rmt:'running m'})[unit] || unit || 'sq ft';
 }
-function queueFabricatedQuote(world, ms = 280) {
+function queueFabricatedQuote(world, ms = world === 'gate' ? 100 : 280) {
   if (state.view !== 'cart' || designerWorld() !== world) return;
   const timer = world === 'gate' ? '_gateT' : '_shT';
   clearTimeout(state[timer]);
@@ -11346,13 +11350,13 @@ function renderQuoteExpenseRows(live, design, qty) {
   table.hidden = !rows.length;
   table.style.display = rows.length ? '' : 'none';
 }
-async function refreshLivePrice({pricingOnly = false} = {}) {
+async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
   const priceSession = savedSessionToken();
   const priceCurrent = () => requestId === (state.livePriceRequestId || 0) &&
     priceSession === savedSessionToken() && state.view === 'cart';
-  if (typeof isGateMode === 'function' && isGateMode()) { await gateCalc(); return; }
+  if (typeof isGateMode === 'function' && isGateMode()) { queueFabricatedQuote('gate'); return; }
   const markup = $('lineProfitPct').value !== '';
   $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual · stays fixed');
   if (isRailingMode()) {
@@ -11409,7 +11413,9 @@ async function refreshLivePrice({pricingOnly = false} = {}) {
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
     const body = { ...draft, lookupSavedRate: false };
-    const live = await readCanvasEndpoint('/api/quote/live', body, 10000);
+    const live = signal
+      ? await api('/api/quote/live', {method:'POST', body, timeoutMs:10000, signal})
+      : await readCanvasEndpoint('/api/quote/live', body, 10000);
     // A newer edit or workspace invalidates all older responses.
     if (!priceCurrent()) return;
     setAutoPriceStatus();
@@ -12468,6 +12474,26 @@ function readCanvasEndpoint(path, body, timeoutMs = 0) {
   return task;
 }
 
+// The editor owns one outstanding drawing request. Saved lines, thumbnails and
+// exports keep their independent requests; an edit must never cancel those.
+const editorDrawingReads = new Map();
+function readLatestEditorDrawing(path, body, timeoutMs) {
+  const key = JSON.stringify([savedCompanyGst(), savedSessionToken(), body]);
+  const previous = editorDrawingReads.get(path);
+  if (previous?.key === key && !previous.controller.signal.aborted) return previous.task;
+  previous?.controller.abort();
+  const controller = new AbortController();
+  const read = {key, controller, task:null};
+  read.task = api(path, {method:'POST', body, timeoutMs, signal:controller.signal}).finally(() => {
+    if (editorDrawingReads.get(path) === read) editorDrawingReads.delete(path);
+  });
+  editorDrawingReads.set(path, read);
+  return read.task;
+}
+function cancelEditorDrawing(path) {
+  editorDrawingReads.get(path)?.controller.abort();
+}
+
 function paintRestoredCartPreview() {
   const line = state.lines?.[state.selectedLine];
   const preview = $('livePreview');
@@ -12532,7 +12558,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   const workspaceToken = savedSessionToken();
   const active = () => gen === _previewGen && workspaceToken === savedSessionToken() && state.view === 'cart';
   // One canvas calculation for a burst of changes from the same UI action.
-  if (!immediate) await new Promise(resolve => setTimeout(resolve, 100));
+  if (!immediate) await new Promise(resolve => setTimeout(resolve, 85));
   if (!active() || state.bootstrappingCart) return;
   const world = designerWorld();
   syncPreviewRoomy(world);
@@ -12566,7 +12592,8 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     return;
   }
   // Gates / privacy — never hit window /api/preview (that caused missing-sections spam).
-  if (world === 'gate' || state.gateMode) {
+  if (world === 'gate') {
+    cancelEditorDrawing('/api/preview');
     try {
       showGateTools(true);
       await gateCalc();
@@ -12578,6 +12605,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     }
     return;
   }
+  cancelEditorDrawing('/api/gate/quote');
   showRailTools(false);
   showShowerTools(false);
   showVentTools(false);
@@ -12607,19 +12635,25 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   bits.push(ln.colour||'');
   if ($('previewLabel')) {
     const lbl = bits.filter(Boolean).join(' · ');
-    $('previewLabel').textContent = lbl;
+    $('previewLabel').textContent = $('livePreview')?.querySelector('svg')
+      ? 'Updating drawing…' : lbl;
     $('previewLabel').title = lbl;
   }
-  if (!(ln.width > 0 && ln.height > 0)) return; // empty intermediate size while typing
+  if (!(ln.width > 0 && ln.height > 0)) {
+    cancelEditorDrawing('/api/preview');
+    if ($('previewLabel')) $('previewLabel').textContent = 'Enter width and height to update drawing';
+    return; // empty intermediate size while typing
+  }
   if (ln.system === 'pergola' && !$('livePreview')?.querySelector('svg[data-model-system="pergola"]')) {
     showPergolaFootprintPreview(ln);
     fitPreviewToStage({immediate:true});
   }
   try {
-    const prev = await readCanvasEndpoint('/api/preview', previewRequestForLine(ln, true), timeoutMs);
+    const prev = await readLatestEditorDrawing('/api/preview', previewRequestForLine(ln, true), timeoutMs || 12000);
     if (!active()) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
+      if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
       if (prev.svg) $('livePreview').innerHTML = prev.svg;
       else if (![ln.width, ln.height, ln.options?.pergola?.postHeightMm].every(v => Number(v) > 0)) {
         $('livePreview').innerHTML = '<span class="muted">Enter width, projection and pillar height to draw the pergola.</span>';
@@ -16605,7 +16639,7 @@ function isShowerMode() {
   return designerWorld() === 'shower';
 }
 function isGateMode() {
-  return state.gateMode || designerWorld() === 'gate';
+  return designerWorld() === 'gate';
 }
 /** Paint gate SVG in place — keep last good frame; never flash blank/error. */
 function setGatePreviewSvg(svg) {
@@ -16688,9 +16722,7 @@ function showGateTools(on) {
   const el = $('gateTools');
   if (!el) return;
   el.classList.toggle('hidden', !on);
-  if (on) {
-    ensureGateSectionOptions().then(() => { syncGateUiRows(); });
-  }
+  if (on) syncGateUiRows();
 }
 function _secMatFamily(s) {
   const f = String((s && (s.materialFamily || s.material)) || '').toLowerCase();
@@ -16968,6 +17000,7 @@ function _mountGateSectionPickers(all) {
   document.querySelectorAll('#gtCustomMembers [data-custom-section], #gtPatternRows [data-pat-sec]').forEach(refreshGateSectionPicker);
 }
 function _applyGateSecsPack(pack, { remount = true } = {}) {
+  state._gateSecsKey = gateSectionsCacheKey();
   const all = (pack && pack.sections) || [];
   state._gateSecs = all;
   state._gateSecFacets = (pack && pack.facets) || null;
@@ -16981,12 +17014,8 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
   return all;
 }
 async function ensureGateSectionOptions() {
-  if (state._gateSecsLoaded && state._gateSecs && state._gateSecs.length) {
-    ['gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtTrackChSec','gtTrackBarSec'].forEach(id => {
-      if ($(id) && $(id)._secPicker) refreshGateSectionPicker($(id));
-    });
+  if (state._gateSecsLoaded && state._gateSecs?.length && state._gateSecsKey === gateSectionsCacheKey())
     return state._gateSecs;
-  }
   const cacheKey = gateSectionsCacheKey();
   if (state._gateSecsPromise && state._gateSecsPromiseKey === cacheKey) return state._gateSecsPromise;
   state._gateSecsPromiseKey = cacheKey;
@@ -17173,12 +17202,12 @@ async function restoreCartLineOntoCanvas(ln) {
     }
     if (gq) state._gateQuote = gq;
     applyProductWorld({ rebuildPreview: false, skipCalc: true });
-    // Catalogue + UI hydrate in parallel with soft recalc
-    await ensureGateSectionOptions();
+    // Restore fields before waiting for the catalogue, or the delayed restore
+    // can overwrite typing and even another item selected in the meantime.
     populateGateTools(gcfg || {});
     if (gcfg) state.gate = gcfg;
     await gateCalc();
-    refreshDesignPhotoUi();
+    if (state.lines[state.selectedLine] === ln && designerWorld() === 'gate') refreshDesignPhotoUi();
     return;
   }
   applyProductWorld({ skipCalc: false });
@@ -17262,7 +17291,8 @@ function addGatePatternRow(prefSec, gapMm = 25) {
   const del = row.querySelector('[data-pat-del]');
   if (del) del.onclick = () => { row.remove(); if (state.gateMode) gateCalc(); };
   row.querySelectorAll('select,input').forEach(el => {
-    el.addEventListener('change', () => { if (state.gateMode) gateCalc(); });
+    el.addEventListener('change', () => queueFabricatedQuote('gate',65));
+    if (el.matches('input[type=number]')) el.addEventListener('input', () => queueFabricatedQuote('gate'));
   });
   syncGateUnitLabels();
 }
@@ -17427,10 +17457,7 @@ function gateCfgFromUi() {
       throw new Error('Select a profile and enter a valid gap on every pattern row.');
   }
   const chokhat = !bay.startsWith('fixed_') && s('gtChokhat') === '1';
-  const handleSide = s('gtHandleSide') || s('gtHandleSideAll') || 'R';
-  if ($('gtHandleSide') && $('gtHandleSideAll') && document.activeElement === $('gtHandleSideAll')) {
-    $('gtHandleSide').value = handleSide;
-  }
+  const handleSide = s('gtHandleSideAll') || s('gtHandleSide') || 'R';
   return {
     bayType: bay,
     foldLeft: leftCount,
@@ -17531,6 +17558,8 @@ function renderGateDraftDetails(q) {
     ((q.incomplete || []).length ? '<p class="err">'+esc(q.incomplete.slice(0,8).join(' · '))+'</p>' : '');
 }
 async function gateCalc() {
+  clearTimeout(state._gateT);
+  state._gateT = null;
   const err = $('gateErr');
   if (err) err.textContent = '';
   const gen = ++_previewGen, session = savedSessionToken();
@@ -17538,22 +17567,19 @@ async function gateCalc() {
   try {
     // Mid-edit empty/partial W/H — keep last good SVG, do not recalc/wipe.
     if (!gateUiSizeValid()) {
-      if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
+      cancelEditorDrawing('/api/gate/quote');
+      setAutoPriceStatus('Enter a valid width and height to update the drawing.');
       return null;
     }
-    // Keep last elevation visible while catalogue + quote API run (snappier first paint).
-    if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
-    // Catalogue + UI row sync; quote API can start as soon as cfg is ready.
-    const secsP = ensureGateSectionOptions();
-    syncGateUiRows();
-    await secsP;
+    // Preserve the displayed drawing, including fabrication view and zoom.
+    await ensureGateSectionOptions();
     if (!current()) return null;
     syncGateUiRows();
     const cfg = gateCfgFromUi();
     state.gate = cfg;
     state.gateMode = true;
     const fabricationPreview = !!$('gtFabricationView')?.checked;
-    const res = await readCanvasEndpoint('/api/gate/quote', {...cfg, fabricationPreview}, 15000);
+    const res = await readLatestEditorDrawing('/api/gate/quote', {...cfg, fabricationPreview}, 12000);
     if (!current()) return null;
     const q = (res && res.quote) || {};
     state._gateQuote = q;
@@ -17595,7 +17621,6 @@ async function gateCalc() {
     $('lineCostRate').textContent = '₹ —';
     setAutoPriceStatus(msg, true);
     // Keep last good frame — never show missing-sections / blank canvas.
-    if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
     return null;
   }
 }
@@ -19386,27 +19411,17 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
     if (id === 'gtBayType' || id === 'gtGapMode' || id === 'gtMidPillarEn') syncGateUiRows();
     if (!(state.gateMode || isGateMode())) return;
-    if ((id === 'gtWidth' || id === 'gtHeight') && !gateUiSizeValid()) {
-      if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
-      return;
-    }
-    gateCalc();
+    queueFabricatedQuote('gate', 65);
   });
   el.addEventListener('input', () => {
     if (!(state.gateMode || isGateMode())) return;
-    // Empty/partial size while typing — keep last good drawing, don't wipe.
-    if ((id === 'gtWidth' || id === 'gtHeight') && !gateUiSizeValid()) {
-      if (state._gateLastSvg) setGatePreviewSvg(state._gateLastSvg);
-      return;
-    }
-    clearTimeout(state._gateT);
-    state._gateT = setTimeout(() => gateCalc(), 320);
+    queueFabricatedQuote('gate');
   });
 });
 if ($('shLayoutPreset')) $('shLayoutPreset').onchange = () => applyShowerPreset($('shLayoutPreset').value);
@@ -20097,8 +20112,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
           }
         }
         if (['lineW','lineH','lineProduct','lineFrameMaterial','lineColour'].includes(id)) {
-          clearTimeout(state._gateT);
-          state._gateT = setTimeout(() => gateCalc(), 280);
+          queueFabricatedQuote('gate');
         }
         return;
       }
@@ -20160,8 +20174,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
     if (isRailingMode() || isShowerMode() || isVentMode() || isGateMode()) {
       if (isGateMode()) {
         if (['lineW','lineH','lineProduct','lineSeries','lineFrameMaterial','lineColour'].includes(id)) {
-          clearTimeout(state._gateT);
-          state._gateT = setTimeout(() => gateCalc(), 120);
+          queueFabricatedQuote('gate', 65);
         }
         return;
       }
