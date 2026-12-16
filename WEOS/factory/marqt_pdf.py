@@ -1684,6 +1684,13 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         from WEOS.factory.powder_finishes import draw_pdf_chip, line_powder
 
         coat = line_powder(line)
+        if coat:
+            # Customer view sorting and AREA insertion can separate the pair.
+            # Keep the two short finish lines together, next to their swatch.
+            spec_rows = [(label, value) for label, value in spec_rows
+                         if label not in ("PROFILE COLOUR", "COLOUR", "FINISH")]
+            where = 1 if spec_rows and not spec_rows[0][0] else 0
+            spec_rows[where:where] = [("COLOUR", coat["shadeLabel"]), ("FINISH", coat["finish"])]
         chip_side = 15 * mm
         chip_text_height = 0
         paragraphs = []
