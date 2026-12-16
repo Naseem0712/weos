@@ -50,10 +50,13 @@ def put_json(key: str, kind: str, payload: dict[str, Any] | list[Any] | None) ->
         return False
 
 
-def get_json(key: str) -> dict[str, Any] | list[Any] | None:
-    if not db_ready() or not (key or "").strip():
+def get_json(key: str, *, strict: bool = False) -> dict[str, Any] | list[Any] | None:
+    if not (key or "").strip():
         return None
-    init_db()
+    if not db_ready() or not init_db().get("ok"):
+        if strict:
+            raise ConnectionError("Workspace storage unavailable")
+        return None
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
@@ -68,6 +71,8 @@ def get_json(key: str) -> dict[str, Any] | list[Any] | None:
             return row.payload
     except Exception:
         _log.exception("durable get_json failed for %s", key)
+        if strict:
+            raise
         return None
 
 

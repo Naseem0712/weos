@@ -5066,6 +5066,22 @@ window.goCompanyLogin = goCompanyLogin;
 /** Persist active seller GST so refresh / minimize does not log out the workspace. */
 const WEOS_GST_KEY = 'weos.activeCompanyGst';
 const WEOS_SESSION_KEY = 'weos.workspaceSession';
+const WEOS_SIGNED_OUT_KEY = 'weos.workspaceExplicitlySignedOut';
+function readWorkspaceStorage(key) {
+  for (const name of ['sessionStorage','localStorage']) {
+    try {
+      const value = window[name].getItem(key);
+      if (value) return value;
+    } catch (_) {}
+  }
+  return '';
+}
+function rememberWorkspaceLogout() {
+  state.workspaceExplicitlySignedOut = true;
+  for (const name of ['sessionStorage','localStorage']) {
+    try { window[name].setItem(WEOS_SIGNED_OUT_KEY,'1'); } catch (_) {}
+  }
+}
 function isInstalledCutList() {
   return navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)')?.matches === true;
 }
@@ -5092,18 +5108,23 @@ function persistWorkspaceSession(token, gst) {
   if (gst) persistCompanyGst(gst);
   const t = String(token || '').trim();
   if (!t) return;
-  try { localStorage.setItem(WEOS_SESSION_KEY, t); } catch (_) {}
-  try { sessionStorage.setItem(WEOS_SESSION_KEY, t); } catch (_) {}
+  state.workspaceSessionMemory = t;
+  state.workspaceExplicitlySignedOut = false;
+  for (const name of ['localStorage','sessionStorage']) {
+    try {
+      window[name].removeItem(WEOS_SIGNED_OUT_KEY);
+      window[name].setItem(WEOS_SESSION_KEY, t);
+    } catch (_) {}
+  }
 }
 function savedSessionToken() {
-  try {
-    return (sessionStorage.getItem(WEOS_SESSION_KEY) || localStorage.getItem(WEOS_SESSION_KEY) || '').trim();
-  } catch (_) { return ''; }
+  return String(state.workspaceSessionMemory || readWorkspaceStorage(WEOS_SESSION_KEY)).trim();
 }
 function isCompanyLoggedIn() {
   return !!(state.workspaceRestored && savedSessionToken() && (state.companyGst || savedCompanyGst()));
 }
 function wipeLoggedOutUi({keepOffline=false}={}) {
+  state.workspaceSessionMemory = '';
   if ($('cutlistLearnDialog')?.open) $('cutlistLearnDialog').close();
   // A different account never inherits practice examples from this tab.
   const guideFrame = $('cutlistLearnFrame');
@@ -5250,11 +5271,7 @@ function requireCompanyLogin() {
   return false;
 }
 function savedCompanyGst() {
-  try {
-    return (sessionStorage.getItem(WEOS_GST_KEY) || localStorage.getItem(WEOS_GST_KEY) || '').trim().toUpperCase();
-  } catch (_) {
-    return (state.companyGst || '').trim().toUpperCase();
-  }
+  return String(state.companyGst || readWorkspaceStorage(WEOS_GST_KEY)).trim().toUpperCase();
 }
 function updateDeletePinHint(co) {
   const hint = $('coDeletePinHint');
@@ -5358,35 +5375,53 @@ function showWorkspaceStartup(text, retry = false) {
     $('workspaceStartupRetry').onclick = retry ? resumeWorkspaceAndCart : null;
   }
 }
+let workspaceRestoreInFlight = null;
 async function restoreCompanyWorkspace(options = {}) {
   const gst = savedCompanyGst(), token = savedSessionToken();
-  if (!gst || !token) return null;
-  const onRefresh = options.loadCatalogue === false;
-  if (onRefresh) showWorkspaceStartup('Restoring your workspace…');
-  try {
-    const ws = await api('/api/company/workspace/open', {
-      method: 'POST',
-      timeoutMs: onRefresh ? 8000 : 20000,
-      body: { gstNo: gst, sessionToken: token, create: false, includeSummary: !onRefresh, installedApp: isInstalledCutList(), clientDevice: cutListDeviceClass() },
-    });
-    if (gst !== savedCompanyGst() || token !== savedSessionToken() || ws?.needPick) return null;
-    await applyWorkspacePayload(ws, options);
-    if (onRefresh) showWorkspaceStartup('');
-    return ws;
-  } catch (e) {
-    if (gst !== savedCompanyGst() || token !== savedSessionToken()) return null;
-    const expired = e?.httpStatus === 401 || e?.httpStatus === 404;
-    if (expired) {
-      state.workspaceAccessReason = 'expired';
-      clearWorkspaceSession({keepOffline:true});
-      if (onRefresh) showWorkspaceStartup('');
-      if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
-    } else {
-      state.workspaceRestoreDeferred = true;
-      showWorkspaceStartup('Workspace connection is slow. Your local draft was not cleared.', true);
-    }
-    return null;
+  const suppressed = () => state.workspaceExplicitlySignedOut || readWorkspaceStorage(WEOS_SIGNED_OUT_KEY) === '1';
+  if (suppressed() || (!token && window.WEOS_SCAN_TOKEN)) return null;
+  if (workspaceRestoreInFlight?.token === token && workspaceRestoreInFlight?.gst === gst) {
+    return workspaceRestoreInFlight.promise;
   }
+  const onRefresh = options.loadCatalogue === false;
+  if (onRefresh && (gst || token)) showWorkspaceStartup('Restoring your workspace…');
+  const current = () => !suppressed() && gst === savedCompanyGst() && token === savedSessionToken();
+  const entry = {gst, token};
+  entry.promise = (async () => {
+    try {
+      const ws = await api('/api/company/workspace/open', {
+        method:'POST', cache:'no-store', credentials:'same-origin',
+        skipWorkspaceAuth:true, timeoutMs:onRefresh ? 14000 : 20000,
+        body:{gstNo:gst || undefined, sessionToken:token || undefined, restoreSession:true,
+              create:false, includeSummary:!onRefresh, installedApp:isInstalledCutList(), clientDevice:cutListDeviceClass()},
+      });
+      if (!current()) return null;
+      if (!ws?.gstNo || ws.needPick) {
+        if (onRefresh) showWorkspaceStartup('');
+        return null;
+      }
+      await applyWorkspacePayload(ws, options);
+      if (onRefresh) showWorkspaceStartup('');
+      return ws;
+    } catch (e) {
+      if (!current()) return null;
+      if (e?.workspaceSessionEnded === true) {
+        rememberWorkspaceLogout();
+        state.workspaceAccessReason = 'expired';
+        clearWorkspaceSession({keepOffline:true});
+        if (onRefresh) showWorkspaceStartup('');
+        if ($('coGstStatus')) $('coGstStatus').textContent = 'Session ended — log in with PIN';
+      } else if (gst || token) {
+        state.workspaceRestoreDeferred = true;
+        showWorkspaceStartup('Still connecting to your workspace. Your login and draft were kept.', true);
+      }
+      return null;
+    } finally {
+      if (workspaceRestoreInFlight === entry) workspaceRestoreInFlight = null;
+    }
+  })();
+  workspaceRestoreInFlight = entry;
+  return entry.promise;
 }
 
 /** Same-origin when UI is served by WEOS; otherwise hit local API (file:// / Live Server). */
@@ -5479,6 +5514,7 @@ async function fetchWorkspaceApi(path, opts, url) {
     if (!res.ok) {
       const e = new Error((data && data.detail) ? (typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)) : res.statusText);
       e.httpStatus = res.status;
+      e.workspaceSessionEnded = res.headers.get('X-WEOS-Workspace-Session') === 'ended';
       throw e;
     }
     doneRefreshWrite(true);
@@ -7911,7 +7947,7 @@ function renderRecentProjectRows(projects) {
   });
 }
 
-async function loadDashboard() {
+async function loadDashboard({verifyOn401 = true} = {}) {
   const locked = $('dashLocked');
   const live = $('dashLive');
   if (!isCompanyLoggedIn()) {
@@ -7938,11 +7974,14 @@ async function loadDashboard() {
     if (body) body.dataset.loaded = '1';
   } catch (e) {
     if (session !== savedSessionToken()) return;
-    if (e.httpStatus === 401 || /log in|401/i.test(String(e.message || ''))) {
-      state.workspaceAccessReason = 'expired';
-      clearWorkspaceSession({keepOffline:true});
-      setView('company', {loginArea:'Dashboard'});
-      return;
+    if (e.httpStatus === 401 && verifyOn401) {
+      const verified = await restoreCompanyWorkspace({loadCatalogue:false});
+      if (state.view !== 'dashboard') return;
+      if (verified) return loadDashboard({verifyOn401:false});
+      if (state.workspaceAccessReason === 'expired') {
+        setView('company', {loginArea:'Dashboard'});
+        return;
+      }
     }
     if (body) {
       body.innerHTML = `<tr><td colspan="7" class="muted">Could not load dashboard (${esc(e.message || e)}). <button type="button" class="btn ghost sm" id="dashRetry">Retry</button></td></tr>`;
@@ -24459,6 +24498,7 @@ if ($('coGstLogin')) {
   });
 }
 async function logoutCompanyWorkspace() {
+  rememberWorkspaceLogout(); // A failed/offline request must not silently undo logout.
   void window.CutListCatalogueCache?.clear();
   window.CutListOffline?.clear();
   await disconnectProposalNotifications();

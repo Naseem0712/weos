@@ -5759,9 +5759,13 @@ def _limit_pin_attempts(request: Request, action: str, identity: str, *, limit: 
             _pin_attempts.popitem(last=False)
 
 
-def _set_workspace_cookie(response: Response, token: str | None) -> None:
+def _set_workspace_cookie(response: Response, token: str | None, *, installed: bool = False) -> None:
     if token:
-        response.set_cookie("weos_workspace", token, httponly=True, secure=True, samesite="strict", path="/api")
+        from WEOS.factory.company_store import INSTALLED_SESSION_IDLE_DAYS, SESSION_DAYS
+
+        days = INSTALLED_SESSION_IDLE_DAYS if installed else SESSION_DAYS
+        response.set_cookie("weos_workspace", token, httponly=True, secure=True, samesite="strict",
+                            path="/api", max_age=days * 86400)
     else:
         response.delete_cookie("weos_workspace", path="/api", httponly=True, secure=True, samesite="strict")
 
@@ -5777,6 +5781,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
     sessionToken: str | None = None
     create: bool = False
     includeSummary: bool = True
+    restoreSession: bool = False
     installedApp: bool = False
     clientDevice: str | None = Field(None, max_length=24)
     companyName: str | None = None
@@ -5797,6 +5802,7 @@ class CompanyWorkspaceOpenBody(BaseModel):
 def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request, response: Response) -> dict[str, Any]:
     """Seller login: GST / company name / mobile + PIN or password (or session)."""
     from WEOS.factory.company_workspace import open_workspace
+    from WEOS.factory.company_store import WorkspaceSessionEnded, WorkspaceSessionUnavailable, gst_for_session_token
 
     dumped = body.model_dump(exclude_none=True)
     gst = dumped.pop("gstNo", None)
@@ -5808,10 +5814,20 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     include_summary = dumped.pop("includeSummary", True)
     installed_app = dumped.pop("installedApp", False)
     client_device = dumped.pop("clientDevice", None)
+    restore = dumped.pop("restoreSession", False)
     if pin:
         _limit_pin_attempts(request, "login", str(gst or login or ""), limit=12)
         _limit_pin_attempts(request, "login-global", "", limit=60)
+    response.headers["Cache-Control"] = "private, no-store"
     try:
+        if restore and not (pin or create or login):
+            session_token = session_token or request.cookies.get("weos_workspace")
+            if not session_token:
+                return {"ok": False, "signedOut": True}
+            if not gst:
+                gst = gst_for_session_token(session_token, strict=True)
+                if not gst:
+                    raise WorkspaceSessionEnded("Workspace session ended. Log in with your PIN or password.")
         workspace = open_workspace(
             str(gst or "") or None,
             profile=dumped or None,
@@ -5823,7 +5839,7 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
             installed_app=installed_app,
         )
         if workspace.get("sessionToken"):
-            _set_workspace_cookie(response, workspace["sessionToken"])
+            _set_workspace_cookie(response, workspace["sessionToken"], installed=installed_app)
         first_sign_in = bool(pin and not session_token)
         if (first_sign_in or client_device) and workspace.get("sessionToken") and workspace.get("gstNo"):
             try:
@@ -5833,6 +5849,12 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
             except Exception:
                 _log.warning("Could not record workspace launch mode")
         return workspace
+    except WorkspaceSessionUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Still connecting to your workspace. Please retry.",
+                            headers={"Cache-Control": "no-store"}) from exc
+    except WorkspaceSessionEnded as exc:
+        raise HTTPException(status_code=401, detail=str(exc),
+                            headers={"X-WEOS-Workspace-Session": "ended", "Cache-Control": "no-store"}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -5847,12 +5869,14 @@ class CompanyWorkspaceLogoutBody(BaseModel):
 
 
 @app.post("/api/company/workspace/logout")
-def api_company_workspace_logout(response: Response, body: CompanyWorkspaceLogoutBody | None = None) -> dict[str, Any]:
+def api_company_workspace_logout(request: Request, response: Response, body: CompanyWorkspaceLogoutBody | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import logout_workspace
 
     payload = (body.model_dump(exclude_none=True) if body else {}) or {}
     _set_workspace_cookie(response, None)
     token = payload.get("sessionToken")
+    if not token and request.headers.get("sec-fetch-site") not in {"same-site", "cross-site"}:
+        token = request.cookies.get("weos_workspace")
     return logout_workspace(session_token=token) if token else {"ok": True, "loggedOut": True}
 
 

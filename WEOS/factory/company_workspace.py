@@ -14,6 +14,9 @@ from typing import Any, Mapping
 
 from WEOS.factory.company_store import (
     _FIELDS,
+    _session_matches,
+    WorkspaceSessionEnded,
+    WorkspaceSessionUnavailable,
     clear_active_gst,
     company_has_login_pin,
     consume_pin_reset_token,
@@ -24,7 +27,7 @@ from WEOS.factory.company_store import (
     gst_for_session_token,
     mint_pin_reset_token,
     mint_workspace_session,
-    renew_installed_workspace_session,
+    renew_workspace_session,
     normalise_gstin,
     public_company_profile,
     revoke_workspace_session,
@@ -32,7 +35,6 @@ from WEOS.factory.company_store import (
     set_active_gst,
     validate_login_pin,
     verify_login_pin,
-    verify_workspace_session,
     workspace_access_paused,
 )
 
@@ -170,11 +172,16 @@ def open_workspace(
         except ValueError as exc:
             raise PermissionError(str(exc)) from exc
 
-    existing = load_company_by_gst(gst)
+    restoring = bool(session_token and not pin_provided and not create)
+    existing = load_company_by_gst(gst, strict=True) if restoring else load_company_by_gst(gst)
     if workspace_access_paused(existing):
-        raise PermissionError("Workspace access is disabled. Contact CutList support.")
+        error = WorkspaceSessionEnded if restoring else PermissionError
+        raise error("Workspace access is disabled. Contact CutList support.")
     created = False
-    session_ok = bool(session_token) and verify_workspace_session(gst, session_token)
+    session_ok = bool(restoring and existing and _session_matches(
+        existing.get("loginSessions"), gst, str(session_token).strip()))
+    if restoring and not session_ok:
+        raise WorkspaceSessionEnded("Workspace session ended. Log in with your PIN or password.")
 
     if existing is None:
         if not create or is_independent_workspace(gst):
@@ -209,12 +216,19 @@ def open_workspace(
                 existing = save_company_by_gst(gst, patch)
         company = existing
 
-    if installed_app and not pin_provided and session_token:
-        token = renew_installed_workspace_session(gst, session_token)
+    if restoring:
+        try:
+            token = renew_workspace_session(gst, session_token, installed_app=installed_app)
+        except PermissionError as exc:
+            raise WorkspaceSessionEnded(str(exc)) from exc
+        except Exception as exc:
+            raise WorkspaceSessionUnavailable("Workspace storage temporarily unavailable.") from exc
     else:
-        token = mint_workspace_session(gst, login_pin=pin_digits, installed_app=installed_app,
-                                       previous_token=None if pin_provided else session_token)
-    set_active_gst(gst)
+        token = mint_workspace_session(gst, login_pin=pin_digits, installed_app=installed_app)
+    # A refresh must not rewrite the global legacy company pointer/file.
+    from WEOS.factory.tenant_catalogue import http_request
+    if not restoring or not http_request.get():
+        set_active_gst(gst)
     summary = build_workspace_summary(gst) if include_summary else {}
     return {
         "ok": True,

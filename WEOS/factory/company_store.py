@@ -328,11 +328,27 @@ def set_active_gst(gst: str) -> str:
     return g
 
 
-def load_company_by_gst(gst: str) -> dict[str, Any] | None:
+class WorkspaceSessionUnavailable(ConnectionError):
+    """A storage problem is not evidence that a login expired."""
+
+
+class WorkspaceSessionEnded(PermissionError):
+    """The durable store confirms the credential is missing or revoked."""
+
+
+def load_company_by_gst(gst: str, *, strict: bool = False) -> dict[str, Any] | None:
     g = normalise_gstin(gst)
     if not g:
         return None
-    payload = _db_get(company_gst_key(g))
+    if strict:
+        from WEOS.db.durable_store import get_json
+
+        try:
+            payload = get_json(company_gst_key(g), strict=True)
+        except Exception as exc:
+            raise WorkspaceSessionUnavailable("Workspace storage temporarily unavailable.") from exc
+    else:
+        payload = _db_get(company_gst_key(g))
     if isinstance(payload, dict):
         base = _empty()
         base.update(payload)
@@ -898,7 +914,11 @@ def mint_workspace_session(gst: str, *, login_pin: str | None = None,
 
 
 def renew_installed_workspace_session(gst: str, token: str) -> str:
-    """Extend a still-valid installed app session without rotating its token."""
+    return renew_workspace_session(gst, token, installed_app=True)
+
+
+def renew_workspace_session(gst: str, token: str, *, installed_app: bool = False) -> str:
+    """Extend only a still-valid credential, without rotating it on refresh."""
     from WEOS.db.durable_store import insert_json_if_missing, mutate_json
 
     g = normalise_gstin(gst)
@@ -920,7 +940,8 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
                          if secrets.compare_digest(str(item.get("hash") or ""), digest)), None)
         if previous is None:
             raise PermissionError("Workspace session expired. Log in with its PIN or password.")
-        expiry = (now + timedelta(days=INSTALLED_SESSION_IDLE_DAYS)).isoformat()
+        days = INSTALLED_SESSION_IDLE_DAYS if installed_app else SESSION_DAYS
+        expiry = max(str(previous["expiresAt"]), (now + timedelta(days=days)).isoformat())
         renewed = {**previous, "expiresAt": expiry, "indexKey": key}
         _replace_sessions(doc, [item for item in current_sessions if item is not previous] + [renewed], session)
         if previous.get("indexKey") != key:
@@ -934,7 +955,7 @@ def renew_installed_workspace_session(gst: str, token: str) -> str:
     return raw
 
 
-def gst_for_session_token(token: str | None) -> str | None:
+def gst_for_session_token(token: str | None, *, strict: bool = False) -> str | None:
     """One indexed query for new credentials; transparently backfill old ones."""
     import re
     from sqlalchemy import literal, select
@@ -948,6 +969,8 @@ def gst_for_session_token(token: str | None) -> str | None:
     if not legacy and not re.fullmatch(r"w2_[A-Za-z0-9_-]{43}", raw):
         return None
     if not init_db().get("ok"):
+        if strict:
+            raise WorkspaceSessionUnavailable("Workspace storage temporarily unavailable.")
         return None
     key = _session_key(raw)
     company = aliased(DurableRecord)
@@ -986,6 +1009,8 @@ def gst_for_session_token(token: str | None) -> str | None:
         return None
     except Exception:
         _log.exception("Workspace session lookup failed")
+        if strict:
+            raise WorkspaceSessionUnavailable("Workspace storage temporarily unavailable.")
     return None
 
 

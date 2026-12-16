@@ -153,6 +153,47 @@ class IndexedWorkspaceSessionsTest(unittest.TestCase):
             self.assertEqual(open_for(reopened, self.a, sessionToken=token, installedApp=True).status_code, 401)
             self.assertEqual(store.gst_for_session_token(browser_token), self.b)
 
+    def test_browser_refresh_keeps_one_token_and_cookie_restores_without_client_storage(self):
+        from fastapi.testclient import TestClient
+        from WEOS.api.main import app
+
+        base_url = "https://weos.allukraft.com"
+        request = {"gstNo": self.a, "restoreSession": True, "includeSummary": False}
+        with TestClient(app, base_url=base_url) as c:
+            response = c.post("/api/company/workspace/open", json={**request, "pin": "1234"})
+            self.assertEqual(response.status_code, 200, response.text)
+            token = response.json()["sessionToken"]
+            self.assertIn("Max-Age=2592000", response.headers["set-cookie"])
+            for _ in range(12):
+                reload = c.post("/api/company/workspace/open", json={**request, "sessionToken": token})
+                self.assertEqual(reload.status_code, 200, reload.text)
+                self.assertEqual(reload.json()["sessionToken"], token)
+            recovered = c.post("/api/company/workspace/open", json={"restoreSession": True, "includeSummary": False})
+            self.assertEqual(recovered.status_code, 200, recovered.text)
+            self.assertEqual(recovered.json()["sessionToken"], token)
+            self.assertEqual(len(store.load_company_by_gst(self.a)["loginSessions"]), 1)
+            cross = c.post("/api/company/workspace/open", json={**request, "gstNo": self.b})
+            self.assertEqual(cross.status_code, 401)
+            self.assertEqual(cross.headers["X-WEOS-Workspace-Session"], "ended")
+            c.post("/api/company/workspace/logout", json={})
+            ended = c.post("/api/company/workspace/open", json={**request, "sessionToken": token})
+            self.assertEqual(ended.status_code, 401)
+            self.assertEqual(ended.headers["X-WEOS-Workspace-Session"], "ended")
+
+    def test_temporary_session_storage_error_is_not_an_expired_session(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        from WEOS.api.main import app
+
+        token = self.token()
+        request = {"gstNo": self.a, "sessionToken": token, "restoreSession": True, "includeSummary": False}
+        with TestClient(app, base_url="https://weos.allukraft.com") as c:
+            with patch("WEOS.db.durable_store.get_json", side_effect=ConnectionError("temporary")):
+                bad = c.post("/api/company/workspace/open", json=request)
+            self.assertEqual(bad.status_code, 503, bad.text)
+            self.assertNotIn("X-WEOS-Workspace-Session", bad.headers)
+            self.assertEqual(c.post("/api/company/workspace/open", json=request).json()["sessionToken"], token)
+
     def test_installed_renewal_will_not_revive_expired_rotated_or_logged_out_token(self):
         expired = self.token()
         def age(doc, session):
