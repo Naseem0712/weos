@@ -40,14 +40,14 @@ class WoodenMaxCNCLouverEstimateBody(BaseModel):
     widthMm: int = Field(ge=2438, le=6096, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
     movement: Literal["swing", "sliding", "combo"]
-    pattern: Literal["legacy-sliding-reference"] | None = None
+    pattern: Literal["legacy-sliding-reference", "vertical-bands"] | None = None
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
 
     @model_validator(mode="after")
     def validate_split(self) -> Self:
-        if self.pattern and self.movement != "sliding":
+        if self.pattern == "legacy-sliding-reference" and self.movement != "sliding":
             raise ValueError("The legacy pattern is only available for sliding gates.")
         if self.movement == "combo":
             if self.slidingWidthMm is None or self.widthMm - self.slidingWidthMm < 750:
@@ -64,8 +64,13 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
     run = 2 * slide
     stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
     billable_run = stock_units * _RAIL_STOCK_MM
-    area = Decimal(body.widthMm * body.heightMm) / _MM_PER_FT ** 2
-    gate_kg = _rounded(area * (Decimal("3") if body.pattern else Decimal("3.5")))
+    kg_sqft = Decimal("3") if body.pattern == "legacy-sliding-reference" else Decimal("3.5")
+    # A vertical-bands swing leaf has a heavier frame; price each leaf area separately.
+    swing_width = body.widthMm - slide
+    leaf_width_weighted = Decimal(body.widthMm) * kg_sqft
+    if body.pattern == "vertical-bands":
+        leaf_width_weighted += Decimal(swing_width) * Decimal("0.5")
+    gate_kg = _rounded(leaf_width_weighted * body.heightMm / _MM_PER_FT ** 2)
     channel_kg = _rounded(run * _MS_CHANNEL_KG_PER_MM)
     rail_installed_kg = _rounded(run * _SS304_RAIL_KG_PER_MM)
     rail_billable_kg = _rounded(billable_run * _SS304_RAIL_KG_PER_MM)
