@@ -165,7 +165,7 @@ def colour_structure(svg, selected, product):
         attr = _ROLE.search(tag)
         role = attr[1] if attr else ""
         if product == "gate":
-            body = role in {"handle","handle_stub","wheel"} or 'data-gate-hinge=' in tag
+            body = role in {"handle","handle_foot","handle_stub","wheel"} or 'data-gate-hinge=' in tag
             detail = role == "wheel_hub" or 'data-hinge-bar=' in tag
             if body or detail:
                 tag = _STROKE.sub(f'stroke="{seam}"', tag, count=1)

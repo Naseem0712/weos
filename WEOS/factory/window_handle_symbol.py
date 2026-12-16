@@ -7,7 +7,7 @@ TOUCH_HANDLE_REVISION = "touch-110-v2"
 DEFAULT_PLATE_WIDTH_MM = 25.0
 DEFAULT_VISIBLE_LEVER_MM = 100.0
 CASEMENT_PLATE_REVISION = "casement-plate-v2"
-GATE_PULL_REVISION = "gate-pull-v2"
+GATE_PULL_REVISION = "gate-pull-v3"
 
 
 def lever_tip_x(symbol, *, casement=False):

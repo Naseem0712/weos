@@ -116,16 +116,24 @@ def test_ironwork_grip_and_returns_preserve_declared_handle_size():
     reply = api_gate_quote(cfg)
     svg = reply["svg"]
     assert not is_stale_default_handle_svg({}, svg)
-    assert is_stale_default_handle_svg({}, svg.replace("gate-pull-v2", "old"))
+    assert is_stale_default_handle_svg({}, svg.replace("gate-pull-v3", "old"))
     root = ET.fromstring(svg)
-    pulls = root.findall(".//*[@data-pull-revision='gate-pull-v2']")
-    mounts = root.findall(".//*[@data-role='handle_stub']")
-    assert len(pulls) == 2 and len(mounts) == 4
+    pulls = root.findall(".//*[@data-pull-revision='gate-pull-v3']")
+    legs = root.findall(".//*[@data-role='handle_stub']")
+    feet = root.findall(".//*[@data-role='handle_foot']")
+    assert len(pulls) == 2 and len(legs) == len(feet) == 4
+    assert {p.get("data-grip-side") for p in pulls} == {"L", "R"}
     for i, pull in enumerate(pulls):
         assert float(pull.get("rx")) > 0 and pull.get("fill") == CHAMPAGNE
         assert float(pull.get("data-face-mm")) == 25
         gx, gw = (float(pull.get(k)) for k in ("x", "width"))
-        for mount in mounts[2*i:2*i+2]:
-            mx, mw = (float(mount.get(k)) for k in ("x", "width"))
-            assert abs(mx - gx - gw) < .03 or abs(mx + mw - gx) < .03
-            assert mount.get("fill") == CHAMPAGNE
+        inward = 1 if pull.get("data-grip-side") == "L" else -1
+        for foot, leg in zip(feet[2*i:2*i+2], legs[2*i:2*i+2]):
+            fx, fw = (float(foot.get(k)) for k in ("x", "width"))
+            mount = float(foot.get("data-mount-x"))
+            assert abs(fx + fw/2 - mount) < .02
+            assert inward * ((gx + gw/2) - mount) > gw
+            start, end, *_ = (tuple(map(float,p.split(","))) for p in leg.get("points").split())
+            assert fx < start[0] < fx+fw and gx < end[0] < gx+gw
+            assert abs(start[1] - end[1]) > 1
+            assert foot.get("fill") == leg.get("fill") == CHAMPAGNE

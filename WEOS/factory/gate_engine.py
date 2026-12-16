@@ -2584,7 +2584,7 @@ def _svg_handle_2d(
     stub_mm: float = HANDLE_STUB_MM,
     side: str = "R",
 ) -> None:
-    """Draw a rounded grip with two distinct returns, at the specified size."""
+    """Project the pull forward/inward in elevation; its feet stay on the stile."""
     from WEOS.factory.window_handle_symbol import GATE_PULL_REVISION
 
     f = max(face_mm, 10.0)
@@ -2592,27 +2592,42 @@ def _svg_handle_2d(
     stub = max(stub_mm, 40.0)
     stroke = "#111111"
     inward = -1.0 if side == "R" else 1.0
-    vx0 = x_mm - f / 2.0
+    # Only the elevation glyph is projected. x_mm remains the physical mount.
+    # A mirrored offset and angled returns make the clearance visible in 2D.
+    grip_x = x_mm + inward * max(f * 1.30, stub * 0.70)
+    vx0 = grip_x - f / 2.0
     grip_w = abs(sx(vx0 + f) - sx(vx0))
-    # The visible returns stop at the grip edge; nothing crosses the grip face.
-    grip_edge = x_mm + inward * f / 2.0
-    stile_end = x_mm + inward * stub
-    x_lo, x_hi = sorted((grip_edge, stile_end))
-    return_face = f * 0.72
-    for yy in (y_mm + f, y_mm + h - f):
-        y0 = yy - return_face / 2.0
-        stub_h = abs(sy(y0 + return_face) - sy(y0))
+    foot_face = f * 0.76
+    return_half = min(f * 0.27, h * 0.06)
+    attach_inset = min(f * 1.34, h * 0.26)
+    rise = min(f * 0.42, h * 0.06)
+    for yy, toward_end in ((y_mm + attach_inset, -1), (y_mm + h - attach_inset, 1)):
+        grip_y = yy + toward_end * rise
+        foot_h = min(f * 1.12, h * 0.24)
+        ax = x_mm + inward * foot_face * 0.24
+        bx = grip_x - inward * f * 0.46
+        # Rounded mounting plate, visibly on the original frame centreline.
+        foot_l, foot_top = x_mm - foot_face / 2.0, yy - foot_h / 2.0
         parts.append(
-            f'<rect x="{sx(x_lo):.2f}" y="{min(sy(y0), sy(y0 + return_face)):.2f}" '
-            f'width="{max(abs(sx(x_hi)-sx(x_lo)), 1):.2f}" height="{max(stub_h, 1):.2f}" '
-            f'rx="{max(stub_h * 0.23, 0.4):.2f}" fill="none" stroke="{stroke}" '
-            f'stroke-width="1.25" data-role="handle_stub"/>'
+            f'<rect x="{sx(foot_l):.2f}" y="{min(sy(foot_top), sy(foot_top+foot_h)):.2f}" '
+            f'width="{abs(sx(foot_l+foot_face)-sx(foot_l)):.2f}" '
+            f'height="{abs(sy(foot_top+foot_h)-sy(foot_top)):.2f}" '
+            f'rx="{max(grip_w * .24, .4):.2f}" fill="none" stroke="{stroke}" '
+            f'stroke-width="1.35" data-role="handle_foot" data-mount-x="{sx(x_mm):.2f}"/>'
+        )
+        points = ((ax, yy-return_half), (bx, grip_y-return_half),
+                  (bx, grip_y+return_half), (ax, yy+return_half))
+        # The grip covers the connection at its near edge; the foot remains visible.
+        points_s = ' '.join(f'{sx(xx):.2f},{sy(yv):.2f}' for xx, yv in points)
+        parts.append(
+            f'<polygon points="{points_s}" fill="none" stroke="{stroke}" stroke-linejoin="round" '
+            'stroke-width="1.4" data-role="handle_stub"/>'
         )
     parts.append(
         f'<rect x="{sx(vx0):.2f}" y="{min(sy(y_mm), sy(y_mm + h)):.2f}" width="{max(grip_w, 1):.2f}" '
         f'height="{abs(sy(y_mm + h)-sy(y_mm)):.2f}" rx="{max(grip_w * 0.45, 0.45):.2f}" '
-        f'fill="none" stroke="{stroke}" stroke-width="1.4" data-role="handle" '
-        f'data-face-mm="{f:g}" data-pull-revision="{GATE_PULL_REVISION}"/>'
+        f'fill="none" stroke="{stroke}" stroke-width="1.55" data-role="handle" '
+        f'data-face-mm="{f:g}" data-grip-side="{side}" data-pull-revision="{GATE_PULL_REVISION}"/>'
     )
 
 
