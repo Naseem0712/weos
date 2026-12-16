@@ -40,7 +40,7 @@ class WoodenMaxCNCLouverEstimateBody(BaseModel):
     widthMm: int = Field(ge=2438, le=6096, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
     movement: Literal["swing", "sliding", "combo"]
-    pattern: Literal["legacy-sliding-reference", "vertical-bands"] | None = None
+    pattern: Literal["legacy-sliding-reference", "vertical-bands", "horizontal-scroll"] | None = None
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
@@ -64,12 +64,13 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
     run = 2 * slide
     stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
     billable_run = stock_units * _RAIL_STOCK_MM
-    kg_sqft = Decimal("3") if body.pattern == "legacy-sliding-reference" else Decimal("3.5")
-    # A vertical-bands swing leaf has a heavier frame; price each leaf area separately.
-    swing_width = body.widthMm - slide
-    leaf_width_weighted = Decimal(body.widthMm) * kg_sqft
-    if body.pattern == "vertical-bands":
-        leaf_width_weighted += Decimal(swing_width) * Decimal("0.5")
+    if body.pattern in ("vertical-bands", "horizontal-scroll"):
+        # These heavy CNC designs use different construction for each leaf movement.
+        swing_width = body.widthMm - slide
+        leaf_width_weighted = Decimal(slide) * Decimal("7") + Decimal(swing_width) * Decimal("7.5")
+    else:
+        kg_sqft = Decimal("3") if body.pattern == "legacy-sliding-reference" else Decimal("3.5")
+        leaf_width_weighted = Decimal(body.widthMm) * kg_sqft
     gate_kg = _rounded(leaf_width_weighted * body.heightMm / _MM_PER_FT ** 2)
     channel_kg = _rounded(run * _MS_CHANNEL_KG_PER_MM)
     rail_installed_kg = _rounded(run * _SS304_RAIL_KG_PER_MM)

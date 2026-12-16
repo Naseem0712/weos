@@ -71,15 +71,16 @@ class TestCNCLouverEstimate(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.estimate("swing", pattern="legacy-sliding-reference")
 
-    def test_vertical_bands_weights_each_movement_and_prices_the_result(self):
+    def test_heavy_cnc_patterns_weight_each_leaf_area_and_price_the_result(self):
         with patch.dict(os.environ, {"WM_CNC_CHANNEL_PER_KG": "110"}):
-            for movement, weight, fabrication, config in [
-                ("swing", 191.99, 42237.80, {}),
-                ("sliding", 167.99, 36957.80, {}),
-                ("combo", 175.37, 38581.40, {"slidingWidthMm": 1688}),
-            ]:
-                with self.subTest(movement=movement):
-                    result = self.estimate(movement, pattern="vertical-bands", **config)
-                    self.assertEqual(result["pattern"], "vertical-bands")
-                    self.assertEqual(result["gateWeightKg"], weight)
-                    self.assertEqual(result["gateAmount"], fabrication)
+            for pattern in ("vertical-bands", "horizontal-scroll"):
+                for movement, weight, fabrication, config in [
+                    ("swing", 359.98, 79195.60, {}),
+                    ("sliding", 335.98, 73915.60, {}),
+                    ("combo", 343.36, 75539.20, {"slidingWidthMm": 1688}),
+                ]:
+                    with self.subTest(pattern=pattern, movement=movement):
+                        result = self.estimate(movement, pattern=pattern, **config)
+                        self.assertEqual(result["pattern"], pattern)
+                        self.assertEqual(result["gateWeightKg"], weight)
+                        self.assertEqual(result["gateAmount"], fabrication)
