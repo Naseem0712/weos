@@ -520,9 +520,10 @@ def _draw_lever_handle(
     ax0 = cx if direction > 0 else cx - arm_len
     ax1 = cx + arm_len if direction > 0 else cx
     ly = cy - ry * 0.35
+    arm_fill = face if painted else "none"
     group.append(
         f'<rect x="{tx(ax0):.2f}" y="{ty(ly) - bar_h / 2:.2f}" width="{(ax1 - ax0):.2f}" height="{bar_h:.2f}" '
-        f'rx="{bar_h / 2:.2f}" fill="{face if painted else 'none'}" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
+        f'rx="{bar_h / 2:.2f}" fill="{arm_fill}" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
     )
     # Pivot knuckle (outline)
     group.append(
@@ -688,12 +689,12 @@ def _draw_grid_svg(
         for a in cell.get("arrows") or []:
             _arrow(parts, tx=tx, ty=ty, x0=float(a["x0"]), y0=float(a["y0"]), x1=float(a["x1"]), y1=float(a["y1"]))
         # Hinges (openable) — stadium + horizontal barrel split
-        hc = _handle_finish_colors(finish)
+        hc = {"stroke": "#737b80"} if painted else _handle_finish_colors(finish)
         for hg in cell.get("hinges") or []:
             _draw_casement_hinge_svg(
                 parts, tx=tx, ty=ty,
                 x0=float(hg["x0"]), y0=float(hg["y0"]), x1=float(hg["x1"]), y1=float(hg["y1"]),
-                stroke=hc["stroke"], stroke_width=max(0.50, min(0.38 * k, 0.85)),
+                stroke=hc["stroke"], painted=painted, stroke_width=max(0.50, min(0.38 * k, 0.85)),
             )
         # Handles — 2D lever outline
         for hd in cell.get("handles") or []:
