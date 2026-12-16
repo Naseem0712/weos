@@ -18,7 +18,7 @@ from WEOS.factory.woodenmax_swing_estimate import InstallationRegion
 
 _OUTER = 75
 _FOLD_SLIDE_OUTER = 50
-_TOP_WHEELS_BY_SPLIT = {(1, 1): 1, (1, 2): 1, (1, 3): 2, (1, 4): 2, (2, 2): 2, (3, 3): 2}
+_TOP_WHEELS_BY_SPLIT = {(1, 1): 1, (1, 2): 1, (1, 3): 2, (1, 4): 2, (2, 2): 2, (2, 3): 2, (3, 3): 2}
 _MS_DENSITY_KG_PER_MM3 = Decimal("0.00000785")
 # APL Apollo Structural Product Profile, SHS table, exact size/wall matches only.
 # https://aplapollo.com/wp-content/uploads/2020/08/Structural%20Product%20Profile.pdf

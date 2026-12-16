@@ -88,7 +88,7 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
 
     def test_folding_sliding_top_hardware_per_exact_split(self):
         for left, right, wheels in [(1, 1, 1), (1, 2, 1), (1, 3, 2), (1, 4, 2),
-                                    (2, 2, 2), (3, 3, 2), (4, 1, 2)]:
+                                    (2, 2, 2), (2, 3, 2), (3, 2, 2), (3, 3, 2), (4, 1, 2)]:
             with self.subTest(left=left, right=right):
                 d = self.estimate("folding-sliding", widthMm=3658, foldingLeft=left, foldingRight=right, installationRegion="hyderabad")
                 leaves = left + right
@@ -119,7 +119,7 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
 
     def test_fold_slide_rejects_unsupported_wall_and_split(self):
         for params in [{"outerWallMm": 2.5}, {"outerWallMm": 4},
-                       {"foldingLeft": 2, "foldingRight": 3}, {"foldingLeft": 3, "foldingRight": 4}]:
+                       {"foldingLeft": 2, "foldingRight": 4}, {"foldingLeft": 3, "foldingRight": 4}]:
             with self.subTest(params=params), self.assertRaises(ValidationError):
                 self.estimate("folding-sliding", **params)
         with self.assertRaises(ValidationError):
