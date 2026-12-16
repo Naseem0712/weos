@@ -73,7 +73,7 @@ class TestCNCLouverEstimate(unittest.TestCase):
 
     def test_heavy_cnc_patterns_weight_each_leaf_area_and_price_the_result(self):
         with patch.dict(os.environ, {"WM_CNC_CHANNEL_PER_KG": "110"}):
-            for pattern in ("vertical-bands", "horizontal-scroll"):
+            for pattern in ("vertical-bands", "horizontal-scroll", "privacy-board", "geometric-panels"):
                 for movement, weight, fabrication, config in [
                     ("swing", 359.98, 79195.60, {}),
                     ("sliding", 335.98, 73915.60, {}),
@@ -84,3 +84,14 @@ class TestCNCLouverEstimate(unittest.TestCase):
                         self.assertEqual(result["pattern"], pattern)
                         self.assertEqual(result["gateWeightKg"], weight)
                         self.assertEqual(result["gateAmount"], fabrication)
+
+    def test_open_vertical_louvers_use_lighter_leaf_factors(self):
+        w = "open-vertical-louvers"
+        for movement, weight, config in [
+            ("swing", 263.99, {}),
+            ("sliding", 239.99, {}),
+            ("combo", 247.37, {"slidingWidthMm": 1688}),
+        ]:
+            with self.subTest(movement=movement):
+                result = self.estimate(movement, pattern=w, **config)
+                self.assertEqual((result["pattern"], result["gateWeightKg"]), (w, weight))
