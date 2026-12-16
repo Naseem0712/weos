@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from WEOS.factory.woodenmax_swing_estimate import SwingRatesUnavailable, WoodenMaxSwingEstimateBody, _steel_kg, woodenmax_swing_estimate
+from WEOS.factory.woodenmax_swing_estimate import SwingRatesUnavailable, WoodenMaxSwingEstimateBody, woodenmax_swing_estimate
 
 
 class WoodenMaxSwingEstimateTests(unittest.TestCase):
@@ -27,13 +27,14 @@ class WoodenMaxSwingEstimateTests(unittest.TestCase):
 
     def test_weight_and_price_follow_each_pattern(self):
         for pattern, leaves in (("single-floral", 1), ("single-floral-detail", 1),
-                                ("double-floral", 2), ("double-geometric", 2)):
+                                ("double-floral", 2), ("double-geometric", 2),
+                                ("double-open-vertical-louvers", 2)):
             with self.subTest(pattern=pattern):
                 w = 1219 * leaves
                 b = WoodenMaxSwingEstimateBody(widthMm=w, heightMm=1829, pattern=pattern,
                                               coated=True, installationRegion="hyderabad")
                 q = woodenmax_swing_estimate(b)
-                expected = _steel_kg(w, 1829, pattern)[1] * 1.2 if pattern == "double-geometric" else (143.99 if leaves == 2 else 72.00)
+                expected = 263.99 if pattern in ("double-geometric", "double-open-vertical-louvers") else (359.98 if leaves == 2 else 179.99)
                 self.assertAlmostEqual(q["weightKg"], expected, delta=0.005)
                 kg = Decimal(str(q["weightKg"]))
                 self.assertEqual(q["fabricationAmount"], float(kg * 93))
@@ -64,5 +65,6 @@ class WoodenMaxSwingEstimateTests(unittest.TestCase):
     def test_price_changes_with_pattern_and_dimensions(self):
         def q(w, p):
             return woodenmax_swing_estimate(WoodenMaxSwingEstimateBody(widthMm=w, heightMm=1829, pattern=p))
-        self.assertNotEqual(q(2438, "double-geometric")["weightKg"], q(2438, "double-floral")["weightKg"])
+        self.assertEqual(q(2438, "double-geometric")["weightKg"], q(2438, "double-open-vertical-louvers")["weightKg"])
+        self.assertLess(q(2438, "double-open-vertical-louvers")["weightKg"], q(2438, "double-floral")["weightKg"])
         self.assertLess(q(2438, "double-floral")["weightKg"], q(3000, "double-floral")["weightKg"])

@@ -5,9 +5,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SwingPattern = Literal["single-floral", "single-floral-detail", "double-floral", "double-geometric"]
+SwingPattern = Literal[
+    "single-floral", "single-floral-detail", "double-floral",
+    "double-geometric", "double-open-vertical-louvers",
+]
 InstallationRegion = Literal["none", "hyderabad", "telangana", "outside"]
-_DENSITY = 7.85e-6  # kg/mm³
+_MM_PER_FOOT = Decimal("304.8")
+_STANDARD_KG_PER_SQ_FT = Decimal("7.5")
+_OPEN_LOUVER_KG_PER_SQ_FT = Decimal("5.5")
 _PAISE = Decimal("0.01")
 
 
@@ -34,50 +39,15 @@ class WoodenMaxSwingEstimateBody(BaseModel):
     installationRegion: InstallationRegion = "none"
 
 
-def _tube_kg(length: float, width: int, depth: int, wall: float) -> float:
-    """Theoretical square-corner section weight for early planning."""
-    area = width * depth - (width - 2 * wall) * (depth - 2 * wall)
-    return length * area * _DENSITY
-
-
-def _steel_kg(w: int, h: int, pattern: SwingPattern) -> tuple[int, float, str]:
-    leaves = 2 if pattern.startswith("double-") else 1
-    # Price the jamb/head frame, not posts or a concrete footing.
-    leaf_w = (w - 2 * 60 - (leaves + 1) * 8) / leaves
-    leaf_h = h - 60 - 30
-    inside_w, inside_h = leaf_w - 2 * 40, leaf_h - 2 * 40
-    steel = _tube_kg(w + 2 * (h - 60), 60, 40, 2)
-    steel += leaves * _tube_kg(2 * leaf_h + 2 * inside_w, 40, 40, 2)
-    if pattern == "double-geometric":
-        bar_count = max(1, int((inside_w + 60) // 80))
-        infill = _tube_kg(bar_count * inside_h, 20, 20, 1)
-        # Additional length for the open central geometric outline (both sides).
-        infill += _tube_kg(4 * min(inside_w * 0.30, inside_h * 0.22), 20, 20, 1)
-        pattern_basis = "20 × 20 × 1 mm vertical bars and a geometric insert"
-    else:
-        strip_w = inside_w * (0.21 if leaves == 2 else 0.33)
-        rail_count = max(1, int((inside_h + 35) // 75))
-        infill = _tube_kg(rail_count * (inside_w - strip_w), 40, 20, 1.2)
-        infill += _tube_kg(inside_h, 20, 20, 1)
-        # Sheet starts full thickness and a planning 25% is removed by cutouts.
-        infill += strip_w * inside_h * 2 * 0.75 * _DENSITY
-        pattern_basis = "40 × 20 × 1.2 mm horizontal tubes and nominal 2 mm CNC sheet (75% retained)"
-    basis = (
-        "Planning estimate, not measured weight. Nominal 60 × 40 × 2 mm fixed frame, "
-        "40 × 40 × 2 mm leaf frames, and " + pattern_basis
-        + ". Includes a 20% allowance on modeled steel; excludes hardware weight, masonry and supports."
-    )
-    return leaves, steel + leaves * infill, basis
-
-
 def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
-    if body.pattern == "double-geometric":
-        n, steel, basis = _steel_kg(body.widthMm, body.heightMm, body.pattern)
-        nominal = Decimal(str(steel)) * Decimal("1.20")
-    else:
-        n = 2 if body.pattern.startswith("double-") else 1
-        nominal = Decimal(body.widthMm * body.heightMm) * Decimal("3") / Decimal("304.8") ** 2
-        basis = "Planning estimate, not measured weight. Nominal gate weight by opening area; excludes hardware, masonry and supports."
+    n = 2 if body.pattern.startswith("double-") else 1
+    open_louvers = body.pattern in ("double-geometric", "double-open-vertical-louvers")
+    kg_per_sq_ft = _OPEN_LOUVER_KG_PER_SQ_FT if open_louvers else _STANDARD_KG_PER_SQ_FT
+    nominal = Decimal(body.widthMm * body.heightMm) * kg_per_sq_ft / _MM_PER_FOOT ** 2
+    basis = (
+        f"Planning estimate, not measured weight: {kg_per_sq_ft} kg/sq ft of opening, without uplift. "
+        "Excludes hardware, masonry and supports."
+    )
     weight = nominal.quantize(_PAISE, rounding=ROUND_HALF_UP)
     fabrication = (weight * _configured_amount("FABRICATION_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP)
     coating = (weight * _configured_amount("POWDER_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP) if body.coated else Decimal(0)
