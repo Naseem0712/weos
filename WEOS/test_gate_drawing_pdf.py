@@ -108,7 +108,7 @@ def test_sliding_track_export_shows_selected_recessed_channel_and_concrete_beam(
         assert (track["channelDepthMm"],track["channelFaceMm"]) == (depth,width)
         old = ET.fromstring(svg)
         detail = old.find(".//*[@data-gate-fixing-section]")
-        assert detail.get("visibility") == "hidden"
+        assert detail.get("visibility") == "hidden" and detail.get("data-gate-fixing-section") == "v2"
         assert old.find(".//*[@data-role='track_concrete_bed']") is not None
         bar = old.find(".//*[@data-fixing-round-bar]")
         grade = float(old.find(".//*[@data-fixing-grade]").get("data-fixing-grade"))
@@ -120,12 +120,17 @@ def test_sliding_track_export_shows_selected_recessed_channel_and_concrete_beam(
         assert min(y for _,y in points) == grade
         beam = old.find(".//*[@data-min-beam-mm]")
         assert float(beam.get("data-min-beam-mm")) == 304.8
-        assert float(beam.get("height")) / (max(y for _,y in points)-grade) * depth == pytest.approx(304.8,abs=.05)
+        mm_per_px = depth / (max(y for _,y in points)-grade)
+        assert float(beam.get("height")) * mm_per_px == pytest.approx(304.8,abs=.05)
+        assert (float(beam.get("y"))-grade) * mm_per_px == pytest.approx(20,abs=.05)
+        stone = old.findall(".//*[@data-fixing-floor-stone='20']")
+        assert len(stone) == 2
+        assert all(float(t.get("y")) == grade and float(t.get("height"))*mm_per_px == pytest.approx(20,abs=.05) for t in stone)
         exported = ET.fromstring(gate_svg_with_fixing_section(svg))
         assert exported.get("viewBox") == "0 0 820 776"
         assert exported.find(".//*[@data-gate-fixing-section]").get("visibility") is None
         printed = PdfReader(BytesIO(api_gate_drawing_pdf(cfg).body)).pages[0].extract_text()
-        assert "Track fixing section" in printed and "min. 12" in printed
+        assert "Track fixing section" in printed and "min. 12" in printed and "20 mm floor stone" in printed
         rows = dict(_gate_customer_pdf_rows(q, {}, cfg))
         assert f"{depth} × {width}" in rows["TRACK FIXING"]
         assert "12 × 12 in" in rows["CONCRETE BEAM"]

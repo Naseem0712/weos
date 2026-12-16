@@ -152,7 +152,7 @@ def test_sliding_gate_rail_clearance_and_wheel_overlap_are_to_scale(kind, handle
     svg = data["svg"]
     root = ET.fromstring(svg)
     unit = float(root.get("data-scale-mm-per-px"))
-    rail = root.find(".//*[@data-gate-track-layout='clearance-v2']")
+    rail = root.find(".//*[@data-gate-track-layout='clearance-v3']")
     y, leaf_y = float(rail.get("y")), float(rail.get("data-leaf-bottom-y"))
     assert (y - leaf_y)*unit == pytest.approx(25, abs=.02)
     wheels = root.findall(".//*[@data-role='wheel']")
@@ -168,7 +168,7 @@ def test_sliding_gate_rail_clearance_and_wheel_overlap_are_to_scale(kind, handle
         assert (centre+r-y)*unit == pytest.approx(10, abs=.12)
         assert top >= leaf_y - .02
     assert not is_stale_default_handle_svg({}, svg)
-    assert is_stale_default_handle_svg({}, svg.replace("clearance-v2", "old"))
+    assert is_stale_default_handle_svg({}, svg.replace("clearance-v3", "old"))
 
 
 def test_fixed_and_folding_gates_have_no_floor_track():

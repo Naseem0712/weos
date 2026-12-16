@@ -616,7 +616,7 @@ def _gate_customer_pdf_rows(q, line, cfg):
         track = normalized_track_detail(track)
         depth, face, dia = (float(track.get(k) or 0) for k in ("channelDepthMm", "channelFaceMm", "barDiaMm"))
         label = track.get("channelLabel") or "Track channel"
-        rows.append(("TRACK FIXING", f"{label} {depth:g} × {face:g} mm fully recessed; Ø{dia:g} mm round bar centred above concrete."))
+        rows.append(("TRACK FIXING", f"{label} {depth:g} × {face:g} mm recessed flush with 20 mm floor stone; Ø{dia:g} mm round bar centred above floor."))
         rows.append(("CONCRETE BEAM", "Minimum 12 × 12 in shown. Verify beam and reinforcement for vehicle loads."))
     cuts = {}
     for part in q.get("cuts") or []:
