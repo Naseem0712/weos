@@ -6868,6 +6868,7 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-role="track_round_bar"') && !p.svg.includes('data-gate-track-layout="clearance-v1"')) return false;
   if (p.svg.includes('data-model-system="gate"') && p.svg.includes('data-role="handle"') &&
       !p.svg.includes('data-pull-revision="gate-pull-v3"')) return false;
   if ((/data-model-system="(?:casement|openable|opening)"/.test(p.svg) ||

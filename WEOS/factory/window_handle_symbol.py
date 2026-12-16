@@ -81,7 +81,10 @@ def is_stale_default_handle_svg(line, svg):
     from WEOS.factory.line_kind import line_world
 
     if 'data-model-system="gate"' in svg:
-        return 'data-role="handle"' in svg and GATE_PULL_REVISION not in svg
+        return (
+            ('data-role="track_round_bar"' in svg and 'data-gate-track-layout="clearance-v1"' not in svg)
+            or ('data-role="handle"' in svg and GATE_PULL_REVISION not in svg)
+        )
     if 'class="weos-handle"' not in svg:
         return False
     world = line_world(line)

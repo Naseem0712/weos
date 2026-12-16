@@ -2801,6 +2801,18 @@ def draw_chokhat(parts, sx, sy, quote):
                          f'y2="{sy(f):.2f}" stroke="#334155" data-frame-joint="90"/>')
 
 
+def _gate_wheel_rim(x: float, y: float, r: float, top: float, attributes: str) -> str:
+    """Circle or circle segment visible below the gate's bottom edge."""
+    if top <= y - r:
+        return f'<circle cx="{x:.3f}" cy="{y:.3f}" r="{r:.3f}" {attributes}/>'
+    if top >= y + r:
+        return ""
+    dx = max(r * r - (top - y) ** 2, 0.0) ** 0.5
+    large_arc = int(top < y)
+    return (f'<path d="M{x-dx:.3f},{top:.3f} A{r:.3f},{r:.3f} 0 {large_arc} 0 '
+            f'{x+dx:.3f},{top:.3f} Z" {attributes}/>')
+
+
 def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation SVG: masonry walls, mitred frames, hinges, handles, wheels, track."""
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION
@@ -2815,7 +2827,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     right = _i(q.get("foldRight"), 0)
     leaves = list(q.get("leaves") or [])
     bay_type = _s(q.get("bayType"), "folding_privacy")
-    track = q.get("track") if isinstance(q.get("track"), Mapping) else None
+    track = q.get("track") if bay_type.startswith("sliding") and isinstance(q.get("track"), Mapping) else None
     hinge_meta = q.get("hinges") if isinstance(q.get("hinges"), Mapping) else None
     masonry = q.get("masonry") if isinstance(q.get("masonry"), Mapping) else _masonry_dims(cfg, H)
     handles = list(q.get("handles") or [])
@@ -2841,17 +2853,31 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     content_y0 = min(wall_top, -28.0)  # room for dims above gate
     content_y1 = max(wall_bot, H)
 
-    track_extra = 0.0
+    # Elevation only: put the running face below the lowest moving leaf.
+    track_gap_mm, wheel_overlap_mm = 25.0, 10.0
+    track_ch_depth = _f(track.get("channelDepthMm"), 75) if track else 0.0
+    track_bar_dia = _f(track.get("barDiaMm"), 20) if track else 0.0
+    track_buried = track_ch_depth * _f(track.get("buryRatio"), TRACK_BURY_RATIO) if track else 0.0
+    track_above = track_ch_depth - track_buried
+    sliding_leaf_bottom = max(
+        (_f(leaf.get("y0Mm")) + _f(leaf.get("outerHeightMm"), H)
+         for leaf in leaves if _s(leaf.get("role"), "sliding") == "sliding"),
+        default=H,
+    )
+    rail_top_mm = sliding_leaf_bottom + track_gap_mm
+    floor_mm = rail_top_mm + track_bar_dia + track_above
     if track:
-        track_extra = max(_f(track.get("channelDepthMm"), 75) * 0.55, 40.0)
+        content_y1 = max(content_y1, floor_mm + track_buried)
+    wall_h = max(wall_h, floor_mm - wall_top) if track else wall_h
+    wheel_positions = []
 
     vb_w, vb_h = 820.0, 540.0
     pad = 28.0
     title_h = 34.0
     max_w = vb_w - pad * 2
-    max_h = vb_h - pad * 2 - title_h - (28 if track_extra else 8)
+    max_h = vb_h - pad * 2 - title_h - (28 if track else 8)
     content_h = content_y1 - content_y0
-    scale = min(max_w / max(content_w, 1.0), max_h / max(content_h + track_extra, 1.0))
+    scale = min(max_w / max(content_w, 1.0), max_h / max(content_h, 1.0))
     x0 = pad + (max_w - content_w * scale) / 2.0 - content_x0 * scale
     y0 = title_h + pad * 0.35 - content_y0 * scale
 
@@ -2945,18 +2971,10 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     clear_w=clear_w, clear_h=clear_h,
                 )
 
-            if bay_type.startswith("sliding") and _s(leaf.get("role"), "sliding") == "sliding":
-                for wx_mm in (lx + WHEEL_INSET_MM, lx + leaf_w - WHEEL_INSET_MM):
-                    wr = max(14.0 * scale, 5.0)
-                    parts.append(
-                        f'<circle cx="{sx(wx_mm):.2f}" cy="{sy(H - 8):.2f}" r="{wr:.2f}" '
-                        f'fill="none" stroke="#111111" stroke-width="1" data-role="wheel" '
-                        f'data-inset-mm="{WHEEL_INSET_MM:g}"/>'
-                    )
-                    parts.append(
-                        f'<circle cx="{sx(wx_mm):.2f}" cy="{sy(H - 8):.2f}" r="{wr*0.35:.2f}" '
-                        f'fill="none" stroke="#111111" stroke-width="0.7" data-role="wheel_hub"/>'
-                    )
+            if track and _s(leaf.get("role"), "sliding") == "sliding":
+                inset = min(_f(track.get("wheelInsetMm"), WHEEL_INSET_MM), leaf_w * .30)
+                for wx_mm in (lx + inset, lx + leaf_w - inset):
+                    wheel_positions.append((wx_mm, ly + leaf_h, inset))
 
             hnd = leaf.get("handle") if isinstance(leaf.get("handle"), Mapping) else None
             if hnd:
@@ -3037,15 +3055,13 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                 )
 
     # Sliding floor track — line-only; length 2W+1ft on pocket side
-    if track and bay_type.startswith("sliding"):
-        ch_d = _f(track.get("channelDepthMm"), 75)
+    if track:
+        ch_d = track_ch_depth
         ch_f = _f(track.get("channelFaceMm"), 38)
-        bar_d = _f(track.get("barDiaMm"), 20)
-        bury = _f(track.get("buryRatio"), TRACK_BURY_RATIO)
-        buried = ch_d * bury
-        above = ch_d - buried
+        bar_d = track_bar_dia
+        buried, above = track_buried, track_above
         tw = track_len * scale
-        gy = sy(H)
+        gy = sy(floor_mm)
         stroke = "#111111"
         parts.append(
             f'<line x1="{sx(content_x0)-4:.2f}" y1="{gy:.2f}" x2="{sx(content_x1)+4:.2f}" y2="{gy:.2f}" '
@@ -3061,10 +3077,11 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             f'fill="none" stroke="{stroke}" stroke-width="1" data-role="track_c_channel"/>'
         )
         parts.append(
-            f'<rect x="{sx(track_x0):.2f}" y="{gy - above*scale - bar_d*scale:.2f}" width="{tw:.2f}" '
-            f'height="{max(bar_d*scale, 2):.2f}" rx="{max(bar_d*scale/2, 1):.2f}" '
+            f'<rect x="{sx(track_x0):.2f}" y="{sy(rail_top_mm):.3f}" width="{tw:.2f}" '
+            f'height="{bar_d*scale:.3f}" rx="{bar_d*scale/2:.3f}" '
             f'fill="none" stroke="{stroke}" stroke-width="0.85" data-role="track_round_bar" '
-            f'data-dia-mm="{bar_d:g}"/>'
+            f'data-dia-mm="{bar_d:g}" data-gate-track-layout="clearance-v1" '
+            f'data-leaf-bottom-y="{sy(sliding_leaf_bottom):.3f}" data-gap-mm="{track_gap_mm:g}"/>'
         )
         parts.append(
             f'<text data-gate-canvas-caption="track" x="{sx(track_x0 + track_len/2):.2f}" y="{gy + buried*scale + 13:.2f}" text-anchor="middle" '
@@ -3072,6 +3089,23 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             f'Track {mm_n(track_len)} · {escape(_s(track.get("formula"), "2×W+1ft"))} · pocket {_s(track.get("pocketSide"))} · '
             f'C-ch {ch_f:g}×{ch_d:g} + Ø{bar_d:g}</text>'
         )
+
+    # Show the exposed wheel in front of the rail; the rest is tucked behind the leaf.
+    for wx, leaf_bottom_mm, inset in wheel_positions:
+        radius_mm = 30.0  # drawing symbol, not a selected hardware size
+        cy = sy(rail_top_mm + wheel_overlap_mm - radius_mm)
+        leaf_bottom = sy(leaf_bottom_mm)
+        radius = radius_mm * scale
+        parts.append(_gate_wheel_rim(
+            sx(wx), cy, radius, leaf_bottom,
+            f'fill="#fff" stroke="#111111" stroke-width="1.1" data-role="wheel" '
+            f'data-inset-mm="{inset:g}" data-wheel-bottom-y="{cy+radius:.3f}" '
+            f'data-rail-overlap-mm="{wheel_overlap_mm:g}"',
+        ))
+        parts.append(_gate_wheel_rim(
+            sx(wx), cy, radius * .36, leaf_bottom,
+            'fill="none" stroke="#111111" stroke-width=".75" data-role="wheel_hub"',
+        ))
 
     # Per-gate clear dims (exclude walls / mid pillar)
     bay_dims = list(q.get("bayDims") or [])

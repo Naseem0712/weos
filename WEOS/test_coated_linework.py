@@ -137,3 +137,42 @@ def test_ironwork_grip_and_returns_preserve_declared_handle_size():
             assert fx < start[0] < fx+fw and gx < end[0] < gx+gw
             assert abs(start[1] - end[1]) > 1
             assert foot.get("fill") == leg.get("fill") == CHAMPAGNE
+
+
+@pytest.mark.parametrize("kind", ["sliding_gate", "sliding_swing_gate"])
+@pytest.mark.parametrize("handle_side", ["L", "R"])
+def test_sliding_gate_rail_clearance_and_wheel_overlap_are_to_scale(kind, handle_side):
+    from math import sqrt
+    import re
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+
+    cfg = dict(bayType=kind, widthMm=3962, heightMm=2438, handleSide=handle_side,
+               chokhatEnabled=True, finish=SHADE+"__s1")
+    data = api_gate_quote(cfg)
+    svg = data["svg"]
+    root = ET.fromstring(svg)
+    unit = float(root.get("data-scale-mm-per-px"))
+    rail = root.find(".//*[@data-gate-track-layout='clearance-v1']")
+    y, leaf_y = float(rail.get("y")), float(rail.get("data-leaf-bottom-y"))
+    assert (y - leaf_y)*unit == pytest.approx(25, abs=.02)
+    wheels = root.findall(".//*[@data-role='wheel']")
+    sliding_leaves = [leaf for leaf in data["quote"]["leaves"] if leaf["role"] == "sliding"]
+    assert sliding_leaves and len(wheels) == 2 * len(sliding_leaves)
+    for wheel in wheels:
+        wx0, top, r, r2, large, wx1, top2 = map(float, re.fullmatch(
+            r'M([\d.]+),([\d.]+) A([\d.]+),([\d.]+) 0 ([01]) 0 ([\d.]+),([\d.]+) Z',
+            wheel.get("d"),
+        ).groups())
+        assert (r, top) == (r2, top2)
+        centre = top + (1 if large else -1) * sqrt(max(0, r*r-((wx1-wx0)/2)**2))
+        assert (centre+r-y)*unit == pytest.approx(10, abs=.12)
+        assert top >= leaf_y - .02
+    assert not is_stale_default_handle_svg({}, svg)
+    assert is_stale_default_handle_svg({}, svg.replace("clearance-v1", "old"))
+
+
+def test_fixed_and_folding_gates_have_no_floor_track():
+    for kind in ("fixed_grill","folding_privacy"):
+        data = api_gate_quote(dict(bayType=kind, widthMm=3000, heightMm=2000))
+        assert 'data-gate-track-layout=' not in data["svg"]
+        assert 'data-role="wheel"' not in data["svg"]
