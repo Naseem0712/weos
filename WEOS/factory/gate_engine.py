@@ -1549,11 +1549,17 @@ def gate_coating_disabled(cfg: Mapping[str, Any]) -> bool:
 def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Full factory + commercial quote for one gate/grill/privacy design."""
     c = ensure_gate_dims(cfg)
+    preset = c.get("woodenmaxPreset")
+    incomplete: list[str] = []
+    if preset:
+        from WEOS.factory.tenant_catalogue import read, vendor_gst
+        from WEOS.factory.woodenmax_gate_presets import prepare_fixed_preset
+        c, incomplete = prepare_fixed_preset(c, get_structural_section, read, vendor_gst.get(),
+                                             coating_enabled=not gate_coating_disabled(c))
     W = _f(c["widthMm"])
     H = _f(c["heightMm"])
     qty = max(_i(c.get("qty"), 1), 1)
     bay_type = normalize_bay_type(c.get("bayType"))
-    incomplete: list[str] = []
     deductions = c.get("deductions") if isinstance(c.get("deductions"), Mapping) else {}
     # Never silently zero missing deductions as factory-ready
     for key in ("wallClearanceMm", "meetingClearanceMm", "bottomClearanceMm", "topClearanceMm"):
@@ -2320,7 +2326,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         f"{left_n}+{right_n} leaves" if leaf_count else f"{bay_type.replace('_', ' ').title()} · {mm_n(W)}×{mm_n(H)} mm"
     )
 
-    return {
+    quote = {
         "ok": not incomplete,
         "incomplete": incomplete,
         "bayType": bay_type,
@@ -2441,6 +2447,11 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "topClearanceMm": top_clear,
         },
     }
+
+    if preset:
+        from WEOS.factory.woodenmax_gate_presets import hide_unverified_preset_prices
+        return hide_unverified_preset_prices(quote, preset, incomplete)
+    return quote
 
 
 def _svg_mitred_hollow_frame(

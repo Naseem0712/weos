@@ -89,6 +89,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
             if w and h:
                 area = w * h / (304.8 ** 2)
 
+    pending_preset = gate and isinstance(quote.get("woodenmaxPreset"), Mapping) and quote["woodenmaxPreset"].get("ready") is not True
     pattern_blocked = gate and quote.get("patternFits") is False
     errors = (list(quote.get("warnings") or []) or ["The fill pattern does not fit the clear opening."]) if pattern_blocked else []
     if unit == "kg":
@@ -112,7 +113,9 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
     if raw_markup in (None, "") and partition and raw_rate in (None, ""):
         raw_markup = (quote.get("partitionSetup") or {}).get("markupPercent") or None
     rate = amount = margin = None
-    if billed and not pattern_blocked:
+    if pending_preset:
+        errors.extend(quote.get("incomplete") or ["Complete the WoodenMax preset material cost first."])
+    if billed and not pattern_blocked and not pending_preset:
         if raw_rate not in (None, ""):
             rate = _num(raw_rate)
             if rate is None:

@@ -71,6 +71,15 @@ a{color:inherit}
 #gateTools .rt-row>.grow:has(.sec-picker){flex:1 1 9rem;min-width:0}
 #gtPatternRows [data-pattern-row]{display:grid;grid-template-columns:minmax(0,1fr) 4.65rem auto}
 #gtPatternRows input[data-pat-gap]{width:100%;min-width:0}
+#gtWoodenMaxSetup[hidden]{display:none!important}
+#gtWoodenMaxSetup .rt-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.5rem}
+#gtWoodenMaxSetup .rt-row label:not([hidden]){display:grid;gap:.2rem}
+.wm-fixed-preset #gtLegacyPurchaseRates,.wm-fixed-preset #gtLegacyMakingRates,.wm-fixed-preset #gtFrameSectionField,.wm-fixed-preset #gtLouverRow,
+.wm-fixed-preset #gtDirectionField,.wm-fixed-preset #gtPatternChoice,.wm-fixed-preset #gtLegacyGapField,
+.wm-fixed-preset #gtBladeCountField,.wm-fixed-preset #gtInfillField,.wm-fixed-preset #gtGrillRow,
+.wm-fixed-preset #gtLeafField,.wm-fixed-preset #gtPostField,.wm-fixed-preset #gtHingesField,
+.wm-fixed-preset #gtLeftGateField,.wm-fixed-preset #gtRightGateField,.wm-fixed-preset #gtChokhatField,
+.wm-fixed-preset [data-gate-leaf-count]{display:none!important}
 @media(max-width:800px){
   /* Gate, grill and louver controls share the view. Keep these rules local:
      the general mobile rail layout stacks fields, but these fit in pairs. */
@@ -82,6 +91,7 @@ a{color:inherit}
   #gateTools #gtInstalledWidth:empty{display:none}
   #gateTools > .rt-body > .rt-row:has(> div) :is(input:not([type=checkbox]),select){font-size:16px}
   #gateTools > .rt-body > .rt-row > div > :is(input:not([type=checkbox]),select){min-height:40px}
+
   #gateTools .rt-body .l{overflow-wrap:anywhere}
   #gateTools .gate-size-unit,#gateTools .gate-size-qty{order:1}
 }
@@ -3165,6 +3175,36 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
           </div>
           <div id="gateTools" class="rail-tools hidden">
+            <details class="gate-design-reference" id="gtWoodenMaxGallery">
+              <summary>WoodenMax layouts and design gallery</summary>
+              <p class="muted">Use a supported layout to resize it and choose your workspace profiles. A geometry draft does not produce a quote. Reference-only designs require a measured BOM and cannot be added from these cards. WoodenMax public prices are never imported.</p>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.5rem"><article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/vertical-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed vertical louver elevation"><strong>Vertical fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-vertical-louvers">Use layout</button></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/horizontal-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed horizontal louver elevation"><strong>Horizontal fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-horizontal-louvers">Use layout</button></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/single-swing-ms-gate-floral-cnc-horizontal-bars.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Floral cut-out and horizontal steel louver reference"><strong>Single-leaf floral CNC safety gate</strong><small>Reference only: CNC sheet and mixed patterned members.</small><a href="https://woodenmax.in/products/iron-gates/iron-entrance-door" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/double-swing-ms-gate-horizontal-louvers-floral-cnc.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Double swing gate floral sheet and louvers"><strong>Double-leaf floral CNC swing gate</strong><small>Reference only: requires patterned CNC and a verified leaf BOM.</small><a href="https://woodenmax.in/products/iron-gates/double-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/double-swing-ms-gate-vertical-bars-geometric-infill.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Open vertical louvers and geometric centre feature"><strong>Open vertical geometric swing gate</strong><small>Reference only: decorative centre detail is not supported.</small><a href="https://woodenmax.in/products/iron-gates/double-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-floral-mixed-louver-steel-driveway-gate.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Mixed steel louver gate with decorative CNC bands"><strong>Double-layer CNC jaali and louvers</strong><small>Reference only: exact cut-outs, two sheet layers and spacers need a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-mixed-louver-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-privacy-gate-solid-horizontal-infill.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Solid panel privacy gate with CNC pattern"><strong>Solid CNC privacy gate</strong><small>Reference only: solid and ornamental sheet geometry needs a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-louver-privacy-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/sliding-floral-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Reference sliding gate with ground rail"><strong>Sliding iron driveway gate</strong><small>Reference only: match rail stock, weight-rated wheels and site run-back before quoting.</small><a href="https://woodenmax.in/products/iron-gates/sliding-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/collapsible-grille-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Single-sided folding iron gate reference elevation"><strong>Collapsible 3+1 vertical grill</strong><small>Resizable geometry draft; quote blocked until rated hardware and mounting are verified.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-collapsible-3-plus-1">Use geometry draft</button><a href="https://woodenmax.in/products/iron-gates/collapsible-iron-gate" target="_blank" rel="noopener noreferrer">View design reference ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/bi-fold-sliding-mixed-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Overhead 2+2 iron bi-fold door reference elevation"><strong>Overhead 2+2 iron bi-fold door</strong><small>Reference only: the required 50 × 50 × 3 mm and overhead folding/sliding hardware are not modelled together.</small><a href="https://woodenmax.in/products/iron-gates/bifold-iron-door" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/folding-horizontal-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Horizontal folding privacy gate reference elevation"><strong>Horizontal folding privacy gate</strong><small>Reference only: confirm louver layout, hinges and tracks in a measured BOM.</small><a href="https://woodenmax.in/products/iron-gates/folding-privacy-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/sliding-swing-mixed-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Sliding + swing mixed louver gate reference elevation"><strong>Sliding + swing mixed louver gate</strong><small>Reference only: validate the mixed louver arrangement, independent leaves and track load.</small><a href="https://woodenmax.in/products/iron-gates/sliding-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/single-swing-ms-gate-floral-cnc-mesh-detail.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Floral single-leaf gate · mesh detail reference photo"><strong>Floral single-leaf gate · mesh detail</strong><small>Reference only: CNC contours and wire mesh are not modelled together.</small><a href="https://woodenmax.in/products/iron-gates/iron-entrance-door#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-scrollwork-mixed-louver-gate-fabrication.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Scrollwork CNC strip and mixed louvers reference photo"><strong>Scrollwork CNC strip and mixed louvers</strong><small>Reference only: bespoke scrollwork and mixed infill need a measured BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-mixed-louver-iron-gate#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
+<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-privacy-gate-geometric-vertical-panels.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Geometric CNC privacy panels reference photo"><strong>Geometric CNC privacy panels</strong><small>Reference only: tall CNC sheet contours and infill need a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-louver-privacy-gate#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article></div>
+            </details>
+            <section id="gtWoodenMaxSetup" hidden aria-labelledby="gtWoodenMaxHeading">
+              <div class="rt-head"><strong id="gtWoodenMaxHeading">WoodenMax fixed screen</strong><button type="button" class="btn ghost sm" id="gtWoodenMaxExit">Return to standard editor</button></div>
+              <p class="muted" id="gtWoodenMaxScope">Choose your workspace's exact MS sections and purchase rates in Data Basis. Enter this job’s fabrication and coating amounts; anchors and installation excluded. Change opening size or gap below.</p>
+              <div class="rt-row">
+                <label>Data Basis outer frame <select id="gtWoodenMaxFrame"><option value="">Choose MS hollow section</option></select></label>
+                <label><span id="gtWoodenMaxInfillName">Data Basis louver</span><select id="gtWoodenMaxLouver"><option value="">Choose MS hollow section</option></select></label>
+                <label>Fabrication (₹ / sq ft) <input id="gtWoodenMaxFab" type="number" min=".01" step=".01"></label>
+                <label id="gtWoodenMaxCoatRow">Powder coating (₹ / rft) <input id="gtWoodenMaxCoat" type="number" min="0" step=".01"></label>
+                <label><input id="gtWoodenMaxRatesConfirmed" type="checkbox"> I verified frame, louver and 12 mm support-rod purchase rates in Data Basis</label>
+              </div>
+            </section>
             <details class="gate-design-reference">
               <summary>Design references</summary>
               <div class="rt-row">
@@ -3330,14 +3370,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtSingleGap"><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
                 <div id="gtBladeCountField"><label class="l" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
-              <div class="rt-row" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
+              <div class="rt-row" id="gtLegacyPurchaseRates" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
                 <div class="gate-rate-heading" style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
                 <div><label class="l">MS ₹/kg</label><input id="gtMsRate" type="number" step="1" value="150" style="width:64px" title="Iron purchase rate — used kg × ₹/kg"/></div>
                 <div><label class="l">MS bar kg</label><input id="gtMsBarKg" type="number" step="0.1" value="25" style="width:64px"/></div>
                 <div><label class="l">MS stock ft</label><input id="gtMsStock" type="number" step="1" value="20" style="width:56px"/></div>
                 <div><label class="l">Al ₹/16ft</label><input id="gtAlRate" type="number" step="1" value="850" style="width:64px" title="Aluminium full-bar purchase rate"/></div>
               </div>
-              <div class="rt-row">
+              <div class="rt-row" id="gtLegacyMakingRates">
                 <div id="gtCoatRateField"><label class="l" for="gtCoat">Coat ₹/rft</label><input id="gtCoat" type="number" min="0" step="any" value="25" style="width:64px"/></div>
                 <div><label class="l">Fab ₹/sft</label><input id="gtFab" type="number" step="1" value="150" style="width:64px"/></div>
                 <div><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
@@ -17371,12 +17411,70 @@ function syncGateColourOption(on) {
     if (wasNone) fillColourSelect('black_texture');
   }
 }
+function woodenMaxOrientation(id) {
+  return id === 'woodenmax-fixed-vertical-louvers' || id === 'woodenmax-collapsible-3-plus-1' ? 'vertical' :
+    id === 'woodenmax-fixed-horizontal-louvers' ? 'horizontal' : '';
+}
+function syncWoodenMaxSetup(all = state._gateSecs, saved = null) {
+  const host = $('gtWoodenMaxSetup'), preset = state._woodenmaxPreset, orientation = woodenMaxOrientation(preset);
+  if (!host) return;
+  host.hidden = !orientation;
+  if ($('gateTools')) $('gateTools').classList.toggle('wm-fixed-preset', !!orientation);
+  if (!orientation) return;
+  const folding = preset === 'woodenmax-collapsible-3-plus-1';
+  $('gtWoodenMaxHeading').textContent = folding ? 'WoodenMax · collapsible 3+1 grill geometry draft' : 'WoodenMax · ' + orientation + ' fixed MS louvers';
+  $('gtWoodenMaxScope').textContent = folding ? 'Use the actual 75 × 75 × 3 mm frame and 12 mm solid MS grill bar. The drawing is resizable. No quote until rated hardware and mounting are verified.' :
+    'Choose exact MS profiles and verify their workspace Data Basis purchase rates, including the 12 mm MS support rods. Add this job’s fabrication and coating rates. Anchors and installation excluded.';
+  $('gtWoodenMaxInfillName').textContent = folding ? 'Data Basis 12 mm round grill bar' : 'Data Basis louver';
+  $('gtWoodenMaxCoatRow').hidden = folding || $('lineColour')?.value === 'none';
+  for (const id of ['gtWoodenMaxFab','gtWoodenMaxRatesConfirmed']) $(id).closest('label').hidden = folding;
+  if (!all?.length) return;
+  const ms = all.filter(card => ['mild_steel','ms','iron','steel'].includes(String(card.material||'').toLowerCase()));
+  for (const [id, key] of [['gtWoodenMaxFrame','frameSectionId'],['gtWoodenMaxLouver',folding?'grillSectionId':'louverSectionId']]) {
+    const sel = $(id), current = saved ? saved[key] : sel.dataset.pending || sel.value;
+    const allowed = ms.filter(card => !folding ? ['hollow_sq','hollow_rect'].includes(card.shape) :
+      key === 'frameSectionId' ? card.shape === 'hollow_sq' && +card.widthMm === 75 && +card.heightMm === 75 && +card.thicknessMm === 3 :
+        card.shape === 'solid_round' && +card.widthMm === 12);
+    sel.replaceChildren(new Option('Choose exact MS section', ''));
+    for (const card of allowed) sel.add(new Option(_secLabel(card),card.sectionId));
+    const starter = key === 'frameSectionId' ? 'ms_shs_75x75_3_0' : folding ? 'ms_round_12' : 'ms_shs_25x25_1_6';
+    sel.value = current && [...sel.options].some(o => o.value === current) ? current : allowed.find(card => card.sectionId === starter)?.sectionId || '';
+    delete sel.dataset.pending;
+  }
+}
+function activateWoodenMaxFixedPreset(preset) {
+  const orientation = woodenMaxOrientation(preset);
+  if (!orientation || !isGateMode()) return;
+  state._woodenmaxPreset = preset;
+  state._gateLastSvg = null;
+  state._gateQuote = null;
+  clearSellReadout();
+  $('livePreview')?.replaceChildren();
+  const folding = preset === 'woodenmax-collapsible-3-plus-1';
+  for (const [id,value] of Object.entries({gtBayType:folding?'folding_door':'fixed_louvers',gtInfill:folding?'grill':'louvers',gtDirection:orientation,
+    gtFoldLeft:folding?'3':'1',gtFoldRight:folding?'1':'0',gtChokhat:'0',gtGrillStyle:'straight',
+    gtMidPillarEn:'0',gtGapMode:'fixed_gap',gtPatternType:'legacy',gtGap:folding?'55':orientation === 'vertical' ? '28' : '30',
+    gtLeftGate:'',gtRightGate:'',
+    gtWoodenMaxFrame:'',gtWoodenMaxLouver:'',gtWoodenMaxFab:'',gtWoodenMaxCoat:''})) {
+    if ($(id)) $(id).value = value;
+  }
+  $('gtBladeCount').value = '';
+  $('gtWoodenMaxRatesConfirmed').checked = false;
+  if (!gateUiSizeValid()) {
+    const u = gateSizeUnit(), [w,h] = folding ? [3048,2134] : orientation === 'vertical' ? [1829,2134] : [2438,1829];
+    $('gtWidth').value = gateFromMm(w,u); $('gtHeight').value = gateFromMm(h,u);
+  }
+  syncGateUiRows();
+  syncWoodenMaxSetup();
+  $('gtWoodenMaxFrame')?.focus();
+  queueFabricatedQuote('gate', 0);
+}
 function showGateTools(on) {
   syncGateColourOption(on);
   const el = $('gateTools');
   if (!el) return;
   el.classList.toggle('hidden', !on);
-  if (on) syncGateUiRows();
+  if (on) { syncGateUiRows(); syncWoodenMaxSetup(); }
 }
 function _secMatFamily(s) {
   const f = String((s && (s.materialFamily || s.material)) || '').toLowerCase();
@@ -17670,6 +17768,7 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
       if ($(id) && $(id)._secPicker) refreshGateSectionPicker($(id));
     });
   }
+  syncWoodenMaxSetup(all);
   return all;
 }
 async function ensureGateSectionOptions() {
@@ -17720,6 +17819,7 @@ function populateGateTools(cfg) {
   if (!cfg || typeof cfg !== 'object') return;
   state.gateMode = true;
   state.gate = cfg;
+  state._woodenmaxPreset = woodenMaxOrientation(cfg.woodenmaxPreset) ? cfg.woodenmaxPreset : null;
   const set = (id, v) => { if ($(id) && v != null && v !== '') $(id).value = v; };
   const unit = String(cfg.sizeUnit || (!cfg.widthMm && cfg.widthFt ? 'ft' : 'mm')).toLowerCase();
   if ($('gtSizeUnit')) $('gtSizeUnit').value = (unit === 'in' || unit === 'inch') ? 'in' : (unit === 'm' ? 'm' : (unit === 'mm' ? 'mm' : 'ft'));
@@ -17828,6 +17928,15 @@ function populateGateTools(cfg) {
   }
   syncGateUiRows();
   syncGateUnitLabels();
+  if (state._woodenmaxPreset) {
+    $('gtWoodenMaxFrame').dataset.pending = cfg.frameSectionId || '';
+    $('gtWoodenMaxLouver').dataset.pending = (cfg.woodenmaxPreset==='woodenmax-collapsible-3-plus-1'?cfg.grillSectionId:cfg.louverSectionId) || '';
+    $('gtWoodenMaxFab').value = cfg.fabRatePerSft ?? '';
+    $('gtWoodenMaxCoat').value = cfg.coatingRate ?? '';
+    $('gtWoodenMaxRatesConfirmed').checked = cfg.woodenmaxRatesConfirmed === true;
+  }
+  syncWoodenMaxSetup(state._gateSecs, state._woodenmaxPreset ? cfg : null);
+
 }
 /** Re-bind Specs + canvas from a saved cart/project line (gates restore without re-pick). */
 async function restoreCartLineOntoCanvas(ln) {
@@ -18011,6 +18120,7 @@ function gateCustomMembers() {
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
   const uncoated = $('lineColour')?.value === 'none';
+  if ($('gtWoodenMaxCoatRow')) $('gtWoodenMaxCoatRow').hidden = uncoated || state._woodenmaxPreset === 'woodenmax-collapsible-3-plus-1';
   if ($('gtCoatRateField')) $('gtCoatRateField').hidden = uncoated;
   if ($('gtCoat')) $('gtCoat').disabled = uncoated;
   const fixed = bay.startsWith('fixed_');
@@ -18197,6 +18307,21 @@ function gateCfgFromUi() {
     supportDiaMm: 12,
     mitreOuter: true,
     mitreLeafFrames: true,
+    ...(state._woodenmaxPreset ? {
+      woodenmaxPreset: state._woodenmaxPreset,
+      woodenmaxRatesConfirmed: $('gtWoodenMaxRatesConfirmed')?.checked === true,
+      frameSectionId: s('gtWoodenMaxFrame'),
+      ...(state._woodenmaxPreset === 'woodenmax-collapsible-3-plus-1' ? {
+        grillSectionId: s('gtWoodenMaxLouver'), louverSectionId: undefined,
+        leafFrameSectionId: s('gtWoodenMaxFrame'), wallPostSectionId: s('gtWoodenMaxFrame'),
+      } : {louverSectionId: s('gtWoodenMaxLouver')}),
+      fabRatePerSft: s('gtWoodenMaxFab') === '' ? null : n('gtWoodenMaxFab', null),
+      coatingRate: s('gtWoodenMaxCoat') === '' ? null : n('gtWoodenMaxCoat', null),
+      quoteScope: 'Supply only; anchors and site installation excluded.',
+      louverPattern: undefined, customMembers: undefined, hardwareUsePackage: false,
+      midPillarEnabled: false, supportRodCount: 0, msRatePerKg: undefined,
+      msBarWeightKg: undefined, msStockFt: undefined, alRatePerBar: undefined, alStockFt: undefined,
+    } : {}),
   };
 }
 function renderGateDraftDetails(q) {
@@ -18312,6 +18437,10 @@ async function gateAdd(opts) {
   clearTimeout(state._gateT);
   const q = await gateCalc();
   if (!q) return;
+  if (q.woodenmaxPreset && (q.woodenmaxPreset.ready !== true || !(q.commercial?.sellingAmount > 0))) {
+    toast('Complete this layout’s workspace costs and set a real selling rate or profit percentage first.');
+    return;
+  }
   if (q.patternFits === false || (q.commercial?.errors || []).length) {
     toast('Resolve the pattern or sale unit before adding.');
     return;
@@ -20037,7 +20166,31 @@ function renderGateWaveStudy() {
   }).join('');
   host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 810 450" role="img" aria-label="Four-bay wave gate concept" style="width:100%;height:auto"><defs><marker id="gsA" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 L6 3.5 L0 7" fill="none" stroke="#8b1e1a"/></marker></defs><rect width="810" height="450" fill="white"/><g fill="#111" font-family="sans-serif" font-size="13" text-anchor="middle">${slats}<path d="M${x0} ${base}H${x1}" stroke="#111"/>${bays}${axis(x0,x1,398)}<text x="405" y="416">Overall ${mm(ft)} mm</text><text x="405" y="${y(peak)-12}">Peak ${mm(peak)} mm</text><text x="${x0+28}" y="${y(ends)-12}">Ends ${mm(ends)} mm</text><text x="405" y="442">Concept only · Opening targets, not slat cut lengths</text></g></svg>`;
 }
+document.querySelectorAll('[data-wm-fixed-preset]').forEach(button => {
+  button.addEventListener('click', () => activateWoodenMaxFixedPreset(button.dataset.wmFixedPreset));
+});
+if ($('gtWoodenMaxExit')) $('gtWoodenMaxExit').onclick = () => {
+  state._woodenmaxPreset = null;
+  syncWoodenMaxSetup();
+  queueFabricatedQuote('gate', 0);
+};
+for (const id of ['gtWoodenMaxFrame','gtWoodenMaxLouver','gtWoodenMaxFab','gtWoodenMaxCoat','gtWoodenMaxRatesConfirmed']) {
+  $(id)?.addEventListener('change', () => {
+    if (id === 'gtWoodenMaxFrame' || id === 'gtWoodenMaxLouver') $('gtWoodenMaxRatesConfirmed').checked = false;
+    queueFabricatedQuote('gate');
+  });
+}
+for (const id of ['gtBayType','gtDirection','gtInfill','gtGapMode','gtPatternType','gtMidPillarEn','gtFoldLeft','gtFoldRight','gtGrillStyle','gtChokhat','gtLeftGate','gtRightGate']) {
+  $(id)?.addEventListener('change', () => {
+    if (state._woodenmaxPreset) {
+      state._woodenmaxPreset = null;
+      syncWoodenMaxSetup();
+    }
+  });
+}
 if ($('gtReferenceBifold')) $('gtReferenceBifold').onclick = () => {
+  state._woodenmaxPreset = null;
+  syncWoodenMaxSetup();
   for (const [id, value] of Object.entries({gtBayType:'folding_door',gtFoldLeft:'2',gtFoldRight:'2',
     gtMidPillarEn:'0',gtLeftGate:'',gtRightGate:'',gtInfill:'louvers',gtDirection:'vertical'})) {
     if ($(id)) $(id).value = value;
