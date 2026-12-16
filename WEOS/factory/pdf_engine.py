@@ -260,11 +260,13 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                        f"Qty {q}", f"Series: {series}" if series else ""))
         from WEOS.factory.powder_finishes import line_powder
         selected_coat = line_powder(line)
-        colour = selected_coat["label"] if selected_coat else desc(line.get("colour") or opts.get("colour")).replace("_", " ")
-        finish = desc(design.get("coatingFinishFamily"))
+        colour = selected_coat["shadeLabel"] if selected_coat else desc(line.get("colour") or opts.get("colour")).replace("_", " ")
+        finish = selected_coat["finish"] if selected_coat else desc(design.get("coatingFinishFamily"))
         brand = desc(design.get("coatingBrand"))
         material = desc(line.get("frameMaterial") or opts.get("frameMaterial"))
-        paragraph(join(f"Colour: {colour or 'Not specified'}", f"Finish: {finish}" if finish else "",
+        if selected_coat:
+            paragraph(f"Colour: {colour}")
+        paragraph(join("" if selected_coat else f"Colour: {colour or 'Not specified'}", f"Finish: {finish}" if finish else "",
                        f"Coating: {brand}" if brand else "", f"Frame material: {material}" if material else ""))
 
         if line_world(line) == "pergola":

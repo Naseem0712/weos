@@ -11,7 +11,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from WEOS.factory.image_engine import svg_to_rl_drawing
-from WEOS.factory.powder_finishes import draw_pdf_chip, powder_finish, powder_name
+from WEOS.factory.powder_finishes import draw_pdf_chip, powder_finish
 
 
 def gate_drawing_pdf(quote, svg):
@@ -25,12 +25,21 @@ def gate_drawing_pdf(quote, svg):
                             title="CutList Gate / Grill Drawing")
     width = doc.width - 12
     qty = quote["qty"]
-    story = [
-        text(str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
-        text(f'Opening: {quote["widthMm"]:g} × {quote["heightMm"]:g} mm   |   Qty {qty:g}   |   '
-             f'Finish: {powder_name(quote["coating"]["finish"]) or str(quote["coating"]["finish"]).replace("_", " ").title()}'),
-        Spacer(1, 10),
-    ]
+    coat = powder_finish(quote["coating"]["finish"])
+    header_lines = [text(str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
+                    text(f'Opening: {quote["widthMm"]:g} × {quote["heightMm"]:g} mm   |   Qty {qty:g}')]
+    if coat:
+        header_lines += [text("Colour: " + coat["shadeLabel"], small), text("Finish: " + coat["finish"], small)]
+        class Chip(Flowable):
+            width = height = 15 * mm
+            def draw(self):
+                draw_pdf_chip(self.canv, coat, 0, 0, self.width)
+        head = Table([[header_lines, Chip()]], colWidths=[width - 15 * mm - 9, 15 * mm + 9], hAlign="LEFT")
+        head.setStyle(TableStyle([("VALIGN", (0,0), (-1,-1), "TOP"), ("LEFTPADDING", (0,0), (-1,-1), 0),
+                                  ("RIGHTPADDING", (0,0), (-1,-1), 0), ("TOPPADDING", (0,0), (-1,-1), 0)]))
+        story = [head, Spacer(1, 7)]
+    else:
+        story = header_lines + [text("Finish: " + str(quote["coating"]["finish"]).replace("_", " ").title(), small), Spacer(1, 7)]
     if quote.get("patternFits") is False:
         story += [text("DESIGN PREVIEW ONLY. Adjust the infill gap or profile before fabrication."), Spacer(1, 6)]
     drawing = svg_to_rl_drawing(svg)
@@ -42,16 +51,6 @@ def gate_drawing_pdf(quote, svg):
     drawing.height *= ratio
     drawing.hAlign = "CENTER"
     story.extend([drawing, Spacer(1, 9)])
-    coat = powder_finish(quote["coating"]["finish"])
-    if coat:
-        class Chip(Flowable):
-            width = height = 15 * mm
-            def draw(self):
-                draw_pdf_chip(self.canv, coat, 0, 0, self.width)
-        chip = Chip()
-        chip.hAlign = "RIGHT"
-        story.extend([chip, Spacer(1, 5)])
-
     cuts = [c for c in quote["cuts"] if c.get("pieces", 0) > 0]
     total = float(quote["weight"]["totalKg"])
     if total > 0 and math.isfinite(total):

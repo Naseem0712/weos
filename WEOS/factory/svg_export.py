@@ -1070,6 +1070,82 @@ def _curve_rise_from_meta(meta: Mapping[str, Any] | None, *, width: float) -> fl
     return float(rise)
 
 
+def _window_powder_faces(model, tx, ty, coat):
+    """Paint measured profile faces, not glass, using the existing 2D bounds."""
+    from WEOS.factory.powder_finishes import texture_pattern
+
+    profiles = {}
+    glazing = {}
+    for pl in model.polylines:
+        bounds = _polyline_bbox(pl)
+        if not bounds:
+            continue
+        name = (pl.name or "").lower()
+        if pl.layer == "GLASS":
+            glazing[name] = bounds
+        elif "profile" in pl.layer.lower() or name == "track_inner":
+            profiles[name] = bounds
+    k = max(.55, min(max(float(model.width), float(model.height))/1000, 4))
+    grain = f'windowPowder_{coat["baseId"]}'
+    result = []
+    if coat["texture"]:
+        result.append(texture_pattern(grain, 82 * k))
+
+    def path_rect(box):
+        a, b, c, d = box
+        return f'M{tx(a):.2f},{ty(d):.2f}H{tx(c):.2f}V{ty(b):.2f}H{tx(a):.2f}Z'
+
+    def draw(box, opening=None, kind="frame"):
+        if not box or box[2] <= box[0] or box[3] <= box[1]:
+            return
+        d = path_rect(box)
+        if opening:
+            a, b, c, r = box
+            g = (max(a, opening[0]), max(b, opening[1]), min(c, opening[2]), min(r, opening[3]))
+            if g[2] <= g[0] or g[3] <= g[1]:
+                return
+            d += path_rect(g)
+        result.append(f'<path d="{d}" fill="{coat["hex"]}" fill-rule="evenodd" data-powder-face="{kind}"/>')
+        if coat["texture"]:
+            result.append(f'<path d="{d}" fill="url(#{grain})" fill-rule="evenodd" data-powder-face-grain="1"/>')
+
+    outer, inner = profiles.get("outer_frame"), profiles.get("track_inner")
+    if outer and not inner:
+        # The inner casement frame can be clipped by openers. The mitres
+        # retain their exact inner endpoints even where outline edges are hidden.
+        points = []
+        for seg in model.segments:
+            if not str(seg.name or "").startswith("frame_miter"):
+                continue
+            for pt in (seg.start, seg.end):
+                if outer[0] < pt.x < outer[2] and outer[1] < pt.y < outer[3]:
+                    points.append(pt)
+        if len(points) >= 2:
+            inner = (min(p.x for p in points), min(p.y for p in points),
+                     max(p.x for p in points), max(p.y for p in points))
+    if outer and inner:
+        draw(outer, inner)
+    for name, box in profiles.items():
+        if name.startswith("mullion"):
+            draw(box, kind="mullion")
+    # Sash bounding faces remain exact even where a rear sash's outline is
+    # split into segments to show the interlock overlap.
+    for sh in (model.metadata or {}).get("shutters") or ():
+        if not isinstance(sh, Mapping) or sh.get("role") != "glass" or sh.get("operable") is False:
+            continue
+        index = sh.get("index")
+        g = glazing.get(f"shutter_{index}_glass")
+        box = profiles.get(f"shutter_{index}_outer")
+        if not box:
+            try:
+                box = tuple(float(sh[key]) for key in ("x0", "y0", "x1", "y1"))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if g:
+            draw(box, g, kind="sash")
+    return result
+
+
 def render_svg_string(
     model: DrawingModel,
     *,
@@ -1262,6 +1338,8 @@ def render_svg_string(
         return False
 
     glasses_early = _glass_panels(model)
+    if coat and coat["apply"]:
+        parts.extend(_window_powder_faces(model, tx, ty, coat))
     if panel_fill:
         for _name, gx0, gy0, gx1, gy1 in glasses_early:
             if _glass_under_mesh(gx0, gy0, gx1, gy1):
@@ -1689,7 +1767,8 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
     from WEOS.factory.powder_finishes import line_powder
     coat = line_powder(line)
-    if coat and f'data-powder-coat="{coat["id"]}"' not in live_svg:
+    if coat and (f'data-powder-coat="{coat["id"]}"' not in live_svg or coat["apply"] and
+                 'data-model-system="sliding"' in live_svg and 'data-powder-face=' not in live_svg):
         live_svg = ""
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg

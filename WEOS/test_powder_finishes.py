@@ -55,7 +55,7 @@ def test_gate_preview_and_pdf_show_same_supplier_reference_with_unchanged_rates(
     assert plain["quote"]["cost"] == coated["quote"]["cost"]
     data = api_gate_drawing_pdf({**cfg,"finish":COAT}).body
     assert any(LABEL in p.extract_text() for p in PdfReader(BytesIO(data)).pages)
-    assert ("PROFILE FINISH", LABEL) in _spec_rows({"productType":"gate","colour":COAT,"options":{"gateQuote":coated["quote"]}})
+    assert ("PROFILE COLOUR", LABEL) in _spec_rows({"productType":"gate","colour":COAT,"options":{"gateQuote":coated["quote"]}})
 
 
 def test_shower_railing_and_pergola_do_not_recolour_glass_or_change_cost():
@@ -82,7 +82,7 @@ def test_finishes_store_texture_and_preview_independently():
     assert sample.replace('data-powder-coat="interpon_sda53n__t0" data-coat-applied="0" ', '') == plain
     assert 'data-coat-applied="1"' in textured and 'data-coat-grain' in textured
     rows = _spec_rows(dict(product="25mm_prestige", width=1400, height=1600, colour=COAT+"__t0"))
-    assert ("PROFILE FINISH", LABEL+" · Texture Matt") in rows
+    assert ("PROFILE COLOUR", LABEL) in rows and rows[rows.index(("PROFILE COLOUR", LABEL))+1] == ("FINISH", "Texture Matt")
 
 
 @pytest.mark.parametrize("shade", ["interpon_sn25an__t1", "interpon_sc18an__s1"])
@@ -99,3 +99,35 @@ def test_painted_joints_keep_contrast_without_geometry_changes(shade):
     seams = ET.fromstring(result["svg"]).findall(".//*[@data-frame-joint]")
     assert seams
     assert all(x.attrib["stroke"] == joint_ink(powder_finish(shade)["hex"]) for x in seams)
+
+
+def test_champagne_is_painted_on_real_profile_faces_without_changing_glass_or_size():
+    args=dict(product="29mm_sliding", system="sliding", width=3962, height=2438, trackCount=2, glassShutters=2)
+    plain=ET.fromstring(api_preview(PreviewRequest(**args, colour=COAT+"__s0"))["svg"])
+    painted=ET.fromstring(api_preview(PreviewRequest(**args, colour=COAT+"__t1"))["svg"])
+    assert not plain.findall(".//*[@data-powder-face]")
+    faces=painted.findall(".//*[@data-powder-face]")
+    assert [row.get("data-powder-face") for row in faces] == ["frame","sash","sash"]
+    assert all(row.get("fill")=="#aca27d" and row.get("fill-rule")=="evenodd" for row in faces)
+    assert len(painted.findall(".//*[@data-powder-face-grain]")) == 3
+    assert plain.get("viewBox")==painted.get("viewBox")
+    assert [x.attrib for x in plain.iter() if x.get("fill","").startswith("rgba(")] == [
+        x.attrib for x in painted.iter() if x.get("fill","").startswith("rgba(")]
+    assert painted.findall(".//*[@data-frame-joint]")
+
+
+def test_quote_drawing_bounds_are_identical_with_selected_coat(monkeypatch):
+    from WEOS.factory import marqt_pdf
+    calls=[]
+    monkeypatch.setattr(marqt_pdf, "_line_design_photo_bytes", lambda *a,**k:(None,None))
+    monkeypatch.setattr(marqt_pdf, "_line_canvas_svg", lambda *a: "<svg/>")
+    monkeypatch.setattr(marqt_pdf, "_draw_canvas_svg", lambda c,svg,*box: calls.append(box) or True)
+    from WEOS.factory import elevation_pdf as drawing_pdf
+    monkeypatch.setattr(drawing_pdf, "draw_line_model_elevation", lambda c,line,*box: calls.append(box) or True)
+    from io import BytesIO
+    from reportlab.pdfgen.canvas import Canvas
+    base = dict(product="29mm_sliding", width=3962, height=2438)
+    c = Canvas(BytesIO())
+    for line in (base,{**base,"colour":COAT+"__s1"}):
+        assert marqt_pdf.draw_line_elevation(c, line, 25,40,230,215)
+    assert calls==[(25,40,230,215)]*2

@@ -284,7 +284,8 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     from WEOS.factory.powder_finishes import line_powder
     coat = line_powder(line)
     is_svg = bool(live and "<svg" in live.lower())
-    current_coat = not coat or f'data-powder-coat="{coat["id"]}"' in live
+    current_coat = not coat or (f'data-powder-coat="{coat["id"]}"' in live and not
+        (coat["apply"] and 'data-model-system="sliding"' in live and 'data-powder-face=' not in live))
     if is_svg and current_coat and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
         return live
     try:
@@ -431,28 +432,6 @@ def _embed_png(c, png: bytes, x: float, y: float, box_w: float, box_h: float) ->
 def draw_line_elevation(
     c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None
 ) -> bool:
-    from reportlab.lib.units import mm
-    from WEOS.factory.powder_finishes import draw_pdf_chip, line_powder
-
-    coat = line_powder(line)
-    side = 15 * mm
-    if coat and box_h > side + 35 and box_w > side + 30:
-        # Reserve a corner below the elevation; never cover its dimensions.
-        draw_pdf_chip(c, coat, x+box_w-side, y+2, side)
-        c.saveState()
-        c.setFont("Helvetica", 7)
-        from reportlab.lib.utils import simpleSplit
-        lines = simpleSplit(coat["label"], "Helvetica", 7, box_w-side-8)
-        for i, text in enumerate(lines[:4]):
-            c.drawRightString(x+box_w-side-6, y+side-5-i*9, text)
-        c.restoreState()
-        return _draw_line_elevation(c, line, x, y+side+6, box_w, box_h-side-6, project_id=project_id)
-    return _draw_line_elevation(c, line, x, y, box_w, box_h, project_id=project_id)
-
-
-def _draw_line_elevation(
-    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None
-) -> bool:
     """DESIGN column: uploaded photo, else #livePreview SVG, else schematic.
 
     Railing / shower / ventilator MUST print the canvas SVG (sanitized +
@@ -547,7 +526,7 @@ def _draw_line_elevation(
         return False
 
     from WEOS.factory.powder_finishes import line_powder
-    if line_powder(line) and _draw_canvas_svg(c, _line_canvas_svg(line), x, y, box_w, box_h):
+    if (coat := line_powder(line)) and coat["apply"] and _draw_canvas_svg(c, _line_canvas_svg(line), x, y, box_w, box_h):
         return True
 
     try:
@@ -675,7 +654,7 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
     coat = line_powder(line)
     if coat:
         rows = [row for row in rows if row[0] not in ("COLOUR", "FINISH", "POWDER COAT", "PROFILE FINISH")]
-        rows.insert(1, ("PROFILE FINISH", coat["label"]))
+        rows[1:1] = [("PROFILE COLOUR", coat["shadeLabel"]), ("FINISH", coat["finish"])]
     return rows
 
 
@@ -1635,7 +1614,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         if is_window(line):
             spec_rows = [(label, value) for label, value in spec_rows if label != "AREA"]
-            spec_rows.insert(2, ("AREA", f"{_area_sqft(w, h):.3f} sq ft per unit · {area:.3f} sq ft total"))
+            spec_rows.insert(3 if any(label == "PROFILE COLOUR" for label, _ in spec_rows) else 2, ("AREA", f"{_area_sqft(w, h):.3f} sq ft per unit · {area:.3f} sq ft total"))
         if line_addon_rows:
             from WEOS.factory.line_addons import addon_label
 
@@ -1679,7 +1658,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 spec_rows.append(("NOTE", notes))
 
         if partition_line:
-            spec_rows.insert(2, ("AREA", f"{_area_sqft(w, h):.2f} sq ft per unit · {area:.2f} sq ft total"))
+            spec_rows.insert(3 if any(label == "PROFILE COLOUR" for label, _ in spec_rows) else 2, ("AREA", f"{_area_sqft(w, h):.2f} sq ft per unit · {area:.2f} sq ft total"))
         if pergola_line:
             from WEOS.factory.pergola_engine import calculate
             pg = line.get("pergola")
@@ -1701,15 +1680,26 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if pg.get("errors"):
                 spec_rows.append(("DRAFT", "Pergola options incomplete. Do not release for fabrication."))
 
+        from reportlab.lib.units import mm
+        from WEOS.factory.powder_finishes import draw_pdf_chip, line_powder
+
+        coat = line_powder(line)
+        chip_side = 15 * mm
+        chip_text_height = 0
         paragraphs = []
         for label, value in spec_rows:
             if label in ("__FLOW__", "QTY", "RATE", "AMOUNT"):
                 continue
             body = f"{label}: {value}" if label else str(value)
             # Measure the whole line in bold to allow for the bold label prefix.
-            paragraphs.append((_wrap_text(c, body, item_spec_width, 8.5, bold=True), label))
+            lane = item_spec_width
+            if coat and chip_text_height < chip_side + 3:
+                lane -= chip_side + 8
+            parts = _wrap_text(c, body, lane, 8.5, bold=True)
+            chip_text_height += len(parts)*11 + 1
+            paragraphs.append((parts, label))
         commercial_h = 29
-        specs_height = commercial_h + sum(len(parts) * 11 + 1 for parts, _ in paragraphs)
+        specs_height = commercial_h + max(chip_text_height, chip_side + 5 if coat else 0)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
         if detailed_special:
             item_draw_h = min((page_top-bottom_limit)*.49, max(210,page_top-bottom_limit-len(heading)*13-specs_height-46))
@@ -1789,8 +1779,16 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         y -= commercial_h
         spec_x = item_spec_x
+        chip_bottom = None
+        if coat:
+            chip_bottom = y + 7 - chip_side
+            if chip_bottom >= bottom_limit:
+                draw_pdf_chip(c, coat, item_spec_x + item_spec_width - chip_side, chip_bottom, chip_side)
+            else:
+                chip_bottom = None
+        item_page = page_no
         for parts, label in paragraphs:
-            if spec_x == M:
+            if spec_x == M and (not coat or page_no != item_page):
                 parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=True)
             index = 0
             first_part = True
@@ -1826,7 +1824,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 index += 1
             y -= 1
 
-        y = min(y, drawing_bottom) - 3
+        y = min(y, drawing_bottom, chip_bottom if chip_bottom is not None and page_no == item_page else y) - 3
         c.setStrokeColorRGB(0.85, 0.85, 0.85)
         c.setLineWidth(0.5)
         c.line(M, y, W - M, y)

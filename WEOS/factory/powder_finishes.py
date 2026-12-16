@@ -56,7 +56,7 @@ def powder_finish(value):
     finish = "Texture Matt" if variant.startswith("t") else "Smooth Matt"
     return {**row, "baseId": base, "id": key, "texture": variant.startswith("t"),
             "apply": not sep or variant.endswith("1"),
-            "label": row["label"] + (" · " + finish if sep else ""),
+            "shadeLabel": row["label"], "label": row["label"] + (" · " + finish if sep else ""),
             "finish": finish}
 
 
@@ -111,6 +111,24 @@ _SHAPES = re.compile(r'<(?:rect|polygon|polyline|line|path)\b[^>]*>')
 _FILL = re.compile(r'(?<![\w-])fill="([^"]*)"')
 _STROKE = re.compile(r'(?<![\w-])stroke="([^"]*)"')
 _ROLE = re.compile(r'data-role="([^"]+)"')
+
+
+def powder_dots(count=83):
+    """Fixed irregular flecks, consistent across regenerations and outputs."""
+    seed = 37193
+    for _ in range(count):
+        vals = []
+        for j in range(4):
+            seed = (1664525 * seed + 1013904223) & 0xffffffff
+            vals.append(seed / 4294967296)
+        yield (.025 + .95 * vals[0], .025 + .95 * vals[1], .004 + vals[2] * .008, vals[3] < .35)
+
+
+def texture_pattern(name, step):
+    dots = "".join(f'<circle cx="{x*step:.3f}" cy="{y*step:.3f}" r="{r*step:.3f}" '
+                   f'fill="{"#fff" if light else "#121c18"}" fill-opacity=".22"/>'
+                   for x,y,r,light in powder_dots())
+    return f'<defs><pattern id="{name}" width="{step:g}" height="{step:g}" patternUnits="userSpaceOnUse">{dots}</pattern></defs>'
 
 
 def window_grain(svg, row):
@@ -190,9 +208,7 @@ def colour_structure(svg, selected, product):
 
     coloured = _SHAPES.sub(replace, svg)
     if row["texture"] and 'data-coat-grain=' in coloured:
-        defs = (f'<defs><pattern id="{grain}" width="4" height="4" patternUnits="userSpaceOnUse">'
-                '<circle cx=".7" cy="1" r=".45" fill="white" fill-opacity=".15"/>'
-                '<circle cx="2.8" cy="2.7" r=".42" fill="black" fill-opacity=".16"/></pattern></defs>')
+        defs = texture_pattern(grain, 16)
         start = coloured.find(">")
         coloured = coloured[:start+1] + defs + coloured[start+1:]
     return draft_tag(coloured, row)
@@ -208,10 +224,8 @@ def draw_pdf_chip(canvas, row, x, y, size):
     canvas.rect(x, y, size, size, fill=1, stroke=1)
     if row["texture"]:
         r, g, b = (int(row["hex"][i:i+2], 16)/255 for i in (1,3,5))
-        for i in range(13):
-            for j in range(13):
-                mix = .15 if (i+j*3)%5 < 2 else -.12
-                canvas.setFillColorRGB(*(c+(1-c)*mix if mix>0 else c*(1+mix) for c in (r,g,b)))
-                canvas.circle(x + size*(i+.6+(j%2)*.25)/14,
-                              y + size*(j+.6+(i%3)*.12)/14, size*.0085, fill=1, stroke=0)
+        for px, py, radius, light in powder_dots():
+            mix = .18 if light else -.14
+            canvas.setFillColorRGB(*(c+(1-c)*mix if mix>0 else c*(1+mix) for c in (r,g,b)))
+            canvas.circle(x+size*px, y+size*py, size*radius, fill=1, stroke=0)
     canvas.restoreState()
