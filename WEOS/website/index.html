@@ -22060,7 +22060,7 @@ state._custPdfCache = { key: '', url: '', blob: null };
 function _liveExportBody(brand, opts) {
   opts = opts || {};
   return {
-    lines: serializeCartLinesForPdf(state.lines),
+    lines: opts.savedOnly ? [] : serializeCartLinesForPdf(state.lines),
     customer: ($('cartCustomer') && $('cartCustomer').value) || ($('projCustName') && $('projCustName').value) || '',
     name: projectNameForPayload(),
     ...projectBillTo(),
@@ -22150,13 +22150,15 @@ function showPdfExportError(error, revision, retry) {
     retry();
   }));
 }
-function currentQuotePdfBody(kind = 'customer') {
+function currentQuotePdfBody(kind = 'customer', explicitProjectId = null) {
   if (typeof syncPrintCopyTwins === 'function') {
     syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
   }
   const source = confirmedQuoteSaveForExport();
   const brand = (typeof activePdfBrand === 'function' && activePdfBrand()) || 'marqt';
-  const body = _liveExportBody(brand, {persist:false});
+  const savedOnly = kind === 'customer' && (source?.projectId || explicitProjectId);
+  const body = _liveExportBody(brand, {persist:false, savedOnly});
+  if (savedOnly) body.lines = []; // Never re-upload a saved quote cart.
   body.quoteDiscount = state.quoteDiscount || null;
   if (kind === 'customer') body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
   // A confirmed and unchanged saved quote can use its online acceptance link.
@@ -22167,14 +22169,77 @@ function currentQuotePdfBody(kind = 'customer') {
   }
   return body;
 }
+async function fetchQueuedQuotePdf(body, cacheKey, revision) {
+  const session = savedSessionToken();
+  if (!session) throw new Error('Log in again before exporting this project.');
+  let job = state._custPdfJob;
+  if (!job || job.key !== cacheKey) {
+    const id = [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2,'0')).join('');
+    job = state._custPdfJob = {key:cacheKey, id, started:false};
+  }
+  const path = '/api/quote/customer-pdf-jobs/' + job.id;
+  const deadline = Date.now() + 7 * 60 * 1000;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let networkFailures = 0;
+  const jsonBody = job.started ? null : JSON.stringify(body);
+  while (Date.now() < deadline) {
+    if (session !== savedSessionToken()) throw new Error('This export belongs to your previous session.');
+    const starting = !job.started;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), starting ? 90000 : 60000);
+    try {
+      const headers = {'X-WEOS-Session':session};
+      if (starting) headers['Content-Type'] = 'application/json';
+      const response = await fetch(API_BASE + path, {
+        method: starting ? 'POST' : 'GET', headers, signal:controller.signal,
+        cache:'no-store', ...(starting ? {body:jsonBody} : {}),
+      });
+      if (response.status === 202) {
+        job.started = true;
+        networkFailures = 0;
+      } else if (starting && [404,405].includes(response.status)) {
+        // During a rolling deployment the old app may still answer.
+        state._custPdfJob = null;
+        return await fetchProjectExport('/api/quote/cart-pdf/customer', body, 'application/pdf');
+      } else if (response.status === 200) {
+        const blob = await response.blob();
+        if (!blob.size || !blob.type.startsWith('application/pdf')) throw new Error('The server did not return a PDF.');
+        if (state._custPdfJob === job) state._custPdfJob = null;
+        return {headers:response.headers, blob};
+      } else {
+        if ([502,503,504].includes(response.status)) throw new TypeError('Temporary server connection issue');
+        const error = await response.json().catch(() => null);
+        if (response.status === 413 && job.started) {
+          if (state._custPdfJob === job) state._custPdfJob = null;
+          return await fetchProjectExport('/api/quote/cart-pdf/customer', body, 'application/pdf');
+        }
+        if (![429,502,503,504].includes(response.status) && state._custPdfJob === job) state._custPdfJob = null;
+        throw new Error(typeof error?.detail === 'string' ? error.detail : 'PDF export failed (HTTP ' + response.status + ').');
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && !(error instanceof TypeError) && error?.name !== 'NetworkError') throw error;
+      if (++networkFailures >= 5) throw new Error('Connection interrupted. Use Retry PDF to continue the same export.');
+      if (revision === pdfMachineRevision && $('pdfMachine')?.classList.contains('processing')) {
+        updatePdfMachineStep('project', 'Reconnecting…');
+        paintPdfExportProgress('Reconnecting…', 'CutList will check the same export. Your cart was not changed.');
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    await pause(networkFailures ? Math.min(12000, 1800 * 2 ** networkFailures) : 1800);
+  }
+  throw new Error('PDF is taking longer than usual. Use Retry PDF to check the same export.');
+}
+
 async function openProjectPdf(kind, opts = {}) {
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
   if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
     toast('Add products to the cart before exporting.');
     return;
   }
-  const body = currentQuotePdfBody(kind);
-  if (kind === 'customer' && opts.savedProjectId && opts.savedProjectId === state.projectId) {
+  const explicit = kind === 'customer' && opts.savedProjectId === state.projectId && opts.savedProjectId;
+  const body = currentQuotePdfBody(kind, explicit || null);
+  if (explicit) {
     // Explicit saved-only action: server reads the committed quote, never saves the cart.
     body.sourceProjectId = opts.savedProjectId;
     delete body.sourceProjectRevision;
@@ -22190,7 +22255,9 @@ async function openProjectPdf(kind, opts = {}) {
   const session = savedSessionToken();
   let result;
   try {
-    result = await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
+    result = kind === 'customer' && typeof crypto !== 'undefined' && typeof fetch === 'function'
+      ? await fetchQueuedQuotePdf(body, cacheKey, revision)
+      : await fetchProjectExport('/api/quote/cart-pdf/' + kind, body, 'application/pdf');
   } catch (error) {
     if (session === savedSessionToken()) showPdfExportError(error, revision, opts.retry);
     return;

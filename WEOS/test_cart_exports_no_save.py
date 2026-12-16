@@ -53,7 +53,7 @@ class CartExportsNoSaveTest(TestCase):
              patch("WEOS.factory.quote_share.ensure_project_share_token") as mint, \
              patch("WEOS.factory.quote_share.find_project_by_share_token", return_value=project) as lookup, \
              patch.object(server, "build_customer_pdf_bytes", return_value=b"%PDF-fixture") as pdf:
-            reply = client.post("/api/quote/cart-pdf/customer", json=body, headers=self.headers)
+            reply = client.post("/api/quote/cart-pdf/customer", json={**body, "lines": []}, headers=self.headers)
             self.assertEqual(reply.status_code, 200)
             self.assertEqual(reply.headers["X-Quote-Scan-Status"], "ready")
             payload = pdf.call_args.args[0]
@@ -67,7 +67,7 @@ class CartExportsNoSaveTest(TestCase):
             self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=dict(body, sourceProjectRevision="old"),
                                          headers=self.headers).status_code, 409)
             lookup.return_value = None
-            reply = client.post("/api/quote/cart-pdf/customer", json=body, headers=self.headers)
+            reply = client.post("/api/quote/cart-pdf/customer", json={**body, "lines": []}, headers=self.headers)
             self.assertEqual(reply.headers["X-Quote-Scan-Status"], "save-required")
             self.assertTrue(pdf.call_args.args[0]["unpublishedQuote"])
             project["companyGst"] = "27ABCDE1234F1Z9"
@@ -92,7 +92,7 @@ class CartExportsNoSaveTest(TestCase):
             self.assertIn("Rate / sq ft", original)
             self.assertNotIn("Rate / sq ft", by_unit)
             self.assertIn("Price / unit", by_unit)
-            self.assertIn("weight (3 units)", by_unit)
-            self.assertIn("(3 units, unpacked)", by_unit)
+            self.assertIn("Unit weight:", by_unit)
+            self.assertIn("Total weight (unpacked)", by_unit)
             self.assertEqual(original.split("Grand Total", 1)[1], by_unit.split("Grand Total", 1)[1])
             save.assert_not_called()

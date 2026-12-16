@@ -5,6 +5,8 @@ pydantic>=2.0,<3
 ezdxf>=1.0,<2
 reportlab>=4.0,<5
 svglib>=1.5,<2
+# Production quote rasterizer; libcairo is installed by Dockerfile.
+CairoSVG>=2.9,<3
 Pillow>=10.0,<13
 qrcode[pil]>=7.4,<9
 openpyxl>=3.1,<4

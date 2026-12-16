@@ -775,19 +775,17 @@ def _structural_rows():
     return calculation_snapshot("structural_rows", load)
 
 
-def list_structural_sections(
+def _matching_structural_rows(
     *,
     material: str | None = None,
     shape: str | None = None,
     q: str | None = None,
-) -> list[dict[str, Any]]:
-    import copy
-
+):
+    """Internal iterator; returned catalogue snapshot rows are read-only."""
     rows = _structural_rows()
     mat = (material or "").strip().lower()
     shp = normalize_shape_id(shape) if shape else ""
     query = (q or "").strip().lower()
-    out = []
     for s in rows:
         if mat and mat not in ("all", "*"):
             fam = material_family(str(s.get("materialFamily") or s.get("material") or ""))
@@ -810,8 +808,18 @@ def list_structural_sections(
             ).lower()
             if query not in blob:
                 continue
-        out.append(copy.deepcopy(s))
-    return out
+        yield s
+
+
+def list_structural_sections(
+    *,
+    material: str | None = None,
+    shape: str | None = None,
+    q: str | None = None,
+) -> list[dict[str, Any]]:
+    from copy import deepcopy
+
+    return [deepcopy(s) for s in _matching_structural_rows(material=material, shape=shape, q=q)]
 
 
 def get_structural_section(section_id: str) -> dict[str, Any] | None:
@@ -840,35 +848,46 @@ def find_section_by_size(
     thickness_mm: float | None = None,
     shape: str | None = None,
 ) -> dict[str, Any] | None:
-    h = height_mm if height_mm is not None else width_mm
-    mat = material.lower()
-    want_shape = (shape or "").strip().lower()
-    best = None
-    best_score = 1e18
-    for s in list_structural_sections(material=mat):
-        sw = float(s.get("widthMm") or 0)
-        sh = float(s.get("heightMm") or sw)
-        st = float(s.get("thicknessMm") or 0)
-        if abs(sw - width_mm) > 0.6 or abs(sh - h) > 0.6:
-            continue
-        score = abs(sw - width_mm) + abs(sh - h)
-        if thickness_mm is not None:
-            score += abs(st - thickness_mm) * 2
-        shp = str(s.get("shape") or "").lower()
-        cat = str(s.get("category") or "").lower()
-        if want_shape:
-            if want_shape not in shp and want_shape not in cat:
-                score += 50
-        else:
-            # Prefer hollow square/rect tubes over angles when size matches.
-            if "angle" in shp or cat == "angle":
-                score += 20
-            if "hollow" in shp or "square" in cat or "rectangle" in cat:
-                score -= 5
-        if score < best_score:
-            best_score = score
-            best = s
-    return best
+    from copy import deepcopy
+    from WEOS.factory.tenant_catalogue import calculation_snapshot
+
+    key = ("structural_size", material, width_mm, height_mm, thickness_mm, shape)
+
+    def find():
+        h = height_mm if height_mm is not None else width_mm
+        mat = material.lower()
+        want_shape = (shape or "").strip().lower()
+        best = None
+        best_score = 1e18
+        for s in _matching_structural_rows(material=mat):
+            sw = float(s.get("widthMm") or 0)
+            sh = float(s.get("heightMm") or sw)
+            st = float(s.get("thicknessMm") or 0)
+            if abs(sw - width_mm) > 0.6 or abs(sh - h) > 0.6:
+                continue
+            score = abs(sw - width_mm) + abs(sh - h)
+            if thickness_mm is not None:
+                score += abs(st - thickness_mm) * 2
+            shp = str(s.get("shape") or "").lower()
+            cat = str(s.get("category") or "").lower()
+            if want_shape:
+                if want_shape not in shp and want_shape not in cat:
+                    score += 50
+            else:
+                # Prefer hollow square/rect tubes over angles when size matches.
+                if "angle" in shp or cat == "angle":
+                    score += 20
+                if "hollow" in shp or "square" in cat or "rectangle" in cat:
+                    score -= 5
+            if score < best_score:
+                best_score = score
+                best = s
+        return best
+
+
+    # Cache the selected record only within this export, and give callers
+    # their own copy without deep-copying the entire matching catalogue.
+    return deepcopy(calculation_snapshot(key, find))
 
 
 def update_structural_section(section_id: str, patch: Mapping[str, Any]) -> dict[str, Any]:

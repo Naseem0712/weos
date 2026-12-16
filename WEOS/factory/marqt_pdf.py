@@ -432,7 +432,7 @@ def _embed_png(c, png: bytes, x: float, y: float, box_w: float, box_h: float) ->
 
 
 def draw_line_elevation(
-    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None, gate_quote_page: bool = False, gate_quote_svg: str = ""
+    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None, gate_quote_page: bool = False, gate_quote_svg: str = "", gate_quote_vector=None
 ) -> bool:
     """DESIGN column: uploaded photo, else #livePreview SVG, else schematic.
 
@@ -519,6 +519,12 @@ def draw_line_elevation(
         or is_surface_cart_line(line)
     )
     if special:
+        if gate_quote_vector is not None:
+            try:
+                if _embed_rl_drawing(c, gate_quote_vector, x, y, box_w, box_h):
+                    return True
+            except Exception:
+                _log.debug("gate quote vector embed skipped", exc_info=True)
         svg = gate_quote_svg or _line_canvas_svg(line)
         if svg:
             if is_gate_cart_line(line) and not gate_quote_svg:
@@ -710,7 +716,16 @@ def _draw_gate_quote_inset(c, track, x, y, width, set_font):
     set_font(c, 9, bold=True)
     c.setFillColorRGB(.08, .22, .18)
     c.drawString(x + 8, y + 136, "Track fixing section")
-    _draw_canvas_svg(c, svg, x + 17, y + 55, width - 34, 76)
+    from WEOS.factory.image_engine import svg_to_rl_drawing
+    from WEOS.factory.tenant_catalogue import calculation_snapshot
+
+    diag = calculation_snapshot(("quote_fixing_vector", svg), lambda: svg_to_rl_drawing(svg))
+    try:
+        drawn = diag is not None and _embed_rl_drawing(c, diag, x + 17, y + 55, width - 34, 76)
+    except Exception:
+        drawn = False
+    if not drawn:
+        _draw_canvas_svg(c, svg, x + 17, y + 55, width - 34, 76)
     set_font(c, 7.3)
     c.setFillColorRGB(.11, .19, .17)
     lines = [f"1  Ø{dia:g} mm round rail above floor",
@@ -1794,12 +1809,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
         if detailed_special:
             item_draw_h = min((page_top-bottom_limit)*.49, max(210,page_top-bottom_limit-len(heading)*13-specs_height-46))
-        gate_quote_svg = ""
+        gate_quote_svg, gate_quote_vector = "", None
         if gate_line:
-            from WEOS.factory.gate_fixing_detail import gate_quote_elevation_svg
+            from WEOS.factory.gate_fixing_detail import gate_quote_elevation_assets
             from WEOS.factory.image_engine import _svg_wh
 
-            gate_quote_svg = gate_quote_elevation_svg(_line_canvas_svg(line))
+            gate_quote_svg, gate_quote_vector = gate_quote_elevation_assets(_line_canvas_svg(line))
             svg_w, svg_h = _svg_wh(gate_quote_svg)
             ideal_h = max(100, item_spec_width * svg_h / svg_w + 8) if gate_quote_svg else 315
             item_draw_h = min(ideal_h, 420, max(165, page_top-bottom_limit-len(heading)*13-specs_height-30))
@@ -1831,7 +1846,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         drawing_bottom = y - item_draw_h
         try:
-            draw_line_elevation(c, line, M, drawing_bottom + weight_height, item_draw_w, item_draw_h - weight_height, project_id=str(payload.get("projectId") or ""), gate_quote_page=gate_line, gate_quote_svg=gate_quote_svg)
+            draw_line_elevation(c, line, M, drawing_bottom + weight_height, item_draw_w, item_draw_h - weight_height, project_id=str(payload.get("projectId") or ""), gate_quote_page=gate_line, gate_quote_svg=gate_quote_svg, gate_quote_vector=gate_quote_vector)
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
 

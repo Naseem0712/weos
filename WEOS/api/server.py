@@ -156,8 +156,12 @@ async def bind_workspace(request: Request, call_next):
             if 200 <= response.status_code < 300:
                 from WEOS.factory.platform_usage import is_meaningful_use, owner_gst, record_workspace_day
                 from WEOS.factory.platform_vendor_activity import output_kind
-                meaningful = is_meaningful_use(request.method, path)
-                output = output_kind(request.method, path)
+                if path.startswith("/api/quote/customer-pdf-jobs/"):
+                    meaningful = request.method == "GET" and response.status_code == 200
+                    output = "quotePdfs" if meaningful else None
+                else:
+                    meaningful = is_meaningful_use(request.method, path)
+                    output = output_kind(request.method, path)
                 if owner_gst() and (meaningful or output):
                     from starlette.background import BackgroundTasks
 
@@ -3765,10 +3769,10 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     if kind not in ("customer", "factory"):
         raise HTTPException(status_code=404, detail="Unknown PDF format.")
     lines = _coerce_cart_lines(body.lines, keep_preview_svg=True)
-    if not any(not line.get("cancelled") and not line.get("isCancelled")
-               and str(line.get("status") or "").lower() not in ("cancelled", "canceled")
-               for line in lines):
-        raise HTTPException(status_code=400, detail="Add products to the cart before exporting.")
+    def has_products(rows):
+        return any(not line.get("cancelled") and not line.get("isCancelled")
+                   and str(line.get("status") or "").lower() not in ("cancelled", "canceled")
+                   for line in rows or [] if isinstance(line, Mapping))
 
     existing = None
     if body.sourceProjectId:
@@ -3782,6 +3786,8 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
             raise HTTPException(409, detail="Add a real bill-to and use Save Quote before exporting this draft.")
 
     if existing and kind == "customer":
+        if not has_products(existing.get("lines")):
+            raise HTTPException(400, "The saved quote has no products to export.")
         # A QR identifies only the committed quote. Never attach it to unsaved
         # cart lines, a changed bill-to, or terms sent by the caller.
         if body.sourceProjectRevision and str(existing.get("updatedAt") or "") != body.sourceProjectRevision:
@@ -3799,6 +3805,8 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         response.headers["X-Quote-Scan-Status"] = "ready" if qr_ready else "save-required"
         return response
 
+    if not has_products(lines):
+        raise HTTPException(status_code=400, detail="Add products to the cart before exporting.")
     stamp = datetime.now(timezone.utc).isoformat()
     doc = deepcopy(existing) if existing else {
         "projectId": "draft",
@@ -3824,6 +3832,38 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         response.headers["X-Quote-Scan-Status"] = "unsaved-cart"
     return response
 
+
+
+
+def _quote_pdf_job_key(export_id: str, request: Request):
+    from WEOS.factory.pdf_export_jobs import key_for
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    gst, token = vendor_gst.get(), request.headers.get("X-WEOS-Session")
+    if not gst or not token:
+        raise HTTPException(401, "Log in to a company workspace before exporting.")
+    if not re.fullmatch(r"[a-f0-9]{32}", export_id):
+        raise HTTPException(404, "Export not found.")
+    return key_for(gst, token, export_id)
+
+
+@app.post("/api/quote/customer-pdf-jobs/{export_id}", status_code=202)
+def api_start_quote_pdf_job(export_id: str, body: CartPdfExportBody, request: Request):
+    from hashlib import sha256
+    from WEOS.factory.pdf_export_jobs import enqueue
+
+    key = _quote_pdf_job_key(export_id, request)
+    fingerprint = sha256(body.model_dump_json().encode()).hexdigest()
+    enqueue(key, fingerprint, lambda: api_cart_pdf("customer", body, request))
+    return JSONResponse({"status": "accepted"}, status_code=202,
+                        headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/quote/customer-pdf-jobs/{export_id}")
+def api_get_quote_pdf_job(export_id: str, request: Request):
+    from WEOS.factory.pdf_export_jobs import result
+
+    return result(_quote_pdf_job_key(export_id, request))
 
 
 class QuoteEmailBody(CartPdfExportBody):

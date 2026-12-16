@@ -135,7 +135,7 @@ def gate_svg_without_fixing_section(svg):
     return re.sub(r'<g\b[^>]*data-gate-fixing-section="v2"[^>]*>[\s\S]*?</g>', '', svg, count=1)
 
 
-def gate_quote_elevation_svg(svg):
+def gate_quote_elevation_assets(svg):
     """Trim only unused viewport space. The authored elevation stays unchanged."""
     from WEOS.factory.image_engine import svg_to_rl_drawing
 
@@ -144,16 +144,28 @@ def gate_quote_elevation_svg(svg):
     clean = re.sub(r'<rect width="100%" height="100%" fill="#fff"\s*/>', '', clean, count=1)
     root = re.search(r'<svg\b[^>]*>', clean)
     if root is None or 'viewBox="0 0 820 540"' not in root[0]:
-        return clean
+        return clean, None
     drawing = svg_to_rl_drawing(clean)
     bounds = drawing.getBounds() if drawing is not None else None
     if not bounds:
-        return clean
+        return clean, None
     x0, y0, x1, y1 = bounds
     if x1 <= x0 or y1 <= y0 or not drawing.width or not drawing.height:
-        return clean
+        return clean, None
     sx, sy = 820 / drawing.width, 540 / drawing.height
     pad = 14
     viewport = f'{x0*sx-pad:.2f} {540-y1*sy-pad:.2f} {(x1-x0)*sx+2*pad:.2f} {(y1-y0)*sy+2*pad:.2f}'
     tag = root[0].replace('viewBox="0 0 820 540"', f'viewBox="{viewport}"')
-    return clean[:root.start()] + tag + clean[root.end():]
+    compact = clean[:root.start()] + tag + clean[root.end():]
+    # Reuse the already-parsed vector drawing for standard elevations.
+    # Rasterize textured/complex SVGs so unsupported filters or paint do not disappear.
+    if re.search(r'<(?:pattern|linearGradient|radialGradient|image|mask|filter|use)\b|url\(', clean, re.I):
+        return compact, None
+    drawing.translate(-x0 + pad / sx, -y0 + pad / sy)
+    drawing.width = x1 - x0 + 2 * pad / sx
+    drawing.height = y1 - y0 + 2 * pad / sy
+    return compact, drawing
+
+
+def gate_quote_elevation_svg(svg):
+    return gate_quote_elevation_assets(svg)[0]
