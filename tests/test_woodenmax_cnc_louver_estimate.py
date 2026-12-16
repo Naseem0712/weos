@@ -61,3 +61,11 @@ class TestCNCLouverEstimate(unittest.TestCase):
                 self.estimate(mode, **params)
         with patch.dict(os.environ, {"WM_CNC_GATE_PER_KG": "NaN"}), self.assertRaises(CNCRatesUnavailable):
             self.estimate("swing")
+
+    def test_ornate_designs_use_distinct_nominal_weight(self):
+        for pattern in ("ornate-one", "ornate-two", "ornate-three"):
+            d = self.estimate("swing", pattern=pattern)
+            self.assertEqual((d["pattern"], d["gateWeightKg"]), (pattern, 143.99))
+        self.assertIsNone(self.estimate("swing")["pattern"])
+        with self.assertRaises(ValidationError):
+            self.estimate("swing", pattern="unspecified")

@@ -40,6 +40,7 @@ class WoodenMaxCNCLouverEstimateBody(BaseModel):
     widthMm: int = Field(ge=2438, le=6096, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
     movement: Literal["swing", "sliding", "combo"]
+    pattern: Literal["ornate-one", "ornate-two", "ornate-three"] | None = None
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
@@ -62,7 +63,7 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
     stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
     billable_run = stock_units * _RAIL_STOCK_MM
     area = Decimal(body.widthMm * body.heightMm) / _MM_PER_FT ** 2
-    gate_kg = _rounded(area * Decimal("3.5"))
+    gate_kg = _rounded(area * (Decimal("3") if body.pattern else Decimal("3.5")))
     channel_kg = _rounded(run * _MS_CHANNEL_KG_PER_MM)
     rail_installed_kg = _rounded(run * _SS304_RAIL_KG_PER_MM)
     rail_billable_kg = _rounded(billable_run * _SS304_RAIL_KG_PER_MM)
@@ -80,7 +81,7 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
     installation = _rounded(_price(installer)) if installer else None
     money = lambda v: float(v) if v is not None else None
     return {
-        "widthMm": body.widthMm, "heightMm": body.heightMm, "movement": body.movement,
+        "widthMm": body.widthMm, "heightMm": body.heightMm, "movement": body.movement, "pattern": body.pattern,
         "slidingWidthMm": slide or None, "coated": body.coated, "swingLeafCount": swing_leaves,
         "slidingLeafCount": sliding_leaves, "wheelSetCount": wheel_sets,
         "gateWeightKg": float(gate_kg), "channelWeightKg": float(channel_kg),
