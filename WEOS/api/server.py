@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from WEOS import TAGLINE, __version__, BUILD_REVISION
 from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 from WEOS.factory.woodenmax_gate_preview import WoodenMaxGatePreviewBody
+from WEOS.factory.woodenmax_cnc_louver_estimate import CNCRatesUnavailable, WoodenMaxCNCLouverEstimateBody, woodenmax_cnc_louver_estimate
 from WEOS.factory.woodenmax_swing_estimate import SwingRatesUnavailable, WoodenMaxSwingEstimateBody, woodenmax_swing_estimate
 from WEOS.api.calculate import build_api_response, get_product_detail, products_catalog
 from WEOS.api.domain_access import BlockRailwayDomainsMiddleware
@@ -97,6 +98,7 @@ async def bind_workspace(request: Request, call_next):
 
     anonymous_only = request.url.path.rstrip("/") in {
         "/api/cutlist/demo", "/api/public/woodenmax/swing-estimate",
+        "/api/public/woodenmax/cnc-louver-estimate",
     }
     token = None if anonymous_only else request.headers.get("X-WEOS-Session")
     if not anonymous_only and not token and request.method in {"GET", "HEAD"}:
@@ -5230,6 +5232,16 @@ def api_woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> Response:
         estimate = woodenmax_swing_estimate(body)
     except SwingRatesUnavailable as exc:
         raise HTTPException(status_code=503, detail="Swing estimate temporarily unavailable.", headers=headers) from exc
+    return JSONResponse(estimate, headers=headers)
+
+
+@app.post("/api/public/woodenmax/cnc-louver-estimate")
+def api_woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> Response:
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    try:
+        estimate = woodenmax_cnc_louver_estimate(body)
+    except CNCRatesUnavailable as exc:
+        raise HTTPException(status_code=503, detail="CNC estimate temporarily unavailable.", headers=headers) from exc
     return JSONResponse(estimate, headers=headers)
 
 

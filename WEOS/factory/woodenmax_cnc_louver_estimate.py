@@ -1,0 +1,95 @@
+"""Public CNC/mixed-louver gate budget estimate; no private workspace data."""
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from math import pi
+from os import environ
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from WEOS.factory.woodenmax_swing_estimate import InstallationRegion
+
+_PAISE = Decimal("0.01")
+_MM_PER_FT = Decimal("304.8")
+_RAIL_STOCK_MM = 3048
+_MS_CHANNEL_KG_PER_MM = Decimal("0.0066725")  # 850 mm² × 7.85e-6 kg/mm³
+_SS304_RAIL_KG_PER_MM = Decimal(str(pi)) * Decimal("100") * Decimal("0.00000793")
+
+
+class CNCRatesUnavailable(ValueError):
+    pass
+
+
+def _price(suffix: str, *, optional: bool = False) -> Decimal | None:
+    raw = environ.get("WM_CNC_" + suffix)
+    if optional and (raw is None or not raw.strip()):
+        return None
+    try:
+        value = Decimal(raw or "")
+        if not value.is_finite() or not Decimal(0) < value < Decimal("1000000"):
+            raise ValueError
+        return value
+    except (ValueError, InvalidOperation) as exc:
+        raise CNCRatesUnavailable("CNC estimate temporarily unavailable.") from exc
+
+
+def _rounded(value: Decimal) -> Decimal:
+    return value.quantize(_PAISE, rounding=ROUND_HALF_UP)
+
+
+class WoodenMaxCNCLouverEstimateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+    widthMm: int = Field(ge=2438, le=6096, strict=True)
+    heightMm: int = Field(ge=900, le=3200, strict=True)
+    movement: Literal["swing", "sliding", "combo"]
+    slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
+    coated: bool = Field(default=True, strict=True)
+    installationRegion: InstallationRegion = "none"
+
+    @model_validator(mode="after")
+    def validate_split(self) -> Self:
+        if self.movement == "combo":
+            if self.slidingWidthMm is None or self.widthMm - self.slidingWidthMm < 750:
+                raise ValueError("Combo needs at least 900 mm for the sliding leaf and 750 mm for the swing leaf.")
+        elif self.slidingWidthMm is not None:
+            raise ValueError("Separate sliding width is only valid for a combo gate.")
+        return self
+
+
+def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
+    swing_leaves = {"swing": 2, "sliding": 0, "combo": 1}[body.movement]
+    sliding_leaves = int(body.movement != "swing")
+    slide = body.widthMm if body.movement == "sliding" else body.slidingWidthMm or 0
+    run = 2 * slide
+    stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
+    billable_run = stock_units * _RAIL_STOCK_MM
+    area = Decimal(body.widthMm * body.heightMm) / _MM_PER_FT ** 2
+    gate_kg = _rounded(area * Decimal("3.5"))
+    channel_kg = _rounded(run * _MS_CHANNEL_KG_PER_MM)
+    rail_installed_kg = _rounded(run * _SS304_RAIL_KG_PER_MM)
+    rail_billable_kg = _rounded(billable_run * _SS304_RAIL_KG_PER_MM)
+    gate = _rounded(gate_kg * _price("GATE_PER_KG"))
+    coating = _rounded(gate_kg * _price("POWDER_PER_KG")) if body.coated else Decimal(0)
+    hinges = _rounded(swing_leaves * _price("HINGE_SET_PER_LEAF")) if swing_leaves else Decimal(0)
+    wheel_sets = sliding_leaves * 2
+    wheels = _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
+    rail = _rounded(rail_billable_kg * _price("RAIL_PER_KG")) if run else Decimal(0)
+    channel_rate = _price("CHANNEL_PER_KG", optional=True) if run else Decimal(0)
+    channel = _rounded(channel_kg * channel_rate) if channel_rate is not None else None
+    track_rail = channel + rail if channel is not None else None
+    subtotal = gate + coating + hinges + wheels + track_rail if track_rail is not None else None
+    installer = {"hyderabad": "INSTALL_HYDERABAD", "telangana": "INSTALL_TELANGANA"}.get(body.installationRegion)
+    installation = _rounded(_price(installer)) if installer else None
+    money = lambda v: float(v) if v is not None else None
+    return {
+        "widthMm": body.widthMm, "heightMm": body.heightMm, "movement": body.movement,
+        "slidingWidthMm": slide or None, "coated": body.coated, "swingLeafCount": swing_leaves,
+        "slidingLeafCount": sliding_leaves, "wheelSetCount": wheel_sets,
+        "gateWeightKg": float(gate_kg), "channelWeightKg": float(channel_kg),
+        "railInstalledWeightKg": float(rail_installed_kg), "railBillableWeightKg": float(rail_billable_kg),
+        "trackLengthMm": run, "railBillableLengthFt": stock_units * 10,
+        "gateAmount": money(gate), "coatingAmount": money(coating), "hingesAmount": money(hinges),
+        "wheelsAmount": money(wheels), "railAmount": money(rail), "trackRailAmount": money(track_rail),
+        "supplyTotal": money(subtotal), "installationRegion": body.installationRegion,
+        "installationAmount": money(installation), "currency": "INR", "gstExtra": True,
+        "concreteByCustomer": True, "lockExcluded": True,
+        "weightBasis": "Nominal gate weight by area. Track and rail weights are theoretical; rail billing uses stock length.",
+    }
