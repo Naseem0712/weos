@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from WEOS.factory.woodenmax_gate_handles import GateHandle, photo_gate_handle
+
 SwingPattern = Literal[
     "single-floral", "single-floral-detail", "double-floral",
     "double-geometric", "double-open-vertical-louvers",
@@ -37,6 +39,7 @@ class WoodenMaxSwingEstimateBody(BaseModel):
     pattern: SwingPattern
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
+    handle: GateHandle | None = None
 
 
 def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
@@ -48,7 +51,10 @@ def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
         f"Planning estimate, not measured weight: {kg_per_sq_ft} kg/sq ft of opening, without uplift. "
         "Excludes hardware, masonry and supports."
     )
-    weight = nominal.quantize(_PAISE, rounding=ROUND_HALF_UP)
+    handle_kg, handle = photo_gate_handle(body.handle, body.heightMm, n)
+    weight = nominal.quantize(_PAISE, rounding=ROUND_HALF_UP) + handle_kg
+    if handle:
+        basis += " Includes the selected 25 × 25 × 1.6 mm MS handle allowance for both faces."
     fabrication = (weight * _configured_amount("FABRICATION_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP)
     coating = (weight * _configured_amount("POWDER_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP) if body.coated else Decimal(0)
     hinges = n * _configured_amount("HINGE_SET_PER_LEAF")
@@ -63,4 +69,5 @@ def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
         "installationRegion": body.installationRegion,
         "installationAmount": installation_amount,
         "currency": "INR", "gstExtra": True, "concreteByCustomer": True,
+        **handle,
     }

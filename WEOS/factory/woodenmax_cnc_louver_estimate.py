@@ -6,6 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from WEOS.factory.woodenmax_swing_estimate import InstallationRegion
+from WEOS.factory.woodenmax_gate_handles import GateHandle, photo_gate_handle
 
 _PAISE = Decimal("0.01")
 _MM_PER_FT = Decimal("304.8")
@@ -44,6 +45,7 @@ class WoodenMaxCNCLouverEstimateBody(BaseModel):
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
+    handle: GateHandle | None = None
 
     @model_validator(mode="after")
     def validate_split(self) -> Self:
@@ -72,7 +74,9 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
     else:
         kg_sqft = Decimal("3") if body.pattern == "legacy-sliding-reference" else Decimal("3.5")
         leaf_width_weighted = Decimal(body.widthMm) * kg_sqft
-    gate_kg = _rounded(leaf_width_weighted * body.heightMm / _MM_PER_FT ** 2)
+    base_gate_kg = _rounded(leaf_width_weighted * body.heightMm / _MM_PER_FT ** 2)
+    handle_kg, handle = photo_gate_handle(body.handle, body.heightMm, swing_leaves + sliding_leaves)
+    gate_kg = base_gate_kg + handle_kg
     channel_kg = _rounded(run * _MS_CHANNEL_KG_PER_MM)
     rail_installed_kg = _rounded(run * _SS304_RAIL_KG_PER_MM)
     rail_billable_kg = _rounded(billable_run * _SS304_RAIL_KG_PER_MM)
@@ -95,7 +99,7 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
         "slidingLeafCount": sliding_leaves, "wheelSetCount": wheel_sets,
         "gateWeightKg": float(gate_kg), "channelWeightKg": float(channel_kg),
         **({
-            "estimatedActualGateWeightKg": float(_rounded(gate_kg * Decimal("0.70"))),
+            "estimatedActualGateWeightKg": float(_rounded(base_gate_kg * Decimal("0.70")) + handle_kg),
             "cncWastagePercent": 30,
         } if body.pattern == "vertical-bands" else {}),
         "railInstalledWeightKg": float(rail_installed_kg), "railBillableWeightKg": float(rail_billable_kg),
@@ -105,5 +109,8 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
         "supplyTotal": money(subtotal), "installationRegion": body.installationRegion,
         "installationAmount": money(installation), "currency": "INR", "gstExtra": True,
         "concreteByCustomer": True, "lockExcluded": True,
-        "weightBasis": "Nominal gate weight by area. Track and rail weights are theoretical; rail billing uses stock length.",
+        "weightBasis": "Nominal gate weight by area. Track and rail weights are theoretical; rail billing uses stock length." + (
+            " Includes the selected 25 × 25 × 1.6 mm MS handle allowance for both faces." if handle else ""
+        ),
+        **handle,
     }
