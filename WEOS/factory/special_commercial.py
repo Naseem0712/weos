@@ -136,6 +136,19 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
                 else:
                     amount = money_n(total_cost * factor)
                 rate = amount / billed
+    # An unfitted pattern may be budgeted but must not enter a quote. Keep
+    # provisional values separate from every field used by save/export.
+    preview = None
+    if pattern_blocked and billed and total_cost is not None:
+        tentative_rate = _num(raw_rate) if raw_rate not in (None, "") else None
+        markup = _num(raw_markup)
+        if tentative_rate is None and raw_rate in (None, "") and markup is not None and markup <= 10000:
+            tentative_rate = total_cost * (1 + markup / 100) / billed
+        preview = {
+            "costPerUnit": money_n(total_cost / billed),
+            "sellingRate": round(tentative_rate, 6) if tentative_rate is not None else None,
+            "sellingAmount": money_n(tentative_rate * billed) if tentative_rate is not None else None,
+        }
     if amount is not None and complete and total_cost is not None:
         margin = money_n(amount - total_cost)
     return {
@@ -147,6 +160,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
         "inputRate": _num(raw_rate) if raw_rate not in (None, "") else None,
         "marginAmount": margin, "unitWeightKg": round(unit_weight, 4) if unit_weight is not None else None,
         "weightScope": scope, "errors": errors,
+        **({"draftEstimate": preview} if preview is not None else {}),
     }
 
 

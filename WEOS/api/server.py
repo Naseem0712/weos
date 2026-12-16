@@ -114,7 +114,7 @@ async def bind_workspace(request: Request, call_next):
     if project_id in {"import", "import-pack"}:
         project_id = None
     private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/")) or path in {
-        "/api/company/logo", "/api/company/stamp", "/api/company/signature",
+        "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
     }
     shared_edit = write and path.startswith((
         "/api/sections/", "/api/structural/sections/", "/api/profiles/import-hardware", "/api/glass/library",
@@ -1488,11 +1488,35 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
 
             drawing = marking_svg({"id": "Gate", "qty": quote["qty"], "widthMm": quote["widthMm"],
                                    "heightMm": quote["heightMm"], "visualWidthMm": quote.get("visualWidthMm"),
-                                   "compartments": gate_geometry(quote)}, "inner")
+                                   "compartments": gate_geometry(quote), "gateFrameQuote": quote}, "inner")
             return {"quote": quote, "svg": svg, "fabricationSvg": drawing}
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=400, detail=f"gate quote failed: {exc}") from exc
+
+
+
+@app.post("/api/gate/drawing.pdf")
+def api_gate_drawing_pdf(body: dict[str, Any]) -> Response:
+    from WEOS.factory.gate_drawing_pdf import gate_drawing_pdf
+
+    # Rebuild the same scoped design; never parse client-submitted SVG or
+    # include the quote's commercial totals in this product drawing sheet.
+    result = api_gate_quote({**body, "fabricationPreview": False})
+    quote, svg = result["quote"], result["svg"]
+    if body.get("fabricationPreview"):
+        from WEOS.factory.fabrication import gate_geometry, marking_svg
+
+        svg = marking_svg({"id": "Gate", "qty": quote["qty"], "widthMm": quote["widthMm"],
+                           "heightMm": quote["heightMm"], "visualWidthMm": quote.get("visualWidthMm"),
+                           "gateFrameQuote": quote, "compartments": gate_geometry(quote)},
+                          "inner", print_sheet=True)
+    try:
+        pdf = gate_drawing_pdf(quote, svg)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Cache-Control":"private, no-store"})
 
 
 @app.get("/api/structural/sections")

@@ -769,6 +769,7 @@ def _cut_row(
     end_cut: str = "butt",
     joint: str = "butt_through",
     note: str | None = None,
+    angles: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     wr = resolve_kg_per_m(section)
     kg_m = wr.get("weightKgPerM")
@@ -786,6 +787,7 @@ def _cut_row(
         "cutLengthMm": round(cut_mm, 1),
         "pieces": int(pcs),
         "endCut": end_cut,
+        **({"startAngle": angles[0], "endAngle": angles[1]} if angles else {}),
         "joint": joint,
         "weightKgPerM": kg_m,
         "weightSource": wr.get("weightSource"),
@@ -1565,12 +1567,14 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     wall_post_sec = _resolve_wall_post_section(c, frame)
     leaf_frame_sec = _resolve_leaf_frame_section(c, frame)
     louver_sec = dict(_resolve_louver_section(c))
-    if c.get("alRatePerBar") is not None:
-        louver_sec["purchaseRate"] = _f(c.get("alRatePerBar"))
-        louver_sec["purchaseRateUnit"] = "full_length"
-    if c.get("alStockFt") is not None:
-        louver_sec["stockLengthFt"] = _f(c.get("alStockFt"))
-        louver_sec["stockLengthMm"] = _f(c.get("alStockFt")) * MM_PER_FT
+    if str(louver_sec.get("material") or "").lower().startswith("al"):
+        if c.get("alRatePerBar") is not None:
+            louver_sec.update(purchaseRate=_f(c["alRatePerBar"]), purchaseRateUnit="full_length")
+        if c.get("alStockFt") is not None:
+            louver_sec.update(stockLengthFt=_f(c["alStockFt"]), stockLengthMm=_f(c["alStockFt"]) * MM_PER_FT)
+    elif c.get("msRatePerKg") is not None:
+        louver_sec = _apply_ms_rates(louver_sec, c)
+        louver_sec["purchaseRateUnit"] = "kg"
     support_sec = _apply_ms_rates(_resolve_support_section(c), c)
     grill_sec = _resolve_grill_section(c, support_sec)
     track_ch_sec = _resolve_track_channel_section(c)
@@ -1727,12 +1731,15 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         split += pillar_after * meeting_clear
         head_spans = [{"x0Mm": 0.0, "lengthMm": split},
                       {"x0Mm": split + mid_w, "lengthMm": W - split}]
+    chokhat_mitre = chokhat and _bool(c.get("mitreOuter"), True)
     if chokhat:
         for i, span in enumerate(head_spans):
             length = span["lengthMm"]
             cuts.append(_cut_row(design_id=f"chokhat-head-{i+1}", bay_id=bay_id, leaf_id=None,
                                  role="outer_head", section=frame, cut_mm=length, pcs=1,
-                                 end_cut="square", joint="butt_through"))
+                                 end_cut=("mitre" if len(head_spans) == 1 else "mixed") if chokhat_mitre else "square",
+                                 joint="mitre" if chokhat_mitre else "butt_through",
+                                 angles=(45 if i == 0 else 90, 45 if i == len(head_spans) - 1 else 90) if chokhat_mitre else None))
 
     # Wall posts or the two chokhat jambs.
     for i in range(wall_posts):
@@ -1742,10 +1749,12 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             leaf_id=None,
             role="outer_jamb" if chokhat else "wall_post",
             section=wall_post_sec,
-            cut_mm=H - face if chokhat else H,
+            # Long point at the top mitre; the floor end stays square.
+            cut_mm=H - face if chokhat and not chokhat_mitre else H,
             pcs=1,
-            end_cut="square",
-            joint="wall",
+            end_cut="mixed" if chokhat_mitre else "square",
+            joint="mitre" if chokhat_mitre else "wall",
+            angles=(45, 90) if chokhat_mitre else None,
         ))
 
     fill_metas: list[dict[str, Any]] = []
@@ -2303,6 +2312,9 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "wallPostCount": wall_posts,
         "chokhatEnabled": chokhat,
         "chokhatHeadSpans": head_spans if chokhat else [],
+        "chokhatMitre": chokhat_mitre,
+        "mitreOuter": _bool(c.get("mitreOuter"), True),
+        "mitreLeafFrames": _bool(c.get("mitreLeafFrames"), True),
         "directWallMount": direct_wall,
         "mixedSwingSide": "R" if _s(c.get("mixedSwingSide"), "L").upper() == "R" else "L",
         "fixedBays": fixed_bays,
@@ -2415,6 +2427,7 @@ def _svg_mitred_hollow_frame(
     fill: str = "none",
     stroke: str = "#111111",
     sw: float = 1.15,
+    mitre: bool = True,
 ) -> None:
     """Line-only hollow section frame with 45° mitre corners (window CAD style)."""
     f = max(face_mm, 1.0)
@@ -2422,7 +2435,7 @@ def _svg_mitred_hollow_frame(
     parts.append(
         f'<rect x="{sx(x_mm):.2f}" y="{sy(y_mm):.2f}" width="{abs(sx(x_mm+w_mm)-sx(x_mm)):.2f}" '
         f'height="{abs(sy(y_mm+h_mm)-sy(y_mm)):.2f}" fill="none" stroke="{stroke}" stroke-width="{sw:.2f}" '
-        f'data-role="{escape(role)}" data-mitre="1"/>'
+        f'data-role="{escape(role)}" data-mitre="{int(mitre)}"/>'
     )
     ix, iy = x_mm + f, y_mm + f
     iw, ih = max(w_mm - 2 * f, 0.0), max(h_mm - 2 * f, 0.0)
@@ -2432,6 +2445,13 @@ def _svg_mitred_hollow_frame(
             f'height="{abs(sy(iy+ih)-sy(iy)):.2f}" fill="none" stroke="{stroke}" stroke-width="{max(sw*0.85, 0.7):.2f}" '
             f'data-role="{escape(role)}_inner"/>'
         )
+    if iw <= 1 or ih <= 1:
+        return
+    if not mitre:
+        for xx in (ix, ix + iw):
+            for y1, y2 in ((y_mm, iy), (iy + ih, y_mm + h_mm)):
+                parts.append(f'<line x1="{sx(xx):.2f}" y1="{sy(y1):.2f}" x2="{sx(xx):.2f}" y2="{sy(y2):.2f}" stroke="{stroke}"/>')
+        return
     # Profile edge paths (no fill) — head / sill / jambs
     for d, role_s in (
         (f"M {sx(x_mm):.2f} {sy(y_mm):.2f} L {sx(x_mm+w_mm):.2f} {sy(y_mm):.2f} "
@@ -2726,6 +2746,32 @@ def _mixed_gate_label(quote: Mapping[str, Any]) -> str:
     return "Left sliding + right swing" if quote.get("mixedSwingSide") == "R" else "Left swing + right sliding"
 
 
+def draw_chokhat(parts, sx, sy, quote):
+    """Open-bottom frame; only the two real head-to-jamb corners can be mitred."""
+    if not quote.get("chokhatEnabled"):
+        return
+    W, H, f = (_f(quote.get(k)) for k in ("widthMm", "heightMm", "frameFaceMm"))
+    spans = quote.get("chokhatHeadSpans") or [{"x0Mm": 0, "lengthMm": W}]
+    mitre = bool(quote.get("chokhatMitre"))
+    left = _f(spans[0]["x0Mm"])
+    right = _f(spans[-1]["x0Mm"]) + _f(spans[-1]["lengthMm"])
+    def member(coords, name):
+        points = " ".join(f"{sx(x):.2f},{sy(y):.2f}" for x,y in coords)
+        parts.append(f'<polygon points="{points}" fill="#e2e8f0" stroke="#334155" '
+                     f'data-role="chokhat" data-member="{name}"/>')
+    for i, span in enumerate(spans):
+        a = _f(span["x0Mm"])
+        b = a + _f(span["lengthMm"])
+        member([(a, 0), (b, 0), (b - (f if mitre and i == len(spans)-1 else 0), f),
+                (a + (f if mitre and i == 0 else 0), f)], "head")
+    member([(left, 0 if mitre else f), (left+f,f), (left+f,H), (left,H)], "jamb-left")
+    member([(right-f,f), (right,0 if mitre else f), (right,H), (right-f,H)], "jamb-right")
+    if mitre:
+        for outside, inside in ((left, left+f), (right, right-f)):
+            parts.append(f'<line x1="{sx(outside):.2f}" y1="{sy(0):.2f}" x2="{sx(inside):.2f}" '
+                         f'y2="{sy(f):.2f}" stroke="#334155" data-chokhat-mitre="45"/>')
+
+
 def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation SVG: masonry walls, mitred frames, hinges, handles, wheels, track."""
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION
@@ -2816,22 +2862,17 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     left_post_x = mid_w if mid_x0 == 0 else 0.0
     right_post_x = (W if mid_x0 == W else visual_w) - post_face
     if q.get("chokhatEnabled"):
-        spans = q.get("chokhatHeadSpans") or [{"x0Mm": 0, "lengthMm": W}]
-        members = [(_f(span["x0Mm"]), 0, _f(span["lengthMm"]), face) for span in spans]
-        members += [(left_post_x, face, face, H - face), (right_post_x, face, face, H - face)]
-        for x, y, w, h in members:
-            parts.append(f'<rect x="{sx(x):.2f}" y="{sy(y):.2f}" width="{w*scale:.2f}" height="{h*scale:.2f}" '
-                         'fill="#e2e8f0" stroke="#334155" data-role="chokhat"/>')
+        draw_chokhat(parts, sx, sy, q)
         wp = 0
     if wp >= 1:
         _svg_mitred_hollow_frame(
             parts, sx=sx, sy=sy, x_mm=left_post_x, y_mm=0, w_mm=post_face, h_mm=H, face_mm=min(post_face * 0.35, 18),
-            role="wall_post",
+            role="wall_post", mitre=False,
         )
     if wp >= 2:
         _svg_mitred_hollow_frame(
             parts, sx=sx, sy=sy, x_mm=right_post_x, y_mm=0, w_mm=post_face, h_mm=H,
-            face_mm=min(post_face * 0.35, 18), role="wall_post",
+            face_mm=min(post_face * 0.35, 18), role="wall_post", mitre=False,
         )
 
     n = len(leaves) or (left + right)
@@ -2852,7 +2893,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             ly = _f(leaf.get("y0Mm"), 0.0)
             _svg_mitred_hollow_frame(
                 parts, sx=sx, sy=sy, x_mm=lx, y_mm=ly, w_mm=leaf_w, h_mm=leaf_h, face_mm=lf,
-                role="moving_leaf_frame",
+                role="moving_leaf_frame", mitre=q.get("mitreLeafFrames", True),
             )
             clear_x = lx + lf
             clear_y = ly + lf
@@ -2951,7 +2992,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             panel_x, panel_w = _f(panel.get("x0Mm")), _f(panel.get("widthMm"), W)
             _svg_mitred_hollow_frame(
                 parts, sx=sx, sy=sy, x_mm=panel_x, y_mm=0, w_mm=panel_w, h_mm=H, face_mm=face,
-                role="outer_frame",
+                role="outer_frame", mitre=q.get("mitreOuter", True),
             )
             clear_x, clear_y = panel_x + face, face
             clear_w, clear_h = max(panel_w - 2 * face, 0), max(H - 2 * face, 0)

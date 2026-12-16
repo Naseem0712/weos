@@ -218,7 +218,8 @@ def gate_geometry(quote):
             member["gapMm"] = following["localStart"] - member["localEnd"]
         compartments.append({"id": name, "frame": [x, y, w, h], "faceMm": face,
                              "clearMm": [w - 2 * face, h - 2 * face], "members": rows,
-                             "hasUnmarkedFill": bool(fill and not rows)})
+                             "hasUnmarkedFill": bool(fill and not rows),
+                             "mitre": quote.get("mitreLeafFrames" if name.startswith("Leaf ") else "mitreOuter", True)})
     return compartments
 
 
@@ -321,7 +322,7 @@ def build_report(doc):
             row = {"member": f"{tag}/C{index}", "designMember": cut.get("designId"),
                    "role": cut.get("memberRole"), "compartment": cut.get("leafId") or cut.get("bayId"),
                    "profile": profile, "lengthMm": cut["cutLengthMm"], "qty": cut["pieces"] * qty,
-                   "startAngle": angle, "endAngle": angle, "joint": cut.get("joint"),
+                   "startAngle": cut.get("startAngle", angle), "endAngle": cut.get("endAngle", angle), "joint": cut.get("joint"),
                    "finish": finish, "colour": colour,
                    "kgPerM": cut.get("weightKgPerM")}
             cuts.append(row)
@@ -334,7 +335,7 @@ def build_report(doc):
         report["designs"].append({"id": tag, "productId": line.get("productId") or line.get("product"),
                                   "widthMm": quote["widthMm"], "heightMm": quote["heightMm"],
                                   "visualWidthMm": quote.get("visualWidthMm"),
-                                  "qty": qty, "compartments": compartments, "cuts": cuts})
+                                  "qty": qty, "compartments": compartments, "cuts": cuts, "gateFrameQuote": {k: quote[k] for k in ("chokhatEnabled", "chokhatMitre", "chokhatHeadSpans", "frameFaceMm", "widthMm", "heightMm") if k in quote} if quote.get("chokhatEnabled") else None})
 
     return finalize_report(report, stock_groups)
 
@@ -441,15 +442,24 @@ def report_csv(report, reference, step):
     return out.getvalue()
 
 
-def marking_svg(design, reference):
+def marking_svg(design, reference, *, print_sheet=False):
     from html import escape
+    from WEOS.factory.gate_engine import draw_chokhat
 
     width, height = design["widthMm"], design["heightMm"]
     visual_width = design.get("visualWidthMm") or width
     scale = min(710 / max(visual_width, 1), 300 / max(height, 1))
-    parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="355" viewBox="0 0 760 355">']
-    parts.append(f'<text x="25" y="18" font-size="13">{escape(design.get("name") or design["id"])} · {width:g} × {height:g} mm · Qty {design["qty"]}</text>')
+    if print_sheet:
+        # Trim the marking sheet's unused right margin for portrait printing.
+        drawing_w, drawing_h = 50 + visual_width*scale, 58 + height*scale
+        parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{drawing_w:.2f}" height="{drawing_h:.2f}" '
+                 f'viewBox="0 24 {drawing_w:.2f} {drawing_h:.2f}" font-family="Arial, sans-serif">']
+    else:
+        parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="355" viewBox="0 0 760 355" font-family="Arial, sans-serif">']
+        parts.append(f'<text x="25" y="18" font-size="13">{escape(design.get("name") or design["id"])} · {width:g} × {height:g} mm · Qty {design["qty"]}</text>')
     parts.append(f'<rect x="25" y="40" width="{visual_width*scale}" height="{height*scale}" fill="none" stroke="#374151"/>')
+    sx, sy = lambda n: 25 + n*scale, lambda n: 40 + n*scale
+    draw_chokhat(parts, sx, sy, design.get("gateFrameQuote") or {})
     for outer in design.get("frames") or ():
         ox, oy, ow, oh = outer["frame"]
         parts.append(f'<rect x="{25+ox*scale}" y="{40+oy*scale}" width="{ow*scale}" height="{oh*scale}" fill="none" stroke="#334155" stroke-width="1.2"/>')
@@ -463,6 +473,12 @@ def marking_svg(design, reference):
         for x0, y0, rect_w, rect_h in [(x, y, w, h), (x + face, y + face, clear_w, clear_h)]:
             if rect_w > 0 and rect_h > 0:
                 parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{rect_w*scale}" height="{rect_h*scale}" fill="none" stroke="#475569"/>')
+        if frame.get("mitre") and face > 0 and clear_w > 0 and clear_h > 0:
+            for dx, dy in ((0,0),(w,0),(0,h),(w,h)):
+                ix = x + dx + (face if dx == 0 else -face)
+                iy = y + dy + (face if dy == 0 else -face)
+                parts.append(f'<line x1="{sx(x+dx):.2f}" y1="{sy(y+dy):.2f}" x2="{sx(ix):.2f}" y2="{sy(iy):.2f}" '
+                             'stroke="#334155" stroke-width=".9" data-mitre-line="1"/>')
         if reference == "inner":
             zx, zy = 25 + (x + face) * scale, 40 + (y + face) * scale
             parts.append(f'<circle cx="{zx}" cy="{zy}" r="3" fill="#0a5a48"/><text x="{zx+4}" y="{zy-3}" font-size="9">0 {escape(frame["id"])}</text>')
@@ -476,7 +492,7 @@ def marking_svg(design, reference):
                 parts.append(f'<line x1="{25+ax*scale}" y1="{40+ay*scale}" x2="{25+bx*scale}" y2="{40+by*scale}" stroke="#0a5a48" stroke-width="1"/>')
             else:
                 parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{(x1-x0)*scale}" height="{(y1-y0)*scale}" fill="#d9e8e3" stroke="#0a5a48" stroke-width=".35"/>')
-            if len(frame["members"]) <= 24:
+            if len(frame["members"]) <= (12 if print_sheet else 24):
                 name = escape(row["member"].rsplit("/", 1)[-1])
                 tx, ty = 25 + (x0+x1)*scale/2, 40 + (y0+y1)*scale/2
                 parts.append(f'<text x="{tx}" y="{ty}" font-size="8" text-anchor="middle">{name}</text>')

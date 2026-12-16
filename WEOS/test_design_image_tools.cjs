@@ -20,3 +20,13 @@ test('gate size units round-trip and keep millimetres as the default',()=>{
     assert(Math.abs(ctx.gateToMm(transformed,unit)-3962.4)<0.00001);
   }
 });
+test('manual gate rates convert units without changing the line amount',()=>{
+  const block=source.slice(source.indexOf('function changeGateSaleUnit'),source.indexOf('function fabricatedSaleUnitLabel'));
+  const ctx=vm.createContext({});
+  vm.runInContext(block,ctx);
+  const q={qty:2,areaSft:20,commercial:{saleUnit:'opening',unitWeightKg:50}};
+  assert.equal(ctx.changeGateSaleUnit(q,'kg','3000'),'60');
+  assert.equal(ctx.changeGateSaleUnit(q,'sqft','60','kg'),'150');
+  assert.equal(ctx.changeGateSaleUnit(q,'opening','150','sqft'),'3000');
+  assert.equal(ctx.changeGateSaleUnit(q,'kg',''),'');
+});

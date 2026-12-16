@@ -386,8 +386,9 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   text-align:center;font-size:.875rem;font-weight:550;color:#263440;
   line-height:1.45;padding:.25rem .55rem;overflow-wrap:anywhere
 }
-#view-cart #windowUnitWeight{display:flex;justify-content:center;flex-wrap:wrap;gap:.12rem .75rem}
-#view-cart #windowUnitWeight>span{white-space:nowrap}
+#view-cart #windowUnitWeight{display:block;text-align:right;white-space:nowrap;font-size:.78rem;
+  font-variant-numeric:tabular-nums;overflow-x:auto;scrollbar-width:none;padding:.2rem .32rem}
+#view-cart #windowUnitWeight::-webkit-scrollbar{display:none}
 #view-cart .partition-canvas-tools{position:relative;flex:0 0 auto;min-width:0;margin:0 0 .35rem;padding:.3rem .45rem;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;font-size:.75rem}
 .partition-canvas-tools summary{cursor:pointer}
 .partition-canvas-tools [hidden]{display:none!important}
@@ -439,6 +440,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #designImageDialog::backdrop{background:#14292788}
 #designImageDialog .row{display:flex;flex-wrap:wrap;gap:.5rem}
 #designImageDialog .btn{min-height:44px}
+#designImageDialog [hidden]{display:none!important}
 #designImageDialog .design-image-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 @media(min-width:701px){
   #view-cart .cart-topbar{flex-wrap:wrap}
@@ -1845,7 +1847,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
             <div class="canvas-meta">
               <div id="windowUnitWeight" class="window-unit-weight" hidden></div>
-              <div id="canvasGateDetail" class="window-unit-weight" hidden></div>
             </div>
             <div id="canvasLens" aria-hidden="true" hidden><img alt="" draggable="false"></div>
             <dialog id="designImageDialog" aria-labelledby="designImageHeading">
@@ -1856,7 +1857,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div class="row">
                 <button class="btn sm" type="button" data-design-format="png">PNG</button>
                 <button class="btn ghost sm" type="button" data-design-format="jpg">JPG</button>
-                <button class="btn ghost sm" type="button" data-design-format="svg">SVG · print</button>
+                <button class="btn ghost sm" type="button" data-design-format="svg">SVG</button>
+                <button class="btn ghost sm" type="button" data-design-format="pdf" hidden>Print PDF · A4</button>
               </div>
               <p class="muted" id="designImageStatus" role="status"></p>
             </dialog>
@@ -6391,13 +6393,13 @@ function syncPreviewDimsUi() {
 }
 const designCanvasMeta = new WeakMap();
 let designImageUrl = '';
-function markDesignCanvas({title,width,height,qty,weight,details,line} = {}) {
+function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint} = {}) {
   const svg = $('livePreview')?.querySelector('svg');
   if (!svg) return;
   const clean = val => Number.isFinite(Number(val)) && Number(val) > 0 ? Number(val) : null;
   designCanvasMeta.set(svg, {
     title:String(title || selectedProductMeta()?.displayName || 'CutList drawing'),
-    width:clean(width),height:clean(height),qty:clean(qty),weight,details,line,
+    width:clean(width),height:clean(height),qty:clean(qty),weight,details,line,gatePrint,
     generation:_previewGen, session:savedSessionToken(),
   });
 }
@@ -6409,7 +6411,7 @@ function drawingWeightText(weight, qty, label = 'weight') {
     (complete ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
   return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty);
 }
-function renderGateCanvasFacts(q) {
+function renderGateCanvasFacts(q, gatePrint) {
   const qty = Number(q.qty);
   const total = Number(q.weight?.totalKg);
   const known = total > 0 && qty > 0;
@@ -6428,12 +6430,9 @@ function renderGateCanvasFacts(q) {
   }
   const trackLength = Number(q.track?.lengthMm || q.track?.trackLenMm || q.slidingTrack?.lengthMm);
   if (trackLength > 0) parts.push('Track '+fmt(trackLength)+' mm');
-  const detail = $('canvasGateDetail');
-  detail.textContent = parts.join(' · ');
-  detail.hidden = !parts.length;
   renderWindowUnitWeight(weight,qty,'metal weight');
   markDesignCanvas({title:String(q.bayType||'Gate / grill').replaceAll('_',' '),width:q.widthMm,height:q.heightMm,qty,
-    weight:drawingWeightText(weight,qty,'metal weight'),details:parts.join(' · ')});
+    weight:drawingWeightText(weight,qty,'metal weight'),details:parts.join(' · '),gatePrint});
 }
 function cleanCanvasSvg(source, includeDims, includeGateCaptions = false) {
   const svg = source.cloneNode(true);
@@ -6544,7 +6543,10 @@ function openDesignImageOptions() {
     return;
   }
   $('designImageStatus').textContent='';
-  $('designImageDialog').showModal();
+  const dialog=$('designImageDialog');
+  dialog.querySelector('[data-design-format="svg"]').hidden=!!meta.gatePrint;
+  dialog.querySelector('[data-design-format="pdf"]').hidden=!meta.gatePrint;
+  dialog.showModal();
 }
 function buildDesignImageSvg(source,meta) {
   const ns='http://www.w3.org/2000/svg';
@@ -6599,8 +6601,9 @@ async function saveDesignImage(format) {
   if (!meta || meta.generation!==_previewGen || meta.session!==savedSessionToken()) {
     status.textContent='The design changed. Close this and save the updated drawing.';return;
   }
-  if(!['png','jpg','svg'].includes(format) || dialog.dataset.busy==='true')return;
-  dialog.dataset.busy='true';status.textContent='Preparing full-resolution image…';
+  if(!['png','jpg','svg','pdf'].includes(format) || (format==='pdf' && !meta.gatePrint) ||
+      (format==='svg' && meta.gatePrint) || dialog.dataset.busy==='true')return;
+  dialog.dataset.busy='true';status.textContent=format==='pdf'?'Preparing A4 drawing PDF…':'Preparing full-resolution image…';
   let rasterSource='';
   try {
     let exportMeta=meta;
@@ -6621,23 +6624,29 @@ async function saveDesignImage(format) {
     if(!dialog.open || meta.session!==savedSessionToken() || meta.generation!==_previewGen){
       status.textContent='The design changed. Save the updated drawing.';return;
     }
-    const drawing=buildDesignImageSvg(source,exportMeta);
-    const vector=new Blob([drawing.xml],{type:'image/svg+xml;charset=utf-8'});
-    let result=vector;
-    if (format!=='svg') {
-      rasterSource=URL.createObjectURL(vector);
-      const img=new Image();
-      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=rasterSource;});
-      const canvas=document.createElement('canvas');
-      canvas.width=drawing.width;canvas.height=drawing.height;
-      const ctx=canvas.getContext('2d',{alpha:false});
-      if(!ctx)throw new Error('Image rendering is unavailable on this device.');
-      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(img,0,0);
-      const mime=format==='jpg'?'image/jpeg':'image/png';
-      result=await new Promise(resolve=>canvas.toBlob(resolve,mime,.98));
-      canvas.width=canvas.height=1;
-      if (!result || result.type!==mime) throw new Error('Try SVG for a sharp, printable image.');
+    let result;
+    if (format==='pdf') {
+      result=await api('/api/gate/drawing.pdf',{method:'POST',body:meta.gatePrint,timeoutMs:20000});
+      if (!(result instanceof Blob) || result.type!=='application/pdf') throw new Error('The drawing PDF did not finish. Try again.');
+    } else {
+      const drawing=buildDesignImageSvg(source,exportMeta);
+      const vector=new Blob([drawing.xml],{type:'image/svg+xml;charset=utf-8'});
+      result=vector;
+      if (format!=='svg') {
+        rasterSource=URL.createObjectURL(vector);
+        const img=new Image();
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=rasterSource;});
+        const canvas=document.createElement('canvas');
+        canvas.width=drawing.width;canvas.height=drawing.height;
+        const ctx=canvas.getContext('2d',{alpha:false});
+        if(!ctx)throw new Error('Image rendering is unavailable on this device.');
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0);
+        const mime=format==='jpg'?'image/jpeg':'image/png';
+        result=await new Promise(resolve=>canvas.toBlob(resolve,mime,.98));
+        canvas.width=canvas.height=1;
+        if (!result || result.type!==mime) throw new Error('Image export failed. Try the other image format.');
+      }
     }
     if(!dialog.open || meta.session!==savedSessionToken() || meta.generation!==_previewGen){
       status.textContent='The design changed. Save the updated drawing.';return;
@@ -6654,7 +6663,7 @@ async function saveDesignImage(format) {
     // second tap after the asynchronous image encoder.
     if(navigator.userActivation?.isActive)link.click();
   } catch(error) {
-    status.textContent=error?.message || 'Could not make the image. Try SVG.';
+    status.textContent=error?.message || 'Could not save the drawing. Try again.';
   } finally {
     if(rasterSource)URL.revokeObjectURL(rasterSource);
     dialog.dataset.busy='false';
@@ -10220,7 +10229,6 @@ function applyProductWorld(opts) {
     pendingWorkspacePrices.get(savedSessionToken())?.controller.abort();
     renderWindowUnitWeight(null);
   }
-  if ($('canvasGateDetail')) $('canvasGateDetail').hidden = true;
   const gatePicker = $('gateProductPicker');
   if (gatePicker) gatePicker.hidden = world === 'gate' && $('lineProduct')?.options.length === 1;
   $('partitionCanvasTools').hidden = true;
@@ -11440,6 +11448,20 @@ function fabricatedRateInputs() {
   const markupPercent = value('lineProfitPct');
   return {commercialPricing:true, saleUnit:$('lineSaleUnit')?.value || 'sqft', sellingRate:markupPercent == null ? value('lineSellRate') : null, markupPercent};
 }
+function changeGateSaleUnit(q, next, value, prior = q?.commercial?.saleUnit) {
+  const c = q?.commercial;
+  if (value === '' || !c || !prior) return '';
+  if (prior === next) return value;
+  const qty = Number(q.qty);
+  const area = Number(q.areaSft);
+  const perimeter = 2 * (Number(q.widthMm) + Number(q.heightMm));
+  const each = {opening:1, pc:1, kg:Number(c.unitWeightKg), sqft:area, sqm:area/10.7639,
+    rft:perimeter/304.8, rmt:perimeter/1000};
+  const divisor = (unit) => each[unit] * qty;
+  const oldBilled = divisor(prior), newBilled = divisor(next);
+  return oldBilled > 0 && newBilled > 0 && Number.isFinite(Number(value)) ?
+    String(Number((Number(value) * oldBilled / newBilled).toFixed(6))) : '';
+}
 function fabricatedSaleUnitLabel(unit) {
   return ({sqft:'sq ft',sft:'sq ft',sqm:'sq m',opening:'unit',pc:'unit',kg:'kg',rft:'running ft',rmt:'running m'})[unit] || unit || 'sq ft';
 }
@@ -11468,14 +11490,16 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
     kg.title = kg.disabled ? 'Verified weight is unavailable for this design' : '';
   }
   const cost = c.costTotal;
-  const sell = c.sellingAmount;
-  const rate = c.sellingRate;
+  const provisional = gate && q.patternFits === false;
+  const sell = c.sellingAmount ?? c.draftEstimate?.sellingAmount;
+  const rate = c.sellingRate ?? c.draftEstimate?.sellingRate;
+  const unitCost = c.costPerUnit ?? c.draftEstimate?.costPerUnit;
   const hasCost = cost != null && Number.isFinite(Number(cost));
   const hasSell = sell != null && Number.isFinite(Number(sell));
   const available = v => v != null && Number.isFinite(Number(v));
   const perRate = v => available(v) ? money(v) + ' / ' + label : '₹ —';
   $('liveCost').textContent = hasCost ? money(cost) : '₹ —';
-  $('lineCostRate').textContent = perRate(c.costPerUnit);
+  $('lineCostRate').textContent = perRate(unitCost);
   const costPerOpening = gate ? cost / qty :
     (q.partitionConfig && q.unitCost != null ? q.unitCost : cost / qty);
   $('livePerWin').textContent = hasCost && available(costPerOpening) ? money(costPerOpening) : '₹ —';
@@ -11483,7 +11507,7 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   $('liveCostParts').hidden = false;
   $('liveCostParts').style.display = '';
   $('liveWasteHint').hidden = true;
-  $('liveProfitRow').hidden = !hasSell || !hasCost;
+  $('liveProfitRow').hidden = provisional || !hasSell || !hasCost;
   $('liveProfitAmt').textContent = hasSell && hasCost ? money(c.marginAmount ?? (sell-cost)) : '₹ —';
   state._lastUnitCost = c.costPerUnit == null ? null : Number(c.costPerUnit);
   const rateInput = $(q.partitionConfig ? 'partSell' : 'lineSellRate');
@@ -11497,13 +11521,14 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   $('lineRateMode').textContent = markupInput?.value !== '' ? '· auto from profit %' : available(rate) ? '· manual' : '· not set';
   const weight = available(c.unitWeightKg) ? Number(c.unitWeightKg) : null;
   const metrics = [q.widthMm + ' × ' + q.heightMm + ' mm', 'Qty ' + qty];
-  if (available(c.billableQty)) metrics.push(Number(c.billableQty.toFixed?.(3) ?? c.billableQty) + ' ' + label);
-  if (weight != null && weight > 0) metrics.push((c.weightScope === 'metal' ? 'Metal' : 'Estimated unit') + ' weight ' + weight.toFixed(2) + ' kg');
+  if (!gate && available(c.billableQty)) metrics.push(Number(c.billableQty.toFixed?.(3) ?? c.billableQty) + ' ' + label);
+  if (!gate && weight != null && weight > 0) metrics.push((c.weightScope === 'metal' ? 'Metal' : 'Estimated unit') + ' weight ' + weight.toFixed(2) + ' kg');
   if (q.costComplete === false || (gate && q.cost?.factoryReady === false)) metrics.push('Partial cost');
   $('liveMeta').textContent = metrics.join(' · ');
-  $('liveMargin').textContent = hasSell ? 'Selling ' + perRate(rate) : 'Enter a selling rate or profit %';
+  $('liveMargin').textContent = provisional ? (hasSell ? 'Draft only · ' + perRate(rate) : 'Draft only') :
+    hasSell ? 'Selling ' + perRate(rate) : 'Enter a selling rate or profit %';
   setSellDisplay(hasSell ? money(sell) : '₹ —');
-  updateStickyProfit(hasCost ? Number(cost) : NaN, hasSell ? Number(sell) : 0, hasCost && hasSell);
+  updateStickyProfit(hasCost ? Number(cost) : NaN, hasSell ? Number(sell) : 0, !provisional && hasCost && hasSell);
   const costs = gate ? [
     ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.cost?.coating],
     ['Fabrication / installation', q.cost?.fabricationInstall], ['Hardware', q.cost?.hardware],
@@ -11513,7 +11538,9 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
     <td>${available(row.totalAmount) ? money(row.totalAmount) : available(row.amount) ? money(Number(row.amount)*qty) : 'Add rate'}</td></tr>`).join('');
   const errors = Array.isArray(c.errors) ? c.errors : [];
   const notes = [...errors, ...(q.missingRates || []), ...(q.patternFits === false ? q.warnings || [] : [])];
-  setAutoPriceStatus([...new Set(notes)].join(' · '));
+  setAutoPriceStatus(provisional ? 'Pattern doesn’t fit. Adjust the gap or profile to add to quote.' :
+    gate ? (notes[0] || '') : [...new Set(notes)].join(' · '));
+  if (provisional) $('stickyProfitStatus').textContent = 'Draft estimate only';
   updateLiveCartTotal();
   return true;
 }
@@ -11589,14 +11616,13 @@ function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value, name = '
   }
   const bound = complete ? '' : '≥ ';
   const displayKg = n => (complete ? n : Math.floor(n * 100) / 100).toFixed(2);
-  const labels = [`Unit ${name}: ${bound}${displayKg(kg)} kg`,`Total ${name}: ${bound}${displayKg(kg * qty)} kg`];
-  if (node.dataset.weightLabel !== labels.join('|') || !node.children.length) {
-    node.dataset.weightLabel = labels.join('|');
-    node.replaceChildren(...labels.map(label=>{
-      const span=document.createElement('span');span.textContent=label;return span;
-    }));
-  }
-  node.title = complete ? '' : 'Known weight only; some components have no weight data.';
+  const unit = bound + displayKg(kg) + ' kg';
+  const all = bound + displayKg(kg * qty) + ' kg';
+  const line = (name === 'metal weight' ? 'Metal: ' : name === 'glass weight' ? 'Glass: ' : '') +
+    unit + ' / unit · ' + all + ' total';
+  if (node.textContent !== line) node.textContent = line;
+  node.title = 'Unit ' + name + ': ' + unit + ' · Total ' + name + ': ' + all +
+    (complete ? '' : ' · Known components only');
   if (node.hidden) node.hidden = false;
 }
 function renderQuoteCostNotes(live, design) {
@@ -15512,7 +15538,16 @@ function addDraftLineToCart(overrides, opts) {
 }
 
 $('btnSaveRate').onclick = async () => {
+  const gate = isGateMode() ? await gateCalc() : null;
+  if (isGateMode() && (!gate || gate.patternFits === false || gate.commercial?.errors?.length)) {
+    toast('Fix the design or rate before saving it.');
+    return;
+  }
   const draft = currentLineDraft();
+  if (gate) {
+    draft.sellingRate = gate.commercial?.sellingRate;
+    draft.saleUnit = gate.commercial?.saleUnit;
+  }
   const customer = ($('cartCustomer').value || '').trim();
   if (!customer) { toast('Enter customer name first'); return; }
   if (draft.sellingRate == null) { toast('Enter selling rate'); return; }
@@ -17903,7 +17938,7 @@ function renderGateDraftDetails(q) {
   host.innerHTML = `<details><summary>Material and hardware details</summary>
     <p>Metal used across this line: MS ${esc(known.ironKg ?? '—')} kg · Aluminium ${esc(known.aluminiumKg ?? '—')} kg.</p>
     <table class="fabricated-detail-table"><tbody>${rows.join('')}</tbody></table></details>` +
-    ((q.incomplete || []).length ? '<p class="err">'+esc(q.incomplete.slice(0,8).join(' · '))+'</p>' : '');
+    ((q.incomplete || []).length && q.patternFits !== false ? '<p class="err">'+esc(q.incomplete[0])+'</p>' : '');
 }
 async function gateCalc() {
   clearTimeout(state._gateT);
@@ -17931,6 +17966,7 @@ async function gateCalc() {
     if (!current()) return null;
     const q = (res && res.quote) || {};
     state._gateQuote = q;
+    state._gateRateUnit = q.commercial?.saleUnit;
     if (cfg.bayType === 'sliding_swing_gate') {
       if (cfg.leftGateWidthMm && cfg.rightGateWidthMm) $('gtWidth').value = gateFromMm(q.widthMm, gateSizeUnit());
       for (const [id, key] of [['gtLeftGate', 'leftGateWidthMm'], ['gtRightGate', 'rightGateWidthMm']]) {
@@ -17943,7 +17979,7 @@ async function gateCalc() {
     if (res && res.svg) {
       setGatePreviewSvg(res.fabricationSvg || res.svg);
       state._gateLastSvg = res.svg;
-      renderGateCanvasFacts(q);
+      renderGateCanvasFacts(q, {...cfg,fabricationPreview});
       markSpecialPreview();
       // A live draft must not overwrite another quoted item's geometry or amount.
       state._previewLineId = null;
@@ -17955,7 +17991,7 @@ async function gateCalc() {
     renderGateDraftDetails(q);
     renderFabricatedPricing(q, {gate:true});
     const issues = [...(q.warnings || []), ...(q.commercial?.errors || [])];
-    if (err) err.textContent = [...new Set(issues)].join(' · ');
+    if (err) err.textContent = q.patternFits === false ? '' : (issues[0] || '');
     if ($('lineW')) $('lineW').value = Math.round(q.widthMm || cfg.widthFt * 304.8);
     if ($('lineH')) $('lineH').value = Math.round(q.heightMm || cfg.heightFt * 304.8);
     if ($('lineWidth')) $('lineWidth').value = Math.round(q.widthMm || cfg.widthFt * 304.8);
@@ -20430,7 +20466,8 @@ $('lineProductFamily')?.addEventListener('change', e => {
     const special = designerWorld();
     if (['lineProfitPct','lineSellRate','lineSaleUnit'].includes(id) && (special === 'gate' || special === 'shower')) {
       if (id === 'lineSellRate') $('lineProfitPct').value = '';
-      if (id === 'lineProfitPct' || id === 'lineSaleUnit') $('lineSellRate').value = '';
+      if (id === 'lineSaleUnit') return; // change handles unit conversion exactly once
+      if (id === 'lineProfitPct') $('lineSellRate').value = '';
       queueFabricatedQuote(special);
       return;
     }
@@ -20507,7 +20544,10 @@ $('lineProductFamily')?.addEventListener('change', e => {
     const special = designerWorld();
     if (['lineProfitPct','lineSellRate','lineSaleUnit'].includes(id) && (special === 'gate' || special === 'shower')) {
       if (id === 'lineSaleUnit') {
-        $('lineSellRate').value = '';
+        const rate = $('lineSellRate');
+        rate.value = special==='gate' && $('lineProfitPct').value==='' ?
+          changeGateSaleUnit(state._gateQuote, el.value, rate.value, state._gateRateUnit) : '';
+        if (special==='gate') state._gateRateUnit=el.value;
         syncFabricatedQuoteFields(special);
       }
       queueFabricatedQuote(special);
