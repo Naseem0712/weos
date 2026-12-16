@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from WEOS.factory.woodenmax_cnc_louver_estimate import (
     CNCRatesUnavailable,
+    _MM_PER_FT,
     _MS_CHANNEL_KG_PER_MM,
     _RAIL_STOCK_MM,
     _SS304_RAIL_KG_PER_MM,
@@ -16,6 +17,8 @@ from WEOS.factory.woodenmax_cnc_louver_estimate import (
 from WEOS.factory.woodenmax_swing_estimate import InstallationRegion
 
 _OUTER = 75
+_FOLD_SLIDE_OUTER = 50
+_TOP_WHEELS_BY_SPLIT = {(1, 1): 1, (1, 2): 1, (1, 3): 2, (1, 4): 2, (2, 2): 2, (3, 3): 2}
 _MS_DENSITY_KG_PER_MM3 = Decimal("0.00000785")
 _INFILL = {
     "uniform": ((25, 50, Decimal("1.5")),),
@@ -31,10 +34,10 @@ class WoodenMaxLouverGateEstimateBody(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
     widthMm: int = Field(ge=900, le=6500, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
-    movement: Literal["swing", "sliding", "combo", "folding"]
+    movement: Literal["swing", "sliding", "combo", "folding", "folding-sliding"]
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6500, strict=True)
-    foldingLeft: int | None = Field(default=None, ge=1, le=3, strict=True)
-    foldingRight: int | None = Field(default=None, ge=1, le=3, strict=True)
+    foldingLeft: int | None = Field(default=None, ge=1, le=4, strict=True)
+    foldingRight: int | None = Field(default=None, ge=1, le=4, strict=True)
     orientation: Literal["vertical", "horizontal"] = "vertical"
     pattern: Literal["uniform", "mixed"] = "uniform"
     clearGapMm: Literal[25, 38, 50, 63] = 25
@@ -56,19 +59,25 @@ class WoodenMaxLouverGateEstimateBody(BaseModel):
                 raise ValueError("Combo needs at least 900 mm for sliding and 750 mm for swing.")
         elif self.slidingWidthMm is not None:
             raise ValueError("Sliding leaf width is only configurable for combo gates.")
-        if self.movement == "folding":
+        if self.movement in ("folding", "folding-sliding"):
             if (self.foldingLeft is None) != (self.foldingRight is None):
                 raise ValueError("Provide both folding groups or neither.")
-            if self.foldingLeft is not None and self.foldingLeft + self.foldingRight < 3:
-                raise ValueError("A folding gate must have at least three leaves.")
+            left, right = self.foldingLeft or 2, self.foldingRight or 2
+            if self.movement == "folding-sliding":
+                if self.outerWallMm != 3:
+                    raise ValueError("Folding-sliding uses a 50 × 50 × 3 mm outer frame.")
+                if tuple(sorted((left, right))) not in _TOP_WHEELS_BY_SPLIT:
+                    raise ValueError("Select a supported folding-sliding split.")
+            elif left > 3 or right > 3 or left + right < 3:
+                raise ValueError("Ordinary folding has three to six leaves and at most three leaves on each side.")
         elif self.foldingLeft is not None or self.foldingRight is not None:
             raise ValueError("Folding group counts are only valid for folding gates.")
         return self
 
 
-def _gate_rate() -> Decimal:
+def _louver_amount(suffix: str) -> Decimal:
     try:
-        value = Decimal(environ["WM_LOUVER_GATE_PER_KG"])
+        value = Decimal(environ["WM_LOUVER_" + suffix])
         if not value.is_finite() or not Decimal(0) < value < Decimal("1000000"):
             raise ValueError
         return value
@@ -88,12 +97,13 @@ def _leaf_layout(
     width: Decimal,
     height: Decimal,
 ) -> tuple[dict, Decimal]:
-    inner_w, inner_h = width - 2 * _OUTER, height - 2 * _OUTER
+    outer = _FOLD_SLIDE_OUTER if body.movement == "folding-sliding" else _OUTER
+    inner_w, inner_h = width - 2 * outer, height - 2 * outer
     vertical = body.orientation == "vertical"
     span, length = (inner_w, inner_h) if vertical else (inner_h, inner_w)
     profile_sizes, gap = _INFILL[body.pattern], body.clearGapMm
     if span <= 0 or length <= 0:
-        raise LouverGeometryUnavailable("Each leaf must have space inside its 75 mm frame.")
+        raise LouverGeometryUnavailable(f"Each leaf must have space inside its {outer} mm frame.")
     used = Decimal(0)
     stock = []
     while True:
@@ -108,7 +118,7 @@ def _leaf_layout(
     edge_gap = (span - used) / 2
     frame_wall = Decimal(str(body.outerWallMm))
     # Full-height stiles and rails between them. No overlap is counted at the joints.
-    frame_kg = _hollow_kg(2 * (height + inner_w), _OUTER, _OUTER, frame_wall)
+    frame_kg = _hollow_kg(2 * (height + inner_w), outer, outer, frame_wall)
     bar_kg = sum((_hollow_kg(length, *size) for _, size in stock), Decimal(0))
     geometry = {
         "kind": kind, "xMm": float(x), "widthMm": float(width), "heightMm": float(height),
@@ -122,14 +132,16 @@ def _leaf_layout(
 
 def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dict:
     width, height = Decimal(body.widthMm), Decimal(body.heightMm)
-    fold_l = (body.foldingLeft or 2) if body.movement == "folding" else None
-    fold_r = (body.foldingRight or 2) if body.movement == "folding" else None
+    fold_slide = body.movement == "folding-sliding"
+    is_fold = fold_slide or body.movement == "folding"
+    fold_l = (body.foldingLeft or 2) if is_fold else None
+    fold_r = (body.foldingRight or 2) if is_fold else None
     if body.movement == "combo":
         slide = body.slidingWidthMm
         plan = (("swing", width - slide), ("sliding", Decimal(slide)))
     elif body.movement == "sliding":
         slide, plan = body.widthMm, (("sliding", width),)
-    elif body.movement == "folding":
+    elif is_fold:
         slide = 0
         count = fold_l + fold_r
         plan = (("folding", width / count),) * count
@@ -145,12 +157,19 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         x += leaf_width
     gate_weight = _rounded(exact_weight)
     billable_weight = _rounded(gate_weight * Decimal("1.15"))
-    gate_amount = _rounded(billable_weight * _gate_rate())
+    gate_amount = _rounded(billable_weight * _louver_amount("GATE_PER_KG"))
     coat_amount = _rounded(gate_weight * _price("POWDER_PER_KG")) if body.coated else Decimal(0)
     hinge_sets = sum(kind != "sliding" for kind, _ in plan)
     wheel_sets = 2 if slide else 0
     hinge_amount = _rounded(hinge_sets * _price("HINGE_SET_PER_LEAF")) if hinge_sets else Decimal(0)
-    wheel_amount = _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
+    wheel_count = _TOP_WHEELS_BY_SPLIT[tuple(sorted((fold_l, fold_r)))] if fold_slide else 0
+    bolt_count = len(plan) if fold_slide else 0
+    top_track_length = body.widthMm if fold_slide else 0
+    top_track_amount = _rounded(width / _MM_PER_FT * _louver_amount("TOP_TRACK_PER_RFT")) if fold_slide else Decimal(0)
+    bolt_amount = _rounded(bolt_count * _louver_amount("TOWER_BOLT_PER_PIECE")) if bolt_count else Decimal(0)
+    wheel_amount = _rounded(wheel_count * _louver_amount("TOP_WHEEL_PER_PIECE")) if wheel_count else (
+        _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
+    )
     run = 2 * slide
     stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
     channel_weight = _rounded(run * _MS_CHANNEL_KG_PER_MM)
@@ -160,7 +179,7 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     channel_amount = _rounded(channel_weight * channel_rate) if channel_rate is not None else None
     rail_amount = _rounded(rail_billed_weight * _price("RAIL_PER_KG")) if run else Decimal(0)
     track_amount = channel_amount + rail_amount if channel_amount is not None else None
-    subtotal = gate_amount + coat_amount + hinge_amount + wheel_amount + track_amount if track_amount is not None else None
+    subtotal = gate_amount + coat_amount + hinge_amount + wheel_amount + track_amount + top_track_amount + bolt_amount if track_amount is not None else None
     install_key = {"hyderabad": "INSTALL_HYDERABAD", "telangana": "INSTALL_TELANGANA"}.get(body.installationRegion)
     install_amount = _rounded(_price(install_key)) if install_key else None
 
@@ -168,7 +187,7 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         **body.model_dump(),
         "foldingLeft": fold_l, "foldingRight": fold_r,
         "slidingWidthMm": slide or None,
-        "geometry": {"outerFaceMm": _OUTER, "outerWallMm": body.outerWallMm,
+        "geometry": {"outerFaceMm": _FOLD_SLIDE_OUTER if fold_slide else _OUTER, "outerWallMm": body.outerWallMm,
                      "clearGapMm": body.clearGapMm, "orientation": body.orientation, "leaves": leaves},
         "gateWeightKg": float(gate_weight), "billableGateWeightKg": float(billable_weight),
         "hingeSetCount": hinge_sets, "wheelSetCount": wheel_sets,
@@ -182,6 +201,9 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         "supplyTotal": float(subtotal) if subtotal is not None else None,
         "installationAmount": float(install_amount) if install_amount is not None else None,
         "currency": "INR", "gstExtra": True, "concreteByCustomer": True, "lockExcluded": True,
-        "foldingGuidesExcluded": body.movement == "folding",
+        "foldingGuidesExcluded": is_fold,
+        **({"topTrackAmount": float(top_track_amount), "topTrackLengthMm": top_track_length,
+            "towerBoltAmount": float(bolt_amount), "towerBoltCount": bolt_count,
+            "wheelCount": wheel_count} if fold_slide else {}),
         "weightBasis": "Nominal hollow MS sections, frame and louvers only; measured dimensions and hardware are verified before fabrication.",
     }
