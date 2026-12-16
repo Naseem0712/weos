@@ -1540,6 +1540,12 @@ def _hardware_lines(cfg: Mapping[str, Any], *, leaves: Sequence[Mapping[str, Any
     return lines
 
 
+def gate_coating_disabled(cfg: Mapping[str, Any]) -> bool:
+    """An explicit uncoated selection, not a missing rate or legacy quote-only toggle."""
+    finish = _s(cfg.get("coatingFinish") or cfg.get("finish")).strip().lower()
+    return _s(cfg.get("coatingMode")).lower() == "none" or finish in {"none", "uncoated", "no_coating"}
+
+
 def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Full factory + commercial quote for one gate/grill/privacy design."""
     c = ensure_gate_dims(cfg)
@@ -2216,7 +2222,12 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     hw_amount = sum(_f(h.get("amount")) for h in hardware if not h.get("includedInPackage"))
 
     # Coating — ₹/rft | sft | kg
-    coat_rate = _f(c.get("coatingRate") or c.get("powderRate"), 25.0)
+    coat_enabled = not gate_coating_disabled(c)
+    raw_coat_rate = c.get("coatingRate")
+    if raw_coat_rate in (None, ""):
+        raw_coat_rate = c.get("powderRate")
+    coat_rate = _f(raw_coat_rate, 25.0) if coat_enabled else 0.0
+    coat_finish = _s(c.get("coatingFinish") or c.get("finish"), "wood_finish") if coat_enabled else "none"
     coat_unit = _s(c.get("coatingRateUnit") or c.get("powderRateUnit"), "rft").lower()
     # Coat MS framing used length as rft by default (wood-finish)
     ms_used_m = sum(_f(n.get("usedM")) for n in nests.values() if not str(n.get("material") or "").startswith("al"))
@@ -2230,7 +2241,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     else:
         coat_qty = ms_used_m
         coat_unit = "m"
-    coating_amount = money_n(coat_qty * coat_rate)
+    if not coat_enabled:
+        coat_qty = 0.0
 
     # Making + install
     area_sft = (W * H) / SQMM_PER_SQFT
@@ -2254,11 +2266,11 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     # Internal cost from real BOM nests only (purchase amount already excludes double wastage).
     # Customer selling is NOT cost — set later via cart sale unit / profit % / lump rate.
-    if coat_rate <= 0:
+    if coat_enabled and coat_rate < 0:
         incomplete.append("coating rate missing")
     if fab_rate < 0:
         incomplete.append("fab rate missing")
-    coat_total = money_n(coat_qty * coat_rate)
+    coat_total = money_n(coat_qty * max(0, coat_rate))
     hw_total = money_n(hw_amount * qty)
     cost_parts = {
         "iron": money_n(ms_purchase),
@@ -2368,6 +2380,10 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "ironKg": round(iron_kg, 3),
             "aluminiumKg": round(al_kg, 3),
             "totalKg": round(iron_kg + al_kg, 3),
+            "unitKg": round((iron_kg + al_kg) / qty, 5),
+            "complete": iron_kg + al_kg > 0 and all(
+                _f(cut.get("usedKg")) > 0 for cut in cuts if _i(cut.get("pieces")) > 0
+            ),
             "leafKg": round(leaf_weight, 3),
         },
         "bars": {"ms": ms_bars, "aluminium": al_bars},
@@ -2376,7 +2392,9 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "unit": coat_unit,
             "qty": round(coat_qty, 3),
             "amount": coat_total,
-            "finish": _s(c.get("coatingFinish") or c.get("finish"), "wood_finish"),
+            "enabled": coat_enabled,
+            "finish": coat_finish,
+            "label": _s(c.get("finishLabel")) if coat_enabled else "",
         },
         "rates": {
             "msPurchaseRate": frame.get("purchaseRate"),
@@ -3172,7 +3190,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         parts.append(gate_fixing_section_group(track, y=540, hidden=True))
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure
-    return colour_structure("".join(parts), cfg.get("finish"), "gate")
+    finish = None if (q.get("coating") or {}).get("enabled") is False or gate_coating_disabled(cfg) else (
+        cfg.get("coatingFinish") or cfg.get("finish"))
+    return colour_structure("".join(parts), finish, "gate")
 
 
 def _section_dim_label(sec: Mapping[str, Any] | None, *, fallback_id: str = "") -> str:
@@ -3374,10 +3394,11 @@ def gate_customer_spec_rows(
     brand = _s(c.get("hardwareBrand") or ln.get("hardwareBrand") or "SS304")
     alloy = _s((c.get("alloy") if isinstance(c, Mapping) else "") or "")
     finish_bits = []
-    if finish:
-        finish_bits.append(finish.replace("_", " "))
-    if coat.get("rate") is not None:
-        finish_bits.append(f"coat ₹{coat.get('rate')}/{coat.get('unit') or 'rft'}")
+    if coat.get("enabled") is not False and not gate_coating_disabled(c):
+        if finish and finish.lower() != "none":
+            finish_bits.append(finish.replace("_", " "))
+        if coat.get("rate"):
+            finish_bits.append(f"coat ₹{coat.get('rate')}/{coat.get('unit') or 'rft'}")
     if brand:
         finish_bits.append(f"HW brand {brand}")
     if alloy:

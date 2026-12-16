@@ -1,5 +1,8 @@
 """Background PDF resumption is private, idempotent, and does not save the cart."""
 import time
+import subprocess
+import sys
+from uuid import uuid4
 from threading import Event
 from unittest.mock import patch
 
@@ -17,7 +20,8 @@ def test_quote_pdf_reconnect_to_same_job_after_disconnect():
     owner = {"X-WEOS-Session": "pdf-first"}
     same_workspace = {"X-WEOS-Session": "pdf-second"}
     other = {"X-WEOS-Session": "pdf-third"}
-    path = "/api/quote/customer-pdf-jobs/" + "a" * 32
+    export_id = uuid4().hex
+    path = "/api/quote/customer-pdf-jobs/" + export_id
     body = {"lines": [{"product": "29mm_sliding", "width": 1500, "height": 1200, "qty": 1}]}
     gst = "36ABCDE1234F1Z9"
 
@@ -38,6 +42,11 @@ def test_quote_pdf_reconnect_to_same_job_after_disconnect():
         assert started.wait(3)
         try:
             assert client.get(path, headers=owner).status_code == 202
+            assert subprocess.check_output([sys.executable, "-c", """
+from WEOS.factory.pdf_export_jobs import key_for, result
+import sys
+print(result(key_for('36ABCDE1234F1Z9', 'pdf-first', sys.argv[1])).status_code)
+""", export_id], timeout=7).strip() == b"202"
             assert client.get(path, headers=same_workspace).status_code == 404
             assert client.get(path, headers=other).status_code == 404
             assert client.post(path, json=body, headers=owner).status_code == 202
@@ -51,6 +60,11 @@ def test_quote_pdf_reconnect_to_same_job_after_disconnect():
             time.sleep(.02)
         assert download.status_code == 200
         assert download.content == b"%PDF-fixture"
+        assert subprocess.check_output([sys.executable, "-c", """
+from WEOS.factory.pdf_export_jobs import key_for, result
+import sys
+sys.stdout.buffer.write(result(key_for('36ABCDE1234F1Z9', 'pdf-first', sys.argv[1])).body)
+""", export_id], timeout=7) == b"%PDF-fixture"
         assert download.headers["X-Quote-Scan-Status"] == "unsaved-cart"
         assert client.get(path, headers=owner).content == download.content
         assert calls == [("customer", gst, 1)]

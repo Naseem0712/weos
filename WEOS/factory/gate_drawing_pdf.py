@@ -30,7 +30,7 @@ def gate_drawing_pdf(quote, svg):
     header_lines = [text(str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
                     text(f'Opening: {quote["widthMm"]:g} × {quote["heightMm"]:g} mm   |   Qty {qty:g}')]
     if coat:
-        header_lines += [text("Colour: " + coat["shadeLabel"], small), text("Finish: " + coat["finish"], small)]
+        header_lines.append(text("Coating: " + coat["shadeLabel"] + " · " + coat["finish"], small))
         class Chip(Flowable):
             width = height = 15 * mm
             def draw(self):
@@ -40,7 +40,9 @@ def gate_drawing_pdf(quote, svg):
                                   ("RIGHTPADDING", (0,0), (-1,-1), 0), ("TOPPADDING", (0,0), (-1,-1), 0)]))
         story = [head, Spacer(1, 7)]
     else:
-        story = header_lines + [text("Finish: " + str(quote["coating"]["finish"]).replace("_", " ").title(), small), Spacer(1, 7)]
+        if quote["coating"].get("enabled") is not False:
+            header_lines.append(text("Coating: " + str(quote["coating"].get("label") or quote["coating"]["finish"]).replace("_", " "), small))
+        story = header_lines + [Spacer(1, 7)]
     if quote.get("patternFits") is False:
         story += [text("DESIGN PREVIEW ONLY. Adjust the infill gap or profile before fabrication."), Spacer(1, 6)]
     drawing = svg_to_rl_drawing(gate_svg_without_fixing_section(svg))
@@ -67,7 +69,7 @@ def gate_drawing_pdf(quote, svg):
     if total > 0 and math.isfinite(total):
         partial = any(c.get("usedKg") is None for c in cuts)
         kg = lambda n: ("At least " if partial else "") + f"{(math.floor(n*100)/100 if partial else n):,.2f} kg"
-        story += [text(f"Calculated metal weight: {kg(total)} total"),
+        story += [text(f"Calculated metal weight: {kg(total / qty)} / unit · {kg(total)} total"),
                   text(f"Planning metal weight (+20%): {kg(total * 1.2)} total. Not a measured weight.", small)]
         if partial:
             story.append(text("Some material weights are missing; the planning figure also excludes them.", small))

@@ -73,6 +73,18 @@ def line_powder(line):
         return None
     if any("hpl" in str(line.get(k) or "").lower() for k in ("productType", "product", "productId")):
         return None
+    gate = opts.get("gate")
+    quote = line.get("gate") or opts.get("gateQuote")
+    if isinstance(gate, Mapping) or isinstance(quote, Mapping):
+        from WEOS.factory.gate_engine import gate_coating_disabled
+
+        if isinstance(gate, Mapping) and gate_coating_disabled(gate):
+            return None
+        coating = quote.get("coating") if isinstance(quote, Mapping) else None
+        if isinstance(coating, Mapping) and coating.get("enabled") is False:
+            return None
+        if isinstance(gate, Mapping) and (gate.get("coatingFinish") or gate.get("finish")):
+            return powder_finish(gate.get("coatingFinish") or gate.get("finish"))
     for cfg in (line, opts, opts.get("shower"), opts.get("railing"), opts.get("gate")):
         if not isinstance(cfg, Mapping):
             continue

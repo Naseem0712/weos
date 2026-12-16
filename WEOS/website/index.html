@@ -3338,7 +3338,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l">Al ₹/16ft</label><input id="gtAlRate" type="number" step="1" value="850" style="width:64px" title="Aluminium full-bar purchase rate"/></div>
               </div>
               <div class="rt-row">
-                <div><label class="l">Coat ₹/rft</label><input id="gtCoat" type="number" step="1" value="25" style="width:64px"/></div>
+                <div id="gtCoatRateField"><label class="l" for="gtCoat">Coat ₹/rft</label><input id="gtCoat" type="number" min="0" step="any" value="25" style="width:64px"/></div>
                 <div><label class="l">Fab ₹/sft</label><input id="gtFab" type="number" step="1" value="150" style="width:64px"/></div>
                 <div><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
               </div>
@@ -3349,7 +3349,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <div><label class="l" for="gtMsBrand">MS brand</label><input id="gtMsBrand" type="text" maxlength="60" placeholder="Optional" style="width:100%;max-width:11rem"/></div>
                   <div><label class="l" for="gtPrimerType">Primer included</label><select id="gtPrimerType"><option value="">Not specified</option><option value="red_oxide">Red oxide</option><option value="yellow_primer">Yellow primer</option></select></div>
                   <div><label class="l" for="gtQuoteScope">Quote scope</label><select id="gtQuoteScope"><option value="">Not specified</option><option value="supply_only">Supply only</option><option value="supply_install">Supply + installation</option></select></div>
-                  <div><label class="l" for="gtQuoteCoat">Colour coating</label><select id="gtQuoteCoat"><option value="">Use costing</option><option value="yes">Included</option><option value="no">Not included</option></select></div>
                 </div>
                 <div class="muted" style="font-size:.72rem">These details print on the quote. Set the selling rate separately for the scope you selected.</div>
               </details>
@@ -6501,12 +6500,21 @@ function drawingWeightText(weight, qty, label = 'weight') {
     (complete ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
   return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty);
 }
+function gateMetalSnapshot(q) {
+  const total = Number(q?.weight?.totalKg), qty = Number(q?.qty);
+  if (!(total > 0 && Number.isFinite(total) && qty > 0)) return null;
+  const partial = q.weight.complete === false || (q.cuts || []).some(c => Number(c.pieces) > 0 && c.usedKg == null);
+  return partial ? {knownSubtotalKg:total/qty} : {totalKg:total/qty};
+}
+function cartIronWeight(ln) {
+  const result = ln?.gate?.weight ? ln.gate : (ln?.options?.gateQuote || ln?.gate);
+  if (!result && productWorldOf(null,ln) !== 'gate') return '';
+  return drawingWeightText(gateMetalSnapshot(result), Number(ln.qty ?? ln.quantity ?? 1), 'metal weight')
+    || 'Metal weight not available';
+}
 function renderGateCanvasFacts(q, gatePrint, gateSvg) {
   const qty = Number(q.qty);
-  const total = Number(q.weight?.totalKg);
-  const known = total > 0 && qty > 0;
-  const partial = (q.cuts || []).some(c => Number(c.pieces) > 0 && c.usedKg == null);
-  const weight = known ? (partial ? {knownSubtotalKg:total/qty} : {totalKg:total/qty}) : null;
+  const weight = gateMetalSnapshot(q);
   const parts = [];
   if (q.louverSpacingMode === 'custom_members') parts.push('Custom infill');
   else if (q.bladeCountTotal > 0) parts.push(q.bladeCountTotal+' infill pieces');
@@ -8454,6 +8462,8 @@ function fillColourSelect(preferId) {
       { id: 'wood_oak', label: 'Wood Oak' },
     ];
   }
+  if (designerWorld() === 'gate' && !list.some(o=>o.id==='none')) list.unshift({id:'none',label:'None (uncoated)'});
+  else if (designerWorld() !== 'gate') list = list.filter(o=>o.id!=='none');
   const prev = preferId || sel.value;
   const exact = !upvc && paletteRecord(prev);
   if (exact && !list.some(o=>o.id===prev)) list.unshift(exact);
@@ -8487,6 +8497,9 @@ function currentPowder() {
   return paletteRecord($('lineColour')?.value);
 }
 function savedPowder(ln) {
+  const g = ln?.options?.gate;
+  if (g && (g.coatingMode === 'none' || g.finish === 'none')) return null;
+  if (g?.finish) return paletteRecord(g.coatingFinish || g.finish);
   return paletteRecord(ln?.powderCoatId || ln?.options?.shower?.powderCoatId ||
     ln?.options?.railing?.powderCoatId || ln?.colour);
 }
@@ -11759,6 +11772,9 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   $('lineRateMode').textContent = markupInput?.value !== '' ? '· auto from profit %' : available(rate) ? '· manual' : '· not set';
   const weight = available(c.unitWeightKg) ? Number(c.unitWeightKg) : null;
   const metrics = [q.widthMm + ' × ' + q.heightMm + ' mm', 'Qty ' + qty];
+  if (gate) {
+    metrics.push(drawingWeightText(gateMetalSnapshot(q), qty, 'metal weight') || 'Metal weight not available');
+  }
   if (!gate && available(c.billableQty)) metrics.push(Number(c.billableQty.toFixed?.(3) ?? c.billableQty) + ' ' + label);
   if (!gate && weight != null && weight > 0) metrics.push((c.weightScope === 'metal' ? 'Metal' : 'Estimated unit') + ' weight ' + weight.toFixed(2) + ' kg');
   if (q.costComplete === false || (gate && q.cost?.factoryReady === false)) metrics.push('Partial cost');
@@ -11768,7 +11784,7 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   setSellDisplay(hasSell ? money(sell) : '₹ —');
   updateStickyProfit(hasCost ? Number(cost) : NaN, hasSell ? Number(sell) : 0, !provisional && hasCost && hasSell);
   const costs = gate ? [
-    ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.cost?.coating],
+    ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.coating?.enabled === false ? null : q.cost?.coating],
     ['Fabrication / installation', q.cost?.fabricationInstall], ['Hardware', q.cost?.hardware],
   ].filter(([,v])=>available(v)).map(([label,amount])=>({label,amount,totalAmount:amount})) : (q.items || []);
   $('liveCostRows').innerHTML = costs.map(row=>`<tr><th scope="row">${esc(row.label || row.key)}${row.qty != null ?
@@ -12370,6 +12386,7 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
   const noWrites = locked ? ' disabled' : '';
   const img = linePreviewIsValid(ln) ? quoteCanvasImgHtml(ln,ln.preview.svg) : '';
   const status = isLineCancelled(ln) ? 'Cancelled' : '';
+  const ironWeight = !status && cartIronWeight(ln);
   const review = !status && ln.copyPricingReview;
   const reviewLabel = review?.kind === 'estimate' ? 'Cost estimate · verify before fabrication' :
     review ? (Number(rateVal) > 0 ? 'Selling rate entered · verify material cost' : 'Price needed · not ready to approve') : '';
@@ -12383,6 +12400,7 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
       <div><dt>Selling rate</dt><dd>${rateVal !== '' ? money(rateVal)+' / '+esc(unit) : '—'}</dd></div>
       <div><dt>Profit markup</dt><dd>${markup}</dd></div>
       ${glass ? '<div class="qlc-wide"><dt>Glass</dt><dd>'+esc(String(glass).replace(/_/g,' '))+'</dd></div>' : ''}
+      ${ironWeight ? '<div class="qlc-wide"><dt>Metal weight</dt><dd>'+esc(ironWeight)+'</dd></div>' : ''}
     </dl>
     ${reviewLabel ? '<p class="copy-pricing-note" title="'+esc((Array.isArray(review.issues) ? review.issues : []).join(' · '))+'">'+reviewLabel+'</p>' : ''}
     <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
@@ -12730,6 +12748,7 @@ function renderCart() {
       const addons = normalizeLineAddons(ln);
       const rowBg = cancelled ? '' : (i===state.selectedLine ? '#f3faf6' : '');
       const amtTxt = money(lineLiveAmount(ln));
+      const ironWeight = !cancelled && cartIronWeight(ln);
       const rateVal = ln.sellingRate != null && ln.sellingRate !== '' ? ln.sellingRate : '';
       const addonBits = addons.map(a => {
         const note = a.note ? (' — ' + esc(a.note)) : '';
@@ -12739,11 +12758,11 @@ function renderCart() {
       html += `
     <tr class="${cancelled?'cart-row-cancelled':''}" style="${rowBg?'background:'+rowBg:''}">
       <td>${esc(serialCode)}</td>
-      <td>${cancelled?'<span class="cart-cancelled-mark">CANCELLED</span>':''}<span class="${cancelled?'cart-strike':''}">${esc(cartLineProductLabel(ln))}</span>${ln.locationName||ln.positionName?`<div class="muted" style="font-size:.72rem">${esc(ln.locationName||ln.positionName)}</div>`:''}${shArea?`<div class="muted" style="font-size:.72rem">${esc(shArea)} sft</div>`:''}${showHeaders?'':`<div class="muted" style="font-size:.68rem">${esc(g)}</div>`}${addonBits}</td>
+      <td>${cancelled?'<span class="cart-cancelled-mark">CANCELLED</span>':''}<span class="${cancelled?'cart-strike':''}">${esc(cartLineProductLabel(ln))}</span>${ln.locationName||ln.positionName?`<div class="muted" style="font-size:.72rem">${esc(ln.locationName||ln.positionName)}</div>`:''}${shArea?`<div class="muted" style="font-size:.72rem">${esc(shArea)} sft</div>`:''}${showHeaders?'':`<div class="muted" style="font-size:.68rem">${esc(g)}</div>`}${ironWeight?'<div class="muted" style="font-size:.72rem">'+esc(ironWeight)+'</div>':''}${addonBits}</td>
       <td><input data-f="width" data-i="${i}" type="number" value="${esc(ln.width != null ? ln.width : '')}" style="width:70px"/>×<input data-f="height" data-i="${i}" type="number" value="${esc(ln.height != null ? ln.height : '')}" style="width:70px"/></td>
       <td><input data-f="qty" data-i="${i}" type="number" min="1" value="${esc(ln.qty != null ? ln.qty : '')}" style="width:56px"/></td>
       <td><input data-f="sellingRate" data-i="${i}" type="number" min="0" step="0.1" value="${rateVal === '' ? '' : formatRateInput(rateVal)}" style="width:72px" ${cancelled?'disabled':''} title="Rate ₹ / ${(ln.saleUnit||'sqft')} (1 decimal)"/></td>
-      <td style="font-size:.8rem">${esc(ln.glass||'')}<br>${esc(ln.colour||'')}</td>
+      <td style="font-size:.8rem"> ${esc(ln.glass||'')}<br>${ln.colour==='none'?'Uncoated':esc(ln.colour||'')}</td>
       <td style="white-space:nowrap;font-weight:600" class="${cancelled?'cart-strike':''}">${amtTxt}</td>
       <td class="actions-inline">
         <button class="btn ghost sm" data-sel="${i}">Edit</button>
@@ -17341,7 +17360,19 @@ function showShowerTools(on) {
   if (on) syncShowerUi();
   else syncPartitionRates(false);
 }
+function syncGateColourOption(on) {
+  const sel = $('lineColour');
+  if (!sel) return;
+  const option = [...sel.options].find(o=>o.value==='none');
+  if (on && !option) sel.add(new Option('None (uncoated)', 'none'), 0);
+  if (!on && option) {
+    const wasNone = sel.value === 'none';
+    option.remove();
+    if (wasNone) fillColourSelect('black_texture');
+  }
+}
 function showGateTools(on) {
+  syncGateColourOption(on);
   const el = $('gateTools');
   if (!el) return;
   el.classList.toggle('hidden', !on);
@@ -17706,7 +17737,6 @@ function populateGateTools(cfg) {
   $('gtMsBrand').value = cfg.msBrand || '';
   $('gtPrimerType').value = cfg.primerType || '';
   $('gtQuoteScope').value = cfg.quoteScope || '';
-  $('gtQuoteCoat').value = cfg.coatingIncluded === true ? 'yes' : cfg.coatingIncluded === false ? 'no' : '';
   $('gtPillarPosition').dataset.saved = cfg.pillarAfterPanel ?? '';
   $('gtMidPillarEn').value = cfg.midPillarEnabled ? '1' : '0';
   set('gtFoldLeft', cfg.foldLeft);
@@ -17727,7 +17757,16 @@ function populateGateTools(cfg) {
   $('gtCustomMembers')?.replaceChildren();
   if (gapMode === 'custom_members')
     for (const member of cfg.customMembers || []) addGateCustomMember(member);
-  if (cfg.finish && [...$('lineColour').options].some(o => o.value === cfg.finish)) $('lineColour').value = cfg.finish;
+  syncGateColourOption(true);
+  const savedFinish = cfg.coatingMode === 'none' || (!cfg.coatingMode && cfg.coatingIncluded === false) ||
+    ['none','uncoated','no_coating'].includes(cfg.coatingFinish || cfg.finish)
+    ? 'none' : (cfg.coatingFinish || cfg.finish);
+  if (savedFinish) {
+    const select = $('lineColour');
+    if (![...select.options].some(o => o.value === savedFinish))
+      select.add(new Option(cfg.finishLabel || paletteRecord(savedFinish)?.label || savedFinish.replaceAll('_',' '), savedFinish));
+    select.value = savedFinish;
+  }
   if (cfg.bladeCount != null) set('gtBladeCount', cfg.bladeCount);
   set('gtQty', cfg.qty != null ? cfg.qty : 1);
   set('gtGrillStyle', cfg.grillStyle);
@@ -17971,6 +18010,9 @@ function gateCustomMembers() {
 // Toggle whole field wrappers so the mobile Gate field pairs reflow without gaps.
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
+  const uncoated = $('lineColour')?.value === 'none';
+  if ($('gtCoatRateField')) $('gtCoatRateField').hidden = uncoated;
+  if ($('gtCoat')) $('gtCoat').disabled = uncoated;
   const fixed = bay.startsWith('fixed_');
   const mixed = bay === 'sliding_swing_gate';
   const sliding = bay.startsWith('sliding');
@@ -18108,7 +18150,8 @@ function gateCfgFromUi() {
     bladeCount: Number.isFinite(bladeN) && bladeN > 0 ? bladeN : undefined,
     ...fabricatedRateInputs(),
     finish: s('lineColour') || 'wood_finish',
-    finishLabel: colourLabel(),
+    coatingMode: s('lineColour') === 'none' ? 'none' : 'coated',
+    finishLabel: s('lineColour') === 'none' ? '' : colourLabel(),
     louverPattern: pattern.length ? pattern : undefined,
     customMembers: !diagonal && gapModeRaw === 'custom_members' ? gateCustomMembers() : undefined,
     patternMode: pattern.length ? 'repeat' : 'uniform',
@@ -18119,7 +18162,6 @@ function gateCfgFromUi() {
     msBrand: s('gtMsBrand'),
     primerType: s('gtPrimerType'),
     quoteScope: s('gtQuoteScope'),
-    coatingIncluded: s('gtQuoteCoat') ? s('gtQuoteCoat') === 'yes' : undefined,
     mixedSwingSide: s('gtMixedSwingSide'),
     hingesPerJoint: Math.min(30, Math.max(1, Math.trunc(n('gtHinges', 3)))),
     louverOrientation: s('gtDirection'),
@@ -18166,7 +18208,9 @@ function renderGateDraftDetails(q) {
   const gapText = q.patternFits === false ? 'Pattern does not fit' : q.louverSpacingMode === 'custom_members'
     ? 'Custom profile positions' : gaps.length
     ? (gaps.length === 1 ? gaps[0] : gaps[0]+'–'+gaps.at(-1)) + ' mm' : (q.louverGapMm != null ? q.louverGapMm+' mm' : '—');
-  const specs = [['Clear opening', q.widthMm+' × '+q.heightMm+' mm'], ['Finish', String(q.coating?.finish || state.gate?.finish || '').replaceAll('_',' ')],
+  const specs = [['Clear opening', q.widthMm+' × '+q.heightMm+' mm'],
+    ...(!currentPowder() ? [['Finish', q.coating?.enabled === false ? 'Uncoated' :
+      (q.coating?.label || String(q.coating?.finish || '').replaceAll('_',' '))]] : []),
     [q.louverSpacingMode === 'custom_members' ? 'Pattern' : 'Clear gaps', gapText], ['Fill pieces', q.bladeCountTotal || 0]];
   $('lineSpecs').innerHTML = specs.map(([k,v])=>`<div><span class="muted">${esc(k)}</span><div>${esc(v)}</div></div>`).join('');
   const cuts = new Map();
@@ -20058,7 +20102,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtQuoteCoat','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
@@ -22197,8 +22241,8 @@ async function fetchQueuedQuotePdf(body, cacheKey, revision) {
       if (response.status === 202) {
         job.started = true;
         networkFailures = 0;
-      } else if (starting && [404,405].includes(response.status)) {
-        // During a rolling deployment the old app may still answer.
+      } else if ([404,405].includes(response.status)) {
+        // A rollout or an expired job must not send the user back into a retry loop.
         state._custPdfJob = null;
         return await fetchProjectExport('/api/quote/cart-pdf/customer', body, 'application/pdf');
       } else if (response.status === 200) {

@@ -864,8 +864,8 @@ def _gate_line_result(line: Mapping[str, Any], *, include_preview: bool = True) 
         width=float(line.get("width") or 0) or None,
         height=float(line.get("height") or 0) or None,
     )
-    if line.get("qty") and not cfg.get("qty"):
-        cfg["qty"] = line.get("qty")
+    if line.get("qty") or line.get("quantity"):
+        cfg["qty"] = line.get("qty") or line.get("quantity")
     if line.get("colour") and not cfg.get("finish"):
         cfg["finish"] = line.get("colour")
     from WEOS.factory.special_commercial import apply_special_commercial, merge_special_inputs, requested, special_commercial

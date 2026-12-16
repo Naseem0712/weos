@@ -284,9 +284,14 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     from WEOS.factory.powder_finishes import line_powder, stale_coated_linework
     coat = line_powder(line)
     is_svg = bool(live and "<svg" in live.lower())
+    gate_cfg = (line.get("options") or {}).get("gate")
+    uncoated_gate = False
+    if isinstance(gate_cfg, Mapping):
+        from WEOS.factory.gate_engine import gate_coating_disabled
+        uncoated_gate = gate_coating_disabled(gate_cfg)
     current_coat = not coat or (f'data-powder-coat="{coat["id"]}"' in live and not
         (coat["apply"] and 'data-model-system="sliding"' in live and 'data-powder-face=' not in live))
-    if is_svg and current_coat and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
+    if is_svg and current_coat and not (uncoated_gate and "data-powder-coat=" in live) and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
         return live
     try:
         svg = elevation_svg_for_line(line, style="preview") or ""
@@ -654,18 +659,32 @@ def _gate_customer_pdf_rows(q, line, cfg):
     rows.extend((loc, " / ".join(names.values())) for loc, names in profiles.items())
     wt = q.get("weight") or {}
     qty = max(float(q.get("qty") or line.get("qty") or 1), 1.)
-    if wt.get("totalKg") is not None:
-        suffix = " known metal" if any(p.get("usedKg") is None for p in parts if p.get("pieces")) else " metal"
-        rows.append(("UNIT WEIGHT", f"{float(wt['totalKg']) / qty:.2f} kg{suffix} · {float(wt['totalKg']):.2f} kg total"))
+    from WEOS.factory.window_weight import format_weight_kg
+
+    total_kg = float(wt.get("totalKg") or 0)
+    partial = wt.get("complete") is False or any(p.get("usedKg") is None for p in parts if p.get("pieces"))
+    rows.append(("UNIT WEIGHT", (
+        f"{format_weight_kg(total_kg / qty, partial=partial)} metal"
+        f" · {format_weight_kg(total_kg, partial=partial)} total"
+        if total_kg > 0 else "Metal weight not available"
+    )))
     material = [f"{label} {float(wt[key]) / qty:.2f} kg / unit" for key, label in
                 (("ironKg", "MS"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
     if material:
         rows.append(("MATERIAL WEIGHT", " · ".join(material)))
 
-    finish = cfg.get("finishLabel") or (q.get("coating") or {}).get("finish") or line.get("colour")
+    from WEOS.factory.gate_engine import gate_coating_disabled
+    from WEOS.factory.powder_finishes import powder_finish
+
+    coating = q.get("coating") or {}
+    finish = coating.get("finish") or cfg.get("coatingFinish") or cfg.get("finish") or line.get("colour")
     coat_included = cfg.get("coatingIncluded")
-    if finish and (coat_included is True or (coat_included is not False and (q.get("coating") or {}).get("amount", 0) > 0)):
-        rows.append(("COATING INCLUDED", str(finish).replace("_", " ")))
+    if (finish and str(finish).lower() != "none" and coating.get("enabled") is not False
+            and not gate_coating_disabled(cfg) and coat_included is not False):
+        swatch = powder_finish(finish)
+        description = (f"{swatch['shadeLabel']} · {swatch['finish']}" if swatch else
+                       coating.get("label") or cfg.get("finishLabel") or str(finish).replace("_", " "))
+        rows.append(("COATING INCLUDED", description))
     brand = cfg.get("msBrand") or q.get("msBrand") or line.get("msBrand") or ", ".join(brands)
     if brand:
         rows.append(("MS BRAND", str(brand)))
@@ -742,7 +761,9 @@ def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[t
 
     rows = _base_spec_rows(line, audience=audience)
     coat = line_powder(line)
-    if coat:
+    from WEOS.factory.line_kind import is_gate_cart_line
+
+    if coat and not is_gate_cart_line(line):
         rows = [row for row in rows if row[0] not in ("COLOUR", "FINISH", "POWDER COAT", "PROFILE FINISH")]
         rows[1:1] = [("PROFILE COLOUR", coat["shadeLabel"]), ("FINISH", coat["finish"])]
     return rows
@@ -1779,7 +1800,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         from WEOS.factory.powder_finishes import draw_pdf_chip, line_powder
 
         coat = line_powder(line)
-        if coat:
+        if coat and gate_line and not any(label == "COATING INCLUDED" for label, _ in spec_rows):
+            coat = None
+        if coat and not gate_line:
             # Customer view sorting and AREA insertion can separate the pair.
             # Keep the two short finish lines together, next to their swatch.
             spec_rows = [(label, value) for label, value in spec_rows
