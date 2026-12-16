@@ -10,6 +10,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from WEOS.factory.gate_fixing_detail import gate_fixing_section_svg, gate_svg_without_fixing_section
 from WEOS.factory.image_engine import svg_to_rl_drawing
 from WEOS.factory.powder_finishes import draw_pdf_chip, powder_finish
 
@@ -42,7 +43,7 @@ def gate_drawing_pdf(quote, svg):
         story = header_lines + [text("Finish: " + str(quote["coating"]["finish"]).replace("_", " ").title(), small), Spacer(1, 7)]
     if quote.get("patternFits") is False:
         story += [text("DESIGN PREVIEW ONLY. Adjust the infill gap or profile before fabrication."), Spacer(1, 6)]
-    drawing = svg_to_rl_drawing(svg)
+    drawing = svg_to_rl_drawing(gate_svg_without_fixing_section(svg))
     if not drawing or not drawing.width or not drawing.height:
         raise ValueError("No printable design for this opening.")
     ratio = min(width / drawing.width, 370 / drawing.height)
@@ -51,6 +52,16 @@ def gate_drawing_pdf(quote, svg):
     drawing.height *= ratio
     drawing.hAlign = "CENTER"
     story.extend([drawing, Spacer(1, 9)])
+    track = quote.get("track")
+    if track:
+        section = svg_to_rl_drawing(gate_fixing_section_svg(track))
+        if section and section.width and section.height:
+            fit = width / section.width
+            section.scale(fit, fit)
+            section.width *= fit
+            section.height *= fit
+            section.hAlign = "CENTER"
+            story.extend([section, Spacer(1, 9)])
     cuts = [c for c in quote["cuts"] if c.get("pieces", 0) > 0]
     total = float(quote["weight"]["totalKg"])
     if total > 0 and math.isfinite(total):

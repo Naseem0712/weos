@@ -82,7 +82,8 @@ def is_stale_default_handle_svg(line, svg):
 
     if 'data-model-system="gate"' in svg:
         return (
-            ('data-role="track_round_bar"' in svg and 'data-gate-track-layout="clearance-v1"' not in svg)
+            ('data-role="track_round_bar"' in svg and ('data-gate-track-layout="clearance-v2"' not in svg or
+                                                         'data-gate-fixing-section="v1"' not in svg))
             or ('data-role="handle"' in svg and GATE_PULL_REVISION not in svg)
         )
     if 'class="weos-handle"' not in svg:

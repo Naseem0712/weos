@@ -3290,7 +3290,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
               </div>
               <div class="rt-row" id="gtTrackRow" style="display:none">
-                <div class="grow"><label class="l">Track C-channel</label><select id="gtTrackChSec" style="width:100%;min-width:140px"></select></div>
+                <div class="grow"><label class="l">Track channel (C / I)</label><select id="gtTrackChSec" style="width:100%;min-width:140px"></select></div>
                 <div class="grow"><label class="l">Track round Ø</label><select id="gtTrackBarSec" style="width:100%;min-width:120px"></select></div>
               </div>
               <div class="rt-row" id="gtSlideSplitRow" style="display:none">
@@ -6431,7 +6431,7 @@ function syncPreviewDimsUi() {
 }
 const designCanvasMeta = new WeakMap();
 let designImageUrl = '';
-function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint} = {}) {
+function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint,gateSvg} = {}) {
   const svg = $('livePreview')?.querySelector('svg');
   const detail = $('selectedPowderDetail');
   const selected = paletteRecord(svg?.getAttribute('data-powder-coat'));
@@ -6443,7 +6443,7 @@ function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint}
   const clean = val => Number.isFinite(Number(val)) && Number(val) > 0 ? Number(val) : null;
   designCanvasMeta.set(svg, {
     title:String(title || selectedProductMeta()?.displayName || 'CutList drawing'),
-    width:clean(width),height:clean(height),qty:clean(qty),weight,details,line,gatePrint,
+    width:clean(width),height:clean(height),qty:clean(qty),weight,details,line,gatePrint,gateSvg,
     generation:_previewGen, session:savedSessionToken(),
   });
 }
@@ -6455,7 +6455,7 @@ function drawingWeightText(weight, qty, label = 'weight') {
     (complete ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
   return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty);
 }
-function renderGateCanvasFacts(q, gatePrint) {
+function renderGateCanvasFacts(q, gatePrint, gateSvg) {
   const qty = Number(q.qty);
   const total = Number(q.weight?.totalKg);
   const known = total > 0 && qty > 0;
@@ -6476,7 +6476,7 @@ function renderGateCanvasFacts(q, gatePrint) {
   if (trackLength > 0) parts.push('Track '+fmt(trackLength)+' mm');
   renderWindowUnitWeight(weight,qty,'metal weight');
   markDesignCanvas({title:String(q.bayType||'Gate / grill').replaceAll('_',' '),width:q.widthMm,height:q.heightMm,qty,
-    weight:drawingWeightText(weight,qty,'metal weight'),details:parts.join(' · '),gatePrint});
+    weight:drawingWeightText(weight,qty,'metal weight'),details:parts.join(' · '),gatePrint,gateSvg});
 }
 function cleanCanvasSvg(source, includeDims, includeGateCaptions = false) {
   const svg = source.cloneNode(true);
@@ -6618,7 +6618,16 @@ function buildDesignImageSvg(source,meta) {
   }
   const coat=paletteRecord(source.getAttribute('data-powder-coat'));
   const rows=[dimensions,meta.details || '',weight || 'Weight not available for this drawing'].filter(Boolean);
-  const footer=height+176, outH=footer+56+rows.length*58;
+  let section=source.querySelector('[data-gate-fixing-section]');
+  if (!section && meta.gateSvg?.includes('data-gate-fixing-section=')) {
+    const gateDoc = new DOMParser().parseFromString(meta.gateSvg,'image/svg+xml');
+    section = gateDoc.querySelector('[data-gate-fixing-section]');
+  }
+  const detailBox=section?.getAttribute('data-detail-viewbox');
+  const detailSize=detailBox?.split(/\s+/).map(Number);
+  const detailHeight=detailSize?.length===4 && detailSize[2]>0 && detailSize[3]>0 ?
+    (width-100) * detailSize[3] / detailSize[2] : 0;
+  const footer=height+176+detailHeight, outH=footer+56+rows.length*58;
   for(const [k,v] of Object.entries({width,height:outH,viewBox:'0 0 '+width+' '+outH,role:'img'})) svg.setAttribute(k,v);
   make('title',{}).textContent=title;
   make('rect',{width,height:outH,fill:'#fff'});
@@ -6642,7 +6651,19 @@ function buildDesignImageSvg(source,meta) {
   if(fullBox)nested.setAttribute('viewBox',fullBox);
   nested.setAttribute('x','50'); nested.setAttribute('y','125');
   nested.setAttribute('width',String(width-100));nested.setAttribute('height',String(height));
+  nested.querySelectorAll('[data-gate-fixing-section]').forEach(n=>n.remove());
   svg.append(nested);
+  if (detailHeight) {
+    const detailSvg=make('svg',{x:50,y:height+135,width:width-100,height:detailHeight,viewBox:detailBox});
+    detailSvg.append(section.cloneNode(true));
+    const cleanDetail=cleanCanvasSvg(detailSvg,true);
+    cleanDetail.setAttribute('width',String(width-100));
+    cleanDetail.setAttribute('height',String(detailHeight));
+    const inset = cleanDetail.querySelector('[data-gate-fixing-section]');
+    inset?.removeAttribute('visibility');
+    inset?.removeAttribute('display');
+    detailSvg.replaceWith(cleanDetail);
+  }
   make('line',{x1:80,x2:width-80,y1:footer,y2:footer,stroke:'#c2d1cb','stroke-width':3});
   rows.forEach((row,i)=>text(footer+55+i*58,row,Math.min(49,(width-160)/(Math.max(34,row.length)*.55)),'#23353b'));
   return {xml:new XMLSerializer().serializeToString(svg),width,height:outH};
@@ -6868,7 +6889,7 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
-  if (p.svg.includes('data-role="track_round_bar"') && !p.svg.includes('data-gate-track-layout="clearance-v1"')) return false;
+  if (p.svg.includes('data-role="track_round_bar"') && (!p.svg.includes('data-gate-track-layout="clearance-v2"') || !p.svg.includes('data-gate-fixing-section="v1"'))) return false;
   if (p.svg.includes('data-model-system="gate"') && p.svg.includes('data-role="handle"') &&
       !p.svg.includes('data-pull-revision="gate-pull-v3"')) return false;
   if ((/data-model-system="(?:casement|openable|opening)"/.test(p.svg) ||
@@ -17425,7 +17446,12 @@ function mountGateSectionPicker(selOrId, opts) {
 function renderGateSectionPickerPanel(sel) {
   const { panel, btn } = sel._secPicker;
   const st = sel._secPickerState;
-  const all = state._gateSecs || [];
+  const base = state._gateSecs || [];
+  const available = sel.id === 'gtTrackChSec' ? base.map(row =>
+    /(?:^|[^a-z0-9])i[ _-](?:channel|beam|section)(?:[^a-z]|$)/i.test(String(row.sectionId||'')+' '+String(row.name||'')) ?
+      {...row,shapeFamily:'i_beam',shape:'i_beam',shapeLabel:'I-section'} : row) : base;
+  const allowed = sel._secPickerOpts.allowedShapes;
+  const all = allowed?.length ? available.filter(s=>allowed.includes(_secShape(s))) : available;
   const matHost = panel.querySelector('[data-mat-chips]');
   const shapeHost = panel.querySelector('[data-shape-chips]');
   const filters = panel.querySelector('.sec-picker-filters');
@@ -17548,7 +17574,7 @@ function _mountGateSectionPickers(all) {
   mountGateSectionPicker('gtLouverSec', { preferMaterial: 'aluminium', preferShapes: ['hollow_sq', 'hollow_rect', 'louver', 'oval_louver', 'flat'], preferIds: preferLouver });
   mountGateSectionPicker('gtSupportSec', { preferMaterial: 'iron', preferShapes: ['solid_round', 'hollow_round'], preferIds: preferRound12.length ? preferRound12 : preferTrackBar });
   mountGateSectionPicker('gtGrillSec', { preferMaterial: 'iron', preferShapes: ['solid_round', 'solid_sq', 'flat', 'hollow_sq'], preferIds: preferRound12 });
-  mountGateSectionPicker('gtTrackChSec', { preferMaterial: 'iron', preferShapes: ['c_channel'], preferIds: preferCh });
+  mountGateSectionPicker('gtTrackChSec', { preferMaterial: 'iron', preferShapes: ['c_channel','i_beam'], allowedShapes: ['c_channel','i_beam'], preferIds: preferCh });
   mountGateSectionPicker('gtTrackBarSec', { preferMaterial: 'iron', preferShapes: ['solid_round'], preferIds: preferTrackBar.filter(id => String(id).includes('20')) });
   document.querySelectorAll('#gtCustomMembers [data-custom-section], #gtPatternRows [data-pat-sec]').forEach(refreshGateSectionPicker);
 }
@@ -18149,7 +18175,7 @@ async function gateCalc() {
     if (res && res.svg) {
       setGatePreviewSvg(res.fabricationSvg || res.svg);
       state._gateLastSvg = res.svg;
-      renderGateCanvasFacts(q, {...cfg,fabricationPreview});
+      renderGateCanvasFacts(q, {...cfg,fabricationPreview},res.svg);
       markSpecialPreview();
       // A live draft must not overwrite another quoted item's geometry or amount.
       state._previewLineId = null;

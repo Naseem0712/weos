@@ -333,7 +333,7 @@ def _resolve_track_bar_section(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
 
 WHEEL_INSET_MM = 300.0
-TRACK_BURY_RATIO = 0.5  # half buried in ground
+TRACK_BURY_RATIO = 1.0  # all of the channel is below finished concrete
 WALL_ABOVE_GATE_MM = 100.0  # side walls / pillars always gate H + 100
 DEFAULT_SIDE_WALL_MM = 230.0
 DEFAULT_MID_PILLAR_MM = 230.0
@@ -1974,6 +1974,14 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             track_x0 = W - track_len
         else:
             track_x0 = 0.0
+        from WEOS.factory.gate_fixing_detail import track_profile_shape
+
+        profile_shape = track_profile_shape(track_ch_sec)
+        profile_name = "I-channel" if profile_shape == "i_beam" else "C-channel" if profile_shape == "c_channel" else _s(track_ch_sec.get("name"), "Track profile")
+        profile_face = _f(track_ch_sec.get("faceWidthMm") or track_ch_sec.get("widthMm"), 38)
+        profile_depth = _f(track_ch_sec.get("depthMm") or track_ch_sec.get("heightMm"), 75)
+        if profile_shape in ("c_channel", "i_beam") and profile_depth < profile_face:
+            profile_depth, profile_face = profile_face, profile_depth
         cuts.append(_cut_row(
             design_id="track-c-channel",
             bay_id=bay_id,
@@ -1984,7 +1992,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             pcs=1,
             end_cut="square",
             joint="floor",
-            note=f"floor track C-channel · half buried · {formula}",
+            note=f"floor track {profile_name} · fully recessed in concrete · {formula}",
         ))
         cuts.append(_cut_row(
             design_id="track-round-bar",
@@ -1996,7 +2004,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             pcs=1,
             end_cut="square",
             joint="on_channel",
-            note=f"Ø{_section_face(track_bar_sec, 20):g} round on C-channel",
+            note=f"Ø{_section_face(track_bar_sec, 20):g} round bar centred on {profile_name}, above concrete",
         ))
         track_meta = {
             "lengthMm": round(track_len, 1),
@@ -2005,8 +2013,11 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "handleSide": handle_side,
             "pocketSide": "L" if handle_side == "R" else "R",
             "channelSectionId": track_ch_sec.get("sectionId"),
-            "channelFaceMm": _section_face(track_ch_sec, 38),
-            "channelDepthMm": _f(track_ch_sec.get("depthMm") or track_ch_sec.get("heightMm"), 75),
+            "channelFaceMm": profile_face,
+            "channelDepthMm": profile_depth,
+            "channelShape": profile_shape,
+            "channelLabel": profile_name,
+            "channelThicknessMm": _f(track_ch_sec.get("thicknessMm") or track_ch_sec.get("wallThicknessMm"), 0.0),
             "barSectionId": track_bar_sec.get("sectionId"),
             "barDiaMm": _section_face(track_bar_sec, 20),
             "buryRatio": TRACK_BURY_RATIO,
@@ -2827,7 +2838,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     right = _i(q.get("foldRight"), 0)
     leaves = list(q.get("leaves") or [])
     bay_type = _s(q.get("bayType"), "folding_privacy")
-    track = q.get("track") if bay_type.startswith("sliding") and isinstance(q.get("track"), Mapping) else None
+    from WEOS.factory.gate_fixing_detail import normalized_track_detail
+
+    track = normalized_track_detail(q.get("track")) if bay_type.startswith("sliding") and isinstance(q.get("track"), Mapping) else None
     hinge_meta = q.get("hinges") if isinstance(q.get("hinges"), Mapping) else None
     masonry = q.get("masonry") if isinstance(q.get("masonry"), Mapping) else _masonry_dims(cfg, H)
     handles = list(q.get("handles") or [])
@@ -2857,17 +2870,16 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     track_gap_mm, wheel_overlap_mm = 25.0, 10.0
     track_ch_depth = _f(track.get("channelDepthMm"), 75) if track else 0.0
     track_bar_dia = _f(track.get("barDiaMm"), 20) if track else 0.0
-    track_buried = track_ch_depth * _f(track.get("buryRatio"), TRACK_BURY_RATIO) if track else 0.0
-    track_above = track_ch_depth - track_buried
+    track_buried = track_ch_depth
     sliding_leaf_bottom = max(
         (_f(leaf.get("y0Mm")) + _f(leaf.get("outerHeightMm"), H)
          for leaf in leaves if _s(leaf.get("role"), "sliding") == "sliding"),
         default=H,
     )
     rail_top_mm = sliding_leaf_bottom + track_gap_mm
-    floor_mm = rail_top_mm + track_bar_dia + track_above
+    floor_mm = rail_top_mm + track_bar_dia
     if track:
-        content_y1 = max(content_y1, floor_mm + track_buried)
+        content_y1 = max(content_y1, floor_mm + track_buried + 25.0)
     wall_h = max(wall_h, floor_mm - wall_top) if track else wall_h
     wheel_positions = []
 
@@ -3059,7 +3071,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         ch_d = track_ch_depth
         ch_f = _f(track.get("channelFaceMm"), 38)
         bar_d = track_bar_dia
-        buried, above = track_buried, track_above
+        buried = track_buried
         tw = track_len * scale
         gy = sy(floor_mm)
         stroke = "#111111"
@@ -3067,27 +3079,35 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             f'<line x1="{sx(content_x0)-4:.2f}" y1="{gy:.2f}" x2="{sx(content_x1)+4:.2f}" y2="{gy:.2f}" '
             f'stroke="#78716c" stroke-width="0.9" stroke-dasharray="6 4" data-role="ground_line"/>'
         )
+        concrete_depth_px = (buried + 25.0) * scale
+        parts.append(
+            f'<rect x="{sx(track_x0):.2f}" y="{gy:.2f}" width="{tw:.2f}" height="{concrete_depth_px:.2f}" '
+            'fill="#e8ebea" stroke="#9ba6a2" stroke-width=".7" data-role="track_concrete_bed"/>'
+        )
+        bottom_y = gy + buried * scale
+        for n in range(1, int(tw / 11)):
+            tx = sx(track_x0) + n * 11
+            parts.append(
+                f'<path d="M{tx:.2f},{bottom_y+18*scale:.2f} l2,-1.4" '
+                'stroke="#abb6b0" stroke-width=".7" fill="none"/>'
+            )
         parts.append(
             f'<rect x="{sx(track_x0):.2f}" y="{gy:.2f}" width="{tw:.2f}" height="{buried*scale:.2f}" '
-            f'fill="none" stroke="{stroke}" stroke-width="0.85" data-role="track_c_channel_buried" '
+            f'fill="#d2dbde" stroke="{stroke}" stroke-width="0.85" data-role="track_c_channel_buried" '
             f'data-track-len-mm="{track_len:g}" data-track-x0-mm="{track_x0:g}"/>'
-        )
-        parts.append(
-            f'<rect x="{sx(track_x0):.2f}" y="{gy - above*scale:.2f}" width="{tw:.2f}" height="{above*scale:.2f}" '
-            f'fill="none" stroke="{stroke}" stroke-width="1" data-role="track_c_channel"/>'
         )
         parts.append(
             f'<rect x="{sx(track_x0):.2f}" y="{sy(rail_top_mm):.3f}" width="{tw:.2f}" '
             f'height="{bar_d*scale:.3f}" rx="{bar_d*scale/2:.3f}" '
             f'fill="none" stroke="{stroke}" stroke-width="0.85" data-role="track_round_bar" '
-            f'data-dia-mm="{bar_d:g}" data-gate-track-layout="clearance-v1" '
+            f'data-dia-mm="{bar_d:g}" data-gate-track-layout="clearance-v2" '
             f'data-leaf-bottom-y="{sy(sliding_leaf_bottom):.3f}" data-gap-mm="{track_gap_mm:g}"/>'
         )
         parts.append(
-            f'<text data-gate-canvas-caption="track" x="{sx(track_x0 + track_len/2):.2f}" y="{gy + buried*scale + 13:.2f}" text-anchor="middle" '
+            f'<text data-gate-canvas-caption="track" x="{sx(track_x0 + track_len/2):.2f}" y="{gy + concrete_depth_px + 13:.2f}" text-anchor="middle" '
             f'font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">'
             f'Track {mm_n(track_len)} · {escape(_s(track.get("formula"), "2×W+1ft"))} · pocket {_s(track.get("pocketSide"))} · '
-            f'C-ch {ch_f:g}×{ch_d:g} + Ø{bar_d:g}</text>'
+            f'{escape(_s(track.get("channelLabel"), "C-channel"))} {ch_d:g}×{ch_f:g} + Ø{bar_d:g}</text>'
         )
 
     # Show the exposed wheel in front of the rail; the rest is tucked behind the leaf.
@@ -3138,6 +3158,10 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         f'font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#475569">'
         f'{escape(" · ".join(captions))}</text>'
     )
+    if track:
+        from WEOS.factory.gate_fixing_detail import gate_fixing_section_group
+
+        parts.append(gate_fixing_section_group(track, y=540, hidden=True))
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure
     return colour_structure("".join(parts), cfg.get("finish"), "gate")
@@ -3173,7 +3197,7 @@ def _role_location_label(role: str) -> str:
         "support_rod": "Support rods",
         "grill_bar": "Grill bars",
         "handle": "Handles 25×25",
-        "track_channel": "Track C-channel",
+        "track_channel": "Track channel",
         "track_bar": "Track round bar",
     }
     return mapping.get(r, role.replace("_", " ").title() if role else "Member")
@@ -3240,7 +3264,7 @@ def gate_customer_spec_rows(
         ("grillSectionId", "Grill bar"),
         ("supportSectionId", "Support rods"),
         ("handleSectionId", "Handles"),
-        ("trackChannelSectionId", "Track C-channel"),
+        ("trackChannelSectionId", "Track channel"),
         ("trackBarSectionId", "Track round"),
     ):
         if sid_key == "frameSectionId" and q.get("directWallMount"):

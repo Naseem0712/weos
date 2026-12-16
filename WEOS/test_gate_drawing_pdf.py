@@ -85,3 +85,47 @@ def test_steel_louvers_use_steel_rates_even_in_legacy_gap_mode():
     assert base["cost"]["iron"] > 0 and base["cost"]["aluminium"] == 0
     assert result(alRatePerBar=1200)["cost"]["iron"] == base["cost"]["iron"]
     assert result(msRatePerKg=180)["cost"]["iron"] > base["cost"]["iron"]
+
+
+def test_sliding_track_export_shows_selected_recessed_channel_and_concrete_beam():
+    from xml.etree import ElementTree as ET
+    from WEOS.factory.gate_fixing_detail import gate_svg_with_fixing_section
+    from WEOS.factory.marqt_pdf import _gate_customer_pdf_rows
+    from pypdf import PdfReader
+    from io import BytesIO
+    import pytest
+
+    for sid, shape, depth, width in (
+        ("ms_c_channel_38x100x5_5_0","c_channel",100,38),
+        ("ms_i_channel_76x150x5_5_0","i_beam",150,76),
+    ):
+        cfg = dict(EXAMPLE, bayType="sliding_gate", trackChannelSectionId=sid)
+        data = api_gate_quote(cfg)
+        q, svg = data["quote"], data["svg"]
+        track = q["track"]
+        assert track["buryRatio"] == 1.0
+        assert track["channelSectionId"] == sid and track["channelShape"] == shape
+        assert (track["channelDepthMm"],track["channelFaceMm"]) == (depth,width)
+        old = ET.fromstring(svg)
+        detail = old.find(".//*[@data-gate-fixing-section]")
+        assert detail.get("visibility") == "hidden"
+        assert old.find(".//*[@data-role='track_concrete_bed']") is not None
+        bar = old.find(".//*[@data-fixing-round-bar]")
+        grade = float(old.find(".//*[@data-fixing-grade]").get("data-fixing-grade"))
+        assert float(bar.get("cy")) + float(bar.get("r")) == pytest.approx(grade)
+        poly = old.find(".//*[@data-fixing-channel]")
+        points = [tuple(map(float,p.split(","))) for p in poly.get("points").split()]
+        assert poly.get("data-fixing-channel") == shape
+        assert max(x for x,_ in points) + min(x for x,_ in points) == pytest.approx(2*float(bar.get("cx")))
+        assert min(y for _,y in points) == grade
+        beam = old.find(".//*[@data-min-beam-mm]")
+        assert float(beam.get("data-min-beam-mm")) == 304.8
+        assert float(beam.get("height")) / (max(y for _,y in points)-grade) * depth == pytest.approx(304.8,abs=.05)
+        exported = ET.fromstring(gate_svg_with_fixing_section(svg))
+        assert exported.get("viewBox") == "0 0 820 776"
+        assert exported.find(".//*[@data-gate-fixing-section]").get("visibility") is None
+        printed = PdfReader(BytesIO(api_gate_drawing_pdf(cfg).body)).pages[0].extract_text()
+        assert "Track fixing section" in printed and "min. 12" in printed
+        rows = dict(_gate_customer_pdf_rows(q, {}, cfg))
+        assert f"{depth} × {width}" in rows["TRACK FIXING"]
+        assert "12 × 12 in" in rows["CONCRETE BEAM"]

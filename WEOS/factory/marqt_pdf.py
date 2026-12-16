@@ -346,9 +346,11 @@ def _draw_special_reportlab(c, line: Mapping[str, Any], x: float, y: float, box_
                 height=float(line.get("height") or 0) or None,
             )
             q = opts.get("gateQuote") if isinstance(opts.get("gateQuote"), Mapping) else line.get("gate")
+            from WEOS.factory.gate_fixing_detail import gate_svg_with_fixing_section
+
             svg = gate_svg(cfg, quote=q if isinstance(q, Mapping) else None)
             if svg:
-                return bool(_draw_canvas_svg(c, svg, x, y, box_w, box_h))
+                return bool(_draw_canvas_svg(c, gate_svg_with_fixing_section(svg), x, y, box_w, box_h))
     except Exception:
         _log.exception("special ReportLab elevation failed")
     return False
@@ -482,6 +484,17 @@ def draw_line_elevation(
 
             png = _png_for_pdf(photo_raw)
             thumb = _resize_png(png, max_px=_PDF_ELEV_MAX_PX) or png
+            if is_gate_cart_line(line):
+                from WEOS.factory.gate_fixing_detail import gate_fixing_section_svg
+
+                opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
+                q = opts.get("gateQuote") or line.get("gate") or {}
+                track = q.get("track") if isinstance(q, Mapping) else None
+                if track:
+                    detail_h = box_h * .28
+                    if _draw_canvas_svg(c, gate_fixing_section_svg(track), x, y, box_w, detail_h):
+                        if _embed_png(c, thumb, x, y + detail_h, box_w, box_h-detail_h):
+                            return True
             if _embed_png(c, thumb, x, y, box_w, box_h):
                 return True
         except Exception:
@@ -512,7 +525,9 @@ def draw_line_elevation(
                 # The legacy caption can contradict actual adjusted gaps.
                 import re
 
-                svg = re.sub(r"<text\b[^>]*>\s*Blades/leaf=[^<]*</text>", "", svg)
+                from WEOS.factory.gate_fixing_detail import gate_svg_with_fixing_section
+
+                svg = gate_svg_with_fixing_section(re.sub(r"<text\b[^>]*>\s*Blades/leaf=[^<]*</text>", "", svg))
             if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                 return True
             # These native renderers reconstruct the configured special item,
@@ -594,6 +609,15 @@ def _gate_customer_pdf_rows(q, line, cfg):
     rows = [(k, v) for k, v in gate_customer_spec_rows(q, line=line, cfg=cfg) if k in allowed]
     if custom_spacing:
         rows.append(("PANEL LAYOUT", "Custom spacing"))
+    track = q.get("track") or {}
+    if track:
+        from WEOS.factory.gate_fixing_detail import normalized_track_detail
+
+        track = normalized_track_detail(track)
+        depth, face, dia = (float(track.get(k) or 0) for k in ("channelDepthMm", "channelFaceMm", "barDiaMm"))
+        label = track.get("channelLabel") or "Track channel"
+        rows.append(("TRACK FIXING", f"{label} {depth:g} × {face:g} mm fully recessed; Ø{dia:g} mm round bar centred above concrete."))
+        rows.append(("CONCRETE BEAM", "Minimum 12 × 12 in shown. Verify beam and reinforcement for vehicle loads."))
     cuts = {}
     for part in q.get("cuts") or []:
         name = part.get("sectionName") or part.get("sectionId") or "Profile"
