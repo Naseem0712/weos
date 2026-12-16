@@ -132,5 +132,5 @@ def test_sliding_track_export_shows_selected_recessed_channel_and_concrete_beam(
         printed = PdfReader(BytesIO(api_gate_drawing_pdf(cfg).body)).pages[0].extract_text()
         assert "Track fixing section" in printed and "min. 12" in printed and "20 mm floor stone" in printed
         rows = dict(_gate_customer_pdf_rows(q, {}, cfg))
-        assert f"{depth} × {width}" in rows["TRACK FIXING"]
-        assert "12 × 12 in" in rows["CONCRETE BEAM"]
+        assert "TRACK FIXING" not in rows  # shown once, in the customer inset
+        assert "CONCRETE BEAM" not in rows

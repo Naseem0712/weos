@@ -3343,6 +3343,16 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
               </div>
               <div class="muted" style="font-size:.72rem;margin:.2rem 0">Material cost = actual BOM (used × rate / bars). Set <b>Your selling rate</b> or Profit % on the quote panel — changing sell does not change cost.</div>
+              <details class="gate-quote-specs" style="margin:.35rem 0">
+                <summary class="l">Customer quote details</summary>
+                <div class="rt-row">
+                  <div><label class="l" for="gtMsBrand">MS brand</label><input id="gtMsBrand" type="text" maxlength="60" placeholder="Optional" style="width:100%;max-width:11rem"/></div>
+                  <div><label class="l" for="gtPrimerType">Primer included</label><select id="gtPrimerType"><option value="">Not specified</option><option value="red_oxide">Red oxide</option><option value="yellow_primer">Yellow primer</option></select></div>
+                  <div><label class="l" for="gtQuoteScope">Quote scope</label><select id="gtQuoteScope"><option value="">Not specified</option><option value="supply_only">Supply only</option><option value="supply_install">Supply + installation</option></select></div>
+                  <div><label class="l" for="gtQuoteCoat">Colour coating</label><select id="gtQuoteCoat"><option value="">Use costing</option><option value="yes">Included</option><option value="no">Not included</option></select></div>
+                </div>
+                <div class="muted" style="font-size:.72rem">These details print on the quote. Set the selling rate separately for the scope you selected.</div>
+              </details>
               <label class="l" for="gtNotes">Design notes for quote PDF</label>
               <textarea id="gtNotes" rows="2" style="width:100%"></textarea>
               <div id="gateBom" class="rt-bom"></div>
@@ -17693,6 +17703,10 @@ function populateGateTools(cfg) {
   set('gtMixedSwingSide', cfg.mixedSwingSide || 'L');
   set('gtHinges', cfg.hingesPerJoint ?? 3);
   $('gtNotes').value = cfg.notes || '';
+  $('gtMsBrand').value = cfg.msBrand || '';
+  $('gtPrimerType').value = cfg.primerType || '';
+  $('gtQuoteScope').value = cfg.quoteScope || '';
+  $('gtQuoteCoat').value = cfg.coatingIncluded === true ? 'yes' : cfg.coatingIncluded === false ? 'no' : '';
   $('gtPillarPosition').dataset.saved = cfg.pillarAfterPanel ?? '';
   $('gtMidPillarEn').value = cfg.midPillarEnabled ? '1' : '0';
   set('gtFoldLeft', cfg.foldLeft);
@@ -18102,6 +18116,10 @@ function gateCfgFromUi() {
     chokhatEnabled: chokhat,
     directWallMount: s('gtChokhat') === 'wall',
     notes: s('gtNotes'),
+    msBrand: s('gtMsBrand'),
+    primerType: s('gtPrimerType'),
+    quoteScope: s('gtQuoteScope'),
+    coatingIncluded: s('gtQuoteCoat') ? s('gtQuoteCoat') === 'yes' : undefined,
     mixedSwingSide: s('gtMixedSwingSide'),
     hingesPerJoint: Math.min(30, Math.max(1, Math.trunc(n('gtHinges', 3)))),
     louverOrientation: s('gtDirection'),
@@ -20040,7 +20058,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtQuoteCoat','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {

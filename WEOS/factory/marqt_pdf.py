@@ -432,7 +432,7 @@ def _embed_png(c, png: bytes, x: float, y: float, box_w: float, box_h: float) ->
 
 
 def draw_line_elevation(
-    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None
+    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None, gate_quote_page: bool = False, gate_quote_svg: str = ""
 ) -> bool:
     """DESIGN column: uploaded photo, else #livePreview SVG, else schematic.
 
@@ -484,7 +484,7 @@ def draw_line_elevation(
 
             png = _png_for_pdf(photo_raw)
             thumb = _resize_png(png, max_px=_PDF_ELEV_MAX_PX) or png
-            if is_gate_cart_line(line):
+            if is_gate_cart_line(line) and not gate_quote_page:
                 from WEOS.factory.gate_fixing_detail import gate_fixing_section_svg
 
                 opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
@@ -519,15 +519,20 @@ def draw_line_elevation(
         or is_surface_cart_line(line)
     )
     if special:
-        svg = _line_canvas_svg(line)
+        svg = gate_quote_svg or _line_canvas_svg(line)
         if svg:
-            if is_gate_cart_line(line):
+            if is_gate_cart_line(line) and not gate_quote_svg:
                 # The legacy caption can contradict actual adjusted gaps.
                 import re
 
                 from WEOS.factory.gate_fixing_detail import gate_svg_with_fixing_section
 
-                svg = gate_svg_with_fixing_section(re.sub(r"<text\b[^>]*>\s*Blades/leaf=[^<]*</text>", "", svg))
+                svg = re.sub(r"<text\b[^>]*>\s*Blades/leaf=[^<]*</text>", "", svg)
+                if gate_quote_page:
+                    from WEOS.factory.gate_fixing_detail import gate_quote_elevation_svg
+                    svg = gate_quote_elevation_svg(svg)
+                else:
+                    svg = gate_svg_with_fixing_section(svg)
             if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                 return True
             # These native renderers reconstruct the configured special item,
@@ -591,84 +596,130 @@ def _partition_special_charge_rows(quote, config):
 
 
 def _gate_customer_pdf_rows(q, line, cfg):
-    from WEOS.factory.gate_engine import gate_customer_spec_rows
+    from WEOS.factory.gate_engine import gate_customer_spec_rows, _role_location_label
+    from WEOS.factory.structural_catalogue import get_structural_section
 
     fills = q.get("fillMetas") or []
-    has_actual_gaps = any((fill.get("layout") or {}).get("gaps") for fill in fills)
-    allowed = {"", "SIZE", "PANELS", "INFILL", "SECTIONS", "GAPS"}
-    modes = [q.get(k) for k in ("louverSpacingMode", "patternMode", "fillMode", "layoutMode", "patternType", "layout", "fillType")]
-    for fill in fills:
-        modes.extend(fill.get(k) for k in ("mode", "patternMode", "fillMode", "layoutMode", "fillType"))
-        modes.extend((fill.get("layout") or {}).get(k) for k in ("mode", "patternMode", "layoutMode"))
-    custom_spacing = any(str(mode or "").strip().lower().replace("-", "_") == "custom_members" for mode in modes)
-    custom_spacing = custom_spacing or bool(q.get("customMembers")) or any(
-        fill.get("customMembers") or (fill.get("layout") or {}).get("customMembers") for fill in fills
-    )
-    if has_actual_gaps or custom_spacing:
-        allowed -= {"SECTIONS", "GAPS"}
-    rows = [(k, v) for k, v in gate_customer_spec_rows(q, line=line, cfg=cfg) if k in allowed]
-    if custom_spacing:
-        rows.append(("PANEL LAYOUT", "Custom spacing"))
-    track = q.get("track") or {}
-    if track:
-        from WEOS.factory.gate_fixing_detail import normalized_track_detail
+    mode = q.get("louverSpacingMode") or cfg.get("louverSpacingMode")
+    custom = mode == "custom_members" or bool(cfg.get("customMembers"))
+    mixed = any(len({slot.get("sectionId") for slot in (fill.get("pattern") or [])
+                     if isinstance(slot, Mapping) and slot.get("sectionId")}) > 1 for fill in fills)
+    rows = [(k, v) for k, v in gate_customer_spec_rows(q, line=line, cfg=cfg)
+            if k in {"", "SIZE", "PANELS", "INFILL"}]
+    style = q.get("grillStyle") if q.get("fillType") == "grill" else None
+    pattern = ("Custom spacing" if custom else str(style).replace("_", " ").title()
+               if style and style != "straight" else "Mixed profile repeat" if mixed
+               else "Even-fit repeat" if mode == "pattern_fit" else "Uniform repeat")
+    rows = [(k, " · ".join(bit for bit in v.split(" · ") if not bit.endswith("Sq.Ft."))
+             if k == "SIZE" else v) for k, v in rows]
+    rows.append(("PATTERN", pattern))
+    if not custom:
+        gaps = [float(gap["gapMm"]) for fill in fills for gap in (fill.get("layout") or {}).get("gaps") or []
+                if gap.get("gapMm") is not None]
+        if gaps:
+            lo, hi = min(gaps), max(gaps)
+            rows.append(("CLEAR GAP", f"{lo:.2f} mm" if lo == hi else f"{lo:.2f}–{hi:.2f} mm"))
 
-        track = normalized_track_detail(track)
-        depth, face, dia = (float(track.get(k) or 0) for k in ("channelDepthMm", "channelFaceMm", "barDiaMm"))
-        label = track.get("channelLabel") or "Track channel"
-        rows.append(("TRACK FIXING", f"{label} {depth:g} × {face:g} mm recessed flush with 20 mm floor stone; Ø{dia:g} mm round bar centred above floor."))
-        rows.append(("CONCRETE BEAM", "Minimum 12 × 12 in shown. Verify beam and reinforcement for vehicle loads."))
-    cuts = {}
-    for part in q.get("cuts") or []:
-        name = part.get("sectionName") or part.get("sectionId") or "Profile"
-        mat = str(part.get("material") or "").replace("_", " ").title()
-        key = (name, mat, part.get("cutLengthMm"), len(cuts) if custom_spacing else None)
-        entry = cuts.setdefault(key, [0, 0., True])
-        entry[0] += int(part.get("pieces") or 0)
-        entry[1] += float(part.get("usedKg") or 0)
-        entry[2] &= part.get("usedKg") is not None
-    for (name, mat, length, _), (pieces, kg, known) in cuts.items():
-        detail = f"{name} · {pieces} pc / unit"
-        if mat:
-            detail += f" · {mat}"
-        if length is not None:
-            detail += f" · {length:g} mm cut"
-        if known:
-            detail += f" · {kg:.2f} kg"
-        rows.append(("PROFILE", detail))
-    for fill in fills:
-        actual = [float(gap["gapMm"]) for gap in (fill.get("layout") or {}).get("gaps") or [] if gap.get("gapMm") is not None]
-        if actual and not custom_spacing:
-            lo, hi = min(actual), max(actual)
-            desc = f"{lo:.2f} mm" if lo == hi else f"{lo:.2f}–{hi:.2f} mm"
-            name = fill.get("leafId") or fill.get("bayId")
-            rows.append(("ACTUAL CLEAR GAPS", f"{name}: {desc}" if name else desc))
+    profiles = {}
+    brands = {}
+    parts = q.get("cuts") or []
+    for part in parts:
+        if not part.get("pieces"):
+            continue
+        role = str(part.get("memberRole") or "")
+        sid = str(part.get("sectionId") or "")
+        if role in ("track_channel", "track_c_channel", "track_round_bar", "track_bar"):
+            continue  # Covered in the fixing inset.
+        sec = (q.get("fabricationProfiles") or {}).get(sid) or get_structural_section(sid) or {}
+        name = str(part.get("sectionName") or sec.get("name") or sid or "Profile")
+        material = str(part.get("material") or sec.get("material") or "").replace("_", " ").title()
+        if material and material.lower() not in name.lower():
+            name += f" · {material}"
+        if not sid:
+            sid = name
+        location = ("OUTER FRAME" if role.startswith("outer_") else "INNER LEAF FRAME"
+                    if role.startswith("moving_leaf_") else "INNER INFILL"
+                    if role.startswith(("louver_", "grill_")) else _role_location_label(role).upper())
+        profiles.setdefault(location, {})[sid] = name
+        if "steel" in material.lower():
+            brand = sec.get("brand") or part.get("brand")
+            if brand:
+                brands[str(brand)] = None
+    rows.extend((loc, " / ".join(names.values())) for loc, names in profiles.items())
     wt = q.get("weight") or {}
     qty = max(float(q.get("qty") or line.get("qty") or 1), 1.)
     if wt.get("totalKg") is not None:
-        suffix = " known metal" if any(not e[2] for e in cuts.values()) else " metal"
+        suffix = " known metal" if any(p.get("usedKg") is None for p in parts if p.get("pieces")) else " metal"
         rows.append(("UNIT WEIGHT", f"{float(wt['totalKg']) / qty:.2f} kg{suffix} · {float(wt['totalKg']):.2f} kg total"))
     material = [f"{label} {float(wt[key]) / qty:.2f} kg / unit" for key, label in
-                (("ironKg", "Iron"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
+                (("ironKg", "MS"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
     if material:
         rows.append(("MATERIAL WEIGHT", " · ".join(material)))
-    finish = (q.get("coating") or {}).get("finish") or line.get("colour") or cfg.get("finish") or cfg.get("coatingFinish")
-    if finish:
-        rows.append(("FINISH", str(finish).replace("_", " ").title()))
+
+    finish = cfg.get("finishLabel") or (q.get("coating") or {}).get("finish") or line.get("colour")
+    coat_included = cfg.get("coatingIncluded")
+    if finish and (coat_included is True or (coat_included is not False and (q.get("coating") or {}).get("amount", 0) > 0)):
+        rows.append(("COATING INCLUDED", str(finish).replace("_", " ")))
+    brand = cfg.get("msBrand") or q.get("msBrand") or line.get("msBrand") or ", ".join(brands)
+    if brand:
+        rows.append(("MS BRAND", str(brand)))
+    hardware = {}
     for item in q.get("hardware") or []:
         if item.get("isPackage"):
-            desc = ", ".join(str(x) for x in (item.get("includes") or []))
-            rows.append(("HARDWARE", f"Hardware set · {desc}" if desc else "Hardware set"))
             continue
         name = item.get("name") or item.get("catalogueId")
         if name:
-            bits = [str(name)]
-            if item.get("qty") is not None:
-                bits.append(f"{item['qty']} pc" if not item.get("unit") else f"{item['qty']} {item['unit']}")
-            if item.get("brand"):
-                bits.append(str(item["brand"]))
-            rows.append(("HARDWARE", " · ".join(bits)))
+            brand = str(item.get("brand") or "").strip()
+            hardware[f"{name} ({brand})" if brand else str(name)] = None
+    if not hardware:
+        for item in q.get("hardware") or []:
+            for name in item.get("includes") or []:
+                hardware[str(name).replace("_", " ").capitalize()] = None
+    if hardware:
+        rows.append(("HARDWARE", " · ".join(hardware)))
+    primer = str(cfg.get("primerType") or q.get("primerType") or line.get("primerType") or "").lower()
+    if primer in {"red_oxide", "yellow_primer"}:
+        rows.append(("PRIMER INCLUDED", {"red_oxide": "Red oxide", "yellow_primer": "Yellow primer"}[primer]))
+    scope = cfg.get("quoteScope") or q.get("quoteScope") or line.get("quoteScope")
+    if scope == "supply_only" or cfg.get("supplyOnly") is True or line.get("supplyOnly") is True:
+        rows.append(("SCOPE", "Supply only · Installation not included"))
+    elif scope == "supply_install" or cfg.get("installationIncluded") is True:
+        rows.append(("SCOPE", "Supply and installation included"))
     return rows
+
+
+def _gate_quote_track(line):
+    options = line.get("options") or {}
+    return ((line.get("gate") or {}).get("track") or (options.get("gateQuote") or {}).get("track"))
+
+
+def _draw_gate_quote_inset(c, track, x, y, width, set_font):
+    from WEOS.factory.gate_fixing_detail import gate_fixing_section_svg, normalized_track_detail
+
+    track = normalized_track_detail(track)
+    label = track.get("channelLabel") or "Track channel"
+    depth, face, dia, wall = (float(track.get(k) or 0) for k in
+                              ("channelDepthMm", "channelFaceMm", "barDiaMm", "channelThicknessMm"))
+    svg = gate_fixing_section_svg(track, dimension_keys=True)
+    # Compact keyed diagram, with readable dimensions in the adjacent legend.
+    svg = svg.replace('viewBox="0 0 820 236"', 'viewBox="48 30 240 192"')
+    svg = svg.replace('width="820" height="236"', 'width="240" height="192"')
+    c.setFillColorRGB(.96, .97, .97)
+    c.setStrokeColorRGB(.73, .79, .77)
+    c.roundRect(x, y, width, 150, 5, fill=1, stroke=1)
+    set_font(c, 9, bold=True)
+    c.setFillColorRGB(.08, .22, .18)
+    c.drawString(x + 8, y + 136, "Track fixing section")
+    _draw_canvas_svg(c, svg, x + 17, y + 55, width - 34, 76)
+    set_font(c, 7.3)
+    c.setFillColorRGB(.11, .19, .17)
+    lines = [f"1  Ø{dia:g} mm round rail above floor",
+             f"2  {label} {depth:g} × {face:g} mm recessed" + (f" · t {wall:g} mm" if wall else ""),
+             "3  20 mm floor stone flush with channel",
+             "4  Concrete beam shown: min. 12 × 12 in",
+             "Verify beam and reinforcement for vehicle loads."]
+    for i, value in enumerate(lines):
+        c.drawString(x + 8, y + 46 - i * 9, value)
 
 
 def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[tuple[str, str]]:
@@ -1547,7 +1598,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         options = line.get("options") or {}
         partition_line = bool(((options.get("shower") or line.get("shower") or {}).get("partitionConfig") or
                                (options.get("showerQuote") or {}).get("partitionConfig")) and is_shower_cart_line(line))
-        gate_or_louver = is_gate_cart_line(line) or is_louver_cart_line(line)
+        gate_line = is_gate_cart_line(line)
+        gate_track = _gate_quote_track(line) if gate_line else None
+        gate_or_louver = gate_line or is_louver_cart_line(line)
         detailed_special = gate_or_louver or is_shower_cart_line(line)
         gate_data = line.get("gate") or (line.get("options") or {}).get("gateQuote") or {}
         if gate_or_louver and gate_data.get("patternFits") is False:
@@ -1580,8 +1633,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             line_cancelled = bool(line.get("cancelled") or line.get("canceled"))
             line_addon_rows = []
         area = _area_sqft(w, h) * qty
+        if gate_line:
+            from WEOS.factory.quote_commercial import _area_sqft as commercial_area_sqft
+            area = commercial_area_sqft(line)
         if not line_cancelled:
-            total_area += _area_sqft(w, h) * qty
+            total_area += area
             total_qty += qty
 
         selling = line.get("selling") or {}
@@ -1672,7 +1728,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if actual_weight and not any(label == "UNIT WEIGHT" for label, _ in spec_rows):
                 actual_weight = float(actual_weight)
                 spec_rows.insert(1, ("WEIGHT / PC", f"{actual_weight / qty:.2f} kg {weight_label}"))
-            spec_rows.insert(1, ("AREA", f"{_area_sqft(w, h):.3f} sq ft / pc · {area:.3f} sq ft total"))
+            spec_rows.insert(1, ("AREA", f"{(area / qty if gate_line else _area_sqft(w, h)):.3f} sq ft / pc · {area:.3f} sq ft total"))
             if (gate.get("masonry") or {}).get("midPillarEnabled") and gate.get("visualWidthMm"):
                 installed_width = float(gate["visualWidthMm"])
                 installed_area = gate.get("installedAreaSft") or _area_sqft(installed_width, h)
@@ -1716,6 +1772,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             where = 1 if spec_rows and not spec_rows[0][0] else 0
             spec_rows[where:where] = [("COLOUR", coat["shadeLabel"]), ("FINISH", coat["finish"])]
         chip_side = 15 * mm
+        inset_w = 200 if gate_track else 0
+        corner_h = 150 + (chip_side + 7 if coat else 0) if gate_track else 0
         chip_text_height = 0
         paragraphs = []
         for label, value in spec_rows:
@@ -1724,19 +1782,30 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             body = f"{label}: {value}" if label else str(value)
             # Measure the whole line in bold to allow for the bold label prefix.
             lane = item_spec_width
-            if coat and chip_text_height < chip_side + 3:
+            if gate_track and chip_text_height < corner_h + 5:
+                lane -= inset_w + 10
+            elif coat and chip_text_height < chip_side + 3:
                 lane -= chip_side + 8
             parts = _wrap_text(c, body, lane, 8.5, bold=True)
             chip_text_height += len(parts)*11 + 1
             paragraphs.append((parts, label))
         commercial_h = 29
-        specs_height = commercial_h + max(chip_text_height, chip_side + 5 if coat else 0)
+        specs_height = commercial_h + max(chip_text_height, corner_h, chip_side + 5 if coat else 0)
         item_draw_h = min(455 if pergola_line else 340, max(200, page_top - bottom_limit - len(heading) * 13 - specs_height - 23)) if full_page else draw_h
         if detailed_special:
             item_draw_h = min((page_top-bottom_limit)*.49, max(210,page_top-bottom_limit-len(heading)*13-specs_height-46))
+        gate_quote_svg = ""
+        if gate_line:
+            from WEOS.factory.gate_fixing_detail import gate_quote_elevation_svg
+            from WEOS.factory.image_engine import _svg_wh
+
+            gate_quote_svg = gate_quote_elevation_svg(_line_canvas_svg(line))
+            svg_w, svg_h = _svg_wh(gate_quote_svg)
+            ideal_h = max(100, item_spec_width * svg_h / svg_w + 8) if gate_quote_svg else 315
+            item_draw_h = min(ideal_h, 420, max(165, page_top-bottom_limit-len(heading)*13-specs_height-30))
         from WEOS.factory.window_weight import window_weight_caption
 
-        weight_caption = window_weight_caption(line)
+        weight_caption = "" if gate_line else window_weight_caption(line)
         weight_height = 12 if weight_caption else 0
         item_draw_h += weight_height
         item_draw_w = item_spec_width if full_page else draw_w
@@ -1762,7 +1831,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         drawing_bottom = y - item_draw_h
         try:
-            draw_line_elevation(c, line, M, drawing_bottom + weight_height, item_draw_w, item_draw_h - weight_height, project_id=str(payload.get("projectId") or ""))
+            draw_line_elevation(c, line, M, drawing_bottom + weight_height, item_draw_w, item_draw_h - weight_height, project_id=str(payload.get("projectId") or ""), gate_quote_page=gate_line, gate_quote_svg=gate_quote_svg)
         except Exception:
             _log.exception("marqt elevation draw failed for line %d", idx)
 
@@ -1777,7 +1846,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         if full_page:
             y = drawing_bottom - 5
         unit = str(commercial.get("saleUnit") or selling.get("saleUnit") or line.get("saleUnit") or "sqft")
-        unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit", "unit": "unit", "kg": "kg"}.get(unit, unit)
+        unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit", "unit": "unit", "opening": "unit", "kg": "kg"}.get(unit, unit)
         places = 2
         numeric_rate = float(rate or 0)
         has_partition_charges = partition_line and any(label == "SPECIAL CHARGE" for label, _ in spec_rows)
@@ -1793,14 +1862,16 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 places = 4
             price_label = f"Rate / {unit_label}"
             price_text = f"{_rs} {numeric_rate:,.{places}f}"
-        for index, (label, value) in enumerate((
-            ("Billable kg", f"{float(commercial.get('billableQty') or selling.get('billableQty')):,.3f}")
-            if detailed_special and not protected_unpriced and unit == "kg" and (commercial.get("billableQty") or selling.get("billableQty"))
-            else ("Qty", f"{qty} pc" if full_page else str(qty)),
-            (price_label, price_text),
-            ("Amount", money_text(amount)),
-        )):
-            edge = item_spec_x + item_spec_width * (index + 1) / 3
+        billable = commercial.get("billableQty") or selling.get("billableQty")
+        qty_col = ("Qty", f"{qty} pc" if full_page else str(qty))
+        metrics = [qty_col]
+        if detailed_special and not protected_unpriced and unit == "kg" and billable:
+            if not gate_line:
+                metrics = []
+            metrics.append(("Billable kg", f"{float(billable):,.3f}"))
+        metrics += [(price_label, price_text), ("Amount", money_text(amount))]
+        for index, (label, value) in enumerate(metrics):
+            edge = item_spec_x + item_spec_width * (index + 1) / len(metrics)
             c.setFillColorRGB(*primary)
             set_font(c, 8, bold=True)
             c.drawRightString(edge, y - 8, label)
@@ -1817,9 +1888,13 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 draw_pdf_chip(c, coat, item_spec_x + item_spec_width - chip_side, chip_bottom, chip_side)
             else:
                 chip_bottom = None
+        inset_bottom = None
+        if gate_track:
+            inset_bottom = y + 7 - corner_h
+            _draw_gate_quote_inset(c, gate_track, item_spec_x + item_spec_width - inset_w, inset_bottom, inset_w, set_font)
         item_page = page_no
         for parts, label in paragraphs:
-            if spec_x == M and (not coat or page_no != item_page):
+            if spec_x == M and (not (coat or gate_track) or page_no != item_page):
                 parts = _wrap_text(c, " ".join(parts), W - 2 * M, 8.5, bold=True)
             index = 0
             first_part = True
@@ -1855,7 +1930,8 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 index += 1
             y -= 1
 
-        y = min(y, drawing_bottom, chip_bottom if chip_bottom is not None and page_no == item_page else y) - 3
+        y = min(y, drawing_bottom, chip_bottom if chip_bottom is not None and page_no == item_page else y,
+                inset_bottom if inset_bottom is not None and page_no == item_page else y) - 3
         c.setStrokeColorRGB(0.85, 0.85, 0.85)
         c.setLineWidth(0.5)
         c.line(M, y, W - M, y)

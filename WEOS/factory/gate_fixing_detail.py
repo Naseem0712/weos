@@ -30,7 +30,7 @@ def normalized_track_detail(track):
             "channelThicknessMm": section.get("thicknessMm") or section.get("wallThicknessMm")}
 
 
-def gate_fixing_section_group(track, *, y=0, hidden=False):
+def gate_fixing_section_group(track, *, y=0, hidden=False, dimension_keys=False):
     track = normalized_track_detail(track)
     face = max(1, float(track.get("channelFaceMm") or 38))
     depth = max(1, float(track.get("channelDepthMm") or 75))
@@ -92,12 +92,26 @@ def gate_fixing_section_group(track, *, y=0, hidden=False):
         '<text x="330" y="208" font-family="Helvetica,Arial,sans-serif" font-size="17" fill="#445c54">Verify beam and reinforcement for vehicle loads.</text>',
         "</g>",
     ])
+    if dimension_keys:
+        leader_specs = ((cx+rad, grade-rad, 268, 35),
+                        (r, grade + depth*k*.6, 274, 116),
+                        (x1-12, grade + FLOOR_STONE_MM*k/2, 260, 73),
+                        (x1-12, y1-20, 274, 178))
+        leaders = []
+        for i, (tx, ty, ax, ay) in enumerate(leader_specs, 1):
+            leaders.extend([
+                f'<path d="M{tx:.2f},{ty:.2f} H{ax-23} L{ax-8},{ay}" stroke="#2b5047" stroke-width="1.3" fill="none"/>',
+                f'<circle cx="{tx:.2f}" cy="{ty:.2f}" r="2" fill="#2b5047"/>',
+                f'<circle cx="{ax}" cy="{ay}" r="8" fill="#f7faf8" stroke="#2b5047" stroke-width="1.3"/>',
+                f'<text x="{ax}" y="{ay+4}" text-anchor="middle" fill="#203f36" font-family="Helvetica" font-size="11">{i}</text>',
+            ])
+        out = [out[0], *out[2:-8], *leaders, "</g>"]  # omit the wide legacy background
     return "".join(out)
 
 
-def gate_fixing_section_svg(track):
+def gate_fixing_section_svg(track, *, dimension_keys=False):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {DETAIL_W} {DETAIL_H}" '
-            f'width="{DETAIL_W}" height="{DETAIL_H}">' + gate_fixing_section_group(track) + "</svg>")
+            f'width="{DETAIL_W}" height="{DETAIL_H}">' + gate_fixing_section_group(track, dimension_keys=dimension_keys) + "</svg>")
 
 
 def gate_svg_with_fixing_section(svg):
@@ -119,3 +133,27 @@ def gate_svg_without_fixing_section(svg):
     # The SVG has no groups inside this self-contained inset. Remove it for
     # drawing-only renderers that do not respect the SVG visibility attribute.
     return re.sub(r'<g\b[^>]*data-gate-fixing-section="v2"[^>]*>[\s\S]*?</g>', '', svg, count=1)
+
+
+def gate_quote_elevation_svg(svg):
+    """Trim only unused viewport space. The authored elevation stays unchanged."""
+    from WEOS.factory.image_engine import svg_to_rl_drawing
+
+    clean = gate_svg_without_fixing_section(svg)
+    clean = re.sub(r'<text\b[^>]*data-gate-canvas-(?:caption="(?:summary|opening)"|title="true")[^>]*>[^<]*</text>', '', clean)
+    clean = re.sub(r'<rect width="100%" height="100%" fill="#fff"\s*/>', '', clean, count=1)
+    root = re.search(r'<svg\b[^>]*>', clean)
+    if root is None or 'viewBox="0 0 820 540"' not in root[0]:
+        return clean
+    drawing = svg_to_rl_drawing(clean)
+    bounds = drawing.getBounds() if drawing is not None else None
+    if not bounds:
+        return clean
+    x0, y0, x1, y1 = bounds
+    if x1 <= x0 or y1 <= y0 or not drawing.width or not drawing.height:
+        return clean
+    sx, sy = 820 / drawing.width, 540 / drawing.height
+    pad = 14
+    viewport = f'{x0*sx-pad:.2f} {540-y1*sy-pad:.2f} {(x1-x0)*sx+2*pad:.2f} {(y1-y0)*sy+2*pad:.2f}'
+    tag = root[0].replace('viewBox="0 0 820 540"', f'viewBox="{viewport}"')
+    return clean[:root.start()] + tag + clean[root.end():]
