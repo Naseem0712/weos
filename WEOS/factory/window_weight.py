@@ -101,6 +101,47 @@ def project_window_weight(lines):
                 knownKg=round(known, 3) if has_mass else None)
 
 
+def project_known_weight(lines):
+    """Sum available physical line masses and mark any uncounted parts."""
+    from WEOS.factory.line_kind import is_gate_cart_line
+
+    known, incomplete = 0.0, 0
+    for line in lines:
+        if not isinstance(line, Mapping) or is_line_cancelled(line):
+            continue
+        qty = _positive(line.get("qty", line.get("quantity", 1)))
+        if not qty or not qty.is_integer():
+            incomplete += 1
+            continue
+        if is_gate_cart_line(line):
+            # Gate calculate result holds the total for the original design qty.
+            # Never count that total as a unit or double count another snapshot.
+            opts = line.get("options") or {}
+            q = line.get("gate") or opts.get("gateQuote") or {}
+            weights = q.get("weight") or {}
+            qqty = _positive(q.get("qty"))
+            unit = _positive(weights.get("unitKg"))
+            measured = _positive(weights.get("totalKg"))
+            kg = (measured / qqty if measured and qqty else unit)
+            if kg:
+                known += kg * qty
+            # Ironwork covers metal, not all installed hardware.
+            incomplete += int(qty)
+        elif is_weight_window(line):
+            mass = unit_weight_for_line(line)
+            total = _positive(mass.get("totalKg"))
+            kg = total or _positive(mass.get("knownSubtotalKg"))
+            if kg:
+                known += kg * qty
+            if total is None:
+                incomplete += int(qty)
+        else:
+            # Railing, standard shower etc. require a verified full estimate;
+            # do not invent their glass/frame mass from opening dimensions.
+            incomplete += int(qty)
+    return {"knownKg": known if known > 0 else None, "incompleteQty": incomplete}
+
+
 def fallback_unit_weight(line, calc, product_id):
     """No cross-series aluminium substitution: only use credible pane geometry."""
     from WEOS.factory.design_cost import _window_unit_weight

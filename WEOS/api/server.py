@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from WEOS import TAGLINE, __version__, BUILD_REVISION
 from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
+from WEOS.factory.woodenmax_gate_preview import WoodenMaxGatePreviewBody
 from WEOS.api.calculate import build_api_response, get_product_detail, products_catalog
 from WEOS.api.domain_access import BlockRailwayDomainsMiddleware
 from WEOS.factory.formula import (
@@ -103,6 +104,7 @@ async def bind_workspace(request: Request, call_next):
         "/api/public/woodenmax/window-options",
         "/api/public/woodenmax/window-preview",
         "/api/public/woodenmax/minimul-preview",
+        "/api/public/woodenmax/gate-preview",
     }
     scope = vendor_gst.set(None if public_window_path else gst)
     request_scope = http_request.set(True)
@@ -5205,6 +5207,17 @@ def api_woodenmax_minimul_preview(body: WoodenMaxMinimulPreviewBody) -> Response
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail="Preview unavailable for this MINIMUL configuration.") from exc
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/public/woodenmax/gate-preview")
+def api_woodenmax_gate_preview(body: WoodenMaxGatePreviewBody) -> Response:
+    from WEOS.factory.woodenmax_gate_preview import woodenmax_gate_preview
+
+    try:
+        result = woodenmax_gate_preview(body)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="This preview does not fit the selected size or layout.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 class PublicPackageQuoteBody(BaseModel):

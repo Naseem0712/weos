@@ -273,6 +273,18 @@ def _hardware_summary(line: Mapping[str, Any], *, fixed: bool) -> str:
     return summary
 
 
+def _window_note_conflicts(note: str, specs: list[tuple[str, str]]) -> bool:
+    """Detect only unambiguous legacy spec contradictions; keep custom notes."""
+    fields = dict(specs)
+    thick = re.match(r"\s*(\d+(?:\.\d+)?)\s*mm\b", fields.get("GLASS", ""), re.I)
+    note_glass = re.findall(r"\b(\d+(?:\.\d+)?)\s*mm\s+(?:(?:clear|toughened|frosted|laminated)\s+)?glass\b", note, re.I)
+    if thick and note_glass and all(float(v) != float(thick.group(1)) for v in note_glass):
+        return True
+    tracks = re.match(r"\s*(\d+(?:\.\d+)?)\b", fields.get("TRACK COUNT", ""))
+    note_tracks = re.findall(r"\b(\d+(?:\.\d+)?)[\s-]*tracks?\s+sliding\b", note, re.I)
+    return bool(tracks and note_tracks and all(float(v) != float(tracks.group(1)) for v in note_tracks))
+
+
 def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[tuple[str, str]]:
     if not is_window(line):
         return base
@@ -321,7 +333,19 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
                 fixed_rows.append((label, value))
         base = fixed_rows
         base.insert(2, ("TYPE", "Fixed Glazing"))
-    return base
+    checked = []
+    for label, value in base:
+        if label == "NOTE" and _window_note_conflicts(value, base):
+            # The old default brochure sentence was reused for unrelated glass/track options.
+            legacy = re.fullmatch(r"\s*\d+\s*track sliding windows?,\s*\d+\s*mm glass with exterior grade .+?"
+                                  r"powder co\w+,\s*tracks\s+[\dX×. ]+\s*mm,\s*shutter\s+[\dX×. ]+\s*mm,"
+                                  r"\s*slim interlock\.?\s*", value, re.I | re.S)
+            if legacy:
+                continue
+            checked.append(("NOTE — VERIFY", "Does not match the selected specs above. " + value))
+        else:
+            checked.append((label, value))
+    return checked
 
 
 def summary_rows(lines: list[Mapping[str, Any]]) -> list[tuple[str, str]]:

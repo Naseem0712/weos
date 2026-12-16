@@ -1324,6 +1324,19 @@ def _spec_lines(line: Mapping[str, Any], *, audience: str = "customer") -> list[
     return out
 
 
+def _bank_details_for_print(bank: str) -> str:
+    """Do not print an invalid explicitly labeled Indian IFSC as a payment code."""
+    import re
+
+    def checked(match):
+        value = match.group(2).strip()
+        if re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", value.upper()):
+            return match.group(1) + value
+        return match.group(1) + "Verify with the company before payment."
+
+    return re.sub(r"(?im)^([ \t]*IFSC(?:[ \t]+code)?[ \t]*[:=-][ \t]*)([^\r\n]*)", checked, bank)
+
+
 def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
@@ -1720,6 +1733,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         else:
             amount = float(amount or 0)
 
+        confirmed_unpriced = not line_cancelled and not (float(amount or 0) > 0)
         design_label = design_serial_label(idx, line)
         code = design_label.split(" · ", 1)[0]
         heading = _wrap_text(c, design_label, W - 2 * M, 10, bold=True)
@@ -1888,7 +1902,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         places = 2
         numeric_rate = float(rate or 0)
         has_partition_charges = partition_line and any(label == "SPECIAL CHARGE" for label, _ in spec_rows)
-        if protected_unpriced:
+        if protected_unpriced or confirmed_unpriced:
             price_label = f"Rate / {unit_label}"
             price_text = "—"
         elif has_partition_charges or (not detailed_special and payload.get("pdfPriceDisplay") == "unit"):
@@ -1907,7 +1921,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             if not gate_line:
                 metrics = []
             metrics.append(("Billable kg", f"{float(billable):,.3f}"))
-        metrics += [(price_label, price_text), ("Amount", money_text(amount))]
+        metrics += [(price_label, price_text), ("Amount", "Unpriced" if confirmed_unpriced else money_text(amount))]
         for index, (label, value) in enumerate(metrics):
             edge = item_spec_x + item_spec_width * (index + 1) / len(metrics)
             c.setFillColorRGB(*primary)
@@ -1975,15 +1989,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         c.line(M, y, W - M, y)
         y -= 14
 
-    # Totals block
-    if previous_partition_page or y < bottom_limit + 84:
-        set_font(c, 7)
-        c.setFillColorRGB(0.5, 0.5, 0.5)
-        c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
-        c.showPage()
-        page_no += 1
-        y = header()
-
+    # Resolve the entire totals block before reserving page space.
     from WEOS.factory.company_store import workspace_gst_percent
     gst_pct = workspace_gst_percent(payload.get("companyGst"))
     price = payload.get("price") or {}
@@ -2022,6 +2028,38 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             gst_amt = round(basic_ex * gst_pct / 100.0, 2)
             project = round(basic_ex + gst_amt, 2)
 
+    total_rows = None
+    if isinstance(commercial, dict):
+        try:
+            from WEOS.factory.quote_commercial import format_commercial_totals_rows
+
+            money_rows = format_commercial_totals_rows({**commercial, "sliding": {}, "casement": {}, "other": {}})
+            total_rows = [(f"{label}:", format_amount(value))
+                          for label, value in summary_rows(lines) + money_rows if label != "Grand total"]
+        except Exception:
+            pass
+    if total_rows is None:
+        try:
+            from WEOS.factory.line_kind import format_qty_totals_lines, quote_qty_breakdown
+
+            qty_lines = format_qty_totals_lines(quote_qty_breakdown(lines), fallback_qty=total_qty)
+        except Exception:
+            qty_lines = [f"Items: {total_qty} Nos"]
+        total_rows = [(f"Total Area: {round(total_area, 3)} Sq.Ft.", "")]
+        total_rows.extend((row, "") for row in qty_lines)
+        total_rows += [("Basic / Project Value:", money_text(basic_ex)), (f"GST @ {gst_pct:g}%:", money_text(gst_amt))]
+
+    from WEOS.factory.window_weight import format_weight_kg, project_known_weight
+
+    load = project_known_weight(lines)
+    if load["knownKg"] is not None:
+        partial = bool(load["incompleteQty"])
+        value = format_weight_kg(load["knownKg"], partial=partial)
+        total_rows.append(("Total weight (unpacked):", value + (" (known partial)" if partial else "")))
+
+    # All subtotal, tax, weight and final-value rows share the same page.
+    if previous_partition_page or y - (42 + 12 * len(total_rows)) < bottom_limit:
+        y = next_items_page()
     y -= 8
     c.setFillColorRGB(*primary)
     set_font(c, 9, bold=True)
@@ -2029,54 +2067,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     y -= 14
     c.setFillColorRGB(0, 0, 0)
     set_font(c, 8)
-    if isinstance(commercial, dict):
-        try:
-            from WEOS.factory.quote_commercial import format_commercial_totals_rows
-
-            money_rows = format_commercial_totals_rows({**commercial, "sliding": {}, "casement": {}, "other": {}})
-            for lab, val in summary_rows(lines) + money_rows:
-                if y < bottom_limit + 24:
-                    y = next_items_page()
-                    c.setFillColorRGB(0, 0, 0)
-                    set_font(c, 8)
-                if lab == "Grand total":
-                    continue
-                c.drawString(M, y, f"{lab}:")
-                c.drawRightString(W - M, y, format_amount(val))
-                y -= 12
-        except Exception:
-            commercial = None
-    if not isinstance(commercial, dict):
-        try:
-            from WEOS.factory.line_kind import format_qty_totals_lines, quote_qty_breakdown
-
-            qty_lines = format_qty_totals_lines(quote_qty_breakdown(lines), fallback_qty=total_qty)
-        except Exception:
-            qty_lines = [f"Items: {total_qty} Nos"]
-        c.drawString(M, y, f"Total Area: {round(total_area, 3)} Sq.Ft.")
+    for label, value in total_rows:
+        c.drawString(M, y, label)
+        if value:
+            c.drawRightString(W - M, y, value)
         y -= 12
-        for ql in qty_lines:
-            c.drawString(M, y, ql)
-            y -= 12
-        c.drawString(M, y, f"Basic / Project Value: {money_text(basic_ex)}")
-        y -= 12
-        c.drawString(M, y, f"GST @ {gst_pct:g}%: {money_text(gst_amt)}")
-        y -= 16
-    else:
-        y -= 4
-    from WEOS.factory.window_weight import format_weight_kg, project_window_weight
-
-    load = project_window_weight(lines)
-    if load["knownKg"] is not None:
-        if y < bottom_limit + 38:
-            y = next_items_page()
-        c.setFillColorRGB(0, 0, 0)
-        set_font(c, 8)
-        c.drawString(M, y, "Total weight (unpacked): " +
-                     format_weight_kg(load["knownKg"], partial=bool(load["incompleteQty"])))
-        y -= 15
-    if y < bottom_limit + 12:
-        y = next_items_page()
+    y -= 4
     set_font(c, 12, bold=True)
     c.setFillColorRGB(*accent)
     c.drawString(M, y, "Grand Total")
@@ -2145,7 +2141,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     )
 
     # —— Bank details (from Company Setup) ——
-    bank = str(branding.get("bankDetails") or "").strip()
+    bank = _bank_details_for_print(str(branding.get("bankDetails") or "").strip())
     if bank:
         if y < terms_bottom + 50:
             y = _terms_new_page()
