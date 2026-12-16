@@ -1141,7 +1141,7 @@ def render_svg_string(
     # Drafting style: profile outlines only (never solid dark fills).
     # Strokes are in model-mm so they stay readable when the SVG is fit into
     # the live preview (~420px) or the quote PDF column.
-    from WEOS.factory.powder_finishes import draft_tag, frame_ink, powder_finish, window_grain
+    from WEOS.factory.powder_finishes import draft_tag, frame_ink, joint_ink, powder_finish, window_grain
 
     coat = powder_finish(colour)
     frame_stroke = frame_ink(coat["hex"]) if coat and coat["apply"] else "#111111"
@@ -1338,10 +1338,15 @@ def render_svg_string(
         is_il = "interlock" in lname or "meeting" in lname
         stroke = frame_stroke if coat and coat["apply"] and (is_il or seg.layer == "PROFILES") else "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
+        angle = 45 if "miter" in lname or "mitre" in lname else 90 if "joint" in lname or "_butt_" in lname else 0
+        joint_mark = ""
+        if angle and coat and coat["apply"]:
+            stroke = joint_ink(coat["hex"])
+            joint_mark = f' data-frame-joint="{angle}"'
         parts.append(
             f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
             f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
-            f'stroke="{stroke}" {_solid_sw(lw)}/>'
+            f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}/>'
         )
 
     glasses = _glass_panels(model)

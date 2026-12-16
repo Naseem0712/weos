@@ -91,6 +91,15 @@ def frame_ink(hex_colour):
     return hex_colour
 
 
+def joint_ink(hex_colour):
+    """Subtle light seam on dark powder, subtle dark seam on light powder."""
+    rgb = tuple(int(hex_colour[i:i+2], 16) for i in (1,3,5))
+    lightness = (.2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2])
+    target = (171, 181, 184) if lightness < 100 else (35, 45, 49)
+    strength = .53 if lightness < 100 else .45
+    return "#" + "".join(f"{round(a+(b-a)*strength):02x}" for a,b in zip(rgb,target))
+
+
 def draft_tag(svg, row):
     if row and 'data-powder-coat="' not in svg:
         return svg.replace("<svg ", f'<svg data-powder-coat="{row["id"]}" '
@@ -111,7 +120,7 @@ def window_grain(svg, row):
     def grains(match):
         tag = match[0]
         dash = re.search(r'stroke-dasharray="([^"]*)"', tag)
-        if f'stroke="{ink}"' not in tag or 'data-cad-dimension' in tag or (dash and dash[1] != "none"):
+        if f'stroke="{ink}"' not in tag or 'data-cad-dimension' in tag or 'data-frame-joint=' in tag or (dash and dash[1] != "none"):
             return tag
         # A narrow translucent stipple over the still-readable frame stroke.
         overlay = tag.replace(f'stroke="{ink}"', 'stroke="#fff"')
@@ -131,6 +140,7 @@ def colour_structure(svg, selected, product):
         return draft_tag(svg, row)
     base, edge = row["hex"], frame_ink(row["hex"])
     grain = "coatGrain_" + row["baseId"]
+    seam = joint_ink(base)
 
     def replace(match):
         tag = match[0]
@@ -160,10 +170,18 @@ def colour_structure(svg, selected, product):
             stroke = area or 'data-coated-outline=' in tag
         elif product == "ventilator":
             stroke = any(k in tag for k in ('data-outer-frame=', 'data-sash=', 'data-mullion=', 'data-frame-miter=','data-coated-outline='))
+        corner = any(k in tag for k in ('data-mitre-line=', 'data-frame-joint=', 'data-chokhat-mitre=',
+            'data-chokhat-miter=', 'data-collar-angle=', 'data-mullion-joint=')) or (
+            product in {"shower", "ventilator"} and 'data-miter=' in tag)
+        if corner:
+            tag = _STROKE.sub(lambda m: f'stroke="{seam}"' if m[1] != "none" else m[0], tag, count=1)
+            stroke = False
         if area:
             tag = _FILL.sub(f'fill="{base}"', tag, count=1)
         if stroke:
             tag = _STROKE.sub(lambda m: f'stroke="{edge}"' if m[1] != "none" else m[0], tag, count=1)
+        if area and product in {'gate', 'pergola'} and not corner:
+            tag = _STROKE.sub(f'stroke="{seam}"', tag, count=1)
         if area and row["texture"]:
             flecks = _FILL.sub(f'fill="url(#{grain})"', tag, count=1)
             flecks = _STROKE.sub('stroke="none"', flecks, count=1)

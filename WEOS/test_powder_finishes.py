@@ -83,3 +83,19 @@ def test_finishes_store_texture_and_preview_independently():
     assert 'data-coat-applied="1"' in textured and 'data-coat-grain' in textured
     rows = _spec_rows(dict(product="25mm_prestige", width=1400, height=1600, colour=COAT+"__t0"))
     assert ("PROFILE FINISH", LABEL+" · Texture Matt") in rows
+
+
+@pytest.mark.parametrize("shade", ["interpon_sn25an__t1", "interpon_sc18an__s1"])
+def test_painted_joints_keep_contrast_without_geometry_changes(shade):
+    from WEOS.factory.powder_finishes import joint_ink, powder_finish
+    cfg = dict(bayType="folding_privacy",widthMm=3000,heightMm=2000,foldLeft=2,foldRight=2,
+               chokhatEnabled=True,finish=shade)
+    for mitre,key in ((True,"data-chokhat-mitre"), (False,"data-frame-joint")):
+        svg = api_gate_quote({**cfg,"mitreOuter":mitre,"mitreLeafFrames":mitre})["svg"]
+        seams = ET.fromstring(svg).findall(f".//*[@{key}]")
+        assert seams and all(line.attrib["stroke"] == joint_ink(powder_finish(shade)["hex"]) for line in seams)
+    result = api_preview(PreviewRequest(product="25mm_prestige", width=1400, height=1600,
+                                        trackCount=2, glassShutters=2, colour=shade))
+    seams = ET.fromstring(result["svg"]).findall(".//*[@data-frame-joint]")
+    assert seams
+    assert all(x.attrib["stroke"] == joint_ink(powder_finish(shade)["hex"]) for x in seams)

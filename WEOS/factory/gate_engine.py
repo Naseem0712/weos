@@ -2450,7 +2450,7 @@ def _svg_mitred_hollow_frame(
     if not mitre:
         for xx in (ix, ix + iw):
             for y1, y2 in ((y_mm, iy), (iy + ih, y_mm + h_mm)):
-                parts.append(f'<line x1="{sx(xx):.2f}" y1="{sy(y1):.2f}" x2="{sx(xx):.2f}" y2="{sy(y2):.2f}" stroke="{stroke}"/>')
+                parts.append(f'<line x1="{sx(xx):.2f}" y1="{sy(y1):.2f}" x2="{sx(xx):.2f}" y2="{sy(y2):.2f}" stroke="{stroke}" data-frame-joint="90"/>')
         return
     # Profile edge paths (no fill) — head / sill / jambs
     for d, role_s in (
@@ -2517,7 +2517,7 @@ def _svg_gate_hinges(
             casement_hinge_svg(
                 cx, cy, w=hw, h=hh, stroke="#111111", stroke_width=0.7,
                 fill="none", segments=3,
-                extra_attrs='data-gate-hinge="1" data-hinge="1"',
+                extra_attrs='data-gate-hinge="1"',
             )
         )
 
@@ -2770,6 +2770,10 @@ def draw_chokhat(parts, sx, sy, quote):
         for outside, inside in ((left, left+f), (right, right-f)):
             parts.append(f'<line x1="{sx(outside):.2f}" y1="{sy(0):.2f}" x2="{sx(inside):.2f}" '
                          f'y2="{sy(f):.2f}" stroke="#334155" data-chokhat-mitre="45"/>')
+    else:
+        for a, b in ((left, left+f), (right-f, right)):
+            parts.append(f'<line x1="{sx(a):.2f}" y1="{sy(f):.2f}" x2="{sx(b):.2f}" '
+                         f'y2="{sy(f):.2f}" stroke="#334155" data-frame-joint="90"/>')
 
 
 def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
