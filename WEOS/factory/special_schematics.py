@@ -84,7 +84,7 @@ def louver_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | Non
         f'<text x="{pad:g}" y="24" font-family="Arial" font-size="16" font-weight="700" fill="#1f2937">Louvers</text>',
         f'<text x="{vb_w - pad:g}" y="24" font-family="Arial" font-size="12" text-anchor="end" fill="#475569">{_fmt(width)} x {_fmt(height)} mm</text>',
         f'<rect x="{x:g}" y="{y:g}" width="{dw:g}" height="{dh:g}" fill="#f8fafc" stroke="#111827" stroke-width="2.2"/>',
-        f'<rect x="{x + 8:g}" y="{y + 8:g}" width="{max(dw - 16, 1):g}" height="{max(dh - 16, 1):g}" fill="none" stroke="#64748b" stroke-width="1.2"/>',
+        f'<rect x="{x + 8:g}" y="{y + 8:g}" width="{max(dw - 16, 1):g}" height="{max(dh - 16, 1):g}" fill="none" stroke="#64748b" stroke-width="1.2" data-coated-outline="1"/>',
     ]
     try:
         from WEOS.factory.panel_fills import compute_louver_layout
@@ -124,7 +124,9 @@ def louver_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | Non
         f'<text x="{x + dw / 2:g}" y="{min(vb_h - 18, y + dh + 30):g}" font-family="Arial" font-size="11" text-anchor="middle" fill="#334155">{label}</text>',
         '</svg>',
     ])
-    return "".join(parts)
+    from WEOS.factory.powder_finishes import line_powder, colour_structure
+    coat = line_powder(line or {})
+    return colour_structure("".join(parts), coat["id"] if coat else None, "louver")
 
 
 def pergola_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | None = None) -> str:
@@ -267,6 +269,11 @@ def surface_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | No
     else:
         fill = "#dbeafe"
 
+    from WEOS.factory.powder_finishes import line_powder, draft_tag
+    coat = line_powder(line or {})
+    # Do not present an HPL laminate as powder-coated metal.
+    if coat and coat["apply"] and "hpl" not in blob:
+        fill = coat["hex"]
     vb_w, vb_h = 520.0, 360.0
     pad = 40.0
     title_h = 38.0
@@ -307,4 +314,4 @@ def surface_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | No
         f'<text x="{x + dw / 2:g}" y="{min(vb_h - 18, y + dh + 28):g}" font-family="Arial" font-size="11" text-anchor="middle" fill="#334155">Flat facade panel</text>',
         '</svg>',
     ])
-    return "".join(parts)
+    return draft_tag("".join(parts), coat if "hpl" not in blob else None)

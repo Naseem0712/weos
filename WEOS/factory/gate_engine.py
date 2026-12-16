@@ -3076,7 +3076,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         f'{escape(" · ".join(captions))}</text>'
     )
     parts.append("</svg>")
-    return "".join(parts)
+    from WEOS.factory.powder_finishes import colour_structure
+    return colour_structure("".join(parts), cfg.get("finish"), "gate")
 
 
 def _section_dim_label(sec: Mapping[str, Any] | None, *, fallback_id: str = "") -> str:

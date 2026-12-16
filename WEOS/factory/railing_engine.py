@@ -2222,14 +2222,19 @@ def railing_svg(cfg: Mapping[str, Any], *, quote: Mapping[str, Any] | None = Non
     g = q.get("geometry") or {}
     shape = str(g.get("shape") or q.get("shape") or "straight")
 
+    from WEOS.factory.powder_finishes import colour_structure
+
+    def coat(svg):
+        return colour_structure(svg, cfg.get("powderCoatId"), "railing")
+
     if shape == "straight" and len(g.get("segments") or []) <= 1:
-        return _svg_elevation_straight(cfg, q, g)
+        return coat(_svg_elevation_straight(cfg, q, g))
     if shape == "staircase":
-        return _svg_staircase(q, g)
+        return coat(_svg_staircase(q, g))
     if shape == "arch":
-        return _svg_arch_plan(q, g)
+        return coat(_svg_arch_plan(q, g))
     # L / U / polyline → shop drawing: plan + per-span elevations
-    return _svg_shop_drawing_multi(cfg, q, g)
+    return coat(_svg_shop_drawing_multi(cfg, q, g))
 
 
 def _svg_elevation_straight(cfg: Mapping[str, Any], q: Mapping[str, Any], g: Mapping[str, Any]) -> str:

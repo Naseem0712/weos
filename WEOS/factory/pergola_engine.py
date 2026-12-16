@@ -124,7 +124,7 @@ def calculate(line, lookup=None):
     q = number(line.get("qty") or line.get("quantity") or 1, 1, 1000)
     h = number(cfg.get("postHeightMm"), 1)
     roof = cfg.get("roof")
-    out = dict(width=w, depth=d, postHeight=h, roof=roof, cuts=[], covers=[], stock=[],
+    out = dict(width=w, depth=d, postHeight=h, roof=roof, powderCoatId=line.get("colour"), cuts=[], covers=[], stock=[],
                errors=[], missing=[], warnings=[
                    "Takeoff only: verify spans, wind/uplift, point loads, connections and anchors with the project engineer.",
                    "Plan is unsloped. Verify drainage, slope, seals and final roof cut sizes before ordering or fabrication.",
@@ -462,6 +462,7 @@ def drawing(p, *, allow_draft=True):
     s = min(350/w, 220/d)
     x, y = 38, 88
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION, _cad_dimension_marks
+    from WEOS.factory.powder_finishes import colour_structure
 
     floor = p.get("floor") or {}
     floor_draw = not draft and bool(floor.get("widthMm") and floor.get("depthMm"))
@@ -545,7 +546,7 @@ def drawing(p, *, allow_draft=True):
             ground = ey+h*e
             dimension(ex,ground,ex+span*e,ground,span,f"{edge}-width",ground+10)
             dimension(ex,ey,ex,ground,h,f"{edge}-post-height",ex-12)
-        return "".join(rows) + "</svg>"
+        return colour_structure("".join(rows) + "</svg>", p.get("powderCoatId"), "pergola")
 
     label(24,24,"Pergola 2D plan & side elevation",17)
     label(24,44,f"{w:g} W × {d:g} projection × {h:g} post cut (mm) · {p['roof']}")
@@ -663,7 +664,7 @@ def drawing(p, *, allow_draft=True):
         rect(fx,fy,fw*fs,fd*fs,"floor-outline",True)
         dimension(fx,fy+fd*fs,fx+fw*fs,fy+fd*fs,fw,"floor-width",fy+fd*fs+10)
         dimension(fx,fy,fx,fy+fd*fs,fd,"floor-projection",fx-12)
-    return "".join(rows) + "</svg>"
+    return colour_structure("".join(rows) + "</svg>", p.get("powderCoatId"), "pergola")
 
 
 def draw_pdf(c, plan, x, y, box_w, box_h):

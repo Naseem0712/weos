@@ -786,7 +786,7 @@ def _panel_frame(
     parts.append(
         f'<path d="{d}" fill="#f2f2f3" fill-rule="evenodd" stroke="{stroke}" '
         f'stroke-width="{sw:.2f}" stroke-linejoin="miter" stroke-miterlimit="1.25" '
-        f'stroke-linecap="butt" data-{tag}="1"{extra}/>'
+        f'stroke-linecap="butt" data-profile-coat="1" data-{tag}="1"{extra}/>'
     )
     x1, y1 = x + w, y + h
     corners = {
@@ -1204,12 +1204,14 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
 def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
+    from WEOS.factory.powder_finishes import colour_structure
+    coat = cfg.get("powderCoatId")
     if q.get("partitionConfig"):
         from WEOS.factory.glass_partition_engine import partition_svg
 
-        return partition_svg(q)
+        return colour_structure(partition_svg(q), coat, "shower")
     if _s((q or {}).get("layout") or (cfg or {}).get("layout")).lower() in ("panels", "custom", "run"):
-        return shower_panels_svg(cfg, q)
+        return colour_structure(shower_panels_svg(cfg, q), coat, "shower")
     panels = list(q.get("panels") or [])
     if not panels:
         return (
@@ -1681,4 +1683,4 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         f' · {round(_f(q.get("areaSqft")), 2)} sft</text>'
     )
     parts.append("</svg>")
-    return "\n".join(parts)
+    return colour_structure("\n".join(parts), coat, "shower")

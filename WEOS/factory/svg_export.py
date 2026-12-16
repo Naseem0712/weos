@@ -1141,8 +1141,10 @@ def render_svg_string(
     # Drafting style: profile outlines only (never solid dark fills).
     # Strokes are in model-mm so they stay readable when the SVG is fit into
     # the live preview (~420px) or the quote PDF column.
-    _ = colour  # kept for API / quote colour label; frames stay stroke-only
-    frame_stroke = "#111111"
+    from WEOS.factory.powder_finishes import draft_tag, frame_ink, powder_finish, window_grain
+
+    coat = powder_finish(colour)
+    frame_stroke = frame_ink(coat["hex"]) if coat and coat["apply"] else "#111111"
     # Very light glass tint — clear 2D, not solid dark. Same fill for canvas + PDF
     # so Quote/Print match the live slim drawing (no PDF-only darkening).
     glass_fill = "rgba(186, 214, 235, 0.28)"
@@ -1229,7 +1231,7 @@ def render_svg_string(
             label_font=26.0 * k, finish=_finish, annotations=annotations, sw=sw_profile,
         )
         parts.append("</svg>")
-        return "\n".join(parts)
+        return draft_tag(window_grain("\n".join(parts), coat), coat)
 
     # Glass first (filled), then profile outlines on top
     panel_fill = None
@@ -1334,7 +1336,7 @@ def render_svg_string(
         if lname.startswith("mesh_"):
             continue  # mesh miters redrawn on top of the hatch
         is_il = "interlock" in lname or "meeting" in lname
-        stroke = "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
+        stroke = frame_stroke if coat and coat["apply"] and (is_il or seg.layer == "PROFILES") else "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
         parts.append(
             f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
@@ -1651,7 +1653,7 @@ def render_svg_string(
             )
 
     parts.append("</svg>")
-    return "\n".join(parts)
+    return draft_tag(window_grain("\n".join(parts), coat), coat)
 
 
 def preview_svgs_for_drawing(
@@ -1680,6 +1682,10 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
 
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
+    from WEOS.factory.powder_finishes import line_powder
+    coat = line_powder(line)
+    if coat and f'data-powder-coat="{coat["id"]}"' not in live_svg:
+        live_svg = ""
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
     if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
@@ -1929,7 +1935,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
             pass
         return render_svg_string(
             job.drawing,
-            colour=str(colour).lower().replace(" ", "_"),
+            colour=None if str(lo.get("frameMaterial") or line.get("frameMaterial") or "").lower() == "upvc" else str(colour).lower().replace(" ", "_"),
             annotations=True,
             grid=grid,
             include_plan=True,

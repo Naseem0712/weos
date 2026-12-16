@@ -281,8 +281,11 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
 
+    from WEOS.factory.powder_finishes import line_powder
+    coat = line_powder(line)
     is_svg = bool(live and "<svg" in live.lower())
-    if is_svg and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
+    current_coat = not coat or f'data-powder-coat="{coat["id"]}"' in live
+    if is_svg and current_coat and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
         return live
     try:
         svg = elevation_svg_for_line(line, style="preview") or ""
@@ -428,6 +431,28 @@ def _embed_png(c, png: bytes, x: float, y: float, box_w: float, box_h: float) ->
 def draw_line_elevation(
     c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None
 ) -> bool:
+    from reportlab.lib.units import mm
+    from WEOS.factory.powder_finishes import draw_pdf_chip, line_powder
+
+    coat = line_powder(line)
+    side = 15 * mm
+    if coat and box_h > side + 35 and box_w > side + 30:
+        # Reserve a corner below the elevation; never cover its dimensions.
+        draw_pdf_chip(c, coat, x+box_w-side, y+2, side)
+        c.saveState()
+        c.setFont("Helvetica", 7)
+        from reportlab.lib.utils import simpleSplit
+        lines = simpleSplit(coat["label"], "Helvetica", 7, box_w-side-8)
+        for i, text in enumerate(lines[:4]):
+            c.drawRightString(x+box_w-side-6, y+side-5-i*9, text)
+        c.restoreState()
+        return _draw_line_elevation(c, line, x, y+side+6, box_w, box_h-side-6, project_id=project_id)
+    return _draw_line_elevation(c, line, x, y, box_w, box_h, project_id=project_id)
+
+
+def _draw_line_elevation(
+    c, line: Mapping[str, Any], x: float, y: float, box_w: float, box_h: float, *, project_id: str | None = None
+) -> bool:
     """DESIGN column: uploaded photo, else #livePreview SVG, else schematic.
 
     Railing / shower / ventilator MUST print the canvas SVG (sanitized +
@@ -460,10 +485,13 @@ def draw_line_elevation(
         if q.get("partitionConfig") or cfg.get("partitionConfig"):
             try:
                 from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
+                from WEOS.factory.powder_finishes import colour_structure, line_powder
 
                 if not (q.get("partitionSetup") and q.get("panels")):
                     q = compute_partition(cfg)
-                if _draw_canvas_svg(c, partition_svg(q), x, y, box_w, box_h):
+                coat = line_powder(line)
+                svg = colour_structure(partition_svg(q), coat["id"] if coat else None, "shower")
+                if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                     return True
             except (KeyError, ValueError, TypeError):
                 _log.warning("Telescopic quote plan could not be rebuilt", exc_info=True)
@@ -517,6 +545,10 @@ def draw_line_elevation(
         if _draw_special_reportlab(c, line, x, y, box_w, box_h):
             return True
         return False
+
+    from WEOS.factory.powder_finishes import line_powder
+    if line_powder(line) and _draw_canvas_svg(c, _line_canvas_svg(line), x, y, box_w, box_h):
+        return True
 
     try:
         from WEOS.factory.elevation_pdf import draw_line_model_elevation
@@ -637,6 +669,17 @@ def _gate_customer_pdf_rows(q, line, cfg):
 
 
 def _spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[tuple[str, str]]:
+    from WEOS.factory.powder_finishes import line_powder
+
+    rows = _base_spec_rows(line, audience=audience)
+    coat = line_powder(line)
+    if coat:
+        rows = [row for row in rows if row[0] not in ("COLOUR", "FINISH", "POWDER COAT", "PROFILE FINISH")]
+        rows.insert(1, ("PROFILE FINISH", coat["label"]))
+    return rows
+
+
+def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> list[tuple[str, str]]:
     """Structured SPECIFICATIONS rows: (LABEL, value) for tabular PDF layout.
 
     Labels are uppercase without trailing colon. Empty label = full-width title line.

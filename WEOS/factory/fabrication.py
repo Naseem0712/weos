@@ -465,14 +465,14 @@ def marking_svg(design, reference, *, print_sheet=False):
         parts.append(f'<rect x="{25+ox*scale}" y="{40+oy*scale}" width="{ow*scale}" height="{oh*scale}" fill="none" stroke="#334155" stroke-width="1.2"/>')
         face = outer["faceMm"]
         if face:
-            parts.append(f'<rect x="{25+(ox+face)*scale}" y="{40+(oy+face)*scale}" width="{(ow-2*face)*scale}" height="{(oh-2*face)*scale}" fill="none" stroke="#475569"/>')
+            parts.append(f'<rect x="{25+(ox+face)*scale}" y="{40+(oy+face)*scale}" width="{(ow-2*face)*scale}" height="{(oh-2*face)*scale}" fill="none" stroke="#475569" data-coated-outline="1"/>')
     for frame in design["compartments"]:
         x, y, w, h = frame["frame"]
         face = frame["faceMm"]
         clear_w, clear_h = frame["clearMm"]
         for x0, y0, rect_w, rect_h in [(x, y, w, h), (x + face, y + face, clear_w, clear_h)]:
             if rect_w > 0 and rect_h > 0:
-                parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{rect_w*scale}" height="{rect_h*scale}" fill="none" stroke="#475569"/>')
+                parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{rect_w*scale}" height="{rect_h*scale}" fill="none" stroke="#475569" data-coated-outline="1"/>')
         if frame.get("mitre") and face > 0 and clear_w > 0 and clear_h > 0:
             for dx, dy in ((0,0),(w,0),(0,h),(w,h)):
                 ix = x + dx + (face if dx == 0 else -face)
@@ -486,12 +486,12 @@ def marking_svg(design, reference, *, print_sheet=False):
             x0, y0, x1, y1 = row["bounds"]
             if row.get("outline"):
                 points = " ".join(f"{25+px*scale},{40+py*scale}" for px, py in row["outline"])
-                parts.append(f'<polygon points="{points}" fill="#d9e8e3" stroke="#0a5a48" stroke-width=".55"/>')
+                parts.append(f'<polygon points="{points}" fill="#d9e8e3" stroke="#0a5a48" stroke-width=".55" data-coated-infill="1"/>')
             elif row.get("segment"):
                 ax, ay, bx, by = row["segment"]
                 parts.append(f'<line x1="{25+ax*scale}" y1="{40+ay*scale}" x2="{25+bx*scale}" y2="{40+by*scale}" stroke="#0a5a48" stroke-width="1"/>')
             else:
-                parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{(x1-x0)*scale}" height="{(y1-y0)*scale}" fill="#d9e8e3" stroke="#0a5a48" stroke-width=".35"/>')
+                parts.append(f'<rect x="{25+x0*scale}" y="{40+y0*scale}" width="{(x1-x0)*scale}" height="{(y1-y0)*scale}" fill="#d9e8e3" stroke="#0a5a48" stroke-width=".35" data-coated-infill="1"/>')
             if len(frame["members"]) <= (12 if print_sheet else 24):
                 name = escape(row["member"].rsplit("/", 1)[-1])
                 tx, ty = 25 + (x0+x1)*scale/2, 40 + (y0+y1)*scale/2
@@ -499,7 +499,9 @@ def marking_svg(design, reference, *, print_sheet=False):
     if reference == "outer":
         parts.append('<circle cx="25" cy="40" r="3" fill="#0a5a48"/><text x="30" y="36" font-size="9">0 outer</text>')
     parts.append('</svg>')
-    return "".join(parts)
+    from WEOS.factory.powder_finishes import colour_structure
+    quote = design.get("gateFrameQuote") or {}
+    return colour_structure("".join(parts), (quote.get("coating") or {}).get("finish"), "marking")
 
 
 def measured_pdf(report, reference, step):

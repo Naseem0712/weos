@@ -441,6 +441,7 @@ class PreviewRequest(BaseModel):
     height: float = 1800
     qty: int = 1
     colour: str = "white"
+    frameMaterial: str | None = None
     glass: str = "5mm_clear"
     handle: str = "standard"
     partitions: list[dict[str, Any]] | None = None
@@ -1585,10 +1586,12 @@ def api_structural_section_update(section_id: str, body: dict[str, Any]) -> dict
 def api_finishes(kind: str | None = None) -> dict[str, Any]:
     from WEOS.factory.commercial_defaults import coating_brands, default_coating_brand
     from WEOS.factory.finish_catalogue import cart_colour_options, list_finishes
+    from WEOS.factory.powder_finishes import palette
 
     finishes = list_finishes(kind=kind)
     return {
         "finishes": finishes,
+        "powderPalette": palette(),
         "options": cart_colour_options(),
         "count": len(finishes),
         "coatingBrands": coating_brands(),
@@ -1843,6 +1846,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             "height": h,
             "productType": getattr(body, "productType", None) or "louvers",
             "category": getattr(body, "category", None) or "Louvers",
+            "colour": body.colour,
             "panelFill": panel_fill if isinstance(panel_fill, dict) else {"fillType": "louvers"},
         }
         return {
@@ -1865,7 +1869,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
     ):
         from WEOS.factory.pergola_engine import calculate, drawing
 
-        cfg = {"width": body.width, "height": body.height, "qty": body.qty, "options": body.options}
+        cfg = {"width": body.width, "height": body.height, "qty": body.qty, "options": body.options, "colour": body.colour}
         plan = calculate(cfg)
         return {
             "svg": drawing(plan),
@@ -1889,6 +1893,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             "product": getattr(body, "product", None) or "surface",
             "productType": getattr(body, "productType", None) or "surface",
             "category": getattr(body, "category", None) or "Facades",
+            "colour": body.colour,
             "displayName": "ACP Cladding" if "acp" in prod else "Surface panel",
         }
         return {
@@ -2036,7 +2041,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
         colour_raw = str(body.colour or "white")
         svg = render_svg_string(
             job.drawing,
-            colour=colour_raw.lower().replace(" ", "_"),
+            colour=None if str(body.frameMaterial or "").lower() == "upvc" else colour_raw.lower().replace(" ", "_"),
             annotations=True,
             include_plan=True,
             grid=body.grid if str(body.system or "").lower() != "grid" else None,

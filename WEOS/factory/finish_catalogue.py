@@ -81,7 +81,10 @@ def list_finishes(*, kind: str | None = None) -> list[dict[str, Any]]:
     """Defaults first, then custom names (no truncation)."""
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
-    for src in list(DEFAULT_FINISHES) + _read_custom():
+    from WEOS.factory.powder_finishes import palette
+
+    curated = [{**row, "name": row["label"], "kind": "powder_coat"} for row in palette()]
+    for src in list(DEFAULT_FINISHES) + curated + _read_custom():
         fid = _slug(str(src.get("id") or src.get("name") or ""))
         if not fid or fid in seen:
             continue

@@ -436,6 +436,28 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #canvasLens{position:fixed;z-index:28;width:144px;height:144px;overflow:hidden;border:2px solid #267763;
   border-radius:50%;background:white;box-shadow:0 5px 22px #183d4055;pointer-events:none;contain:strict}
 #canvasLens>img{position:absolute;max-width:none;max-height:none;transform-origin:0 0;user-select:none;pointer-events:none}
+#powderPaletteDialog{width:min(580px,calc(100vw - 24px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:14px;color:#263440}
+#powderPaletteDialog::backdrop{background:#14292788}
+#powderPaletteDialog .btn{min-height:44px}
+#powderPaletteDialog [hidden]{display:none!important}
+#canvasPowderFinish{display:flex;justify-content:flex-end;align-items:center;gap:.4rem;text-align:right;font-size:.78rem}
+#canvasPowderFinish .powder-chip{flex:0 0 15mm;width:15mm;height:15mm}
+.powder-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#powderPaletteDialog :is(#powderSwatches,#powderMoreSwatches){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.powder-tile{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid #d8e0db;border-radius:9px;background:white;color:#263440;padding:6px;min-width:0;cursor:pointer}
+.powder-tile[aria-pressed="true"]{outline:2px solid #266651;outline-offset:-2px;background:#f0f6f2}
+.powder-chip{display:block;flex:0 0 15mm;width:15mm;height:15mm;border:1px solid #33415555;border-radius:3px;
+ background:linear-gradient(140deg,#fff2,#fff0 57%,#1112),var(--powder)}
+.powder-chip[data-textured="1"]{background:radial-gradient(circle at 1px 1px,#fff4 0 .5px,transparent .8px),
+ radial-gradient(circle at 2px 3px,#1114 0 .45px,transparent .75px),var(--powder);background-size:4px 4px}
+#powderPaletteControls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:.6rem 0}
+#powderPaletteControls select{min-height:40px}
+#powderPaletteDialog details>summary{cursor:pointer;padding:.4rem;font-weight:650}
+.powder-chip[data-sheen="Woodgrain"]:not([data-textured="1"]){background:repeating-linear-gradient(87deg,#401c1025 0 1px,transparent 2px 5px),var(--powder)}
+.powder-chip-label{min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.powder-chip-label span,.powder-chip-label small{display:block}
+.powder-chip-label small{font-size:.7rem;margin-top:.18rem;color:#52605f}
+@media(max-width:480px){.powder-tile{align-items:flex-start;flex-direction:column;gap:5px;padding:8px}.powder-chip-label{font-size:.82rem}.powder-chip{flex-basis:15mm}}
 #designImageDialog{width:min(430px,calc(100vw - 28px));border:1px solid var(--line);border-radius:13px;padding:1rem;color:#263440}
 #designImageDialog::backdrop{background:#14292788}
 #designImageDialog .row{display:flex;flex-wrap:wrap;gap:.5rem}
@@ -453,6 +475,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
   #view-cart .cart-tb-stage .stage-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
   #view-cart .cart-topbar .cart-tb-stage .stage-tools .btn{min-width:0;min-height:44px;padding:0 .2rem}
   #view-cart :is(#btnPrevLens,#btnPrevDownload){grid-column:span 2;min-width:0}
+  #view-cart #btnPowderPalette{grid-column:1/-1;min-width:0}
 }
 #view-cart :is(.inspector-sticky,#lineSpecs,#liveCostBreak,#liveCostParts){overflow-anchor:none}
 @media(max-width:700px){
@@ -1830,6 +1853,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <button class="btn ghost sm" type="button" id="btnPrevDims" title="Show or hide dimension annotations" aria-pressed="true">Dims</button>
               <button class="btn ghost sm" type="button" id="btnPrevLens" aria-pressed="false" title="Move the pointer or drag your finger over the design">Magnifier</button>
               <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-haspopup="dialog">Save image</button>
+              <button class="btn ghost sm" type="button" id="btnPowderPalette" aria-haspopup="dialog">Powder colours</button>
             </div>
           </div>
           <div class="cart-tb-group cart-tb-quote">
@@ -1847,7 +1871,24 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
             <div class="canvas-meta">
               <div id="windowUnitWeight" class="window-unit-weight" hidden></div>
+              <div id="canvasPowderFinish" class="window-unit-weight" hidden></div>
             </div>
+            <dialog id="powderPaletteDialog" aria-labelledby="powderPaletteHeading">
+              <div class="powder-heading"><strong id="powderPaletteHeading">Powder coat colours</strong>
+                <form method="dialog"><button type="submit" class="btn ghost sm" aria-label="Close powder colours">×</button></form>
+              </div>
+              <p class="muted">Choose a shade and a finish. The code is the catalogue shade reference; check the physical sample and finish before ordering.</p>
+              <div id="powderPaletteControls">
+                <label>Finish <select id="powderFinishType"><option value="s">Smooth Matt</option><option value="t">Texture Matt</option></select></label>
+                <label><input type="checkbox" id="powderApplyToDrawing"> Apply to drawing</label>
+              </div>
+              <div id="powderSwatches"></div>
+              <details id="powderMore"><summary>More colours</summary><div id="powderMoreSwatches"></div></details>
+              <div class="row" style="margin-top:.65rem">
+                <button type="button" class="btn sm" id="savePowderPalette">Use selected finish</button>
+                <button type="button" class="btn ghost sm" id="clearPowderPalette">Clear selection</button>
+              </div>
+            </dialog>
             <div id="canvasLens" aria-hidden="true" hidden><img alt="" draggable="false"></div>
             <dialog id="designImageDialog" aria-labelledby="designImageHeading">
               <div class="design-image-head"><strong id="designImageHeading">Save design image</strong>
@@ -6395,6 +6436,7 @@ const designCanvasMeta = new WeakMap();
 let designImageUrl = '';
 function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint} = {}) {
   const svg = $('livePreview')?.querySelector('svg');
+  updateCanvasPowder(svg);
   if (!svg) return;
   const clean = val => Number.isFinite(Number(val)) && Number(val) > 0 ? Number(val) : null;
   designCanvasMeta.set(svg, {
@@ -6572,8 +6614,10 @@ function buildDesignImageSvg(source,meta) {
     const resolved=state._canvasPriceWeight;
     weight=drawingWeightText(resolved.weight,resolved.qty);
   }
+  const coat=paletteRecord(source.getAttribute('data-powder-coat'));
   const rows=[dimensions,meta.details || '',weight || 'Weight not available for this drawing'].filter(Boolean);
-  const footer=height+176, outH=footer+56+rows.length*58;
+  if (coat) rows.push(coat.label+' · Indicative colour');
+  const footer=height+176, outH=footer+56+rows.length*58+(coat?130:0);
   for(const [k,v] of Object.entries({width,height:outH,viewBox:'0 0 '+width+' '+outH,role:'img'})) svg.setAttribute(k,v);
   make('title',{}).textContent=title;
   make('rect',{width,height:outH,fill:'#fff'});
@@ -6588,7 +6632,13 @@ function buildDesignImageSvg(source,meta) {
   nested.setAttribute('width',String(width-100));nested.setAttribute('height',String(height));
   svg.append(nested);
   make('line',{x1:80,x2:width-80,y1:footer,y2:footer,stroke:'#c2d1cb','stroke-width':3});
-  rows.forEach((row,i)=>text(footer+55+i*58,row,Math.min(49,(width-160)/(Math.max(34,row.length)*.55)),'#23353b'));
+  rows.forEach((row,i)=>text(footer+55+i*58,row,Math.min(49,(width-(coat?350:160))/(Math.max(34,row.length)*.55)),'#23353b'));
+  if (coat && /^#[0-9a-f]{6}$/i.test(coat.hex)) {
+    const x=width-224,y=outH-206,d=177; // 15 mm at nominal 300 dpi
+    make('rect',{x,y,width:d,height:d,rx:4,fill:coat.hex,stroke:'#263440','stroke-width':2});
+    if(coat.texture)for(let i=0;i<16;i++)for(let j=0;j<16;j++)
+      make('circle',{cx:x+8+i*10+(j%2)*2,cy:y+7+j*10,r:1.3,fill:(i+j)%3===0?'#fff':'#1c2420','fill-opacity':.19});
+  }
   return {xml:new XMLSerializer().serializeToString(svg),width,height:outH};
 }
 function designWeightKey(ln) {
@@ -6801,7 +6851,7 @@ function lineIdentityKey(ln) {
     String(ln.glass || ''),
     world === 'pergola' ? JSON.stringify([ln.qty, ln.options?.pergola || null, ln.sellingRate, ln.saleUnit]) : '',
   ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '')
-    + (meshOverlay ? '|' + meshOverlay : '');
+    + (meshOverlay ? '|' + meshOverlay : '') + (savedPowder(ln) ? '|powder:' + savedPowder(ln).id : '');
 }
 function stampLinePreviewSvg(ln, svg) {
   if (!ln || typeof ln !== 'object') return;
@@ -8282,19 +8332,21 @@ async function loadCartColourOptions(preferId) {
   let opts = [];
   try {
     const d = await api('/api/finishes');
+    if (workspace===savedCompanyGst() && session===savedSessionToken()) state._powderPalette = Array.isArray(d.powderPalette) ? d.powderPalette : [];
     opts = d.options || (d.finishes || []).map(f => ({ id: f.id, label: f.name || f.label || f.id }));
   } catch (_) {}
   const seen = new Set();
   const cleaned = [];
   for (const o of opts) {
     const id = String((o && (o.id || o.value)) || '').trim();
-    if (!id || seen.has(id)) continue;
+    if (!id || seen.has(id) || paletteRecord(id)) continue;
     seen.add(id);
     cleaned.push({ id, label: o.label || o.name || id.replace(/_/g, ' ') });
   }
   if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
   state._colourOptions = cleaned;
   fillColourSelect(preferId || sel.value || prev);
+  updateCanvasPowder($('livePreview')?.querySelector('svg'));
 }
 function fillColourSelect(preferId) {
   const sel = $('lineColour');
@@ -8309,7 +8361,7 @@ function fillColourSelect(preferId) {
       { id: 'black', label: 'Black (premium)' },
       { id: 'brown', label: 'Brown (premium)' },
     ];
-    extras.forEach((o) => { if (o && o.id && !skip.has(o.id)) list.push(o); });
+    extras.forEach((o) => { if (o && o.id && !skip.has(o.id) && !paletteRecord(o.id)) list.push(o); });
   } else {
     list = extras.length ? extras.slice() : [
       { id: 'white', label: 'White' },
@@ -8318,12 +8370,115 @@ function fillColourSelect(preferId) {
     ];
   }
   const prev = preferId || sel.value;
-  sel.innerHTML = list.map((o) => `<option value="${o.id}">${o.label}</option>`).join('');
+  const exact = !upvc && paletteRecord(prev);
+  if (exact && !list.some(o=>o.id===prev)) list.unshift(exact);
+  sel.replaceChildren(...list.map(o=>new Option(o.label,o.id)));
   if (prev && list.some((o) => o.id === prev)) sel.value = prev;
   else if (upvc && list.some((o) => o.id === 'white')) sel.value = 'white';
   else if (!upvc && list.some((o) => o.id === 'black_texture')) sel.value = 'black_texture';
   else if (list.length) sel.value = list[0].id;
 }
+
+function updateCanvasPowder(svg) {
+  const node=$('canvasPowderFinish');
+  if (!node) return;
+  const row=paletteRecord(svg?.getAttribute('data-powder-coat'));
+  node.hidden=!row;
+  if (!row) { node.replaceChildren(); return; }
+  const sample=document.createElement('span');sample.className='powder-chip';
+  sample.setAttribute('aria-hidden','true');
+  sample.dataset.textured=row.texture?'1':'0';
+  sample.dataset.sheen=row.sheen||'';
+  if (/^#[0-9a-f]{6}$/i.test(row.hex)) sample.style.setProperty('--powder',row.hex);
+  node.replaceChildren(sample,document.createTextNode(row.label));
+}
+function paletteRecord(id) {
+  const [base, variant] = String(id||'').split('__');
+  const row=(state._powderPalette || []).find(r => r.id === base);
+  if (!row || (variant && !/^[st][01]$/.test(variant))) return null;
+  const texture=!!variant?.startsWith('t'), finish=texture?'Texture Matt':'Smooth Matt';
+  return {...row,baseId:base,id:variant?id:base,texture,apply:!variant||variant.endsWith('1'),
+    label:row.label+(variant?' · '+finish:''),finish};
+}
+function currentPowder() {
+  const world = designerWorld();
+  if (world === 'window' && $('lineFrameMaterial')?.value === 'upvc') return null;
+  if (world === 'surface' && /hpl/i.test($('lineProduct')?.value || '')) return null;
+  return paletteRecord($('lineColour')?.value);
+}
+function savedPowder(ln) {
+  return paletteRecord(ln?.powderCoatId || ln?.options?.shower?.powderCoatId ||
+    ln?.options?.railing?.powderCoatId || ln?.colour);
+}
+function pickPowder(row) {
+  const sel = $('lineColour');
+  if (!sel) return;
+  if (row) {
+    if (![...sel.options].some(o => o.value===row.id)) sel.add(new Option(row.label,row.id));
+    sel.value = row.id;
+  } else {
+    const prev = state._beforePowder;
+    if (!paletteRecord(sel.value)) return;
+    sel.value = [...sel.options].some(o=>o.value===prev) ? prev : 'black_texture';
+  }
+  sel.dispatchEvent(new Event('change',{bubbles:true}));
+  if ($('powderPaletteDialog').open) $('powderPaletteDialog').close();
+}
+async function openPowderPalette() {
+  const world = designerWorld(), session = savedSessionToken();
+  if ((world === 'window' && $('lineFrameMaterial')?.value === 'upvc') ||
+      (world === 'surface' && /hpl/i.test($('lineProduct')?.value || ''))) {
+    toast('Powder coats apply to metal profiles, not uPVC or HPL.');return;
+  }
+  if (!(state._powderPalette || []).length) await loadCartColourOptions();
+  if (session !== savedSessionToken() || world !== designerWorld()) return;
+  const current = currentPowder();
+  const box = $('powderSwatches'), extra=$('powderMoreSwatches');
+  box.replaceChildren();extra.replaceChildren();
+  $('powderMore').open=false;
+  $('powderFinishType').value=current?.texture?'t':'s';
+  $('powderApplyToDrawing').checked=!!current?.apply;
+  let chosen=current?.baseId || null;
+  const sync=()=>{
+    for (const tile of $('powderPaletteDialog').querySelectorAll('.powder-tile')) {
+      tile.setAttribute('aria-pressed',String(chosen===tile.dataset.shade));
+      tile.querySelector('.powder-chip').dataset.textured=$('powderFinishType').value==='t'?'1':'0';
+    }
+    $('savePowderPalette').disabled=!chosen;
+  };
+  $('powderFinishType').onchange=sync;
+  $('savePowderPalette').onclick=()=>{
+    const variant=$('powderFinishType').value+($('powderApplyToDrawing').checked?'1':'0');
+    const row=paletteRecord(chosen+'__'+variant);
+    if (!row) return;
+    if (!currentPowder()) state._beforePowder=$('lineColour').value;
+    pickPowder(row);
+  };
+  for (const row of state._powderPalette || []) {
+    const button=document.createElement('button');
+    button.type='button';button.className='powder-tile';
+    button.dataset.shade=row.id;
+    const chip=document.createElement('span');chip.className='powder-chip';chip.setAttribute('aria-hidden','true');
+    if (/^#[0-9a-f]{6}$/i.test(row.hex)) chip.style.setProperty('--powder',row.hex);
+    chip.dataset.sheen=row.sheen||'';
+    const label=document.createElement('span');label.className='powder-chip-label';
+    const name=document.createElement('span');
+    name.textContent=row.code ? row.code+' · '+row.catalogueName : row.marketName;
+    const market=document.createElement('span');
+    market.textContent=row.code ? '('+row.marketName+')' : '(Sample reference)';
+    const detail=document.createElement('small');detail.textContent=row.collection ? row.collection+' · '+row.sheen : 'Indicative woodgrain · no catalogue code';
+    label.append(name,market,detail);button.append(chip,label);
+    button.onclick=()=>{chosen=row.id;sync();};
+    (row.more?extra:box).append(button);
+  }
+  if (!box.children.length) box.textContent='The swatches couldn’t load. Close this panel and try again.';
+  $('clearPowderPalette').hidden=!current;
+  $('powderMore').hidden=!extra.children.length;
+  sync();
+  $('powderPaletteDialog').showModal();
+}
+$('btnPowderPalette')?.addEventListener('click',openPowderPalette);
+$('clearPowderPalette')?.addEventListener('click',()=>pickPowder(null));
 
 function casementPanelRole(r) {
   const t = String(r || '').toLowerCase().replace(/[-\s]/g, '_');
@@ -11000,7 +11155,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       }
       return $('lineGlass') ? $('lineGlass').value : null;
     })(),
-    colour: $('lineColour').value,
+    colour: paletteRecord($('lineColour').value) && !currentPowder() ? 'white' : $('lineColour').value,
     handle: (function(){
       if (sys === 'louver' || sys === 'pergola' || sys === 'surface') {
         const wrap = $('wrapLineHandle');
@@ -16617,7 +16772,7 @@ function railingConfig(){
   const blockRate = stairs ? num('rRBlockStair', num('rRBlock', 100)) : num('rRBlock', 0);
   if ($('rRStud')) $('rRStud').value = studRate;
   const cfg = {
-    shape,
+    shape, powderCoatId: currentPowder()?.id || null,
     lengthMm: lenMm || undefined,
     heightMm: htMm || undefined,
     lengthFt: lenMm ? undefined : num('rLenFt',0),
@@ -16904,6 +17059,7 @@ async function railingCalc(){
       productType: (selRail && selRail.productType) || 'railing',
       width: q.lengthMm || cfg.lengthMm,
       height: q.heightMm || q.glassHeightMm || cfg.heightMm,
+      powderCoatId: cfg.powderCoatId,
     };
     state._previewKey = lineIdentityKey(drawn);
     if (res.svg && selRail && isRailCartLine(selRail) && lineIdentityKey(selRail) === state._previewKey) {
@@ -17000,6 +17156,7 @@ async function railingAdd(opts){
     locationName: currentLocationName() || null,
     positionName: currentLocationName() || null,
     glass: cfg.glassPreset || cfg.glass || '',
+    ...(paletteRecord(cfg.powderCoatId) ? {powderCoatName:paletteRecord(cfg.powderCoatId).label, colour:cfg.powderCoatId} : {}),
     description: `Railing · ${q.shape||'straight'} · ${q.lengthMm} mm · ${q.panelCount||0} panels · ${q.glassThicknessMm||12}mm ${q.glassType||''} · ${q.sellingPerUnit}/${String(q.saleUnit||'rft').toUpperCase()}`,
     options: { railing: cfg, railingQuote: q, productType: ptype, commercialOnly: q.commercial || { sellingRatePerUnit: q.sellingPerUnit, saleUnit: q.saleUnit }, locationName: currentLocationName() || null },
   };
@@ -17557,7 +17714,7 @@ async function restoreCartLineOntoCanvas(ln) {
     select.value = value;
   };
   restorePick('lineGlass', ln.glass);
-  restorePick('lineColour', ln.colour);
+  restorePick('lineColour', savedPowder(ln)?.id || ln.colour || (paletteRecord($('lineColour').value) ? 'black_texture' : null));
   if (ln.handle && $('lineHandle')) $('lineHandle').value = ln.handle;
   if (ln.saleUnit && $('lineSaleUnit')) $('lineSaleUnit').value = ln.saleUnit;
   syncFabricatedQuoteFields(productWorldOf(null,ln));
@@ -17595,7 +17752,7 @@ async function restoreCartLineOntoCanvas(ln) {
   }
   applyProductWorld({ skipCalc: false });
   restorePick('lineGlass', ln.glass);
-  restorePick('lineColour', ln.colour);
+  restorePick('lineColour', savedPowder(ln)?.id || ln.colour || (paletteRecord($('lineColour').value) ? 'black_texture' : null));
   if (ln.options && ln.options.railing) populateRailTools(ln.options.railing);
   else if (ln.options && ln.options.ventilator) populateVentTools(ln.options.ventilator);
   else if (String(ln.product || '').toLowerCase().includes('rail')) { state.railingMode = true; }
@@ -19069,6 +19226,7 @@ function showerConfig() {
     hingesPerDoor: ($('shHinges') && +$('shHinges').value) || 3,
     hingeCount: ($('shHinges') && +$('shHinges').value) || 3,
     colour: ($('shColour') && $('shColour').value) || 'matt_black',
+    powderCoatId: currentPowder()?.id || null,
     frameKind: state.shFrameKind || 'profile',
     frameless: (state.shFrameKind || 'profile') === 'frameless',
     handle: !!( !$('shHandle') || $('shHandle').checked ),
@@ -19415,6 +19573,7 @@ async function showerCalc() {
       product: (selSh && isShowerCartLine(selSh) && (selSh.product || selSh.productId)) || 'shower_partition',
       productType: 'shower_partition',
       system: 'shower',
+      powderCoatId: cfg.powderCoatId,
       width: q.widthMm || cfg.widthMm,
       height: q.heightMm || cfg.heightMm,
     };
@@ -19458,7 +19617,8 @@ async function showerAdd(opts) {
     commercialPricing: !!q.commercial, quoteMarkupPct: cfg.markupPercent ?? null,
     commercialTotal: q.commercial ? pricing.sellingAmount : (q.sellingTotal ?? null),
     ...(q.commercial ? {specialInputRate:cfg.sellingRate ?? null} : {}),
-    colour: q.colour || cfg.colour,
+    colour: cfg.powderCoatId || q.colour || cfg.colour,
+    ...(paletteRecord(cfg.powderCoatId) ? {powderCoatName:paletteRecord(cfg.powderCoatId).label} : {}),
     glass: cfg.glassId || cfg.glassLabel,
     locationName: currentLocationName() || null,
     positionName: currentLocationName() || null,
@@ -19629,6 +19789,7 @@ async function ventCalc() {
       product: (selVent && isVentCartLine(selVent) && (selVent.product || selVent.productId)) || 'bathroom_ventilator',
       productType: 'bathroom_ventilator',
       system: 'ventilator',
+      colour: cfg.colour,
       width: q.widthMm || cfg.widthMm,
       height: q.heightMm || cfg.heightMm,
     };
@@ -20447,6 +20608,7 @@ $('lineProductFamily')?.addEventListener('focus', () => {
   try { state._seriesDesignBucketBefore = seriesDesignBucketKey(currentLineDraft()); } catch (_) {}
 });
 $('lineProductFamily')?.addEventListener('change', e => {
+  if (paletteRecord($('lineColour').value)) $('lineColour').value = 'black_texture';
   renderCartProductOptions(e.target.value);
   $('lineProduct')?.dispatchEvent(new Event('change'));
 });
@@ -20464,6 +20626,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
       return;
     }
     const special = designerWorld();
+    if (id === 'lineColour') updateCanvasPowder(null);
     if (['lineProfitPct','lineSellRate','lineSaleUnit'].includes(id) && (special === 'gate' || special === 'shower')) {
       if (id === 'lineSellRate') $('lineProfitPct').value = '';
       if (id === 'lineSaleUnit') return; // change handles unit conversion exactly once

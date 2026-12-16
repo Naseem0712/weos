@@ -569,7 +569,7 @@ def partition_svg(q):
         fill = "#e9f5fb" if moving else "#f3f8fb"
         out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
                    f' data-draft-panel="{x:.6f} {yy:.6f} {s:.8f} {(ph-2*rf)/(p["heightMm"]-2*b["horizontalFaceMm"]):.8f} {b["horizontalFaceMm"]:g}" data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
-                   f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
+                   f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
                    f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65" data-glass-zone="{i+1}-1"/>')
         if collar:
             for cy in (y,sb):
@@ -605,7 +605,7 @@ def partition_svg(q):
                            ' stroke-linejoin="round"/>')
         if p["hasDivider"]:
             d = b["dividerFaceMm"]*s
-            out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')
+            out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')
         if moving:
             fittings.append(f'<g data-top-hardware="1" aria-label="Two top rollers connected to the track">')
             if pw >= 12:

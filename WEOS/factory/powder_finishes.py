@@ -1,0 +1,199 @@
+"""Curated finish references for CutList. Chip RGBs are catalogue approximations."""
+import re
+from collections.abc import Mapping
+
+# Interpon D1036 RTS India, June 2022, Solid Shades, p. 4. RALs are close
+# matches, not substitutes for the original supplier code.
+_CATALOGUE = (
+    ("SC18AN", "RAL 9016", "Traffic White", "#fffef7", "Satin"),
+    ("SN25AN", "RAL 9005", "Jet Black", "#00181b", "Matt"),
+    ("SDA53N", "Champagne", "Champagne Beige", "#aca27d", "Matt"),
+    ("SP12AN", "RAL 7035", "Light Grey", "#cdd3d1", "Satin"),
+    ("SP100N", "RAL 7037", "Dusty Grey", "#868a8c", "Satin"),
+    ("SP18AN", "RAL 7016", "Anthracite Grey", "#3f4648", "Satin"),
+)
+
+_MORE = (
+    ("SWC39N", "Metro Gold", "Muted Gold", "#989084", "Matt", "D1036"),
+    ("SW10AN", "RAL 9006", "Metallic Silver", "#a7a2a0", "Satin", "D1036"),
+    ("SW28BN", "Anodic Bronze III", "Dark Bronze", "#41362f", "Matt", "D1036"),
+    ("SP12CN", "RAL 7032", "Pebble Beige", "#c0beac", "Satin", "D1036"),
+    ("SM13AN", "RAL 8003", "Clay Brown", "#7b4d28", "Satin", "D1036"),
+    ("SM226N", "RAL 8016", "Mahogany Brown", "#56382d", "Matt", "D1036"),
+    ("Y2208N", "Soft Silver", "Muted Silver", "#b0b2a1", "Matt", "D2525"),
+    ("Y2220N", "Steel Blue Platinum", "Steel Blue", "#5b6162", "Matt", "D2525"),
+    ("Y2206N", "Gold Splendor", "Rich Gold", "#b28637", "Matt", "D2525"),
+    ("Y2218N", "Steel Bronze-1", "Olive Bronze", "#7b6540", "Matt", "D2525"),
+    ("Y2103N", "Golden Bronze", "Warm Bronze", "#977145", "Satin", "D2525"),
+)
+
+
+def palette():
+    rows = [
+        dict(id="interpon_" + code.lower(), code=code, catalogueName=original, marketName=market,
+             label=f"{code} · {original} ({market})", hex=rgb, sheen=sheen,
+             brand="Interpon", collection="D1036", family="plain")
+        for code, original, market, rgb, sheen in _CATALOGUE
+    ]
+    # A typical teak look only. It is deliberately not an Interpon/RAL code.
+    rows.append(dict(id="wood_teak", catalogueName=None, marketName="Teak woodgrain",
+                     label="Teak woodgrain (Sample reference)", hex="#976339", sheen="Woodgrain", family="wooden"))
+    rows.extend(dict(id="interpon_"+code.lower(), code=code, catalogueName=original, marketName=market,
+                     label=f"{code} · {original} ({market})", hex=rgb, sheen=sheen, brand="Interpon",
+                     collection=collection, family="plain", more=True)
+                for code, original, market, rgb, sheen, collection in _MORE)
+    return rows
+
+
+def powder_finish(value):
+    if not isinstance(value, str):
+        return None
+    key = value.strip().lower()
+    base, sep, variant = key.partition("__")
+    row = next((row for row in palette() if row["id"] == base), None)
+    if not row or (sep and variant not in {"s0", "s1", "t0", "t1"}):
+        return None
+    finish = "Texture Matt" if variant.startswith("t") else "Smooth Matt"
+    return {**row, "baseId": base, "id": key, "texture": variant.startswith("t"),
+            "apply": not sep or variant.endswith("1"),
+            "label": row["label"] + (" · " + finish if sep else ""),
+            "finish": finish}
+
+
+def powder_name(value):
+    row = powder_finish(value)
+    return row["label"] if row else None
+
+
+def line_powder(line):
+    opts = line.get("options") or {}
+    if not isinstance(opts, Mapping):
+        opts = {}
+    if str(line.get("frameMaterial") or opts.get("frameMaterial") or "").lower() in {"upvc", "pvc"}:
+        return None
+    if any("hpl" in str(line.get(k) or "").lower() for k in ("productType", "product", "productId")):
+        return None
+    for cfg in (line, opts, opts.get("shower"), opts.get("railing"), opts.get("gate")):
+        if not isinstance(cfg, Mapping):
+            continue
+        for key in ("powderCoatId", "colour", "finish"):
+            row = powder_finish(cfg.get(key))
+            if row:
+                return row
+    return None
+
+
+def frame_ink(hex_colour):
+    # Preserve white-on-white CAD readability; the swatch preserves the hue.
+    rgb = tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+    if min(rgb) > 150:
+        return "#" + "".join(f"{round(v*.77):02x}" for v in rgb)
+    return hex_colour
+
+
+def draft_tag(svg, row):
+    if row and 'data-powder-coat="' not in svg:
+        return svg.replace("<svg ", f'<svg data-powder-coat="{row["id"]}" '
+                           f'data-coat-applied="{int(row["apply"])}" ', 1)
+    return svg
+
+
+_SHAPES = re.compile(r'<(?:rect|polygon|polyline|line|path)\b[^>]*>')
+_FILL = re.compile(r'(?<![\w-])fill="([^"]*)"')
+_STROKE = re.compile(r'(?<![\w-])stroke="([^"]*)"')
+_ROLE = re.compile(r'data-role="([^"]+)"')
+
+
+def window_grain(svg, row):
+    if not row or not row["apply"] or not row["texture"]:
+        return svg
+    ink = frame_ink(row["hex"])
+    def grains(match):
+        tag = match[0]
+        dash = re.search(r'stroke-dasharray="([^"]*)"', tag)
+        if f'stroke="{ink}"' not in tag or 'data-cad-dimension' in tag or (dash and dash[1] != "none"):
+            return tag
+        # A narrow translucent stipple over the still-readable frame stroke.
+        overlay = tag.replace(f'stroke="{ink}"', 'stroke="#fff"')
+        overlay = _FILL.sub('fill="none"', overlay, count=1)
+        overlay = re.sub(r'\sstroke-(?:width|dasharray|opacity)="[^"]*"', '', overlay)
+        return tag + overlay.replace("/>", ' stroke-width="1.45" stroke-opacity=".25" '
+                                     'stroke-dasharray="1 6" data-coat-grain="1"/>')
+    return _SHAPES.sub(grains, svg)
+
+
+def colour_structure(svg, selected, product):
+    """Tint only known profile shapes. Never tint glazing, dimensions or photos."""
+    row = powder_finish(selected)
+    if not row or not svg:
+        return svg
+    if not row["apply"]:
+        return draft_tag(svg, row)
+    base, edge = row["hex"], frame_ink(row["hex"])
+    grain = "coatGrain_" + row["baseId"]
+
+    def replace(match):
+        tag = match[0]
+        attr = _ROLE.search(tag)
+        role = attr[1] if attr else ""
+        area = False
+        stroke = False
+        if product == "gate":
+            frame = role.startswith(("moving_leaf_frame", "outer_frame", "wall_post"))
+            stroke = frame or role in {"chokhat", "grill_diagonal"} or 'data-mitre-line=' in tag
+            area = (frame and tag.startswith("<path ")) or role in {"chokhat","grill_bar","louver_blade"}
+        elif product == "marking":
+            stroke = 'data-coated-outline="1"' in tag or role == "chokhat" or 'data-mitre-line=' in tag
+            area = role == "chokhat" or 'data-coated-infill="1"' in tag
+        elif product == "shower":
+            area = any(key in tag for key in ('data-profile-coat=', 'data-chokhat="1"', 'data-track="cover"', 'data-track="top"', 'data-collar-angle='))
+            stroke = 'data-chokhat="1"' in tag or 'data-plan-track=' in tag
+        elif product == "railing":
+            stroke = any(key in tag for key in ('data-handrail=', 'data-bottom-rail='))
+            area = stroke and tag.startswith("<rect ")
+        elif product == "pergola":
+            # Coat structural members only, not glass, walls, floor or hardware.
+            stroke = role in {"beam","front-beam","side-beam","post","rafter","support","perimeter-frame","inner-frame","rear-beam","roof-louver","roof-cross","louver","support-post","post-frame","side-member"}
+            area = stroke and tag.startswith("<rect ") and role not in {"perimeter-frame","inner-frame"}
+        elif product == "louver":
+            area = 'data-louver=' in tag
+            stroke = area or 'data-coated-outline=' in tag
+        elif product == "ventilator":
+            stroke = any(k in tag for k in ('data-outer-frame=', 'data-sash=', 'data-mullion=', 'data-frame-miter=','data-coated-outline='))
+        if area:
+            tag = _FILL.sub(f'fill="{base}"', tag, count=1)
+        if stroke:
+            tag = _STROKE.sub(lambda m: f'stroke="{edge}"' if m[1] != "none" else m[0], tag, count=1)
+        if area and row["texture"]:
+            flecks = _FILL.sub(f'fill="url(#{grain})"', tag, count=1)
+            flecks = _STROKE.sub('stroke="none"', flecks, count=1)
+            return tag + flecks.replace("/>", ' data-coat-grain="1"/>')
+        return tag
+
+    coloured = _SHAPES.sub(replace, svg)
+    if row["texture"] and 'data-coat-grain=' in coloured:
+        defs = (f'<defs><pattern id="{grain}" width="4" height="4" patternUnits="userSpaceOnUse">'
+                '<circle cx=".7" cy="1" r=".45" fill="white" fill-opacity=".15"/>'
+                '<circle cx="2.8" cy="2.7" r=".42" fill="black" fill-opacity=".16"/></pattern></defs>')
+        start = coloured.find(">")
+        coloured = coloured[:start+1] + defs + coloured[start+1:]
+    return draft_tag(coloured, row)
+
+
+def draw_pdf_chip(canvas, row, x, y, size):
+    """A print-safe vector swatch, including subtle grain on textured finishes."""
+    from reportlab.lib.colors import HexColor
+    canvas.saveState()
+    canvas.setStrokeColor(HexColor("#4b534f"))
+    canvas.setFillColor(HexColor(row["hex"]))
+    canvas.setLineWidth(.45)
+    canvas.rect(x, y, size, size, fill=1, stroke=1)
+    if row["texture"]:
+        r, g, b = (int(row["hex"][i:i+2], 16)/255 for i in (1,3,5))
+        for i in range(13):
+            for j in range(13):
+                mix = .15 if (i+j*3)%5 < 2 else -.12
+                canvas.setFillColorRGB(*(c+(1-c)*mix if mix>0 else c*(1+mix) for c in (r,g,b)))
+                canvas.circle(x + size*(i+.6+(j%2)*.25)/14,
+                              y + size*(j+.6+(i%3)*.12)/14, size*.0085, fill=1, stroke=0)
+    canvas.restoreState()

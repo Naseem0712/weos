@@ -6,10 +6,12 @@ from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from WEOS.factory.image_engine import svg_to_rl_drawing
+from WEOS.factory.powder_finishes import draw_pdf_chip, powder_finish, powder_name
 
 
 def gate_drawing_pdf(quote, svg):
@@ -26,7 +28,7 @@ def gate_drawing_pdf(quote, svg):
     story = [
         text(str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
         text(f'Opening: {quote["widthMm"]:g} × {quote["heightMm"]:g} mm   |   Qty {qty:g}   |   '
-             f'Finish: {str(quote["coating"]["finish"]).replace("_", " ").title()}'),
+             f'Finish: {powder_name(quote["coating"]["finish"]) or str(quote["coating"]["finish"]).replace("_", " ").title()}'),
         Spacer(1, 10),
     ]
     if quote.get("patternFits") is False:
@@ -40,6 +42,15 @@ def gate_drawing_pdf(quote, svg):
     drawing.height *= ratio
     drawing.hAlign = "CENTER"
     story.extend([drawing, Spacer(1, 9)])
+    coat = powder_finish(quote["coating"]["finish"])
+    if coat:
+        class Chip(Flowable):
+            width = height = 15 * mm
+            def draw(self):
+                draw_pdf_chip(self.canv, coat, 0, 0, self.width)
+        chip = Chip()
+        chip.hAlign = "RIGHT"
+        story.extend([chip, Spacer(1, 5)])
 
     cuts = [c for c in quote["cuts"] if c.get("pieces", 0) > 0]
     total = float(quote["weight"]["totalKg"])

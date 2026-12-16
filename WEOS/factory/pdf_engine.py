@@ -258,7 +258,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         series = desc(line.get("sectionSeries") or opts.get("sectionSeries"))
         paragraph(join(f"Opening {w} x {h} mm" if w and h else "Opening size unavailable",
                        f"Qty {q}", f"Series: {series}" if series else ""))
-        colour = desc(line.get("colour") or opts.get("colour")).replace("_", " ")
+        from WEOS.factory.powder_finishes import line_powder
+        selected_coat = line_powder(line)
+        colour = selected_coat["label"] if selected_coat else desc(line.get("colour") or opts.get("colour")).replace("_", " ")
         finish = desc(design.get("coatingFinishFamily"))
         brand = desc(design.get("coatingBrand"))
         material = desc(line.get("frameMaterial") or opts.get("frameMaterial"))
