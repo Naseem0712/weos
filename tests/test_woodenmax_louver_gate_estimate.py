@@ -15,7 +15,8 @@ from WEOS.factory.woodenmax_louver_gate_estimate import (
 class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
     def setUp(self):
         p = patch.dict(os.environ, {
-            "WM_LOUVER_GATE_PER_KG": "180", "WM_LOUVER_TOP_TRACK_PER_RFT": "200",
+            "WM_LOUVER_GATE_PER_KG": "180", "WM_LOUVER_HEAVY_HINGE_PER_LEAF": "2000",
+            "WM_LOUVER_HEAVY_4X4_WHEEL_SET": "3500", "WM_CNC_HEAVY_2X2_WHEEL_SET": "", "WM_LOUVER_TOP_TRACK_PER_RFT": "200",
             "WM_LOUVER_TOP_WHEEL_PER_PIECE": "1450", "WM_LOUVER_FOLD_SLIDE_INSTALL_PER_LEAF": "1000", "WM_LOUVER_TOWER_BOLT_PER_PIECE": "1500", "WM_CNC_POWDER_PER_KG": "35",
             "WM_CNC_HINGE_SET_PER_LEAF": "1500", "WM_CNC_WHEEL_SET": "2500",
             "WM_CNC_CHANNEL_PER_KG": "220", "WM_CNC_RAIL_PER_KG": "320",
@@ -145,3 +146,43 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
         self.assertIsNone(self.estimate("folding-sliding", installationRegion="none")["installationAmount"])
         self.assertEqual(self.estimate("folding-sliding", installationRegion="telangana")["installationAmount"], 4000)
         self.assertEqual(self.estimate("folding", installationRegion="telangana")["installationAmount"], 10000)
+
+    def test_heavy_width_limits_only_apply_to_conventional_swing_and_combo(self):
+        common = {"hardwarePolicy": "20261216-heavy", "handle": "standard"}
+        swing = self.estimate("swing", widthMm=3048, **common)
+        self.assertEqual((swing["hingeCount"], swing["hingesAmount"]), (8, 4000))
+        combo = self.estimate("combo", widthMm=8524, slidingWidthMm=7000, **common)
+        self.assertEqual((combo["hingeCount"], combo["hingesAmount"]), (4, 2000))
+        for movement, inputs in [("swing", {"widthMm": 3049}),
+                                 ("combo", {"widthMm": 8525, "slidingWidthMm": 7000}),
+                                 ("sliding", {"widthMm": 20001}),
+                                 ("folding", {"widthMm": 6501})]:
+            with self.subTest(movement=movement, inputs=inputs), self.assertRaises(ValidationError):
+                self.estimate(movement, **inputs, **common)
+        with self.assertRaises(ValidationError):
+            self.estimate("sliding", widthMm=6501)
+        old = self.estimate("folding-sliding", foldingLeft=2, foldingRight=2)
+        opted_in = self.estimate("folding-sliding", foldingLeft=2, foldingRight=2, hardwarePolicy="20261216-heavy")
+        for field in ("gateWeightKg", "wheelsAmount", "hingesAmount", "towerBoltAmount", "topTrackAmount", "supplyTotal"):
+            self.assertEqual(old[field], opted_in[field])
+
+    def test_heavy_wheel_tier_uses_sliding_leaf_only_with_its_handle(self):
+        from math import ceil
+        common = {"hardwarePolicy": "20261216-heavy", "handle": "full-height"}
+        combo = self.estimate("combo", widthMm=3900, slidingWidthMm=2400, **common)
+        same_leaf = self.estimate("sliding", widthMm=2400, **common)
+        self.assertEqual(combo["slidingLeafWeightKg"], same_leaf["gateWeightKg"])
+        self.assertLess(combo["slidingLeafWeightKg"], combo["gateWeightKg"])
+        self.assertEqual((combo["heavyWheelSetCount"], combo["extraWheelSetCount"], combo["wheelsAmount"]), (1, 0, 3500))
+        wide = self.estimate("sliding", widthMm=20000, heightMm=3200, **common)
+        self.assertGreater(wide["slidingLeafWeightKg"], 1000)
+        extras = ceil((wide["slidingLeafWeightKg"] - 1000) / 200)
+        self.assertEqual((wide["heavyWheelSetCount"], wide["extraWheelSetCount"], wide["heavyWheelsAmount"]), (2, extras, 7000))
+        self.assertIsNone(wide["extraWheelsAmount"])
+        self.assertIsNone(wide["wheelsAmount"])
+        self.assertIsNone(wide["supplyTotal"])
+        with patch.dict(os.environ, {"WM_CNC_HEAVY_2X2_WHEEL_SET": "900"}):
+            priced = self.estimate("sliding", widthMm=20000, heightMm=3200, **common)
+        self.assertEqual(priced["extraWheelsAmount"], extras * 900)
+        self.assertEqual(priced["wheelsAmount"], 7000 + extras * 900)
+        self.assertGreater(priced["supplyTotal"], 0)

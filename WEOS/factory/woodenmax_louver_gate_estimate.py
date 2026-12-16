@@ -1,5 +1,5 @@
 """Public parametric WoodenMax louver gate geometry and budget estimate."""
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from os import environ
 from typing import Literal, Self
 
@@ -37,10 +37,11 @@ class LouverGeometryUnavailable(ValueError):
 
 class WoodenMaxLouverGateEstimateBody(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
-    widthMm: int = Field(ge=900, le=6500, strict=True)
+    hardwarePolicy: Literal["20261216-heavy"] | None = None
+    widthMm: int = Field(ge=900, le=20000, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
     movement: Literal["swing", "sliding", "combo", "folding", "folding-sliding"]
-    slidingWidthMm: int | None = Field(default=None, ge=900, le=6500, strict=True)
+    slidingWidthMm: int | None = Field(default=None, ge=900, le=20000, strict=True)
     foldingLeft: int | None = Field(default=None, ge=1, le=4, strict=True)
     foldingRight: int | None = Field(default=None, ge=1, le=4, strict=True)
     orientation: Literal["vertical", "horizontal"] = "vertical"
@@ -60,9 +61,16 @@ class WoodenMaxLouverGateEstimateBody(BaseModel):
 
     @model_validator(mode="after")
     def validate_movement(self) -> Self:
+        heavy = self.hardwarePolicy == "20261216-heavy"
+        if self.widthMm > 6500 and not (heavy and self.movement in ("sliding", "combo")):
+            raise ValueError("This configuration supports up to 6500 mm overall width.")
+        if heavy and self.movement == "swing" and self.widthMm > 2 * 1524:
+            raise ValueError("Conventional swing leaves must each be at most 1524 mm wide.")
         if self.movement == "combo":
             if self.slidingWidthMm is None or self.widthMm - self.slidingWidthMm < 750:
                 raise ValueError("Combo needs at least 900 mm for sliding and 750 mm for swing.")
+            if heavy and self.widthMm - self.slidingWidthMm > 1524:
+                raise ValueError("A combination swing leaf must be at most 1524 mm wide.")
         elif self.slidingWidthMm is not None:
             raise ValueError("Sliding leaf width is only configurable for combo gates.")
         if self.movement in ("folding", "folding-sliding"):
@@ -157,12 +165,14 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     else:
         slide, plan = 0, (("swing", width / 2),) * 2
 
-    x = exact_weight = Decimal(0)
+    x = exact_weight = sliding_leaf_steel = Decimal(0)
     leaves = []
     for kind, leaf_width in plan:
         geometry, weight = _leaf_layout(body, kind, x, leaf_width, height)
         leaves.append(geometry)
         exact_weight += weight
+        if kind == "sliding":
+            sliding_leaf_steel += weight
         x += leaf_width
     handle_height = min(height, 3 * _MM_PER_FT) if body.handle == "standard" else height
     half_handle = handle_height / 2
@@ -176,8 +186,18 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     gate_amount = _rounded(billable_weight * _louver_amount("GATE_PER_KG"))
     coat_amount = _rounded(gate_weight * _price("POWDER_PER_KG")) if body.coated else Decimal(0)
     hinge_sets = sum(kind != "sliding" for kind, _ in plan)
-    wheel_sets = 2 if slide else 0
-    hinge_amount = _rounded(hinge_sets * _price("HINGE_SET_PER_LEAF")) if hinge_sets else Decimal(0)
+    heavy_enabled = body.hardwarePolicy == "20261216-heavy"
+    heavy_hinges = heavy_enabled and body.movement in ("swing", "combo")
+    heavy_wheels = heavy_enabled and bool(slide)
+    slide_leaf_weight = _rounded(sliding_leaf_steel + handle_per_leaf) if slide else Decimal(0)
+    heavy_set_count = int((min(Decimal(1000), slide_leaf_weight) / 500).to_integral_value(rounding=ROUND_CEILING)) if heavy_wheels else 0
+    extra_set_count = int((max(Decimal(0), slide_leaf_weight - 1000) / 200).to_integral_value(rounding=ROUND_CEILING)) if heavy_wheels else 0
+    heavy_amount = _rounded(heavy_set_count * _louver_amount("HEAVY_4X4_WHEEL_SET")) if heavy_set_count else Decimal(0)
+    extra_rate = _price("HEAVY_2X2_WHEEL_SET", optional=True) if extra_set_count else Decimal(0)
+    extra_amount = _rounded(extra_set_count * extra_rate) if extra_rate is not None else None
+    wheel_sets = (heavy_set_count + extra_set_count if heavy_wheels else 2) if slide else 0
+    hinge_amount = (_rounded(hinge_sets * (_louver_amount("HEAVY_HINGE_PER_LEAF") if heavy_hinges
+                                          else _price("HINGE_SET_PER_LEAF"))) if hinge_sets else Decimal(0))
     wheel_count = _TOP_WHEELS_BY_SPLIT[tuple(sorted((fold_l, fold_r)))] if fold_slide else 0
     bolt_count = len(plan) if fold_slide else 0
     top_track_length = body.widthMm if fold_slide else 0
@@ -185,9 +205,12 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     top_track_amount = (_rounded(top_track_billable_ft * _louver_amount("TOP_TRACK_PER_RFT"))
                         if fold_slide else Decimal(0))
     bolt_amount = _rounded(bolt_count * _louver_amount("TOWER_BOLT_PER_PIECE")) if bolt_count else Decimal(0)
-    wheel_amount = _rounded(wheel_count * _louver_amount("TOP_WHEEL_PER_PIECE")) if wheel_count else (
-        _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
-    )
+    if heavy_wheels:
+        wheel_amount = heavy_amount + extra_amount if extra_amount is not None else None
+    elif wheel_count:
+        wheel_amount = _rounded(wheel_count * _louver_amount("TOP_WHEEL_PER_PIECE"))
+    else:
+        wheel_amount = _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
     run = 2 * slide
     stock_units = (run + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM
     channel_weight = _rounded(run * _MS_CHANNEL_KG_PER_MM)
@@ -197,7 +220,7 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     channel_amount = _rounded(channel_weight * channel_rate) if channel_rate is not None else None
     rail_amount = _rounded(rail_billed_weight * _price("RAIL_PER_KG")) if run else Decimal(0)
     track_amount = channel_amount + rail_amount if channel_amount is not None else None
-    subtotal = gate_amount + coat_amount + hinge_amount + wheel_amount + track_amount + top_track_amount + bolt_amount if track_amount is not None else None
+    subtotal = gate_amount + coat_amount + hinge_amount + wheel_amount + track_amount + top_track_amount + bolt_amount if track_amount is not None and wheel_amount is not None else None
     install_key = {"hyderabad": "INSTALL_HYDERABAD", "telangana": "INSTALL_TELANGANA"}.get(body.installationRegion)
     install_amount = (
         _rounded(len(plan) * _louver_amount("FOLD_SLIDE_INSTALL_PER_LEAF")) if fold_slide and install_key
@@ -223,7 +246,13 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         "channelWeightKg": float(channel_weight),
         "railInstalledWeightKg": float(rail_weight), "railBillableWeightKg": float(rail_billed_weight),
         "gateAmount": float(gate_amount), "coatingAmount": float(coat_amount),
-        "hingesAmount": float(hinge_amount), "wheelsAmount": float(wheel_amount),
+        "hingesAmount": float(hinge_amount),
+        "wheelsAmount": float(wheel_amount) if wheel_amount is not None else None,
+        **({"slidingLeafWeightKg": float(slide_leaf_weight), "heavyWheelSetCount": heavy_set_count,
+            "extraWheelSetCount": extra_set_count, "heavyWheelsAmount": float(heavy_amount),
+            "extraWheelsAmount": float(extra_amount) if extra_amount is not None else None}
+           if heavy_wheels else {}),
+        **({"hingeCount": 4 * hinge_sets} if heavy_hinges else {}),
         "railAmount": float(rail_amount),
         "trackRailAmount": float(track_amount) if track_amount is not None else None,
         "supplyTotal": float(subtotal) if subtotal is not None else None,
