@@ -3,9 +3,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from os import environ
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from WEOS.factory.woodenmax_gate_handles import GateHandle, photo_gate_handle
+from WEOS.factory.woodenmax_gate_handles import GateHandle, PHOTO_SWING_MAX_LEAF_MM, PhotoHardwarePolicy, photo_gate_handle
 
 SwingPattern = Literal[
     "single-floral", "single-floral-detail", "double-floral",
@@ -40,6 +40,14 @@ class WoodenMaxSwingEstimateBody(BaseModel):
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
     handle: GateHandle | None = None
+    hardwarePolicy: PhotoHardwarePolicy | None = None
+
+    @model_validator(mode="after")
+    def validate_swing_leaf_width(self):
+        leaves = 2 if self.pattern.startswith("double-") else 1
+        if self.hardwarePolicy and self.widthMm > PHOTO_SWING_MAX_LEAF_MM * leaves:
+            raise ValueError("Swing leaves cannot exceed 1524 mm width per leaf.")
+        return self
 
 
 def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
@@ -57,7 +65,7 @@ def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
         basis += " Includes the selected 25 × 25 × 1.6 mm MS handle allowance for both faces."
     fabrication = (weight * _configured_amount("FABRICATION_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP)
     coating = (weight * _configured_amount("POWDER_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP) if body.coated else Decimal(0)
-    hinges = n * _configured_amount("HINGE_SET_PER_LEAF")
+    hinges = n * _configured_amount("HEAVY_HINGE_SET_PER_LEAF" if body.hardwarePolicy else "HINGE_SET_PER_LEAF")
     installer = {"hyderabad": "INSTALL_HYDERABAD", "telangana": "INSTALL_TELANGANA"}.get(body.installationRegion)
     installation_amount = float(_configured_amount(installer)) if installer else None
     return {
@@ -70,4 +78,5 @@ def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
         "installationAmount": installation_amount,
         "currency": "INR", "gstExtra": True, "concreteByCustomer": True,
         **handle,
+        **({"hardwarePolicy": body.hardwarePolicy, "hingeCount": n * 4} if body.hardwarePolicy else {}),
     }
