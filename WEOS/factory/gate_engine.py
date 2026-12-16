@@ -2793,9 +2793,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         f'data-frame-face-mm="{face:g}" data-scale-mm-per-px="{1/scale if scale else 0:g}" '
         f'data-handle-side="{escape(_s(q.get("handleSide"), ""))}" role="img">',
         '<rect width="100%" height="100%" fill="#fff"/>',
-        f'<text x="{pad:g}" y="22" font-family="Arial" font-size="15" font-weight="700" fill="#1f2937">'
+        f'<text data-gate-canvas-title="true" x="{pad:g}" y="22" font-family="Arial" font-size="15" font-weight="700" fill="#1f2937">'
         f'{escape(bay)}</text>',
-        f'<text x="{vb_w - pad:g}" y="22" font-family="Arial" font-size="11" text-anchor="end" fill="#475569">'
+        f'<text data-gate-canvas-caption="opening" x="{vb_w - pad:g}" y="22" font-family="Arial" font-size="11" text-anchor="end" fill="#475569">'
         f'{mm_n(visual_w)} × {mm_n(H)} mm · {left}+{right}</text>',
     ]
 
@@ -2997,8 +2997,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             f'data-dia-mm="{bar_d:g}"/>'
         )
         parts.append(
-            f'<text x="{sx(track_x0 + track_len/2):.2f}" y="{gy + buried*scale + 12:.2f}" text-anchor="middle" '
-            f'font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#475569">'
+            f'<text data-gate-canvas-caption="track" x="{sx(track_x0 + track_len/2):.2f}" y="{gy + buried*scale + 13:.2f}" text-anchor="middle" '
+            f'font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">'
             f'Track {mm_n(track_len)} · {escape(_s(track.get("formula"), "2×W+1ft"))} · pocket {_s(track.get("pocketSide"))} · '
             f'C-ch {ch_f:g}×{ch_d:g} + Ø{bar_d:g}</text>'
         )
@@ -3021,12 +3021,18 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     _svg_dim_v(parts, sx=sx, sy=sy, y0=0, y1=H, x=-28 - side_w * 0.15, text=str(mm_n(H)), font=11)
 
     footer_y = vb_h - 12
+    weight = q.get("weight") or {}
+    captions = [f'{q.get("bladeCountTotal") or 0} infill pieces']
+    if q.get("louverSpacingMode") == "custom_members":
+        captions.append("Custom infill")
+    elif _f(q.get("louverGapMm")) > 0:
+        captions.append(f'Nominal gap {_f(q.get("louverGapMm")):.2f} mm')
+    if _f(weight.get("totalKg")) > 0:
+        captions.append(f'Metal weight {_f(weight.get("totalKg")):.2f} kg (all units)')
     parts.append(
-        f'<text x="{pad:g}" y="{footer_y:g}" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#475569">'
-        f'Blades/leaf={q.get("bladeCountPerLeaf")} · gap={q.get("louverGapMm")} mm · '
-        f'MS bars={((q.get("bars") or {}).get("ms"))} · Al bars={((q.get("bars") or {}).get("aluminium"))} · '
-        f'Fe {((q.get("weight") or {}).get("ironKg"))} kg · Al {((q.get("weight") or {}).get("aluminiumKg"))} kg'
-        f'</text>'
+        f'<text data-gate-canvas-caption="summary" x="{pad:g}" y="{footer_y:g}" '
+        f'font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#475569">'
+        f'{escape(" · ".join(captions))}</text>'
     )
     parts.append("</svg>")
     return "".join(parts)

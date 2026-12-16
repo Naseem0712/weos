@@ -383,9 +383,11 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #inspectorStickyBar [hidden]{display:none!important}
 #inspectorStickyBar #lineRateMode{font-size:.62rem;letter-spacing:0;text-transform:none;white-space:nowrap}
 .window-unit-weight{
-  position:absolute;inset:auto 0 0;text-align:center;font-size:.78rem;
-  line-height:1.2;padding:.2rem .45rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+  text-align:center;font-size:.875rem;font-weight:550;color:#263440;
+  line-height:1.45;padding:.25rem .55rem;overflow-wrap:anywhere
 }
+#view-cart #windowUnitWeight{display:flex;justify-content:center;flex-wrap:wrap;gap:.12rem .75rem}
+#view-cart #windowUnitWeight>span{white-space:nowrap}
 #view-cart .partition-canvas-tools{position:relative;flex:0 0 auto;min-width:0;margin:0 0 .35rem;padding:.3rem .45rem;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;font-size:.75rem}
 .partition-canvas-tools summary{cursor:pointer}
 .partition-canvas-tools [hidden]{display:none!important}
@@ -416,7 +418,40 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #partitionCanvasTools:has(#draftProfileTools:not([hidden])) #draftStatus{min-height:2.45em;line-height:1.22}
 @media(max-width:700px){#partitionCanvasTools:has(#draftProfileTools:not([hidden])) #draftStatus{min-height:3.66em}}
 @media(max-width:700px){.draft-toolbar :is(input,select){font-size:16px;min-height:36px}}
-#view-cart .design-canvas-frame{position:relative;padding-bottom:1.4rem;overflow-anchor:none}
+#view-cart .design-canvas-frame{position:relative;overflow-anchor:none}
+#view-cart .canvas-meta{flex:0 0 auto;border-top:1px solid var(--line);background:#fff;padding:.12rem .32rem}
+#view-cart .canvas-meta:not(:has(> :not([hidden]))){display:none}
+#view-cart .canvas-meta [hidden],#canvasLens[hidden],#gateProductPicker[hidden]{display:none!important}
+#view-cart .cart-tb-stage #previewLabel{position:absolute;width:1px;height:1px;margin:-1px;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+#view-cart .cart-tb-stage{max-width:none}
+#view-cart .cart-tb-stage .stage-tools{gap:4px;min-width:0}
+#view-cart .cart-tb-stage .stage-tools .btn{min-width:44px;min-height:36px;padding:0 .4rem;font-size:.75rem}
+#view-cart .cart-tb-stage .stage-tools :is(#btnPrevDims,#btnPrevLens){min-width:54px}
+#view-cart .cart-tb-stage [aria-pressed=true]{background:#e8f4ee;color:#114b3b;border-color:#7da99b}
+#view-cart .cart-tb-stage #prevZoomLabel:empty{display:none}
+#view-cart .cart-tb-stage .stage-tools #prevZoomLabel{position:absolute;clip-path:inset(50%);width:1px;min-width:0}
+#view-cart .preview[data-lens-active]{cursor:crosshair;touch-action:none}
+#view-cart .preview svg [data-gate-canvas-caption]{display:none}
+#canvasLens{position:fixed;z-index:28;width:144px;height:144px;overflow:hidden;border:2px solid #267763;
+  border-radius:50%;background:white;box-shadow:0 5px 22px #183d4055;pointer-events:none;contain:strict}
+#canvasLens>img{position:absolute;max-width:none;max-height:none;transform-origin:0 0;user-select:none;pointer-events:none}
+#designImageDialog{width:min(430px,calc(100vw - 28px));border:1px solid var(--line);border-radius:13px;padding:1rem;color:#263440}
+#designImageDialog::backdrop{background:#14292788}
+#designImageDialog .row{display:flex;flex-wrap:wrap;gap:.5rem}
+#designImageDialog .btn{min-height:44px}
+#designImageDialog .design-image-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+@media(min-width:701px){
+  #view-cart .cart-topbar{flex-wrap:wrap}
+  #view-cart .cart-topbar .cart-tb-export{flex:1 1 300px}
+  #view-cart .cart-topbar :is(.cart-tb-stage,.cart-tb-quote){flex:0 0 auto;max-width:100%}
+  #view-cart .cart-topbar .cart-tb-quote{flex-wrap:wrap}
+}
+@media(max-width:700px){
+  #view-cart .cart-topbar .cart-tb-group.cart-tb-stage{grid-template-columns:minmax(0,1fr)!important}
+  #view-cart .cart-tb-stage .stage-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
+  #view-cart .cart-topbar .cart-tb-stage .stage-tools .btn{min-width:0;min-height:44px;padding:0 .2rem}
+  #view-cart :is(#btnPrevLens,#btnPrevDownload){grid-column:span 2;min-width:0}
+}
 #view-cart :is(.inspector-sticky,#lineSpecs,#liveCostBreak,#liveCostParts){overflow-anchor:none}
 @media(max-width:700px){
   #view-cart .cart-inspector :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px!important}
@@ -1784,14 +1819,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </dialog>
           </div>
           <div class="cart-tb-group cart-tb-stage" role="toolbar" aria-label="Design canvas tools">
-            <p class="muted" id="previewLabel" title="">Select or add a line</p>
+            <p class="muted" id="previewLabel" role="status">Select or add a line</p>
             <div class="stage-tools preview-zoom" role="toolbar" aria-label="Design canvas tools">
-              <button class="btn ghost sm" type="button" id="btnPrevUndo" title="Undo (coming soon)" disabled>Undo</button>
               <button class="btn ghost sm" type="button" id="btnPrevFit" title="Fit the whole drawing in the canvas">Fit</button>
               <button class="btn ghost sm" type="button" id="btnPrevZoomOut" title="Zoom out">−</button>
               <span id="prevZoomLabel" class="muted" style="text-align:center" aria-live="polite"></span>
               <button class="btn ghost sm" type="button" id="btnPrevZoomIn" title="Zoom in">+</button>
               <button class="btn ghost sm" type="button" id="btnPrevDims" title="Show or hide dimension annotations" aria-pressed="true">Dims</button>
+              <button class="btn ghost sm" type="button" id="btnPrevLens" aria-pressed="false" title="Move the pointer or drag your finger over the design">Magnifier</button>
+              <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-haspopup="dialog">Save image</button>
             </div>
           </div>
           <div class="cart-tb-group cart-tb-quote">
@@ -1807,7 +1843,23 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="panel cart-preview design-stage">
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
-            <div id="windowUnitWeight" class="muted window-unit-weight" hidden></div>
+            <div class="canvas-meta">
+              <div id="windowUnitWeight" class="window-unit-weight" hidden></div>
+              <div id="canvasGateDetail" class="window-unit-weight" hidden></div>
+            </div>
+            <div id="canvasLens" aria-hidden="true" hidden><img alt="" draggable="false"></div>
+            <dialog id="designImageDialog" aria-labelledby="designImageHeading">
+              <div class="design-image-head"><strong id="designImageHeading">Save design image</strong>
+                <form method="dialog"><button class="btn ghost sm" aria-label="Close image options">×</button></form>
+              </div>
+              <p>Full drawing, dimensions and available weight. No pricing.</p>
+              <div class="row">
+                <button class="btn sm" type="button" data-design-format="png">PNG</button>
+                <button class="btn ghost sm" type="button" data-design-format="jpg">JPG</button>
+                <button class="btn ghost sm" type="button" data-design-format="svg">SVG · print</button>
+              </div>
+              <p class="muted" id="designImageStatus" role="status"></p>
+            </dialog>
           </div>
           </div>
           <div class="panel cart-tools cart-inspector">
@@ -1920,7 +1972,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
             <div class="row">
               <div><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
-              <div class="grow"><label class="l" for="lineProduct">Product / series</label><select id="lineProduct"></select></div>
+              <div class="grow" id="gateProductPicker"><label class="l" for="lineProduct">Product</label><select id="lineProduct"></select></div>
             </div>
           <div class="row" id="sharedMaterialRow" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div id="windowFrameMaterialField"><label class="l" for="lineFrameMaterial">Frame material</label>
@@ -3095,14 +3147,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </dialog>
             <div class="rt-head">
               <strong style="font-size:.82rem">Gate / grill / louvers</strong>
-              <div class="row" style="gap:.3rem;margin:0">
-                <button class="btn sm" type="button" id="btnGateCalc">Update</button>
-                <button class="btn sec sm" type="button" id="btnGateAdd">Add</button>
-              </div>
+              <span class="muted">Live preview</span>
             </div>
             <div class="rt-body">
               <div class="rt-row">
-                <div><label class="l">Bay type</label>
+                <div><label class="l" for="gtBayType">Gate / grill type</label>
                   <select id="gtBayType" style="width:140px">
                     <option value="folding_privacy" selected>Folding privacy</option>
                     <option value="folding_door">Folding door</option>
@@ -3125,14 +3174,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div class="rt-row">
                 <div class="gate-size-unit"><label class="l" for="gtSizeUnit">Unit</label>
                   <select id="gtSizeUnit" style="width:72px" title="Size input unit (stored as mm)">
-                    <option value="ft" selected>ft</option>
-                    <option value="mm">mm</option>
-                    <option value="in">in</option>
+                    <option value="mm" selected>mm</option>
+                    <option value="ft">ft</option>
+                    <option value="in">inch</option>
                     <option value="m">m</option>
                   </select>
                 </div>
-                <div><label class="l" id="gtWidthLbl">W total</label><input id="gtWidth" type="number" step="any" value="13" style="width:72px" title="Total clear gate width (or use Left/Right below)"/></div>
-                <div><label class="l" id="gtHeightLbl">H</label><input id="gtHeight" type="number" step="any" value="8" style="width:72px"/></div>
+                <div><label class="l" id="gtWidthLbl">W total</label><input id="gtWidth" type="number" step="any" value="3962.4" style="width:72px" title="Total clear gate width (or use Left/Right below)"/></div>
+                <div><label class="l" id="gtHeightLbl">H</label><input id="gtHeight" type="number" step="any" value="2438.4" style="width:72px"/></div>
                 <div class="gate-size-qty"><label class="l" for="gtQty">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
               </div>
               <div class="rt-row">
@@ -3216,14 +3265,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
               </div>
               <div class="rt-row">
-                <div><label class="l" id="gtSideWallLbl">Side wall</label><input id="gtSideWall" type="number" step="any" min="0" value="0.755" style="width:64px" title="Brick/concrete side wall width (both sides). Walls drawn H+100. Default ~230 mm."/></div>
+                <div><label class="l" id="gtSideWallLbl">Side wall</label><input id="gtSideWall" type="number" step="any" min="0" value="230" style="width:64px" title="Brick/concrete side wall width (both sides). Walls drawn H+100. Default ~230 mm."/></div>
                 <div data-gate-pillar><label class="l">Mid pillar</label>
                   <select id="gtMidPillarEn" style="width:64px">
                     <option value="0" selected>Off</option>
                     <option value="1">On</option>
                   </select>
                 </div>
-                <div data-gate-pillar><label class="l" id="gtMidPillarLbl" for="gtMidPillar">Pillar width</label><input id="gtMidPillar" type="number" step="any" min="0" value="0.755" style="width:72px"/></div>
+                <div data-gate-pillar><label class="l" id="gtMidPillarLbl" for="gtMidPillar">Pillar width</label><input id="gtMidPillar" type="number" step="any" min="0" value="230" style="width:72px"/></div>
                 <div data-gate-pillar><label class="l" for="gtPillarPosition">Pillar position</label><select id="gtPillarPosition"><option value="">Between groups</option></select></div>
                 <div id="gtInstalledWidth" class="muted" aria-live="polite"></div>
               </div>
@@ -5647,6 +5696,7 @@ async function openDeferredWorkspaceTool(view) {
   }
 }
 function setView(v, options = {}) {
+  if(v!=='cart')$('livePreview')?._dismissLens?.();
   if (v === 'learning') v = 'engines';
   if (cancelScrollRestore) cancelScrollRestore();
   const needLogin = ['dashboard','setup','master','projects','customers','cart'];
@@ -6245,6 +6295,7 @@ function normalizePreviewSvgViewport(svg) {
     return;
   }
   const vb = svg.getAttribute('viewBox');
+  if (vb && state.previewDims === false) svg.dataset.allDimsViewBox = vb;
   if (!vb) {
     try {
       const box = svg.getBBox();
@@ -6338,6 +6389,278 @@ function syncPreviewDimsUi() {
     btn.title = show ? 'Hide dimension annotations' : 'Show dimension annotations';
   }
 }
+const designCanvasMeta = new WeakMap();
+let designImageUrl = '';
+function markDesignCanvas({title,width,height,qty,weight,details,line} = {}) {
+  const svg = $('livePreview')?.querySelector('svg');
+  if (!svg) return;
+  const clean = val => Number.isFinite(Number(val)) && Number(val) > 0 ? Number(val) : null;
+  designCanvasMeta.set(svg, {
+    title:String(title || selectedProductMeta()?.displayName || 'CutList drawing'),
+    width:clean(width),height:clean(height),qty:clean(qty),weight,details,line,
+    generation:_previewGen, session:savedSessionToken(),
+  });
+}
+function drawingWeightText(weight, qty, label = 'weight') {
+  const complete = Number(weight?.totalKg) > 0;
+  const per = Number(complete ? weight.totalKg : weight?.knownSubtotalKg);
+  if (!(per > 0) || !Number.isFinite(per) || !(qty > 0) || !Number.isFinite(per * qty)) return '';
+  const kg = value => (complete ? '' : '≥ ') +
+    (complete ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
+  return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty);
+}
+function renderGateCanvasFacts(q) {
+  const qty = Number(q.qty);
+  const total = Number(q.weight?.totalKg);
+  const known = total > 0 && qty > 0;
+  const partial = (q.cuts || []).some(c => Number(c.pieces) > 0 && c.usedKg == null);
+  const weight = known ? (partial ? {knownSubtotalKg:total/qty} : {totalKg:total/qty}) : null;
+  const parts = [];
+  if (q.louverSpacingMode === 'custom_members') parts.push('Custom infill');
+  else if (q.bladeCountTotal > 0) parts.push(q.bladeCountTotal+' infill pieces');
+  const gaps = (q.fillMetas || []).flatMap(f=>f.layout?.gaps||[]).map(g=>Number(g.gapMm)).filter(Number.isFinite);
+  const fmt = n => Number(Number(n).toFixed(2)).toString();
+  if (gaps.length) {
+    const min = fmt(Math.min(...gaps)), max = fmt(Math.max(...gaps));
+    parts.push('Clear gap '+(min===max ? min : min+'–'+max)+' mm');
+  } else if (q.louverSpacingMode !== 'custom_members' && Number(q.louverGapMm) > 0) {
+    parts.push('Nominal gap '+fmt(q.louverGapMm)+' mm');
+  }
+  const trackLength = Number(q.track?.lengthMm || q.track?.trackLenMm || q.slidingTrack?.lengthMm);
+  if (trackLength > 0) parts.push('Track '+fmt(trackLength)+' mm');
+  const detail = $('canvasGateDetail');
+  detail.textContent = parts.join(' · ');
+  detail.hidden = !parts.length;
+  renderWindowUnitWeight(weight,qty,'metal weight');
+  markDesignCanvas({title:String(q.bayType||'Gate / grill').replaceAll('_',' '),width:q.widthMm,height:q.heightMm,qty,
+    weight:drawingWeightText(weight,qty,'metal weight'),details:parts.join(' · ')});
+}
+function cleanCanvasSvg(source, includeDims, includeGateCaptions = false) {
+  const svg = source.cloneNode(true);
+  svg.removeAttribute('style'); // Never export or magnify the editor pan transform.
+  svg.removeAttribute('id');
+  svg.setAttribute('width','100%');
+  svg.setAttribute('height','100%');
+  svg.querySelectorAll('script,foreignObject,style,iframe,object,embed,animate,animateMotion,animateTransform,set').forEach(n=>n.remove());
+  svg.querySelectorAll('.cad-profile-hit,.cad-profile-grip-hit,.cad-profile-grip,.cad-profile-mark,.cad-dim-hit,.cad-dim-grip').forEach(n=>n.remove());
+  if (!includeGateCaptions) svg.querySelectorAll('[data-gate-canvas-caption]').forEach(n=>n.remove());
+  if (!includeDims) svg.querySelectorAll('[data-cad-dimension],[stroke="#8b1e1a"],[fill="#8b1e1a"]').forEach(n=>n.remove());
+  for (const n of [svg,...svg.querySelectorAll('*')]) {
+    for (const a of Array.from(n.attributes)) {
+      const v = a.value.trim();
+      if (/^on/i.test(a.localName) ||
+          (a.localName === 'href' && !(v.startsWith('#') ||
+            (n.localName === 'image' && /^data:image\/(?:png|jpeg|webp);base64,/i.test(v)))) ||
+          Array.from(v.matchAll(/url\s*\(\s*([^)]*)\)/gi)).some(m=>!m[1].replace(/['"\s]/g,'').startsWith('#'))) n.removeAttributeNode(a);
+    }
+  }
+  return svg;
+}
+function installCanvasMagnifier(box) {
+  const button = $('btnPrevLens'), lens = $('canvasLens'), img = lens?.querySelector('img');
+  if (!button || !img || box._lensBound) return;
+  box._lensBound = true;
+  document.body.append(lens);
+  let url = '', svg = null, dims = true, point = null, raf = 0, held = null;
+  const enabled = () => button.getAttribute('aria-pressed') === 'true';
+  const hide = () => {point=null;lens.hidden=true;};
+  const reset = () => {
+    hide();svg=null;
+    if (url) URL.revokeObjectURL(url);
+    url='';img.removeAttribute('src');
+  };
+  const move = (x,y,touch=false) => {
+    point={x,y,touch};
+    if (raf) return;
+    raf=requestAnimationFrame(()=>{
+      raf=0;
+      if (!point || !enabled()) return;
+      const source=box.querySelector('svg'), r=source?.getBoundingClientRect(), b=box.getBoundingClientRect();
+      const {x,y,touch}=point;
+      if (!r?.width || !r.height || x<Math.max(r.left,b.left) || x>Math.min(r.right,b.right) ||
+          y<Math.max(r.top,b.top) || y>Math.min(r.bottom,b.bottom)) {lens.hidden=true;return;}
+      if(svg!==source || dims!==(state.previewDims!==false)){
+        if(url)URL.revokeObjectURL(url);
+        svg=source;dims=state.previewDims!==false;
+        const copy=cleanCanvasSvg(source,dims);
+        // SVG loaded as an image uses independent IDs and can't intercept touches.
+        copy.setAttribute('width',String(Math.ceil(r.width)));
+        copy.setAttribute('height',String(Math.ceil(r.height)));
+        url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));
+        img.src=url;
+      }
+      const half=72, d=half*2;
+      const lx=Math.max(4,Math.min(window.innerWidth-d-4,x-half));
+      const ly=Math.max(4,Math.min(window.innerHeight-d-4,touch?(y>d+36?y-d-26:y+26):y-half));
+      lens.style.left=lx+'px';lens.style.top=ly+'px';
+      img.style.width=r.width+'px';img.style.height=r.height+'px';
+      img.style.transform='translate('+(half-(x-r.left)*2.5)+'px,'+(half-(y-r.top)*2.5)+'px) scale(2.5)';
+      lens.hidden=false;
+    });
+  };
+  const toggle = on => {
+    button.setAttribute('aria-pressed',String(on));
+    box.toggleAttribute('data-lens-active',on);
+    if(on){box.setAttribute('tabindex','0');box.setAttribute('aria-label','Design magnifier. Move over the drawing or use the arrow keys.');}
+    else{held=null;reset();box.removeAttribute('tabindex');box.removeAttribute('aria-label');}
+  };
+  button.onclick=()=>toggle(!enabled());
+  box.addEventListener('pointerdown',e=>{
+    if(!enabled() || (e.button!==0 && e.pointerType==='mouse'))return;
+    held=e.pointerId;try{box.setPointerCapture(held);}catch(_){}
+    e.preventDefault();e.stopImmediatePropagation();move(e.clientX,e.clientY,e.pointerType!=='mouse');
+  },true);
+  box.addEventListener('pointermove',e=>{
+    if(!enabled() || (e.pointerType!=='mouse' && held!==e.pointerId))return;
+    e.stopImmediatePropagation();
+    move(e.clientX,e.clientY,e.pointerType!=='mouse');
+  },true);
+  for (const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])box.addEventListener(name,e=>{
+    if(!enabled())return;
+    if(name!=='pointerleave' || held==null){held=null;hide();}
+  },true);
+  box.addEventListener('click',e=>{if(enabled()){e.preventDefault();e.stopImmediatePropagation();}},true);
+  box.addEventListener('keydown',e=>{
+    if(!enabled())return;
+    if(e.key==='Escape'){toggle(false);button.focus();return;}
+    const d={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,-12],ArrowDown:[0,12]}[e.key];
+    const r=box.querySelector('svg')?.getBoundingClientRect();
+    if(!d || !r)return;
+    const b=box.getBoundingClientRect(), minX=Math.max(r.left,b.left),maxX=Math.min(r.right,b.right);
+    const minY=Math.max(r.top,b.top),maxY=Math.min(r.bottom,b.bottom);
+    e.preventDefault();
+    move(Math.max(minX,Math.min(maxX,(point?.x??(minX+maxX)/2)+d[0])),
+      Math.max(minY,Math.min(maxY,(point?.y??(minY+maxY)/2)+d[1])));
+  });
+  new MutationObserver(reset).observe(box,{childList:true});
+  window.addEventListener('scroll',hide,{passive:true,capture:true});
+  box._dismissLens=()=>toggle(false);
+}
+function openDesignImageOptions() {
+  const svg=$('livePreview')?.querySelector('svg');
+  const meta=svg && designCanvasMeta.get(svg);
+  if (!meta || meta.generation!==_previewGen || meta.session!==savedSessionToken()) {
+    toast('Wait for the latest design to finish drawing, then save the image.');
+    return;
+  }
+  $('designImageStatus').textContent='';
+  $('designImageDialog').showModal();
+}
+function buildDesignImageSvg(source,meta) {
+  const ns='http://www.w3.org/2000/svg';
+  const fullBox=source.dataset.allDimsViewBox;
+  const fullSize=fullBox?.split(/[\s,]+/).map(Number);
+  const size=fullSize?.length===4 ? {w:fullSize[2],h:fullSize[3]} : _previewIntrinsicSize(source);
+  const ratio=size.w/size.h;
+  if (!(ratio > 0 && Number.isFinite(ratio))) throw new Error('This drawing does not have a printable size.');
+  const svg=document.createElementNS(ns,'svg');
+  const make = (tag,attrs,parent=svg) => {
+    const element=document.createElementNS(ns,tag);
+    for (const [name,value] of Object.entries(attrs))element.setAttribute(name,String(value));
+    parent.append(element);return element;
+  };
+  const width = Math.max(1800,Math.round(3020*Math.min(1,ratio))+100);
+  const height = Math.max(160,Math.round(3020*Math.min(1,1/ratio)));
+  const title=String(meta.title||'CutList drawing').replace(/(^|\s)\S/g,c=>c.toUpperCase()).slice(0,88);
+  const num=n=>Number(n.toFixed(2)).toString();
+  const dimensions=[meta.width?'Width / length '+num(meta.width)+' mm':'',meta.height?'Height '+num(meta.height)+' mm':''].filter(Boolean).join(' · ');
+  let weight = meta.weight || '';
+  if (!weight && meta.line && state._canvasPriceWeight?.revision===state.livePriceRequestId &&
+      state._canvasPriceWeight.key===designWeightKey(meta.line)) {
+    const resolved=state._canvasPriceWeight;
+    weight=drawingWeightText(resolved.weight,resolved.qty);
+  }
+  const rows=[dimensions,meta.details || '',weight || 'Weight not available for this drawing'].filter(Boolean);
+  const footer=height+176, outH=footer+56+rows.length*58;
+  for(const [k,v] of Object.entries({width,height:outH,viewBox:'0 0 '+width+' '+outH,role:'img'})) svg.setAttribute(k,v);
+  make('title',{}).textContent=title;
+  make('rect',{width,height:outH,fill:'#fff'});
+  make('rect',{x:52,y:36,width:8,height:68,fill:'#14634f'});
+  const text = (y,label,font,fill,bold=false) =>
+    make('text',{x:80,y,'font-family':'Arial, sans-serif','font-size':font,fill,'font-weight':bold?'700':'400'}).textContent=label;
+  text(84,title,59,'#17382e',true);
+  const nested=cleanCanvasSvg(source,true);
+  nested.querySelectorAll('[data-gate-canvas-title]').forEach(n=>n.remove());
+  if(fullBox)nested.setAttribute('viewBox',fullBox);
+  nested.setAttribute('x','50'); nested.setAttribute('y','125');
+  nested.setAttribute('width',String(width-100));nested.setAttribute('height',String(height));
+  svg.append(nested);
+  make('line',{x1:80,x2:width-80,y1:footer,y2:footer,stroke:'#c2d1cb','stroke-width':3});
+  rows.forEach((row,i)=>text(footer+55+i*58,row,Math.min(49,(width-160)/(Math.max(34,row.length)*.55)),'#23353b'));
+  return {xml:new XMLSerializer().serializeToString(svg),width,height:outH};
+}
+function designWeightKey(ln) {
+  return JSON.stringify([lineIdentityKey(ln),ln.casementPanels,ln.casementLayout,ln.grid,ln.mesh,ln.meshShutters,
+    ln.meshW,ln.meshH,ln.sectionSizes,ln.hingeQty,ln.trackRailMaterial,Number(ln.qty||1)]);
+}
+async function saveDesignImage(format) {
+  const status=$('designImageStatus'), dialog=$('designImageDialog');
+  const source=$('livePreview')?.querySelector('svg'), meta=source && designCanvasMeta.get(source);
+  if (!meta || meta.generation!==_previewGen || meta.session!==savedSessionToken()) {
+    status.textContent='The design changed. Close this and save the updated drawing.';return;
+  }
+  if(!['png','jpg','svg'].includes(format) || dialog.dataset.busy==='true')return;
+  dialog.dataset.busy='true';status.textContent='Preparing full-resolution image…';
+  let rasterSource='';
+  try {
+    let exportMeta=meta;
+    if (!meta.weight && meta.line && productWorldOf(null,meta.line)==='window' &&
+        !['pergola','surface','louver'].includes(meta.line.system)) {
+      const stamp=state._canvasPriceWeight;
+      if (stamp?.revision===state.livePriceRequestId && stamp.key===designWeightKey(meta.line)) {
+        exportMeta={...meta,weight:drawingWeightText(stamp.weight,stamp.qty)};
+      } else {
+        // The lightweight drawing can arrive before costing. Use the exact
+        // displayed design's read-only calculation; never copy another item’s weight.
+        try {
+          const q=await readCanvasEndpoint('/api/quote/live',{...meta.line,lookupSavedRate:false},7000);
+          exportMeta={...meta,weight:drawingWeightText(q.windowUnitWeight || q.designCost?.windowUnitWeight,meta.qty||1)};
+        } catch (_) {}
+      }
+    }
+    if(!dialog.open || meta.session!==savedSessionToken() || meta.generation!==_previewGen){
+      status.textContent='The design changed. Save the updated drawing.';return;
+    }
+    const drawing=buildDesignImageSvg(source,exportMeta);
+    const vector=new Blob([drawing.xml],{type:'image/svg+xml;charset=utf-8'});
+    let result=vector;
+    if (format!=='svg') {
+      rasterSource=URL.createObjectURL(vector);
+      const img=new Image();
+      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=rasterSource;});
+      const canvas=document.createElement('canvas');
+      canvas.width=drawing.width;canvas.height=drawing.height;
+      const ctx=canvas.getContext('2d',{alpha:false});
+      if(!ctx)throw new Error('Image rendering is unavailable on this device.');
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0);
+      const mime=format==='jpg'?'image/jpeg':'image/png';
+      result=await new Promise(resolve=>canvas.toBlob(resolve,mime,.98));
+      canvas.width=canvas.height=1;
+      if (!result || result.type!==mime) throw new Error('Try SVG for a sharp, printable image.');
+    }
+    if(!dialog.open || meta.session!==savedSessionToken() || meta.generation!==_previewGen){
+      status.textContent='The design changed. Save the updated drawing.';return;
+    }
+    if (designImageUrl) URL.revokeObjectURL(designImageUrl);
+    designImageUrl=URL.createObjectURL(result);
+    const link=document.createElement('a');
+    link.className='btn sec sm';link.href=designImageUrl;
+    const name=meta.title.trim().replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').slice(0,54)||'Design';
+    link.download='CutList-'+name+(meta.width&&meta.height?'-'+meta.width+'x'+meta.height:'')+'.'+format;
+    link.textContent='Download '+format.toUpperCase();
+    status.replaceChildren(link);
+    // Keep an explicit file link for installed iOS browsers that require a
+    // second tap after the asynchronous image encoder.
+    if(navigator.userActivation?.isActive)link.click();
+  } catch(error) {
+    status.textContent=error?.message || 'Could not make the image. Try SVG.';
+  } finally {
+    if(rasterSource)URL.revokeObjectURL(rasterSource);
+    dialog.dataset.busy='false';
+  }
+}
+
 function initPreviewZoom() {
   const box = $('livePreview');
   if (!box) return;
@@ -6359,6 +6682,10 @@ function initPreviewZoom() {
     };
   }
   syncPreviewDimsUi();
+  installCanvasMagnifier(box);
+  $('btnPrevDownload').onclick=openDesignImageOptions;
+  for(const button of $('designImageDialog').querySelectorAll('[data-design-format]'))
+    button.onclick=()=>saveDesignImage(button.dataset.designFormat);
   if (!box._zoomBound) {
     box._zoomBound = true;
     let drag = null;
@@ -6367,7 +6694,7 @@ function initPreviewZoom() {
       box.classList.remove('is-panning');
     };
     box.addEventListener('pointerdown', (ev) => {
-      if (ev.button != null && ev.button !== 0) return;
+      if (box.hasAttribute('data-lens-active') || (ev.button != null && ev.button !== 0)) return;
       const hit = ev.target && ev.target.closest;
       if (hit && ev.target.closest('[data-handle], button, a, input, select, textarea, label')) return;
       drag = {
@@ -9887,7 +10214,15 @@ function applyProductWorld(opts) {
   syncFabricatedQuoteFields(world);
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
   syncPreviewRoomy(world);
-  if (world !== 'window') renderWindowUnitWeight(null);
+  if (world !== 'window') {
+    // An in-flight window price can't paint its weight over a gate or shower.
+    state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
+    pendingWorkspacePrices.get(savedSessionToken())?.controller.abort();
+    renderWindowUnitWeight(null);
+  }
+  if ($('canvasGateDetail')) $('canvasGateDetail').hidden = true;
+  const gatePicker = $('gateProductPicker');
+  if (gatePicker) gatePicker.hidden = world === 'gate' && $('lineProduct')?.options.length === 1;
   $('partitionCanvasTools').hidden = true;
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
@@ -11235,8 +11570,9 @@ function applySpecialLivePrice(kind) {
   // Display-only — never write special-product live rates into quote lines here.
   updateLiveCartTotal();
 }
-function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value) {
+function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value, name = 'weight') {
   state._canvasWindowUnitWeight = weight || null;
+  state._canvasWeightName = name;
   const node = $('windowUnitWeight');
   if (!node) return;
   const total = Number(weight?.totalKg);
@@ -11253,8 +11589,13 @@ function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value) {
   }
   const bound = complete ? '' : '≥ ';
   const displayKg = n => (complete ? n : Math.floor(n * 100) / 100).toFixed(2);
-  const label = `Unit weight: ${bound}${displayKg(kg)} kg · Total weight: ${bound}${displayKg(kg * qty)} kg`;
-  if (node.textContent !== label) node.textContent = label;
+  const labels = [`Unit ${name}: ${bound}${displayKg(kg)} kg`,`Total ${name}: ${bound}${displayKg(kg * qty)} kg`];
+  if (node.dataset.weightLabel !== labels.join('|') || !node.children.length) {
+    node.dataset.weightLabel = labels.join('|');
+    node.replaceChildren(...labels.map(label=>{
+      const span=document.createElement('span');span.textContent=label;return span;
+    }));
+  }
   node.title = complete ? '' : 'Known weight only; some components have no weight data.';
   if (node.hidden) node.hidden = false;
 }
@@ -11353,9 +11694,9 @@ function renderQuoteExpenseRows(live, design, qty) {
 async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
-  const priceSession = savedSessionToken();
+  const priceSession = savedSessionToken(), priceWorld = designerWorld();
   const priceCurrent = () => requestId === (state.livePriceRequestId || 0) &&
-    priceSession === savedSessionToken() && state.view === 'cart';
+    priceSession === savedSessionToken() && state.view === 'cart' && designerWorld()===priceWorld;
   if (typeof isGateMode === 'function' && isGateMode()) { queueFabricatedQuote('gate'); return; }
   const markup = $('lineProfitPct').value !== '';
   $('lineRateMode').textContent = markup ? '· auto from profit %' : ($('lineSellRate').value === '' ? '· not set' : '· manual · stays fixed');
@@ -11428,7 +11769,9 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       const now = quoteDraftWindowServiceRates(draft.system, 'window', false);
       if (!draft.windowServiceRates && now) { scheduleLivePrice({pricingOnly}); return; }
     }
-    renderWindowUnitWeight(live.windowUnitWeight || design.windowUnitWeight);
+    const weight = live.windowUnitWeight || design.windowUnitWeight;
+    state._canvasPriceWeight = {weight,qty:Number(draft.qty||1),revision:requestId,key:designWeightKey(draft)};
+    renderWindowUnitWeight(weight);
     state.livePriceResolved = requestId;
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
@@ -12654,7 +12997,10 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
       if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
-      if (prev.svg) $('livePreview').innerHTML = prev.svg;
+      if (prev.svg) {
+        $('livePreview').innerHTML = prev.svg;
+        markDesignCanvas({width:ln.width,height:ln.height,qty:ln.qty,line:ln});
+      }
       else if (![ln.width, ln.height, ln.options?.pergola?.postHeightMm].every(v => Number(v) > 0)) {
         $('livePreview').innerHTML = '<span class="muted">Enter width, projection and pillar height to draw the pergola.</span>';
       } else {
@@ -12691,6 +13037,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     if (prev.svg && target && sameIdentity) stampLinePreviewSvg(target, prev.svg);
     if (prev.svg) {
       $('livePreview').innerHTML = prev.svg;
+      markDesignCanvas({width:ln.width,height:ln.height,qty:ln.qty,line:ln});
       attachHandleDrag($('livePreview'), (prev.layout && prev.layout.meta) || prev.meta || null, ln.system || prev.system || 'sliding');
       markLivePreviewLine(sameIdentity ? target : null, lineIdentityKey(ln));
     }
@@ -16532,6 +16879,7 @@ async function railingCalc(){
     }
     renderRailingBom(q);
     renderRailingLineSpecs(q, cfg);
+    if(res.svg) markDesignCanvas({title:'Railing · '+shape,width:drawn.width,height:drawn.height,qty:q.qty});
     markSpecialPreview();
     applySpecialLivePrice('railing');
     return res;
@@ -17062,7 +17410,7 @@ function populateGateTools(cfg) {
   state.gateMode = true;
   state.gate = cfg;
   const set = (id, v) => { if ($(id) && v != null && v !== '') $(id).value = v; };
-  const unit = String(cfg.sizeUnit || (cfg.widthMm ? 'mm' : 'ft') || 'ft').toLowerCase();
+  const unit = String(cfg.sizeUnit || (!cfg.widthMm && cfg.widthFt ? 'ft' : 'mm')).toLowerCase();
   if ($('gtSizeUnit')) $('gtSizeUnit').value = (unit === 'in' || unit === 'inch') ? 'in' : (unit === 'm' ? 'm' : (unit === 'mm' ? 'mm' : 'ft'));
   const u = gateSizeUnit();
   const toDisp = (mm) => (mm != null && Number.isFinite(Number(mm))) ? gateFromMm(Number(mm), u) : '';
@@ -17231,7 +17579,7 @@ async function restoreCartLineOntoCanvas(ln) {
   if (typeof refreshPreview === 'function') refreshPreview();
 }
 function gateSizeUnit() {
-  return (($('gtSizeUnit') && $('gtSizeUnit').value) || 'ft').toLowerCase();
+  return (($('gtSizeUnit') && $('gtSizeUnit').value) || 'mm').toLowerCase();
 }
 function gateToMm(v, unit) {
   const n = Number(v);
@@ -17595,6 +17943,7 @@ async function gateCalc() {
     if (res && res.svg) {
       setGatePreviewSvg(res.fabricationSvg || res.svg);
       state._gateLastSvg = res.svg;
+      renderGateCanvasFacts(q);
       markSpecialPreview();
       // A live draft must not overwrite another quoted item's geometry or amount.
       state._previewLineId = null;
@@ -19017,7 +19366,12 @@ async function showerCalc() {
       $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
       $('livePreview').dataset.partitionSvg = q.partitionConfig ? res.svg || '' : '';
     }
-    renderWindowUnitWeight(q.partitionConfig ? q.windowUnitWeight : null, q.qty);
+    const glassWeight = Number(q.commercial?.unitWeightKg);
+    const displayWeight = q.partitionConfig ? q.windowUnitWeight : (glassWeight>0 ? {totalKg:glassWeight} : null);
+    const weightLabel = q.partitionConfig ? 'weight' : 'glass weight';
+    renderWindowUnitWeight(displayWeight,q.qty,weightLabel);
+    if(res.svg) markDesignCanvas({title:q.partitionConfig?'Telescopic '+q.partitionConfig:'Shower partition',
+      width:q.widthMm,height:q.heightMm,qty:q.qty,weight:drawingWeightText(displayWeight,q.qty,weightLabel)});
     $('partitionCanvasTools').hidden = !q.partitionConfig;
 
     const selSh = state.lines[state.selectedLine];
@@ -19251,6 +19605,7 @@ async function ventCalc() {
     }
     renderVentBom(q);
     renderVentLineSpecs(q, cfg);
+    if(res.svg) markDesignCanvas({title:'Bathroom ventilator',width:q.widthMm,height:q.heightMm,qty:q.qty});
     markSpecialPreview();
     applySpecialLivePrice('ventilator');
     return res;
@@ -19370,8 +19725,6 @@ if ($('gtWavePrint')) $('gtWavePrint').onclick = () => {
   tab.print();
 };
 
-if ($('btnGateCalc')) $('btnGateCalc').onclick = gateCalc;
-if ($('btnGateAdd')) $('btnGateAdd').onclick = gateAdd;
 $('gtBayType').addEventListener('change', () => {
   const simple = ['swing_gate', 'sliding_gate'].includes($('gtBayType').value);
   if (simple) {
@@ -19399,13 +19752,14 @@ if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
     const el = $(id);
     if (!el || el.value === '') return;
     const mm = gateToMm(el.value, prev);
-    if (Number.isFinite(mm)) el.value = String(gateFromMm(mm, next));
+    if (Number.isFinite(mm)) el.value = String(Number((mm / gateToMm(1, next)).toFixed(8)));
   });
   state._gateSizeUnit = next;
   syncGateUnitLabels();
   if (state.gateMode) gateCalc();
 });
 state._gateSizeUnit = gateSizeUnit();
+syncGateUnitLabels();
 for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftGate'], ['gtWidth','gtRightGate']]) {
   $(id).addEventListener('input', () => {
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
@@ -20068,7 +20422,7 @@ $('lineProductFamily')?.addEventListener('change', e => {
     }
   });
   el.addEventListener('input', () => {
-    if (id === 'lineQty') renderWindowUnitWeight(state._canvasWindowUnitWeight);
+    if (id === 'lineQty' && designerWorld() === 'window') renderWindowUnitWeight(state._canvasWindowUnitWeight);
     if (id === 'lineProduct') {
       // Select fires change for the real switch; avoid double rebuild on input.
       return;
