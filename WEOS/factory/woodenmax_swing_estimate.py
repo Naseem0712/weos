@@ -71,8 +71,14 @@ def _steel_kg(w: int, h: int, pattern: SwingPattern) -> tuple[int, float, str]:
 
 
 def woodenmax_swing_estimate(body: WoodenMaxSwingEstimateBody) -> dict:
-    n, steel, basis = _steel_kg(body.widthMm, body.heightMm, body.pattern)
-    weight = (Decimal(str(steel)) * Decimal("1.20")).quantize(_PAISE, rounding=ROUND_HALF_UP)
+    if body.pattern == "double-geometric":
+        n, steel, basis = _steel_kg(body.widthMm, body.heightMm, body.pattern)
+        nominal = Decimal(str(steel)) * Decimal("1.20")
+    else:
+        n = 2 if body.pattern.startswith("double-") else 1
+        nominal = Decimal(body.widthMm * body.heightMm) * Decimal("3") / Decimal("304.8") ** 2
+        basis = "Planning estimate, not measured weight. Nominal gate weight by opening area; excludes hardware, masonry and supports."
+    weight = nominal.quantize(_PAISE, rounding=ROUND_HALF_UP)
     fabrication = (weight * _configured_amount("FABRICATION_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP)
     coating = (weight * _configured_amount("POWDER_PER_KG")).quantize(_PAISE, rounding=ROUND_HALF_UP) if body.coated else Decimal(0)
     hinges = n * _configured_amount("HINGE_SET_PER_LEAF")

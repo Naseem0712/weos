@@ -33,7 +33,8 @@ class WoodenMaxSwingEstimateTests(unittest.TestCase):
                 b = WoodenMaxSwingEstimateBody(widthMm=w, heightMm=1829, pattern=pattern,
                                               coated=True, installationRegion="hyderabad")
                 q = woodenmax_swing_estimate(b)
-                self.assertAlmostEqual(q["weightKg"], _steel_kg(w, 1829, pattern)[1] * 1.2, delta=0.005)
+                expected = _steel_kg(w, 1829, pattern)[1] * 1.2 if pattern == "double-geometric" else (143.99 if leaves == 2 else 72.00)
+                self.assertAlmostEqual(q["weightKg"], expected, delta=0.005)
                 kg = Decimal(str(q["weightKg"]))
                 self.assertEqual(q["fabricationAmount"], float(kg * 93))
                 self.assertEqual(q["coatingAmount"], float(kg * 22))

@@ -40,13 +40,15 @@ class WoodenMaxCNCLouverEstimateBody(BaseModel):
     widthMm: int = Field(ge=2438, le=6096, strict=True)
     heightMm: int = Field(ge=900, le=3200, strict=True)
     movement: Literal["swing", "sliding", "combo"]
-    pattern: Literal["ornate-one", "ornate-two", "ornate-three"] | None = None
+    pattern: Literal["legacy-sliding-reference"] | None = None
     slidingWidthMm: int | None = Field(default=None, ge=900, le=6096, strict=True)
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
 
     @model_validator(mode="after")
     def validate_split(self) -> Self:
+        if self.pattern and self.movement != "sliding":
+            raise ValueError("The legacy pattern is only available for sliding gates.")
         if self.movement == "combo":
             if self.slidingWidthMm is None or self.widthMm - self.slidingWidthMm < 750:
                 raise ValueError("Combo needs at least 900 mm for the sliding leaf and 750 mm for the swing leaf.")
