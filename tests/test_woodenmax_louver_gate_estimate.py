@@ -16,7 +16,7 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
     def setUp(self):
         p = patch.dict(os.environ, {
             "WM_LOUVER_GATE_PER_KG": "180", "WM_LOUVER_TOP_TRACK_PER_RFT": "200",
-            "WM_LOUVER_TOP_WHEEL_PER_PIECE": "550", "WM_LOUVER_TOWER_BOLT_PER_PIECE": "1500", "WM_CNC_POWDER_PER_KG": "35",
+            "WM_LOUVER_TOP_WHEEL_PER_PIECE": "1450", "WM_LOUVER_FOLD_SLIDE_INSTALL_PER_LEAF": "1000", "WM_LOUVER_TOWER_BOLT_PER_PIECE": "1500", "WM_CNC_POWDER_PER_KG": "35",
             "WM_CNC_HINGE_SET_PER_LEAF": "1500", "WM_CNC_WHEEL_SET": "2500",
             "WM_CNC_CHANNEL_PER_KG": "220", "WM_CNC_RAIL_PER_KG": "320",
             "WM_CNC_INSTALL_HYDERABAD": "5000", "WM_CNC_INSTALL_TELANGANA": "10000",
@@ -39,10 +39,10 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
         self.assertEqual(leaves[0]["edgeGapMm"], 12.5)
         self.assertEqual(len(leaves[0]["bars"]), 9)
         self.assertEqual(leaves[0]["bars"][0], {"offsetMm": 12.5, "faceMm": 25, "depthMm": 50, "wallMm": 1.5, "lengthMm": 1950})
-        # Frame 2*(2100+450)*864 mm³; bars 9*1950*216 mm³; 6 identical leaves.
-        exact_weight = ((2 * (2100 + 450) * 864) + (9 * 1950 * 216)) * 6 * .00000785
+        # Catalogue 6.60 kg/m for the SHS frame; nominal bars and both handle faces.
+        exact_weight = 6 * (5.1 * 6.6 + 9 * 1950 * 216 * .00000785 + 7.5)
         self.assertEqual(d["gateWeightKg"], round(exact_weight, 2))
-        self.assertEqual((d["billableGateWeightKg"], d["gateAmount"], d["coatingAmount"]), (444.00, 79920.00, 13513.15))
+        self.assertEqual((d["billableGateWeightKg"], d["gateAmount"], d["coatingAmount"]), (489.34, 88081.20, 14892.85))
         self.assertEqual((d["hingesAmount"], d["wheelsAmount"], d["trackRailAmount"]), (9000, 0, 0))
         self.assertTrue(d["foldingGuidesExcluded"])
 
@@ -89,17 +89,18 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
         for left, right, wheels in [(1, 1, 1), (1, 2, 1), (1, 3, 2), (1, 4, 2),
                                     (2, 2, 2), (3, 3, 2), (4, 1, 2)]:
             with self.subTest(left=left, right=right):
-                d = self.estimate("folding-sliding", widthMm=3658, foldingLeft=left, foldingRight=right)
+                d = self.estimate("folding-sliding", widthMm=3658, foldingLeft=left, foldingRight=right, installationRegion="hyderabad")
                 leaves = left + right
                 self.assertEqual(d["movement"], "folding-sliding")
                 self.assertEqual((d["foldingLeft"], d["foldingRight"]), (left, right))
                 self.assertEqual(d["geometry"]["outerFaceMm"], 50)
                 self.assertEqual(len(d["geometry"]["leaves"]), leaves)
                 self.assertAlmostEqual(d["geometry"]["leaves"][0]["innerWidthMm"], 3658 / leaves - 100)
-                self.assertEqual((d["wheelCount"], d["wheelsAmount"]), (wheels, wheels * 550))
+                self.assertEqual((d["wheelCount"], d["wheelsAmount"]), (wheels, wheels * 1450))
                 self.assertEqual((d["towerBoltCount"], d["towerBoltAmount"]), (leaves, leaves * 1500))
                 self.assertEqual(d["hingeSetCount"], leaves)
-                self.assertEqual((d["topTrackLengthMm"], d["topTrackAmount"]), (3658, 2400.26))
+                self.assertEqual((d["topTrackLengthMm"], d["topTrackBillableLengthFt"], d["topTrackAmount"]), (3658, 20, 4000))
+                self.assertEqual(d["installationAmount"], leaves * 1000)
                 self.assertEqual((d["trackLengthMm"], d["trackRailAmount"], d["wheelSetCount"]), (0, 0, 0))
                 self.assertAlmostEqual(d["supplyTotal"], sum(d[k] for k in [
                     "gateAmount", "coatingAmount", "hingesAmount", "wheelsAmount", "topTrackAmount", "towerBoltAmount"]))
@@ -107,9 +108,10 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
 
     def test_fold_slide_frame_mass_uses_50_mm_profile(self):
         d = self.estimate("folding-sliding", widthMm=3600, heightMm=2100, foldingLeft=2, foldingRight=2)
-        frame_volume = 2 * (2100 + 800) * (50 * 50 - 44 * 44)
+        frame_weight = 2 * (2100 + 800) * 4.25 / 1000
         bar_volume = 16 * 2000 * (25 * 50 - 22 * 47)
-        self.assertAlmostEqual(d["gateWeightKg"], round(4 * (frame_volume + bar_volume) * .00000785, 2))
+        self.assertEqual(d["sectionWeightBasis"], "catalogue-and-nominal")
+        self.assertAlmostEqual(d["gateWeightKg"], round(4 * (frame_weight + bar_volume * .00000785 + 7.5), 2))
         previous = self.estimate("folding")
         self.assertEqual(previous["geometry"]["outerFaceMm"], 75)
         self.assertNotIn("topTrackAmount", previous)
@@ -121,3 +123,25 @@ class TestWoodenMaxLouverGateEstimate(unittest.TestCase):
                 self.estimate("folding-sliding", **params)
         with self.assertRaises(ValidationError):
             self.estimate("folding", foldingLeft=1, foldingRight=4)
+
+    def test_handles_fit_weight_both_faces_and_hide_internal_weight(self):
+        standard = self.estimate("swing", handle="standard")
+        full = self.estimate("swing", handle="full-height")
+        self.assertEqual((standard["handleWeightKg"], standard["handleWeightPerLeafKg"]), (15, 7.5))
+        self.assertEqual((standard["handleHeightMm"], standard["handleCentreFromBottomMm"]), (914.4, 1000))
+        self.assertEqual((full["handleHeightMm"], full["handleCentreFromBottomMm"], full["handleWeightKg"]), (2100, 1050, 34.45))
+        self.assertNotIn("billableGateWeightKg", standard)
+        self.assertAlmostEqual(full["gateWeightKg"] - standard["gateWeightKg"], 19.45, delta=0.01)
+        compact = self.estimate("swing", heightMm=900, handle="standard", outerWallMm=2.5)
+        self.assertEqual((compact["handleHeightMm"], compact["handleCentreFromBottomMm"], compact["sectionWeightBasis"]), (900, 450, "nominal"))
+
+    def test_fold_slide_stock_boundaries_and_non_installation_regions(self):
+        for width, expected in [(3048, 10), (3049, 20), (6096, 20), (6097, 30)]:
+            with self.subTest(width=width):
+                d = self.estimate("folding-sliding", widthMm=width, installationRegion="outside")
+                self.assertEqual((d["topTrackBillableLengthFt"], d["topTrackAmount"]), (expected, expected * 200))
+                self.assertEqual(d["topTrackLengthMm"], width)
+                self.assertIsNone(d["installationAmount"])
+        self.assertIsNone(self.estimate("folding-sliding", installationRegion="none")["installationAmount"])
+        self.assertEqual(self.estimate("folding-sliding", installationRegion="telangana")["installationAmount"], 4000)
+        self.assertEqual(self.estimate("folding", installationRegion="telangana")["installationAmount"], 10000)

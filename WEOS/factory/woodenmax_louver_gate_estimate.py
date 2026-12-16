@@ -20,6 +20,11 @@ _OUTER = 75
 _FOLD_SLIDE_OUTER = 50
 _TOP_WHEELS_BY_SPLIT = {(1, 1): 1, (1, 2): 1, (1, 3): 2, (1, 4): 2, (2, 2): 2, (3, 3): 2}
 _MS_DENSITY_KG_PER_MM3 = Decimal("0.00000785")
+# APL Apollo Structural Product Profile, SHS table, exact size/wall matches only.
+# https://aplapollo.com/wp-content/uploads/2020/08/Structural%20Product%20Profile.pdf
+_CATALOGUE_FRAME_KG_PER_M = {(50, Decimal("3")): Decimal("4.25"),
+                            (75, Decimal("3")): Decimal("6.60"),
+                            (75, Decimal("4")): Decimal("8.60")}
 _INFILL = {
     "uniform": ((25, 50, Decimal("1.5")),),
     "mixed": ((25, 38, Decimal("1.6")), (50, 38, Decimal("1.6")), (100, 38, Decimal("1.6"))),
@@ -42,6 +47,7 @@ class WoodenMaxLouverGateEstimateBody(BaseModel):
     pattern: Literal["uniform", "mixed"] = "uniform"
     clearGapMm: Literal[25, 38, 50, 63] = 25
     outerWallMm: Literal[2.5, 3, 4] = 3
+    handle: Literal["standard", "full-height"] = "standard"
     coated: bool = Field(default=True, strict=True)
     installationRegion: InstallationRegion = "none"
 
@@ -118,7 +124,10 @@ def _leaf_layout(
     edge_gap = (span - used) / 2
     frame_wall = Decimal(str(body.outerWallMm))
     # Full-height stiles and rails between them. No overlap is counted at the joints.
-    frame_kg = _hollow_kg(2 * (height + inner_w), outer, outer, frame_wall)
+    frame_length = 2 * (height + inner_w)
+    frame_kg_per_m = _CATALOGUE_FRAME_KG_PER_M.get((outer, frame_wall))
+    frame_kg = (frame_length * frame_kg_per_m / 1000 if frame_kg_per_m is not None
+                else _hollow_kg(frame_length, outer, outer, frame_wall))
     bar_kg = sum((_hollow_kg(length, *size) for _, size in stock), Decimal(0))
     geometry = {
         "kind": kind, "xMm": float(x), "widthMm": float(width), "heightMm": float(height),
@@ -155,7 +164,14 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         leaves.append(geometry)
         exact_weight += weight
         x += leaf_width
-    gate_weight = _rounded(exact_weight)
+    handle_height = min(height, 3 * _MM_PER_FT) if body.handle == "standard" else height
+    half_handle = handle_height / 2
+    handle_centre = (min(max(Decimal(1000), half_handle), height - half_handle)
+                     if body.handle == "standard" else height / 2)
+    handle_per_leaf = handle_height * Decimal(10) / (4 * _MM_PER_FT)
+    # Both faces already included in the specified mass per leaf.
+    handle_weight = handle_per_leaf * len(plan)
+    gate_weight = _rounded(exact_weight + handle_weight)
     billable_weight = _rounded(gate_weight * Decimal("1.15"))
     gate_amount = _rounded(billable_weight * _louver_amount("GATE_PER_KG"))
     coat_amount = _rounded(gate_weight * _price("POWDER_PER_KG")) if body.coated else Decimal(0)
@@ -165,7 +181,9 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     wheel_count = _TOP_WHEELS_BY_SPLIT[tuple(sorted((fold_l, fold_r)))] if fold_slide else 0
     bolt_count = len(plan) if fold_slide else 0
     top_track_length = body.widthMm if fold_slide else 0
-    top_track_amount = _rounded(width / _MM_PER_FT * _louver_amount("TOP_TRACK_PER_RFT")) if fold_slide else Decimal(0)
+    top_track_billable_ft = ((top_track_length + _RAIL_STOCK_MM - 1) // _RAIL_STOCK_MM) * 10
+    top_track_amount = (_rounded(top_track_billable_ft * _louver_amount("TOP_TRACK_PER_RFT"))
+                        if fold_slide else Decimal(0))
     bolt_amount = _rounded(bolt_count * _louver_amount("TOWER_BOLT_PER_PIECE")) if bolt_count else Decimal(0)
     wheel_amount = _rounded(wheel_count * _louver_amount("TOP_WHEEL_PER_PIECE")) if wheel_count else (
         _rounded(wheel_sets * _price("WHEEL_SET")) if wheel_sets else Decimal(0)
@@ -181,7 +199,13 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
     track_amount = channel_amount + rail_amount if channel_amount is not None else None
     subtotal = gate_amount + coat_amount + hinge_amount + wheel_amount + track_amount + top_track_amount + bolt_amount if track_amount is not None else None
     install_key = {"hyderabad": "INSTALL_HYDERABAD", "telangana": "INSTALL_TELANGANA"}.get(body.installationRegion)
-    install_amount = _rounded(_price(install_key)) if install_key else None
+    install_amount = (
+        _rounded(len(plan) * _louver_amount("FOLD_SLIDE_INSTALL_PER_LEAF")) if fold_slide and install_key
+        else _rounded(_price(install_key)) if install_key else None
+    )
+    outer = _FOLD_SLIDE_OUTER if fold_slide else _OUTER
+    section_basis = ("catalogue-and-nominal" if (outer, Decimal(str(body.outerWallMm))) in _CATALOGUE_FRAME_KG_PER_M
+                     else "nominal")
 
     return {
         **body.model_dump(),
@@ -189,7 +213,11 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         "slidingWidthMm": slide or None,
         "geometry": {"outerFaceMm": _FOLD_SLIDE_OUTER if fold_slide else _OUTER, "outerWallMm": body.outerWallMm,
                      "clearGapMm": body.clearGapMm, "orientation": body.orientation, "leaves": leaves},
-        "gateWeightKg": float(gate_weight), "billableGateWeightKg": float(billable_weight),
+        "gateWeightKg": float(gate_weight),
+        **({"billableGateWeightKg": float(billable_weight)} if "handle" not in body.model_fields_set else {}),
+        "handleHeightMm": float(handle_height), "handleCentreFromBottomMm": float(handle_centre),
+        "handleWeightPerLeafKg": float(_rounded(handle_per_leaf)), "handleWeightKg": float(_rounded(handle_weight)),
+        "sectionWeightBasis": section_basis,
         "hingeSetCount": hinge_sets, "wheelSetCount": wheel_sets,
         "trackLengthMm": run, "railBillableLengthFt": stock_units * 10,
         "channelWeightKg": float(channel_weight),
@@ -203,7 +231,10 @@ def woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) -> dic
         "currency": "INR", "gstExtra": True, "concreteByCustomer": True, "lockExcluded": True,
         "foldingGuidesExcluded": is_fold,
         **({"topTrackAmount": float(top_track_amount), "topTrackLengthMm": top_track_length,
+            "topTrackBillableLengthFt": top_track_billable_ft,
             "towerBoltAmount": float(bolt_amount), "towerBoltCount": bolt_count,
             "wheelCount": wheel_count} if fold_slide else {}),
-        "weightBasis": "Nominal hollow MS sections, frame and louvers only; measured dimensions and hardware are verified before fabrication.",
+        "weightBasis": ("Exact matching APL Apollo frame catalogue mass and nominal infill tube mass plus specified handle weights."
+                        if section_basis == "catalogue-and-nominal"
+                        else "Nominal hollow MS section mass plus specified handle weights."),
     }
