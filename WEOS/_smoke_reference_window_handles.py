@@ -34,7 +34,7 @@ def main():
             assert g.get("data-handle-symbol") == "casement-lever"
             assert g.get("data-handle-revision") == "lever-100-v1"
             plate = g.find(".//s:rect", SVG)
-            assert (float(plate.get("width")), float(plate.get("height"))) == (25, 100)
+            assert (float(plate.get("width")), float(plate.get("height"))) == ((30, 115) if system == "casement" else (25, 100))
             tip = float(g.find(".//s:path", SVG).get("d").split(",")[0][1:])
             assert float(plate.get("x")) - tip == 100
             assert "1.00000" in g[0].get("transform")
@@ -47,7 +47,8 @@ def main():
             assert g.get("data-handle-symbol") == "mortice"
             assert g.find(".//s:ellipse", SVG) is None
             plate = g.find(".//s:rect", SVG)
-            assert plate.get("width") == "18.0" and plate.get("height") == "112.0"
+            assert float(plate.get("width")) == (28 if system == "casement" else 18)
+            assert float(plate.get("height")) == 112
             assert g.find(".//s:circle", SVG).get("cy") == "25"
         calc = calculate_line(mortice_line, include_preview=True)
         assert calc["options"]["handleStyle"] == "mortice"

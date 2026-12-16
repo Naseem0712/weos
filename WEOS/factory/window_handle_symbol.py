@@ -6,15 +6,18 @@ DEFAULT_HANDLE_REVISION = "lever-100-v1"
 TOUCH_HANDLE_REVISION = "touch-110-v2"
 DEFAULT_PLATE_WIDTH_MM = 25.0
 DEFAULT_VISIBLE_LEVER_MM = 100.0
+CASEMENT_PLATE_REVISION = "casement-plate-v2"
+GATE_PULL_REVISION = "gate-pull-v2"
 
 
-def lever_tip_x(symbol):
+def lever_tip_x(symbol, *, casement=False):
     # Draw the visible projection from the edge of the plate, not from its centre.
-    return -DEFAULT_PLATE_WIDTH_MM / 2 - DEFAULT_VISIBLE_LEVER_MM if symbol == "casement-lever" else -66.0
+    width = symbol_dimensions(symbol, casement=casement)[2]
+    return -width / 2 - DEFAULT_VISIBLE_LEVER_MM if symbol == "casement-lever" else -66.0
 
 
-def lever_path_svg(symbol):
-    x = lever_tip_x(symbol)
+def lever_path_svg(symbol, *, casement=False):
+    x = lever_tip_x(symbol, casement=casement)
     return f"M{x:g},-4.8 H-.2 Q2.1,-4.8 2.1,-2.5 V2.5 Q2.1,4.8 -.2,4.8 H{x:g} Z"
 
 
@@ -39,8 +42,8 @@ def resolve_window_handle_symbol(system, style):
     return ""
 
 
-def symbol_scale(width, height, symbol):
-    if symbol == "casement-lever":
+def symbol_scale(width, height, symbol, *, casement=False):
+    if casement or symbol == "casement-lever":
         return 1.0  # actual model mm at every opening size
     if symbol == "touch":
         return max(0.95, min(1.35, max(float(width), float(height)) / 2600.0))
@@ -48,7 +51,11 @@ def symbol_scale(width, height, symbol):
     return max(0.60, min(1.25, max(float(width), float(height)) / 1700.0))
 
 
-def symbol_dimensions(symbol):
+def symbol_dimensions(symbol, *, casement=False):
+    if casement:
+        if symbol == "mortice":
+            return -14.0, -56.0, 28.0, 112.0, 2.6, -11.0
+        return -15.0, -57.5, 30.0, 115.0, 7.0, 0.0
     if symbol == "mortice":
         return -9.0, -56.0, 18.0, 112.0, 1.7, -11.0
     if symbol == "touch":
@@ -73,6 +80,8 @@ def is_stale_default_handle_svg(line, svg):
     from WEOS.factory.layout_options import line_layout_options
     from WEOS.factory.line_kind import line_world
 
+    if 'data-model-system="gate"' in svg:
+        return 'data-role="handle"' in svg and GATE_PULL_REVISION not in svg
     if 'class="weos-handle"' not in svg:
         return False
     world = line_world(line)
@@ -83,6 +92,10 @@ def is_stale_default_handle_svg(line, svg):
     if world == "other" and not (line.get("system") or (line.get("options") or {}).get("system")):
         return False
     symbol = resolve_window_handle_symbol(system, layout.get("handleStyle"))
+    if str(system or "").lower() in CASEMENT_SYSTEMS or (
+        'data-model-system="grid"' in svg and 'data-hinge="1"' in svg
+    ):
+        return CASEMENT_PLATE_REVISION not in svg
     if symbol == "touch":
         return TOUCH_HANDLE_REVISION not in svg
     return symbol == "casement-lever" and DEFAULT_HANDLE_REVISION not in svg

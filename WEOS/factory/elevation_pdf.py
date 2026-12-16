@@ -203,6 +203,13 @@ def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_s
         for hd in cell.get("handles") or []:
             hx0, hy0, hx1, hy1 = float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])
             hcx, hcy = (hx0 + hx1) / 2.0, (hy0 + hy1) / 2.0
+            if role in ("openable", "top_hung"):
+                from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol
+
+                symbol = resolve_window_handle_symbol("casement", meta.get("handle_style"))
+                _draw_reference_handle_pdf(c, cx=px(hcx), cy=py(hcy), size=scale,
+                                           side=hd.get("side"), stroke=fc["stroke"], symbol=symbol, casement=True)
+                continue
             pw, ph = (hx1 - hx0), (hy1 - hy0)
             rx = max(pw * 0.6, 2.0)
             ry = max(ph * 0.5, 4.0)
@@ -265,10 +272,10 @@ def _draw_grid_pdf(c, *, px, py, scale, meta, W, H, finish, stroke, dim, glass_s
         dv(float(rowTop[i + 1]), float(rowTop[i]), W + 12.0 / max(scale, 1e-6), str(mm_n(float(rowTop[i]) - float(rowTop[i + 1]))), fs=5.5)
 
 
-def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol):
+def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol, casement=False):
     from WEOS.factory.window_handle_symbol import TOUCH_POCKET, lever_tip_x, symbol_dimensions, symbol_orientation
 
-    x, y, w, h, radius, ly = symbol_dimensions(symbol)
+    x, y, w, h, radius, ly = symbol_dimensions(symbol, casement=casement)
     angle, sx = symbol_orientation(side)
     c.saveState()
     try:
@@ -285,13 +292,13 @@ def _draw_reference_handle_pdf(c, *, cx, cy, size, side, stroke, symbol):
         if symbol == "mortice":
             c.circle(0, 25, 2.6, fill=0, stroke=1)
         arm = c.beginPath()
-        arm.moveTo(lever_tip_x(symbol), ly - 4.8)
+        arm.moveTo(lever_tip_x(symbol, casement=casement), ly - 4.8)
         arm.lineTo(-0.2, ly - 4.8)
         # Cubic segments equivalent to the two quadratic SVG return corners.
         arm.curveTo(1.333333, ly - 4.8, 2.1, ly - 4.033333, 2.1, ly - 2.5)
         arm.lineTo(2.1, ly + 2.5)
         arm.curveTo(2.1, ly + 4.033333, 1.333333, ly + 4.8, -0.2, ly + 4.8)
-        arm.lineTo(lever_tip_x(symbol), ly + 4.8)
+        arm.lineTo(lever_tip_x(symbol, casement=casement), ly + 4.8)
         arm.close()
         c.drawPath(arm, fill=1, stroke=1)
     finally:
@@ -528,8 +535,9 @@ def draw_model_elevation(
             continue
         hx0, hy0, hx1, hy1 = float(h["x0"]), float(h["y0"]), float(h["x1"]), float(h["y1"])
         _draw_casement_hinge_pdf(c, px, py, scale, hx0, hy0, hx1, hy1, fc["stroke"], lw=0.40)
-    from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol, symbol_scale
+    from WEOS.factory.window_handle_symbol import CASEMENT_SYSTEMS, resolve_window_handle_symbol, symbol_scale
 
+    casement = str(meta.get("system") or "").lower() in CASEMENT_SYSTEMS
     symbol = resolve_window_handle_symbol(meta.get("system"), meta.get("handle_style"))
     for sp in meta.get("shutters") or []:
         if not isinstance(sp, Mapping):
@@ -541,8 +549,8 @@ def draw_model_elevation(
         hcx, hcy = (hx0 + hx1) / 2.0, (hy0 + hy1) / 2.0
         if symbol:
             _draw_reference_handle_pdf(
-                c, cx=px(hcx), cy=py(hcy), size=symbol_scale(W, H, symbol) * scale,
-                side=sp.get("handleSide"), stroke=fc["stroke"], symbol=symbol,
+                c, cx=px(hcx), cy=py(hcy), size=symbol_scale(W, H, symbol, casement=casement) * scale,
+                side=sp.get("handleSide"), stroke=fc["stroke"], symbol=symbol, casement=casement,
             )
             continue
         pw, ph = (hx1 - hx0), (hy1 - hy0)

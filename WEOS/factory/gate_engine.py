@@ -2584,26 +2584,36 @@ def _svg_handle_2d(
     stub_mm: float = HANDLE_STUB_MM,
     side: str = "R",
 ) -> None:
-    """Full 2D pipe pull handle on stile centreline — line-only."""
+    """Draw a rounded grip with two distinct returns, at the specified size."""
+    from WEOS.factory.window_handle_symbol import GATE_PULL_REVISION
+
     f = max(face_mm, 10.0)
+    h = max(height_mm, f)
     stub = max(stub_mm, 40.0)
     stroke = "#111111"
-    vx0 = x_mm - f / 2.0
-    parts.append(
-        f'<rect x="{sx(vx0):.2f}" y="{sy(y_mm):.2f}" width="{max(abs(sx(vx0+f)-sx(vx0)), 1):.2f}" '
-        f'height="{abs(sy(y_mm+height_mm)-sy(y_mm)):.2f}" fill="none" stroke="{stroke}" '
-        f'stroke-width="1.0" data-role="handle" data-face-mm="{f:g}"/>'
-    )
     inward = -1.0 if side == "R" else 1.0
-    for yy in (y_mm, y_mm + height_mm - f):
-        sx0 = x_mm
-        sx1 = x_mm + inward * stub
-        x_lo, x_hi = (sx0, sx1) if sx0 < sx1 else (sx1, sx0)
+    vx0 = x_mm - f / 2.0
+    grip_w = abs(sx(vx0 + f) - sx(vx0))
+    # The visible returns stop at the grip edge; nothing crosses the grip face.
+    grip_edge = x_mm + inward * f / 2.0
+    stile_end = x_mm + inward * stub
+    x_lo, x_hi = sorted((grip_edge, stile_end))
+    return_face = f * 0.72
+    for yy in (y_mm + f, y_mm + h - f):
+        y0 = yy - return_face / 2.0
+        stub_h = abs(sy(y0 + return_face) - sy(y0))
         parts.append(
-            f'<rect x="{sx(x_lo):.2f}" y="{sy(yy):.2f}" width="{max(abs(sx(x_hi)-sx(x_lo)), 1):.2f}" '
-            f'height="{max(abs(sy(yy+f)-sy(yy)), 1):.2f}" fill="none" stroke="{stroke}" '
-            f'stroke-width="0.95" data-role="handle_stub"/>'
+            f'<rect x="{sx(x_lo):.2f}" y="{min(sy(y0), sy(y0 + return_face)):.2f}" '
+            f'width="{max(abs(sx(x_hi)-sx(x_lo)), 1):.2f}" height="{max(stub_h, 1):.2f}" '
+            f'rx="{max(stub_h * 0.23, 0.4):.2f}" fill="none" stroke="{stroke}" '
+            f'stroke-width="1.25" data-role="handle_stub"/>'
         )
+    parts.append(
+        f'<rect x="{sx(vx0):.2f}" y="{min(sy(y_mm), sy(y_mm + h)):.2f}" width="{max(grip_w, 1):.2f}" '
+        f'height="{abs(sy(y_mm + h)-sy(y_mm)):.2f}" rx="{max(grip_w * 0.45, 0.45):.2f}" '
+        f'fill="none" stroke="{stroke}" stroke-width="1.4" data-role="handle" '
+        f'data-face-mm="{f:g}" data-pull-revision="{GATE_PULL_REVISION}"/>'
+    )
 
 
 def _svg_dim_h(parts: list[str], *, sx, sy, x0: float, x1: float, y: float, text: str, font: float = 11.0) -> None:

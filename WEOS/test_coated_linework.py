@@ -88,3 +88,44 @@ def test_hinge_dividers_connect_to_both_outline_edges(w,h):
         assert float(line.get("x1")) == pytest.approx(x, abs=.02)
         assert float(line.get("x2")) == pytest.approx(w-x, abs=.02)
         assert line.get("stroke") == body.get("stroke")
+
+
+@pytest.mark.parametrize("width,height", [(800, 650), (3962, 2438)])
+@pytest.mark.parametrize("style,plate", [("standard", (30.0, 115.0)), ("mortice", (28.0, 112.0))])
+def test_casement_plate_stays_readable_at_small_and_large_openings(width, height, style, plate):
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+
+    args = dict(product="40mm_casement_standard", system="casement", width=width, height=height,
+                handleStyle=style, colour=SHADE+"__s1")
+    svg = api_preview(PreviewRequest(**args))["svg"]
+    groups = ET.fromstring(svg).findall(".//*[@data-casement-plate='casement-plate-v2']")
+    assert groups and not is_stale_default_handle_svg(args, svg)
+    assert is_stale_default_handle_svg(args, svg.replace("casement-plate-v2", "old"))
+    for group in groups:
+        backplate = group[0][0]
+        assert (float(backplate.get("width")), float(backplate.get("height"))) == plate
+        assert group[0].get("transform").split("scale")[1] in ("(1.00000 1.00000)", "(-1.00000 1.00000)")
+        assert group[0].get("fill") == "#191c1f"
+
+
+def test_ironwork_grip_and_returns_preserve_declared_handle_size():
+    from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
+
+    cfg = dict(bayType="folding_privacy", widthMm=3962, heightMm=2438, foldLeft=2,
+               foldRight=2, chokhatEnabled=True, finish=SHADE+"__s1")
+    reply = api_gate_quote(cfg)
+    svg = reply["svg"]
+    assert not is_stale_default_handle_svg({}, svg)
+    assert is_stale_default_handle_svg({}, svg.replace("gate-pull-v2", "old"))
+    root = ET.fromstring(svg)
+    pulls = root.findall(".//*[@data-pull-revision='gate-pull-v2']")
+    mounts = root.findall(".//*[@data-role='handle_stub']")
+    assert len(pulls) == 2 and len(mounts) == 4
+    for i, pull in enumerate(pulls):
+        assert float(pull.get("rx")) > 0 and pull.get("fill") == CHAMPAGNE
+        assert float(pull.get("data-face-mm")) == 25
+        gx, gw = (float(pull.get(k)) for k in ("x", "width"))
+        for mount in mounts[2*i:2*i+2]:
+            mx, mw = (float(mount.get(k)) for k in ("x", "width"))
+            assert abs(mx - gx - gw) < .03 or abs(mx + mw - gx) < .03
+            assert mount.get("fill") == CHAMPAGNE

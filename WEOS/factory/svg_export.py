@@ -534,25 +534,27 @@ def _draw_lever_handle(
     parts.append("".join(group))
 
 
-def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size, painted=False):
-    from WEOS.factory.window_handle_symbol import DEFAULT_HANDLE_REVISION, TOUCH_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
+def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size, painted=False, casement=False):
+    from WEOS.factory.window_handle_symbol import CASEMENT_PLATE_REVISION, DEFAULT_HANDLE_REVISION, TOUCH_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
 
     x0, y0, x1, y1 = rect
     cx, cy = tx((x0 + x1) / 2.0), ty((y0 + y1) / 2.0)
-    x, y, w, h, radius, lever_y = symbol_dimensions(symbol)
+    x, y, w, h, radius, lever_y = symbol_dimensions(symbol, casement=casement)
     angle, sx = symbol_orientation(side)
     stroke = "#737b80" if painted else _handle_finish_colors(finish)["stroke"]
     face = "#191c1f" if painted else "#fff"
     mark = ' data-coated-hardware="1"' if painted else ""
     tag = "" if panel_index is None else f' data-handle="{int(panel_index)}"'
     revision = f' data-handle-revision="{DEFAULT_HANDLE_REVISION}"' if symbol == "casement-lever" else ""
+    if casement:
+        revision += f' data-casement-plate="{CASEMENT_PLATE_REVISION}"'
     keyhole = '<circle cx="0" cy="25" r="2.6" fill="none"/>' if symbol == "mortice" else ""
     if symbol == "touch":
         revision = f' data-handle-revision="{TOUCH_HANDLE_REVISION}"'
         ix, iy, iw, ih, ir = TOUCH_POCKET
         insert = f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="{ir}" fill="none"/>'
     else:
-        insert = f'<path d="{lever_path_svg(symbol)}" transform="translate(0 {lever_y})"/>'
+        insert = f'<path d="{lever_path_svg(symbol, casement=casement)}" transform="translate(0 {lever_y})"/>'
     parts.append(
         f'<g class="weos-handle" data-handle-symbol="{symbol}"{revision}{tag}{mark} style="cursor:grab">'
         f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({angle}) scale({size * sx:.5f} {size:.5f})" '
@@ -609,8 +611,9 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
             parts, tx=tx, ty=ty, x0=x0, y0=y0, x1=x1, y1=y1,
             stroke=c["stroke"], painted=painted, stroke_width=max(0.50, min(0.38 * k, 0.85)),
         )
-    from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol, symbol_scale
+    from WEOS.factory.window_handle_symbol import CASEMENT_SYSTEMS, resolve_window_handle_symbol, symbol_scale
 
+    casement = str(meta.get("system") or "").lower() in CASEMENT_SYSTEMS
     symbol = resolve_window_handle_symbol(meta.get("system"), meta.get("handle_style"))
     # Handles
     for sp in meta.get("shutters") or []:
@@ -623,7 +626,8 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         if symbol:
             _draw_reference_handle_svg(
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"), finish=finish,
-                panel_index=sp.get("index"), symbol=symbol, painted=painted, size=symbol_scale(model.width, model.height, symbol),
+                panel_index=sp.get("index"), symbol=symbol, painted=painted, casement=casement,
+                size=symbol_scale(model.width, model.height, symbol, casement=casement),
             )
         else:
             _draw_lever_handle(
@@ -696,9 +700,20 @@ def _draw_grid_svg(
                 x0=float(hg["x0"]), y0=float(hg["y0"]), x1=float(hg["x1"]), y1=float(hg["y1"]),
                 stroke=hc["stroke"], painted=painted, stroke_width=max(0.50, min(0.38 * k, 0.85)),
             )
-        # Handles — 2D lever outline
+        # Openable cells use the same drawing-size backplate as casements.
         for hd in cell.get("handles") or []:
-            _draw_lever_handle(parts, tx=tx, ty=ty, rect=(float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])), side=hd.get("side"), finish=finish, k=k, painted=painted)
+            rect = tuple(float(hd[key]) for key in ("x0", "y0", "x1", "y1"))
+            if role in ("openable", "top_hung"):
+                from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol
+
+                symbol = resolve_window_handle_symbol("casement", meta.get("handle_style"))
+                _draw_reference_handle_svg(
+                    parts, tx=tx, ty=ty, rect=rect, side=hd.get("side"), finish=finish,
+                    panel_index=None, symbol=symbol, size=1.0, painted=painted, casement=True,
+                )
+            else:
+                _draw_lever_handle(parts, tx=tx, ty=ty, rect=rect,
+                                   side=hd.get("side"), finish=finish, k=k, painted=painted)
 
         if annotations:
             cx = (x0 + x1) / 2.0

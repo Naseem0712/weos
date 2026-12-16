@@ -6868,6 +6868,11 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-model-system="gate"') && p.svg.includes('data-role="handle"') &&
+      !p.svg.includes('data-pull-revision="gate-pull-v2"')) return false;
+  if ((/data-model-system="(?:casement|openable|opening)"/.test(p.svg) ||
+      (p.svg.includes('data-model-system="grid"') && p.svg.includes('data-hinge="1"'))) &&
+      p.svg.includes('class="weos-handle"') && !p.svg.includes('data-casement-plate="casement-plate-v2"')) return false;
   if (p.svg.includes('data-model-system="shower"') && !p.svg.includes('data-shower-linework="slim-v2"')) return false;
   if (p.svg.includes('data-coat-applied="1"') && !p.svg.includes('data-coated-linework="v2"') &&
       /data-model-system="(?:sliding|casement|openable|opening|bifold|telescopic|shower|gate)"/.test(p.svg)) return false;
