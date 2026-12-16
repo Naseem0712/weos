@@ -107,7 +107,7 @@ def draft_tag(svg, row):
     return svg
 
 
-_SHAPES = re.compile(r'<(?:rect|polygon|polyline|line|path)\b[^>]*>')
+_SHAPES = re.compile(r'<(?:rect|polygon|polyline|line|path|circle|ellipse)\b[^>]*>')
 _FILL = re.compile(r'(?<![\w-])fill="([^"]*)"')
 _STROKE = re.compile(r'(?<![\w-])stroke="([^"]*)"')
 _ROLE = re.compile(r'data-role="([^"]+)"')
@@ -164,6 +164,28 @@ def colour_structure(svg, selected, product):
         tag = match[0]
         attr = _ROLE.search(tag)
         role = attr[1] if attr else ""
+        if product == "gate":
+            body = role in {"handle","handle_stub","wheel"} or 'data-gate-hinge=' in tag
+            detail = role == "wheel_hub" or 'data-hinge-bar=' in tag
+            if body or detail:
+                tag = _STROKE.sub(f'stroke="{seam}"', tag, count=1)
+                if body:
+                    tag = _FILL.sub(f'fill="{base}"', tag, count=1)
+                return tag.replace('/>', ' data-coated-hardware="1"/>')
+        if product == "shower":
+            detail = 'data-hinge-bar=' in tag or 'data-roller-hub=' in tag
+            joins = any(k in tag for k in ('data-hanger=', 'data-floor-connector=', 'data-fixed-top-connector='))
+            body = any(k in tag for k in ('data-hinge="1"', 'data-roller=', 'data-wheel-bracket=', 'data-shower-handle-'))
+            if body or detail or joins:
+                if _STROKE.search(tag):
+                    tag = _STROKE.sub(f'stroke="{seam}"', tag, count=1)
+                else:
+                    tag = tag.replace('/>', f' stroke="{seam}"/>')
+                if body:
+                    tag = _FILL.sub(f'fill="{base}"', tag, count=1)
+                if joins:
+                    tag = tag.replace('/>', f' data-hardware-shade="{base}"/>')
+                return tag.replace('/>', ' data-coated-hardware="1"/>')
         area = False
         stroke = False
         if product == "gate":
@@ -211,7 +233,30 @@ def colour_structure(svg, selected, product):
         defs = texture_pattern(grain, 16)
         start = coloured.find(">")
         coloured = coloured[:start+1] + defs + coloured[start+1:]
+    if product in {"gate","shower"}:
+        coloured = coloured.replace("<svg ", '<svg data-coated-linework="v2" ', 1)
     return draft_tag(coloured, row)
+
+
+def slim_shower_linework(svg):
+    """Slim the display strokes only; leave every section and fixing position intact."""
+    if not svg or 'data-shower-linework=' in svg:
+        return svg
+    def reduce(match):
+        tag = match[0]
+        if any(k in tag for k in ('data-shower-dimension=', 'data-cad-dimension=', 'stroke="#8b1e1a"')):
+            return tag
+        return re.sub(r'stroke-width="([0-9.]+)"',
+                      lambda m: f'stroke-width="{min(float(m[1]), max(.38, float(m[1])*.78)):.3f}"', tag)
+    return re.sub(r'<(?:rect|path|line|polyline|polygon|circle|ellipse|g)\b[^>]*>', reduce, svg).replace(
+        "<svg ", '<svg data-shower-linework="slim-v2" ', 1)
+
+
+def stale_coated_linework(svg):
+    if 'data-model-system="shower"' in svg and 'data-shower-linework="slim-v2"' not in svg:
+        return True
+    return 'data-coat-applied="1"' in svg and 'data-coated-linework="v2"' not in svg and bool(re.search(
+        r'data-model-system="(?:sliding|casement|openable|opening|bifold|telescopic|shower|gate)"', svg))
 
 
 def draw_pdf_chip(canvas, row, x, y, size):

@@ -6868,6 +6868,9 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-model-system="shower"') && !p.svg.includes('data-shower-linework="slim-v2"')) return false;
+  if (p.svg.includes('data-coat-applied="1"') && !p.svg.includes('data-coated-linework="v2"') &&
+      /data-model-system="(?:sliding|casement|openable|opening|bifold|telescopic|shower|gate)"/.test(p.svg)) return false;
   if (savedPowder(ln)?.apply && p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-powder-face=')) return false;
   if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&

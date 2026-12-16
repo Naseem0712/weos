@@ -1962,6 +1962,9 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
     # the body (face − 40) stays visible. Draw outer edges (often hidden under
     # sash overlap) plus body seat edges that remain between closed doors.
     wing = float(L.mullion_wing_mm or L.sash_overlap_mm or 0.0)
+    # Drawing-only fills for the shared coating renderer. The visible seams
+    # are already emitted below, with the same sash-over-wing clipping.
+    model.metadata["coatingMullionFaces"] = [(m.x0,m.y0,m.x1,m.y1) for m in L.mullions]
     for mi, m in enumerate(L.mullions):
         horizontal = m.width > m.height
         if horizontal:

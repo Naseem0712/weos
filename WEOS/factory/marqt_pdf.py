@@ -281,12 +281,12 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
 
-    from WEOS.factory.powder_finishes import line_powder
+    from WEOS.factory.powder_finishes import line_powder, stale_coated_linework
     coat = line_powder(line)
     is_svg = bool(live and "<svg" in live.lower())
     current_coat = not coat or (f'data-powder-coat="{coat["id"]}"' in live and not
         (coat["apply"] and 'data-model-system="sliding"' in live and 'data-powder-face=' not in live))
-    if is_svg and current_coat and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
+    if is_svg and current_coat and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
         return live
     try:
         svg = elevation_svg_for_line(line, style="preview") or ""

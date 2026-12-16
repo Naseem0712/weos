@@ -482,7 +482,7 @@ def _handle_finish_colors(finish: str) -> dict[str, str]:
 
 def _draw_lever_handle(
     parts: list[str], *, tx, ty, rect: tuple[float, float, float, float],
-    side: str | None, finish: str, k: float, panel_index: Any = None,
+    side: str | None, finish: str, k: float, panel_index: Any = None, painted: bool = False,
 ) -> None:
     """Clean 2D outline lever handle: oval escutcheon + lever arm (no solid fill).
 
@@ -494,16 +494,19 @@ def _draw_lever_handle(
     cy = (y0 + y1) / 2.0
     pw = (x1 - x0)
     ph = (y1 - y0)
-    c = _handle_finish_colors(finish)
+    c = {"stroke":"#737b80"} if painted else _handle_finish_colors(finish)
+    face = "#191c1f" if painted else "#ffffff"
+    alpha = 1 if painted else .35
     sw = max(0.70, min(0.50 * k, 1.10))
     rx = max(pw * 0.60, 5.0 * k)
     ry = max(ph * 0.5, 10.0 * k)
     tag = "" if panel_index is None else f' data-handle="{panel_index}"'
-    group = [f'<g class="weos-handle"{tag} style="cursor:grab">']
+    mark = ' data-coated-hardware="1"' if painted else ""
+    group = [f'<g class="weos-handle"{tag}{mark} style="cursor:grab">']
     # Oval escutcheon plate (outline)
     group.append(
         f'<ellipse cx="{tx(cx):.2f}" cy="{ty(cy):.2f}" rx="{rx:.2f}" ry="{ry:.2f}" '
-        f'fill="#ffffff" fill-opacity="0.35" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
+        f'fill="{face}" fill-opacity="{alpha:g}" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
     )
     # Keyhole hint (outline circle)
     group.append(
@@ -519,25 +522,27 @@ def _draw_lever_handle(
     ly = cy - ry * 0.35
     group.append(
         f'<rect x="{tx(ax0):.2f}" y="{ty(ly) - bar_h / 2:.2f}" width="{(ax1 - ax0):.2f}" height="{bar_h:.2f}" '
-        f'rx="{bar_h / 2:.2f}" fill="none" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
+        f'rx="{bar_h / 2:.2f}" fill="{face if painted else 'none'}" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
     )
     # Pivot knuckle (outline)
     group.append(
         f'<circle cx="{tx(cx):.2f}" cy="{ty(ly):.2f}" r="{bar_h * 0.7:.2f}" '
-        f'fill="#ffffff" fill-opacity="0.35" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
+        f'fill="{face}" fill-opacity="{alpha:g}" stroke="{c["stroke"]}" stroke-width="{sw:.2f}"/>'
     )
     group.append("</g>")
     parts.append("".join(group))
 
 
-def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size):
+def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index, symbol, size, painted=False):
     from WEOS.factory.window_handle_symbol import DEFAULT_HANDLE_REVISION, TOUCH_HANDLE_REVISION, TOUCH_POCKET, lever_path_svg, symbol_dimensions, symbol_orientation
 
     x0, y0, x1, y1 = rect
     cx, cy = tx((x0 + x1) / 2.0), ty((y0 + y1) / 2.0)
     x, y, w, h, radius, lever_y = symbol_dimensions(symbol)
     angle, sx = symbol_orientation(side)
-    stroke = _handle_finish_colors(finish)["stroke"]
+    stroke = "#737b80" if painted else _handle_finish_colors(finish)["stroke"]
+    face = "#191c1f" if painted else "#fff"
+    mark = ' data-coated-hardware="1"' if painted else ""
     tag = "" if panel_index is None else f' data-handle="{int(panel_index)}"'
     revision = f' data-handle-revision="{DEFAULT_HANDLE_REVISION}"' if symbol == "casement-lever" else ""
     keyhole = '<circle cx="0" cy="25" r="2.6" fill="none"/>' if symbol == "mortice" else ""
@@ -548,9 +553,9 @@ def _draw_reference_handle_svg(parts, *, tx, ty, rect, side, finish, panel_index
     else:
         insert = f'<path d="{lever_path_svg(symbol)}" transform="translate(0 {lever_y})"/>'
     parts.append(
-        f'<g class="weos-handle" data-handle-symbol="{symbol}"{revision}{tag} style="cursor:grab">'
+        f'<g class="weos-handle" data-handle-symbol="{symbol}"{revision}{tag}{mark} style="cursor:grab">'
         f'<g transform="translate({cx:.2f} {cy:.2f}) rotate({angle}) scale({size * sx:.5f} {size:.5f})" '
-        f'stroke="{stroke}" fill="#fff" stroke-width="1.45">'
+        f'stroke="{stroke}" fill="{face}" stroke-width="1.45">'
         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}"/>'
         f'{keyhole}{insert}'
         '</g></g>'
@@ -569,6 +574,7 @@ def _draw_casement_hinge_svg(
     stroke: str,
     stroke_width: float,
     extra_attrs: str = "",
+    painted: bool = False,
 ) -> None:
     """Same stadium hinge glyph as shower / ventilator / PDF (horizontal barrel split)."""
     w = abs(float(x1) - float(x0))
@@ -583,15 +589,16 @@ def _draw_casement_hinge_svg(
             h=h,
             stroke=stroke,
             stroke_width=stroke_width,
-            extra_attrs=extra_attrs,
+            extra_attrs=(extra_attrs + ' data-coated-hardware="1"').strip() if painted else extra_attrs,
+            **({"fill":"#191c1f"} if painted else {}),
         )
     )
 
 
-def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float) -> None:
+def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float, painted: bool = False) -> None:
     """Draw handles (from shutter meta, oriented) and casement hinge capsules."""
     meta = model.metadata or {}
-    c = _handle_finish_colors(finish)
+    c = {"stroke":"#737b80"} if painted else _handle_finish_colors(finish)
     # Hinge capsules (light fill + horizontal barrel split), centred on stile gap.
     for h in meta.get("hinges") or []:
         if not isinstance(h, Mapping):
@@ -599,7 +606,7 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         x0, y0, x1, y1 = float(h["x0"]), float(h["y0"]), float(h["x1"]), float(h["y1"])
         _draw_casement_hinge_svg(
             parts, tx=tx, ty=ty, x0=x0, y0=y0, x1=x1, y1=y1,
-            stroke=c["stroke"], stroke_width=max(0.50, min(0.38 * k, 0.85)),
+            stroke=c["stroke"], painted=painted, stroke_width=max(0.50, min(0.38 * k, 0.85)),
         )
     from WEOS.factory.window_handle_symbol import resolve_window_handle_symbol, symbol_scale
 
@@ -615,19 +622,19 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         if symbol:
             _draw_reference_handle_svg(
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"), finish=finish,
-                panel_index=sp.get("index"), symbol=symbol, size=symbol_scale(model.width, model.height, symbol),
+                panel_index=sp.get("index"), symbol=symbol, painted=painted, size=symbol_scale(model.width, model.height, symbol),
             )
         else:
             _draw_lever_handle(
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"),
-                finish=finish, k=k, panel_index=sp.get("index"),
+                finish=finish, k=k, panel_index=sp.get("index"), painted=painted,
             )
 
 
 def _draw_grid_svg(
     parts: list[str], *, tx, ty, meta: Mapping[str, Any], k: float, W: float, H: float,
     glass_fill: str, glass_stroke: str, frame_stroke: str, dim_stroke: str,
-    dim_font: float, label_font: float, finish: str, annotations: bool, sw: float,
+    dim_font: float, label_font: float, finish: str, annotations: bool, sw: float, painted: bool = False,
 ) -> None:
     """Clean 2D partition-grid: framed cells, per-cell role + hardware, full dims."""
     grid = meta.get("grid") or {}
@@ -690,7 +697,7 @@ def _draw_grid_svg(
             )
         # Handles — 2D lever outline
         for hd in cell.get("handles") or []:
-            _draw_lever_handle(parts, tx=tx, ty=ty, rect=(float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])), side=hd.get("side"), finish=finish, k=k)
+            _draw_lever_handle(parts, tx=tx, ty=ty, rect=(float(hd["x0"]), float(hd["y0"]), float(hd["x1"]), float(hd["y1"])), side=hd.get("side"), finish=finish, k=k, painted=painted)
 
         if annotations:
             cx = (x0 + x1) / 2.0
@@ -1107,7 +1114,7 @@ def _window_powder_faces(model, tx, ty, coat):
             d += path_rect(g)
         result.append(f'<path d="{d}" fill="{coat["hex"]}" fill-rule="evenodd" data-powder-face="{kind}"/>')
         if coat["texture"]:
-            result.append(f'<path d="{d}" fill="url(#{grain})" fill-rule="evenodd" data-powder-face-grain="1"/>')
+            result.append(f'<path d="{d}" fill="url(#{grain})" fill-rule="evenodd" data-powder-face-grain="1" data-coat-grain="1"/>')
 
     outer, inner = profiles.get("outer_frame"), profiles.get("track_inner")
     if outer and not inner:
@@ -1125,9 +1132,14 @@ def _window_powder_faces(model, tx, ty, coat):
                      max(p.x for p in points), max(p.y for p in points))
     if outer and inner:
         draw(outer, inner)
-    for name, box in profiles.items():
-        if name.startswith("mullion"):
-            draw(box, kind="mullion")
+    mullions = (model.metadata or {}).get("coatingMullionFaces") or []
+    if mullions:
+        for box in mullions:
+            draw(tuple(box), kind="mullion")
+    else:
+        for name, box in profiles.items():
+            if name.startswith("mullion"):
+                draw(box, kind="mullion")
     # Sash bounding faces remain exact even where a rear sash's outline is
     # split into segments to show the interlock overlap.
     for sh in (model.metadata or {}).get("shutters") or ():
@@ -1220,7 +1232,15 @@ def render_svg_string(
     from WEOS.factory.powder_finishes import draft_tag, frame_ink, joint_ink, powder_finish, window_grain
 
     coat = powder_finish(colour)
-    frame_stroke = frame_ink(coat["hex"]) if coat and coat["apply"] else "#111111"
+    painted = bool(coat and coat["apply"])
+    # Outline the *existing visible* edges on top of the face fill. A stroke
+    # in the same RGB as its infill disappears in both SVG and raster export.
+    frame_stroke = joint_ink(coat["hex"]) if painted else "#111111"
+    sash_edge = frame_ink(coat["hex"]) if painted else frame_stroke
+    if painted:
+        vals = [int(frame_stroke[i:i+2], 16) for i in (1,3,5)]
+        nudge = -17 if sum(vals) > 165 else 17
+        sash_edge = "#" + "".join(f"{max(0,min(255,v+nudge)):02x}" for v in vals)
     # Very light glass tint — clear 2D, not solid dark. Same fill for canvas + PDF
     # so Quote/Print match the live slim drawing (no PDF-only darkening).
     glass_fill = "rgba(186, 214, 235, 0.28)"
@@ -1276,8 +1296,9 @@ def render_svg_string(
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
+    paint_revision = 'data-coated-linework="v2" ' if painted else ""
     parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}'
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
         f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}{module_revision}{elevation_meta}'
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
@@ -1304,7 +1325,7 @@ def render_svg_string(
             parts, tx=tx, ty=ty, meta=_meta, k=k, W=float(model.width), H=float(model.height),
             glass_fill=glass_fill, glass_stroke=glass_stroke, frame_stroke=frame_stroke,
             dim_stroke=dim_stroke, dim_font=36.0 * k,
-            label_font=26.0 * k, finish=_finish, annotations=annotations, sw=sw_profile,
+            label_font=26.0 * k, finish=_finish, annotations=annotations, sw=sw_profile, painted=painted,
         )
         parts.append("</svg>")
         return draft_tag(window_grain("\n".join(parts), coat), coat)
@@ -1378,13 +1399,16 @@ def render_svg_string(
         nm = str(pl.name or "").lower()
         is_outer = "outer" in nm or nm in ("outer_frame", "frame_outer", "track_outer")
         sw_pl = sw_outer if is_outer else sw_inner
+        is_sash = nm.startswith(("shutter_","leaf_","fix_shutter_"))
+        edge = sash_edge if painted and is_sash else frame_stroke
+        detail = ' data-coated-sash-edge="1"' if painted and is_sash else ""
         if pl.closed:
             parts.append(
-                f'<polygon points="{pts}" fill="none" stroke="{frame_stroke}" {_solid_sw(sw_pl)}/>'
+                f'<polygon points="{pts}" fill="none" stroke="{edge}" {_solid_sw(sw_pl)}{detail}/>'
             )
         else:
             parts.append(
-                f'<polyline points="{pts}" fill="none" stroke="{frame_stroke}" {_solid_sw(sw_pl * 0.9)}/>'
+                f'<polyline points="{pts}" fill="none" stroke="{edge}" {_solid_sw(sw_pl * 0.9)}{detail}/>'
             )
 
     # Curved / arched top: lunette glass + outer/inner arcs above the rectangular head.
@@ -1418,7 +1442,10 @@ def render_svg_string(
         lw = sw_interlock if is_il else sw_seg
         angle = 45 if "miter" in lname or "mitre" in lname else 90 if "joint" in lname or "_butt_" in lname else 0
         joint_mark = ""
-        if angle and coat and coat["apply"]:
+        if painted and not angle and (is_il or lname.startswith(("shutter_","leaf_","fix_shutter_"))):
+            stroke = sash_edge
+            joint_mark = ' data-coated-sash-edge="1"'
+        if angle and painted:
             stroke = joint_ink(coat["hex"])
             joint_mark = f' data-frame-joint="{angle}"'
         parts.append(
@@ -1538,7 +1565,7 @@ def render_svg_string(
     if not finish:
         cl = str(colour or "").lower()
         finish = "black" if ("black" in cl or "dark" in cl) else "silver"
-    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k)
+    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k, painted=painted)
 
     # Grids / muntins inside each glass lite
     if grid_div:
@@ -1765,9 +1792,9 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
 
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live_svg = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
-    from WEOS.factory.powder_finishes import line_powder
+    from WEOS.factory.powder_finishes import line_powder, stale_coated_linework
     coat = line_powder(line)
-    if coat and (f'data-powder-coat="{coat["id"]}"' not in live_svg or coat["apply"] and
+    if stale_coated_linework(live_svg) or coat and (f'data-powder-coat="{coat["id"]}"' not in live_svg or coat["apply"] and
                  'data-model-system="sliding"' in live_svg and 'data-powder-face=' not in live_svg):
         live_svg = ""
     # Prefer saved slim strokes unless they carry the retired default handle.

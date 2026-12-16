@@ -946,7 +946,7 @@ def _slide_wheel_connectors(
             f'stroke="{stroke}" stroke-width="{max(sw, 0.9):.2f}" data-wheel="1" data-roller="1"/>'
         )
         parts.append(
-            f'<circle cx="{cx:.1f}" cy="{track_bot_y:.1f}" r="{max(r * 0.28, 1.1):.1f}" fill="none" '
+            f'<circle cx="{cx:.1f}" cy="{track_bot_y:.1f}" r="{max(r * 0.28, 1.1):.1f}" fill="none" data-roller-hub="1" '
             f'stroke="{stroke}" stroke-width="{sw * 0.8:.2f}"/>'
         )
 
@@ -1198,13 +1198,14 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
         for panel in legs:
             x += paint(panel, x, leg=True) + gap_px
     parts.append("</svg>")
-    return "".join(parts)
+    from WEOS.factory.powder_finishes import slim_shower_linework
+    return slim_shower_linework("".join(parts))
 
 
 def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
-    from WEOS.factory.powder_finishes import colour_structure
+    from WEOS.factory.powder_finishes import colour_structure, slim_shower_linework
     coat = cfg.get("powderCoatId")
     if q.get("partitionConfig"):
         from WEOS.factory.glass_partition_engine import partition_svg
@@ -1683,4 +1684,4 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         f' · {round(_f(q.get("areaSqft")), 2)} sft</text>'
     )
     parts.append("</svg>")
-    return colour_structure("\n".join(parts), coat, "shower")
+    return colour_structure(slim_shower_linework("\n".join(parts)), coat, "shower")

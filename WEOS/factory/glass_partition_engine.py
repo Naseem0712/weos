@@ -696,4 +696,5 @@ def partition_svg(q):
             f' width="{view_w:.2f}" height="{view_h:.2f}" data-model-system="shower" font-family="sans-serif"'
             f' data-draft-frame="{x0:g} {y1:g} {s:.8f}"'
             f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}">')
-    return root+"".join(out)+"</g>"+marks+"</svg>"
+    from WEOS.factory.powder_finishes import slim_shower_linework
+    return slim_shower_linework(root+"".join(out)+"</g>"+marks+"</svg>")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import sqrt
 from typing import Sequence
 
 from WEOS.factory.types import Point, Polyline, Rect, Segment
@@ -230,7 +231,6 @@ def hinge_capsule_geom(
     """Stadium box + horizontal barrel-split line through the capsule centre."""
     ww = max(float(w), 0.8)
     hh = max(float(h), 0.8)
-    inset = min(ww, hh) * 0.18
     return {
         "x": float(cx) - ww / 2.0,
         "y": float(cy) - hh / 2.0,
@@ -239,9 +239,9 @@ def hinge_capsule_geom(
         "rx": min(ww, hh) * 0.49,
         "cx": float(cx),
         "cy": float(cy),
-        "x1": float(cx) - ww / 2.0 + inset,
+        "x1": float(cx) - ww / 2.0,
         "y1": float(cy),
-        "x2": float(cx) + ww / 2.0 - inset,
+        "x2": float(cx) + ww / 2.0,
         "y2": float(cy),
     }
 
@@ -279,8 +279,12 @@ def casement_hinge_svg(
     # Divider lines between knuckle bars (segments=3 → 2 mid lines)
     for i in range(1, segs):
         yy = g["y"] + g["h"] * (i / segs)
+        # Meet the real outline at both ends, including on rotated/wide hinges.
+        r = g["rx"]
+        curve = max(0.0, r - min(yy - g["y"], g["y"] + g["h"] - yy))
+        inset = r - sqrt(max(0.0, r * r - curve * curve))
         parts.append(
-            f'<line x1="{g["x1"]:.2f}" y1="{yy:.2f}" x2="{g["x2"]:.2f}" y2="{yy:.2f}" '
+            f'<line x1="{g["x1"] + inset:.2f}" y1="{yy:.2f}" x2="{g["x2"] - inset:.2f}" y2="{yy:.2f}" '
             f'stroke="{stroke}" stroke-width="{max(sw * 0.7, 0.35):.2f}" data-hinge-split="h" '
             f'data-hinge-bar="{i}"/>'
         )
