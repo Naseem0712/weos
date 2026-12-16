@@ -94,6 +94,10 @@ def woodenmax_cnc_louver_estimate(body: WoodenMaxCNCLouverEstimateBody) -> dict:
         "slidingWidthMm": slide or None, "coated": body.coated, "swingLeafCount": swing_leaves,
         "slidingLeafCount": sliding_leaves, "wheelSetCount": wheel_sets,
         "gateWeightKg": float(gate_kg), "channelWeightKg": float(channel_kg),
+        **({
+            "estimatedActualGateWeightKg": float(_rounded(gate_kg * Decimal("0.70"))),
+            "cncWastagePercent": 30,
+        } if body.pattern == "vertical-bands" else {}),
         "railInstalledWeightKg": float(rail_installed_kg), "railBillableWeightKg": float(rail_billable_kg),
         "trackLengthMm": run, "railBillableLengthFt": stock_units * 10,
         "gateAmount": money(gate), "coatingAmount": money(coating), "hingesAmount": money(hinges),

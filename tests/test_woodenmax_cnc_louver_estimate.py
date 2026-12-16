@@ -95,3 +95,20 @@ class TestCNCLouverEstimate(unittest.TestCase):
             with self.subTest(movement=movement):
                 result = self.estimate(movement, pattern=w, **config)
                 self.assertEqual((result["pattern"], result["gateWeightKg"]), (w, weight))
+
+    def test_floral_vertical_bands_add_actual_weight_without_repricing(self):
+        prices = ("gateAmount", "coatingAmount", "hingesAmount", "wheelsAmount", "railAmount", "trackRailAmount", "supplyTotal", "installationAmount")
+        with patch.dict(os.environ, {"WM_CNC_CHANNEL_PER_KG": "220"}):
+            for movement, billable, physical, settings in [
+                ("swing", 359.98, 251.99, {}),
+                ("sliding", 335.98, 235.19, {}),
+                ("combo", 343.36, 240.35, {"slidingWidthMm": 1688}),
+            ]:
+                with self.subTest(movement=movement):
+                    inputs = {"installationRegion": "hyderabad", **settings}
+                    result = self.estimate(movement, pattern="vertical-bands", **inputs)
+                    control = self.estimate(movement, pattern="horizontal-scroll", **inputs)
+                    self.assertEqual(result["gateWeightKg"], billable)
+                    self.assertEqual((result["estimatedActualGateWeightKg"], result["cncWastagePercent"]), (physical, 30))
+                    self.assertEqual({key: result[key] for key in prices}, {key: control[key] for key in prices})
+                    self.assertFalse({"estimatedActualGateWeightKg", "cncWastagePercent"} & control.keys())
