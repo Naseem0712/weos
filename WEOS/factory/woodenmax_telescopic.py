@@ -28,6 +28,23 @@ CLEAR_GLASS = {
     "8mm_toughened": (8, "8 mm Clear Toughened"),
     "10mm_toughened": (10, "10 mm Clear Toughened"),
 }
+API_VERSION = 2
+DEFAULT_GLASS = "fluted_8_clear"
+DEFAULT_FINISH = "brush_gold"
+FIT_PER_OPENING = {"hyderabad": Decimal("4000"), "telangana": Decimal("6000")}
+PUBLIC_SERVICE_AREAS = (
+    ("hyderabad", "Hyderabad · Supply + fitting"),
+    ("telangana", "Rest of Telangana · Supply + fitting"),
+    ("outside_telangana", "Outside Telangana · Delivery only"),
+)
+PRESET_LABELS = {
+    "plain": "Clean full-panel glass",
+    "double-divider": "Double divider · brown fluted middle band",
+    "mixed-fluted": "Alternate clear and brown fluted panels",
+}
+PRESET_GLASS = ("fluted_8_clear", "8mm_toughened")
+# Indicative display only; these are not powder catalogue or supplier codes.
+FINISH_INK = {"matt_black": "#32363b", "brush_gold": "#b69557", "rose_gold": "#b77e72"}
 WIDTH_MIN, WIDTH_MAX = 450, 4572
 HEIGHT_MIN, HEIGHT_MAX = 600, 2500
 QTY_MAX = 20
@@ -47,11 +64,12 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     width: float = Field(ge=WIDTH_MIN, le=WIDTH_MAX)
     height: float = Field(ge=HEIGHT_MIN, le=HEIGHT_MAX)
     configuration: Literal["1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
-    glass: str = Field(default="8mm_toughened", max_length=36, pattern=r"^[a-z0-9_]+$")
-    finish: Literal["matt_black", "brush_gold", "rose_gold"] = "matt_black"
+    glass: str = Field(default=DEFAULT_GLASS, max_length=36, pattern=r"^[a-z0-9_]+$")
+    finish: Literal["matt_black", "brush_gold", "rose_gold"] = DEFAULT_FINISH
     qty: int = Field(default=1, ge=1, le=QTY_MAX)
     stackSide: Literal["left", "right"] = "right"
-    serviceArea: Literal["hyderabad", "outside_hyderabad"] = "hyderabad"
+    serviceArea: Literal["hyderabad", "telangana", "outside_telangana", "outside_hyderabad"] = "hyderabad"
+    designPreset: Literal["plain", "double-divider", "mixed-fluted"] = "plain"
 
 
 def _glass_basis():
@@ -80,6 +98,70 @@ def _positive_glass_rate(spec):
     return rate is not None and math.isfinite(rate) and rate > 0
 
 
+def _preset_available(preset, glass_ids):
+    if preset == "plain":
+        return list(glass_ids)
+    if "fluted_8_brown" not in glass_ids or (preset == "mixed-fluted" and "8mm_toughened" not in glass_ids):
+        return []
+    return [key for key in PRESET_GLASS if key in glass_ids]
+
+
+def _native_design(preset, kit):
+    """Only server-authored inputs cross into the custom fabrication engine."""
+    n = kit["fixed"] + kit["sliding"]
+    brown = {"type": "fluted", "thickness": 8, "colour": "brown"}
+    clear = {"type": "plain", "thickness": 8, "colour": "clear"}
+    panels = {}
+    for i in range(1, n + 1):
+        if preset == "double-divider":
+            # 35% from the top; split the lower zone again at ~65% overall.
+            panels[f"P{i}"] = {
+                "dividers": [
+                    {"zone": "1", "axis": "horizontal", "start": 35, "end": 35},
+                    {"zone": "1B", "axis": "horizontal", "start": 46.15, "end": 46.15},
+                ],
+                "glass": {"1BA": brown},
+            }
+        elif preset == "mixed-fluted":
+            panels[f"P{i}"] = {"glass": {"1": clear if i % 2 else brown}}
+        else:
+            # Inherited zone goes through the native clipped fluted-glass hatch.
+            panels[f"P{i}"] = {"glass": {"1": {"type": "inherit"}}}
+    return {"panels": panels}
+
+
+def _finish_svg(svg, finish):
+    # Update only generated structural fills and the inner divider linework;
+    # never tint glazing, dimensions, the white background or quote metadata.
+    ink = FINISH_INK[finish]
+    def tint(match):
+        tag = match[0]
+        if any(a in tag for a in ('data-profile-coat=', 'data-track="cover"', 'data-track="top"', 'data-collar-angle=')):
+            return re.sub(r'\bfill="(?!none\b)[^"]*"', f'fill="{ink}"', tag, count=1)
+        if tag.startswith("<path ") and 'stroke="#ececef"' in tag:
+            return tag.replace('stroke="#ececef"', f'stroke="{ink}"', 1)
+        return tag
+    return re.sub(r"<(?:rect|path)\b[^>]*>", tint, svg)
+
+
+def _public_fabrication(quote):
+    zones = {}
+    for p in quote.get("glassCuts", ()):
+        zones.setdefault(p["panel"], []).append({
+            "label": p["zone"], "glassLabel": p["name"], "widthMm": p["widthMm"],
+            "heightMm": p["heightMm"], "quantity": p["qty"],
+        })
+    panels = [{
+        "label": p["label"], "role": p["role"], "xMm": p["xMm"],
+        "widthMm": p["widthMm"], "heightMm": p["heightMm"], "zones": zones.get(p["label"], []),
+    } for p in quote.get("panels", ())]
+    cuts = [{
+        "label": p["profile"], "panel": p["panel"], "lengthMm": p["length_mm"],
+        "quantity": p["quantity"], "angle": p["angle"], "templateRequired": bool(p.get("templateRequired")),
+    } for p in quote.get("cuts", ())]
+    return {"panels": panels, "profileCuts": cuts, "surveyRequired": True}
+
+
 def telescopic_public_options():
     basis = partition_catalogue()
     glass = []
@@ -91,7 +173,9 @@ def telescopic_public_options():
             continue
     if not glass:
         raise TelescopicPricingUnavailable()
+    ids = [g["id"] for g in glass]
     return {
+        "apiVersion": API_VERSION,
         "profile": "16 × 45 mm",
         "configurations": [
             {"id": key, "label": ("2 fixed + 2 sliding · centre opening" if key == "2+2" else f"{key} · 1 fixed + {basis['kits'][key]['sliding']} sliding"), "fixedPanels": basis["kits"][key]["fixed"], "slidingPanels": basis["kits"][key]["sliding"]}
@@ -99,11 +183,14 @@ def telescopic_public_options():
         ],
         "glasses": glass,
         "finishes": [{"id": k, "label": label} for k, label in FINISHES.items() if k in basis["finishes"]],
-        "serviceAreas": [
-            {"id": "hyderabad", "label": "Hyderabad · Supply + installation"},
-            {"id": "outside_hyderabad", "label": "Outside Hyderabad · Supply only"},
+        "serviceAreas": [{"id": key, "label": label} for key, label in PUBLIC_SERVICE_AREAS],
+        "designPresets": [
+            {"id": key, "label": label, "allowedGlasses": usable}
+            for key, label in PRESET_LABELS.items() if (usable := _preset_available(key, ids))
         ],
-        "defaults": {"configuration": "1+2", "glass": "8mm_toughened" if any(g["id"] == "8mm_toughened" for g in glass) else glass[0]["id"], "finish": "matt_black", "qty": 1, "stackSide": "right", "serviceArea": "hyderabad"},
+        "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
+                     "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
+                     "designPreset": "plain"},
         "limits": {"widthMinMm": WIDTH_MIN, "widthMaxMm": WIDTH_MAX, "heightMinMm": HEIGHT_MIN, "heightMaxMm": HEIGHT_MAX, "qtyMax": QTY_MAX},
     }
 
@@ -143,15 +230,22 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     if not glass_priced:
         raise TelescopicPricingUnavailable()
 
-    supply_only = body.serviceArea == "outside_hyderabad"
-    if not supply_only:
+    if body.designPreset != "plain":
+        if body.glass not in PRESET_GLASS:
+            raise ValueError("This design requires compatible clear 8 mm glass")
+        options = _glass_basis()
+        required = ["fluted_8_brown"]
+        if body.designPreset == "mixed-fluted":
+            required.append("8mm_toughened")
         try:
-            install = float(basis["installationPerSet"])
-        except (KeyError, ValueError, TypeError) as exc:
+            if not all(key in options and _positive_glass_rate(options[key]) for key in required):
+                raise TelescopicPricingUnavailable()
+        except (ValueError, FileNotFoundError) as exc:
             raise TelescopicPricingUnavailable() from exc
-        if not math.isfinite(install) or install <= 0:
-            raise TelescopicPricingUnavailable()
 
+    fitting_per_set = FIT_PER_OPENING.get(body.serviceArea, Decimal("0"))
+    fitting_amount = fitting_per_set * body.qty
+    supply_only = fitting_per_set == 0
     quote = compute_partition({
         "partitionConfig": body.configuration,
         "widthMm": body.width,
@@ -161,13 +255,15 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "glassThicknessMm": glass["thicknessMm"],
         "colour": body.finish,
         "doorSide": "left" if body.stackSide == "right" else "right",  # Engine door side is opposite the stacking bank.
-        "partitionSupplyOnly": supply_only,
+        "partitionSupplyOnly": True,  # Public fitting is a separate final selling add-on.
+        "partitionDesign": _native_design(body.designPreset, basis["kits"][body.configuration]),
         "saleUnit": "opening",
         "partitionSetup": {"markupPercent": 100},
     })
-    total = Decimal(str(quote["sellingTotal"]))
-    if not quote["costComplete"] or not total.is_finite() or total <= 0:
+    supply = Decimal(str(quote["sellingTotal"]))
+    if not quote["costComplete"] or not supply.is_finite() or supply <= 0:
         raise TelescopicPricingUnavailable()
+    total = supply + fitting_amount
 
     def money(n):
         return float(n.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
@@ -179,17 +275,24 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     if installed_kg is not None and (not installed_kg.is_finite() or installed_kg <= 0):
         installed_kg = None
 
-    # This allowlist intentionally excludes quote BOM, factory dimensions, input
-    # costs, margin metadata, glass cuts and every editable vendor setup field.
+    glass_label = glass["label"]
+    if body.designPreset == "double-divider":
+        glass_label += " + 8 mm brown fluted middle bands"
+    elif body.designPreset == "mixed-fluted":
+        glass_label = "8 mm clear toughened + 8 mm brown fluted (alternating)"
+    # No internal BOM, cost, margin metadata, or editable vendor setup fields.
     return {
+        "apiVersion": API_VERSION,
         "status": "budget",
-        "svg": _validate_svg(partition_svg(quote)),
+        "svg": _validate_svg(_finish_svg(partition_svg(quote), body.finish)),
         "widthMm": body.width,
         "heightMm": body.height,
         "quantity": body.qty,
         "configuration": body.configuration,
         "glass": body.glass,
-        "glassLabel": glass["label"],
+        "glassLabel": glass_label,
+        "designPreset": body.designPreset,
+        "fabrication": _public_fabrication(quote),
         "finish": body.finish,
         "stackSide": body.stackSide,
         "areaSqft": quote["areaSqft"],
@@ -200,6 +303,11 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "fixingDepthMm": quote["fixingDepthMm"],
         "fixingNote": quote["fixingNote"],
         "priceBeforeGst": {"unitPrice": money(total / body.qty), "lineTotal": money(total), "currency": "INR"},
+        "fittingPerSet": money(fitting_per_set),
+        "fittingAmount": money(fitting_amount),
+        "supplyAmount": money(supply),
+        "serviceNote": ("Delivery only; delivery cost is confirmed separately. Includes setup guide, video and call guidance. No on-site fitting."
+                        if supply_only else "Quoted fitting is included as a separate line."),
         "serviceArea": body.serviceArea,
         "serviceScope": "supply_only" if supply_only else "supply_and_installation",
     }
