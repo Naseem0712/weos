@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from decimal import Decimal, ROUND_HALF_UP
 from xml.etree import ElementTree
 
 from pydantic import ValidationError
@@ -38,8 +39,8 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertEqual(set(data), {
             "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel",
             "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
-            "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg",
-            "apiVersion", "designPreset", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "fabrication", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
+            "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg", "knownUnitWeightKg", "knownTotalWeightKg",
+            "apiVersion", "designPreset", "profile", "hardwareSummary", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "accentGlass", "accentGlassLabel", "fabricMode", "fabricPanel", "fabricZone", "fabricZones", "decorativeAmount", "fabricGlassAreaSqft", "fabricGlassAmount", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
         })
         self.assertEqual(data["serviceScope"], "supply_only")
         self.assertEqual((data["trackCount"], data["fixingDepthMm"]), (4, 200))
@@ -80,28 +81,15 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
                 with self.subTest(config=config, design=design):
                     d = telescopic_public_preview(self.body(configuration=config, width=1828.8 if config == "1+1" else 2100, designPreset=design, finish="brush_gold"))
                     prices[design] = d["supplyAmount"]
-                    f = d["fabrication"]
                     self.assertEqual(d["apiVersion"], 2)
                     self.assertEqual(d["designPreset"], design)
-                    self.assertTrue(f["surveyRequired"])
-                    self.assertEqual(len(f["panels"]), n)
+                    self.assertNotIn("fabrication", d)
+                    self.assertEqual(d["layoutDecision"]["panelCount"], n)
                     self.assertIn('fill="#b69557"', d["svg"])
                     self.assertEqual(d["svg"].count('data-custom-divider="1"'), cuts * n)
                     self.assertGreater(d["svg"].count('data-zone-texture="1"'), 0)
-                    self.assertEqual(sum(v["templateRequired"] for v in f["profileCuts"]), cuts * n)
-                    for p in f["panels"]:
-                        self.assertEqual(len(p["zones"]), zones)
-                        self.assertTrue(all(0 < z["widthMm"] < p["widthMm"] and 0 < z["heightMm"] < p["heightMm"]
-                                            for z in p["zones"]))
-                        if design == "double-divider":
-                            self.assertIn("brown fluted", p["zones"][1]["glassLabel"])
-                    if design == "mixed-fluted":
-                        self.assertEqual(["toughened" in p["zones"][0]["glassLabel"] for p in f["panels"]],
-                                         [i % 2 == 0 for i in range(n)])
-                    # Raw cost, vendor setup, and rates are not nested in fabrication.
-                    self.assertEqual(set(f), {"panels", "profileCuts", "surveyRequired"})
-                    self.assertEqual(set(f["profileCuts"][0]),
-                                     {"label", "panel", "lengthMm", "quantity", "angle", "templateRequired"})
+                    self.assertEqual(len(d["fabricZones"]), zones * n)
+                    self.assertEqual(set(d["fabricZones"][0]), {"panel", "zone", "label"})
             self.assertGreater(prices["double-divider"], prices["plain"])
             self.assertNotEqual(prices["mixed-fluted"], prices["plain"])
 
@@ -110,7 +98,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertEqual(opts["apiVersion"], 2)
         self.assertEqual((opts["defaults"]["glass"], opts["defaults"]["finish"]), ("fluted_8_clear", "brush_gold"))
         self.assertEqual([v["id"] for v in opts["serviceAreas"]], ["hyderabad", "telangana", "outside_telangana"])
-        self.assertEqual([v["id"] for v in opts["designPresets"]], ["plain", "double-divider", "mixed-fluted"])
+        self.assertEqual([v["id"] for v in opts["designPresets"]], ["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars"])
         self.assertNotIn("10mm_toughened", opts["designPresets"][1]["allowedGlasses"])
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(designPreset="double-divider", glass="10mm_toughened"))
@@ -169,8 +157,8 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
                 decision = q["layoutDecision"]
                 self.assertEqual((decision["requested"], decision["resolved"]), ("auto", expected))
                 self.assertFalse(decision["wideFallback"])
-                self.assertTrue(all(p["widthMm"] == decision["panelWidthMm"] <= 1066.8
-                                    for p in q["fabrication"]["panels"]))
+                self.assertLessEqual(decision["panelWidthMm"], 1066.8)
+                self.assertEqual(len(q["fabricZones"]), decision["panelCount"])
 
     def test_manual_caps_and_stock_limit_dont_quote_wider_openings(self):
         centre = telescopic_public_preview(self.body(width=12 * 304.8, configuration="2+2"))
@@ -195,11 +183,11 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
                                      ("measured_quote", "1+5", 7000))
                     self.assertEqual(d["layoutDecision"]["panelWidthMm"], 1179)
                     self.assertTrue(d["layoutDecision"]["wideFallback"])
-                    self.assertEqual(len(d["fabrication"]["panels"]), 6)
-                    self.assertTrue(all(p["widthMm"] == 1179 and p["zones"] for p in d["fabrication"]["panels"]))
+                    self.assertEqual(d["layoutDecision"]["panelCount"], 6)
+                    self.assertGreaterEqual(len(d["fabricZones"]), 6)
                     self.assertIn("Indicative depth", d["svg"])
                     self.assertIn("Track and fixing unverified", d["svg"])
-                    self.assertFalse(any("Top track" in row["label"] for row in d["fabrication"]["profileCuts"]))
+                    self.assertNotIn("fabrication", d)
                     self.assertFalse(d["trackVerified"] or d["installationVerified"])
                     for field in ("priceBeforeGst", "supplyAmount", "fittingAmount", "fittingPerSet", "unitWeightKg", "totalWeightKg"):
                         self.assertIsNone(d[field])
@@ -207,6 +195,78 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             d = telescopic_public_preview(self.body(width=width, configuration="auto"))
             self.assertEqual(d["status"], status)
             self.assertEqual(d["trackVerified"], status == "budget")
+
+    def test_decorative_presets_use_native_bounded_glass_in_supported_layouts(self):
+        for design, zones in [("capsule", 2), ("alternating-capsule", 2), ("arch", 2), ("georgian-bars", 6)]:
+            for conf, n in [("1+1", 2), ("1+2", 3), ("1+3", 4), ("1+4", 5), ("1+5", 6), ("2+2", 4)]:
+                with self.subTest(design=design, conf=conf):
+                    d = telescopic_public_preview(self.body(width=1800 if conf == "1+1" else 2100,
+                        configuration=conf, designPreset=design, accentGlass="fluted_8_grey"))
+                    self.assertEqual(len(d["fabricZones"]), n*zones)
+                    self.assertIn("data-custom-divider", d["svg"])
+                    self.assertIn('fill="#aebcc8"', d["svg"])
+                    self.assertEqual(d["accentGlass"], "fluted_8_grey")
+                    self.assertNotIn("fabrication", d)
+                    self.assertGreater(d["decorativeAmount"], 0)
+        d = telescopic_public_preview(self.body(designPreset="capsule", glass="fluted_8_brown"))
+        self.assertEqual(d["accentGlass"], "fluted_8_clear")
+
+    def test_public_fabric_area_is_actual_native_geometry_and_surcharges_are_added_once(self):
+        received = []
+        def native(*args, **kwargs):
+            quote = compute_partition(*args, **kwargs)
+            received.append(quote)
+            return quote
+        with patch("WEOS.factory.woodenmax_telescopic.compute_partition", side_effect=native):
+            for preset, opts, select in (
+                ("arch", {"fabricMode": "inside"}, lambda p: [x for x in p if x["zone"] == "1A"]),
+                ("georgian-bars", {"fabricMode": "one-zone", "fabricPanel": 2, "fabricZone": "1BBA"},
+                 lambda p: [x for x in p if x["panel"] == "P2" and x["zone"] == "1BBA"]),
+                ("capsule", {"fabricMode": "alternate-zones"}, lambda p: p[::2]),
+                ("capsule", {"fabricMode": "one-panel", "fabricPanel": 2}, lambda p: [x for x in p if x["panel"] == "P2"]),
+                ("capsule", {"fabricMode": "alternate-panels"}, lambda p: [x for x in p if int(x["panel"][1:]) % 2]),
+                ("plain", {"fabricMode": "all"}, lambda p: p),
+            ):
+                for qty in (1, 2):
+                    with self.subTest(preset=preset, mode=opts["fabricMode"], qty=qty):
+                        d = telescopic_public_preview(self.body(designPreset=preset, qty=qty, serviceArea="hyderabad", **opts))
+                        native_q = received[-1]
+                        actual = sum(p["cutAreaMm2"] * p["qty"] for p in select(native_q["glassCuts"])) * qty / 304.8**2
+                        self.assertAlmostEqual(d["fabricGlassAreaSqft"], actual, places=4)
+                        self.assertAlmostEqual(d["fabricGlassAmount"], actual * 1000, delta=.005001)
+                        expected_decor = 0 if preset == "plain" else 2100 * 2130 / 304.8**2 * qty * 200
+                        self.assertAlmostEqual(d["decorativeAmount"], expected_decor, delta=.005001)
+                        self.assertEqual(d["fittingAmount"], 4000 * qty)
+                        self.assertAlmostEqual(d["supplyAmount"], native_q["sellingTotal"] + d["decorativeAmount"] + d["fabricGlassAmount"])
+                        self.assertAlmostEqual(d["priceBeforeGst"]["lineTotal"], d["supplyAmount"] + d["fittingAmount"])
+                        self.assertIn('data-fabric-glass="1"', d["svg"])
+                        self.assertIsNone(d["unitWeightKg"])
+                        base_kg = native_q["windowUnitWeight"]["totalKg"]
+                        self.assertAlmostEqual(d["knownUnitWeightKg"], base_kg, delta=.005001)
+                        self.assertAlmostEqual(d["knownTotalWeightKg"], base_kg * qty, delta=.005001)
+
+    def test_wide_decorative_concept_and_stale_fabric_or_accent_validation(self):
+        for preset in ("capsule", "alternating-capsule", "arch", "georgian-bars"):
+            with self.subTest(preset=preset):
+                d = telescopic_public_preview(self.body(width=7000, height=2500, configuration="auto",
+                    designPreset=preset, fabricMode="one-zone", fabricPanel=2, fabricZone="1A" if preset!="georgian-bars" else "1AA"))
+                self.assertEqual(d["status"], "measured_quote")
+                self.assertIsNone(d["decorativeAmount"])
+                self.assertIsNone(d["fabricGlassAmount"])
+                self.assertIsNone(d["priceBeforeGst"])
+                self.assertIsNone(d["knownUnitWeightKg"])
+                self.assertIsNone(d["knownTotalWeightKg"])
+                self.assertGreater(d["fabricGlassAreaSqft"], 0)
+        for opts in (
+            {"designPreset":"plain","accentGlass":"fluted_8_brown"},
+            {"designPreset":"capsule","accentGlass":"fluted_8_clear"},
+            {"designPreset":"arch","accentGlass":"fluted_6_brown"},
+            {"designPreset":"plain","fabricMode":"inside"},
+            {"designPreset":"capsule","fabricMode":"one-zone","fabricPanel":1,"fabricZone":"1AAAA"},
+            {"designPreset":"capsule","fabricMode":"one-zone","fabricPanel":6,"fabricZone":"1A"},
+        ):
+            with self.subTest(opts=opts), self.assertRaises(ValueError):
+                telescopic_public_preview(self.body(**opts))
 
     def test_options_do_not_offer_unpriced_glass(self):
         with patch("WEOS.factory.woodenmax_telescopic.partition_glass_library_item", return_value={}):
@@ -253,6 +313,10 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             self.assertEqual(wide.json()["status"], "measured_quote")
             self.assertIsNone(wide.json()["priceBeforeGst"])
             self.assertEqual(client.post("/api/public/woodenmax/telescopic-preview", json={**data, "width": 7000.01, "configuration": "auto"}, headers=h).status_code, 422)
+            ornate = client.post("/api/public/woodenmax/telescopic-preview", json={**data, "designPreset": "georgian-bars", "accentGlass": "fluted_8_grey", "fabricMode": "one-zone", "fabricPanel": 2, "fabricZone": "1BBA"}, headers=h)
+            self.assertEqual(ornate.status_code, 200, ornate.text[:300])
+            self.assertGreater(ornate.json()["fabricGlassAmount"], 0)
+            self.assertNotIn("fabrication", ornate.json())
 
 
 if __name__ == "__main__":

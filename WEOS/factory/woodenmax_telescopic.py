@@ -45,6 +45,24 @@ PRESET_LABELS = {
     "mixed-fluted": "Alternate clear and brown fluted panels",
 }
 PRESET_GLASS = ("fluted_8_clear", "8mm_toughened")
+DECORATIVE_PRESETS = {
+    "capsule": "Capsule insert",
+    "alternating-capsule": "Alternating high / low capsule",
+    "arch": "Arch with contrasting glass",
+    "georgian-bars": "Georgian bar grid",
+}
+INSIDE_PRESETS = {"capsule", "alternating-capsule", "arch"}
+FABRIC_MODES = {
+    "none": "No fabric glass",
+    "inside": "Inside insert only",
+    "alternate-panels": "Alternate panels",
+    "alternate-zones": "Alternate glass zones",
+    "one-panel": "One whole panel",
+    "one-zone": "One specific glass zone",
+    "all": "All glass",
+}
+DECORATIVE_RATE = Decimal("200")
+FABRIC_GLASS_RATE = Decimal("1000")
 # Indicative display only; these are not powder catalogue or supplier codes.
 FINISH_INK = {"matt_black": "#32363b", "brush_gold": "#b69557", "rose_gold": "#b77e72"}
 WIDTH_MIN, WIDTH_MAX, PUBLIC_STOCK_CAP = 450, 7000, 4572
@@ -71,7 +89,11 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     qty: int = Field(default=1, ge=1, le=QTY_MAX)
     stackSide: Literal["left", "right"] = "right"
     serviceArea: Literal["hyderabad", "telangana", "outside_telangana", "outside_hyderabad"] = "hyderabad"
-    designPreset: Literal["plain", "double-divider", "mixed-fluted"] = "plain"
+    designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars"] = "plain"
+    accentGlass: str | None = Field(default=None, max_length=36, pattern=r"^[a-z0-9_]+$")
+    fabricMode: Literal["none", "inside", "alternate-panels", "alternate-zones", "one-panel", "one-zone", "all"] = "none"
+    fabricPanel: int | None = Field(default=None, ge=1, le=6)
+    fabricZone: str | None = Field(default=None, max_length=8, pattern=r"^1[AB]*$")
 
 
 def _glass_basis():
@@ -108,14 +130,46 @@ def _preset_available(preset, glass_ids):
     return [key for key in PRESET_GLASS if key in glass_ids]
 
 
-def _native_design(preset, kit):
+def _fabric_modes(preset):
+    return [key for key in FABRIC_MODES if key != "inside" or preset in INSIDE_PRESETS]
+
+
+def _native_8mm_selection(accent):
+    if accent == "8mm_toughened":
+        return {"type": "plain", "thickness": 8, "colour": "clear"}
+    return {"type": "fluted", "thickness": 8, "colour": accent.rsplit("_", 1)[1]}
+
+
+def _native_design(preset, kit, body, basis, accent):
     """Only server-authored inputs cross into the custom fabrication engine."""
     n = kit["fixed"] + kit["sliding"]
     brown = {"type": "fluted", "thickness": 8, "colour": "brown"}
     clear = {"type": "plain", "thickness": 8, "colour": "clear"}
     panels = {}
+    if preset in DECORATIVE_PRESETS:
+        accent_spec = _native_8mm_selection(accent)
+    if preset == "alternating-capsule":
+        step = float(basis["cutStepMm"])
+        pw = math.floor((_nominal_panel_width(body.width, kit, basis) + 1e-8) / step) * step
+        # Conservative common panel height: fixed and sliding can have different floor gaps.
+        ph = body.height - basis["topTrackMm"] - basis["hardwareAllowanceMm"] - max(
+            basis["fixedBottomGapMm"], basis["slidingBottomGapMm"])
     for i in range(1, n + 1):
-        if preset == "double-divider":
+        if preset in INSIDE_PRESETS:
+            insert = {"zone": "1", "mode": "arch" if preset == "arch" else "capsule",
+                      "start": 56, "end": 61, "pieces": 2}
+            if preset == "alternating-capsule":
+                insert.update(widthMm=pw * 0.54, heightMm=ph * 0.44,
+                              xMm=pw / 2, yMm=ph * (0.65 if i % 2 else 0.35))
+            panels[f"P{i}"] = {"dividers": [insert], "glass": {"1": {"type": "inherit"}, "1A": accent_spec}}
+        elif preset == "georgian-bars":
+            divisions = [{"zone": "1", "axis": "vertical", "start": 50, "end": 50}]
+            for side in ("1A", "1B"):
+                divisions.extend([{"zone": side, "axis": "horizontal", "start": 33, "end": 33},
+                                  {"zone": side + "B", "axis": "horizontal", "start": 50, "end": 50}])
+            panels[f"P{i}"] = {"dividers": divisions, "glass": {"1": {"type": "inherit"},
+                                      **{z: accent_spec for z in ("1AA", "1ABB", "1BBA")}}}
+        elif preset == "double-divider":
             # 35% from the top; split the lower zone again at ~65% overall.
             panels[f"P{i}"] = {
                 "dividers": [
@@ -146,22 +200,46 @@ def _finish_svg(svg, finish):
     return re.sub(r"<(?:rect|path)\b[^>]*>", tint, svg)
 
 
-def _public_fabrication(quote):
-    zones = {}
-    for p in quote.get("glassCuts", ()):
-        zones.setdefault(p["panel"], []).append({
-            "label": p["zone"], "glassLabel": p["name"], "widthMm": p["widthMm"],
-            "heightMm": p["heightMm"], "quantity": p["qty"],
-        })
-    panels = [{
-        "label": p["label"], "role": p["role"], "xMm": p["xMm"],
-        "widthMm": p["widthMm"], "heightMm": p["heightMm"], "zones": zones.get(p["label"], []),
-    } for p in quote.get("panels", ())]
-    cuts = [{
-        "label": p["profile"], "panel": p["panel"], "lengthMm": p["length_mm"],
-        "quantity": p["quantity"], "angle": p["angle"], "templateRequired": bool(p.get("templateRequired")),
-    } for p in quote.get("cuts", ())]
-    return {"panels": panels, "profileCuts": cuts, "surveyRequired": True}
+def _fabric_panes(quote, mode, selected_panel, selected_zone):
+    panes = quote["glassCuts"]
+    if mode == "none":
+        return []
+    if mode == "inside":
+        return [p for p in panes if p["zone"] == "1A"]
+    if mode == "alternate-panels":
+        return [p for p in panes if int(p["panel"][1:]) % 2]
+    if mode == "alternate-zones":
+        return list(panes[::2])
+    if mode == "one-panel":
+        return [p for p in panes if p["panel"] == f"P{selected_panel}"]
+    if mode == "one-zone":
+        return [p for p in panes if p["panel"] == f"P{selected_panel}" and p["zone"] == selected_zone]
+    return list(panes)
+
+
+def _fabric_choices(quote, preset):
+    choices = []
+    seen = set()
+    for p in quote["glassCuts"]:
+        panel, zone = int(p["panel"][1:]), p["zone"]
+        if (panel, zone) in seen:
+            continue
+        seen.add((panel, zone))
+        name = ({"1A": "Inside", "1B": "Outside"}.get(zone) if preset in INSIDE_PRESETS else None)
+        choices.append({"panel": panel, "zone": zone, "label": f"Panel {panel} · {name or ('Zone ' + zone)}"})
+    return choices
+
+
+def _fabric_svg(svg, panes):
+    zones = {f"{p['panel'][1:]}-{p['zone']}" for p in panes}
+    def mark(m):
+        tag = m[0]
+        zone = re.search(r'data-glass-zone="([^"]+)"', tag)
+        if not zone or zone[1] not in zones:
+            return tag
+        tag = re.sub(r'\bfill="[^"]*"', 'fill="#c8a482"', tag, count=1)
+        return tag[:-2] + ' data-fabric-glass="1"/>' if tag.endswith('/>') else tag
+    return re.sub(r"<path\b[^>]*>", mark, svg)
 
 
 def _stock_opening_limit(basis):
@@ -203,9 +281,11 @@ def telescopic_public_options():
     if not glass:
         raise TelescopicPricingUnavailable()
     ids = [g["id"] for g in glass]
+    ids8 = [g["id"] for g in glass if g["thicknessMm"] == 8]
     return {
         "apiVersion": API_VERSION,
         "profile": "16 × 45 mm",
+        "hardwareSummary": "Top-roller sliding kit · fixed-panel top and floor connectors",
         "layoutSizing": {"autoConfiguration": "auto", "maxStockOpeningWidthMm": _stock_opening_limit(basis),
                          "maxOpeningWidthMm": WIDTH_MAX,
                          "preferredPanelWidthMinMm": PANEL_PREFERRED_MIN,
@@ -219,12 +299,18 @@ def telescopic_public_options():
         "finishes": [{"id": k, "label": label} for k, label in FINISHES.items() if k in basis["finishes"]],
         "serviceAreas": [{"id": key, "label": label} for key, label in PUBLIC_SERVICE_AREAS],
         "designPresets": [
-            {"id": key, "label": label, "allowedGlasses": usable}
+            {"id": key, "label": label, "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key)}
             for key, label in PRESET_LABELS.items() if (usable := _preset_available(key, ids))
+        ] + [
+            {"id": key, "label": label, "allowedGlasses": ids8, "allowedAccentGlasses": ids8,
+             "allowedFabricModes": _fabric_modes(key), "decorativeRatePerSqft": float(DECORATIVE_RATE)}
+            for key, label in DECORATIVE_PRESETS.items() if len(ids8) >= 2
         ],
+        "fabricModes": [{"id": key, "label": label} for key, label in FABRIC_MODES.items()],
+        "fabricGlassRatePerSqft": float(FABRIC_GLASS_RATE),
         "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
                      "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
-                     "designPreset": "plain"},
+                     "designPreset": "plain", "fabricMode": "none"},
         "limits": {"widthMinMm": WIDTH_MIN, "widthMaxMm": WIDTH_MAX, "heightMinMm": HEIGHT_MIN, "heightMaxMm": HEIGHT_MAX, "qtyMax": QTY_MAX},
     }
 
@@ -266,7 +352,32 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     if not glass_priced:
         raise TelescopicPricingUnavailable()
 
-    if body.designPreset != "plain":
+    decorative = body.designPreset in DECORATIVE_PRESETS
+    kit = basis["kits"][configuration]
+    panel_count = kit["fixed"] + kit["sliding"]
+    if body.fabricMode not in _fabric_modes(body.designPreset):
+        raise ValueError("Inside-only fabric requires a capsule or arch insert")
+    if body.fabricMode in ("one-panel", "one-zone"):
+        if body.fabricPanel is None or body.fabricPanel > panel_count:
+            raise ValueError("Select a panel in this configuration")
+    elif body.fabricPanel is not None:
+        raise ValueError("Choose a single pane or panel before selecting a panel number")
+    if (body.fabricMode == "one-zone") != (body.fabricZone is not None):
+        raise ValueError("A glass zone ID is required only with one-zone fabric")
+    accent = None
+    if decorative:
+        accent_id = body.accentGlass or ("fluted_8_brown" if body.glass != "fluted_8_brown" else "fluted_8_clear")
+        accent = _glass_basis().get(accent_id)
+        if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass:
+            raise ValueError("Choose two different 8 mm glass options for this design")
+        try:
+            if not _positive_glass_rate(accent):
+                raise TelescopicPricingUnavailable()
+        except (ValueError, FileNotFoundError) as exc:
+            raise TelescopicPricingUnavailable() from exc
+    elif body.accentGlass is not None:
+        raise ValueError("This design does not take an accent glass selection")
+    elif body.designPreset != "plain":
         if body.glass not in PRESET_GLASS:
             raise ValueError("This design requires compatible clear 8 mm glass")
         options = _glass_basis()
@@ -292,7 +403,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "colour": body.finish,
         "doorSide": "left" if body.stackSide == "right" else "right",  # Engine door side is opposite the stacking bank.
         "partitionSupplyOnly": True,  # Public fitting is a separate final selling add-on.
-        "partitionDesign": _native_design(body.designPreset, basis["kits"][configuration]),
+        "partitionDesign": _native_design(body.designPreset, kit, body, basis, accent["id"] if accent else None),
         "saleUnit": "opening",
         "partitionSetup": {"markupPercent": 100},
     }
@@ -304,16 +415,32 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     ceiling = PANEL_MAX if configuration == "1+5" else PANEL_PREFERRED_MAX
     if panel_width > ceiling:
         raise ValueError("This layout exceeds the supported panel width; request a measured quote.")
-    total = None if measured else supply + fitting_amount
+    def rounded(n):
+        return n.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     def money(n):
-        return float(n.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        return float(rounded(n))
+
+    fabric = _fabric_panes(quote, body.fabricMode, body.fabricPanel, body.fabricZone)
+    if body.fabricMode != "none" and not fabric:
+        raise ValueError("No glass area matches the fabric selection")
+    sqm_per_sqft = Decimal("304.8") ** 2
+    opening_area = Decimal(str(body.width)) * Decimal(str(body.height)) * body.qty / sqm_per_sqft
+    fabric_area = sum((Decimal(str(p["cutAreaMm2"])) * p["qty"] for p in fabric), Decimal(0)) * body.qty / sqm_per_sqft
+    decorative_amount = rounded(opening_area * DECORATIVE_RATE) if decorative else Decimal(0)
+    fabric_amount = rounded(fabric_area * FABRIC_GLASS_RATE)
+    if not measured:
+        supply += decorative_amount + fabric_amount
+    total = None if measured else supply + fitting_amount
 
     try:
         installed_kg = Decimal(str(quote["windowUnitWeight"]["totalKg"]))
     except (KeyError, TypeError, ValueError, ArithmeticError):
         installed_kg = None
     if measured or (installed_kg is not None and (not installed_kg.is_finite() or installed_kg <= 0)):
+        installed_kg = None
+    known_weight = installed_kg if fabric else None
+    if fabric:
         installed_kg = None
 
     glass_label = glass["label"]
@@ -324,6 +451,8 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     quote_note = ("Concept only. Each lane must span the full opening. Track stock, support, fitting and price require a measured quote. Do not fabricate from this drawing."
                   if measured else None)
     svg = partition_svg(quote)
+    if fabric:
+        svg = _fabric_svg(svg, fabric)
     if measured:
         svg = svg.replace("· Fixing depth ", "· Indicative depth ").replace(
             "Panel width:", "Concept only · Track and fixing unverified · Panel width:")
@@ -333,6 +462,8 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "status": "measured_quote" if measured else "budget",
         "svg": _validate_svg(_finish_svg(svg, body.finish)),
         "requiredTrackSpanMm": body.width,
+        "profile": "16 × 45 mm",
+        "hardwareSummary": "Top-roller sliding kit · fixed-panel top and floor connectors",
         "trackVerified": not measured,
         "installationVerified": False if measured else not supply_only,
         "quoteNote": quote_note,
@@ -346,13 +477,23 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "glass": body.glass,
         "glassLabel": glass_label,
         "designPreset": body.designPreset,
-        "fabrication": _public_fabrication(quote),
+        "accentGlass": accent["id"] if accent else None,
+        "accentGlassLabel": accent["label"] if accent else None,
+        "fabricMode": body.fabricMode,
+        "fabricPanel": body.fabricPanel,
+        "fabricZone": body.fabricZone,
+        "fabricZones": _fabric_choices(quote, body.designPreset),
+        "decorativeAmount": None if measured else money(decorative_amount),
+        "fabricGlassAreaSqft": round(float(fabric_area), 5),
+        "fabricGlassAmount": None if measured else money(fabric_amount),
         "finish": body.finish,
         "stackSide": body.stackSide,
         "areaSqft": quote["areaSqft"],
         "totalAreaSqft": round(body.width * body.height * body.qty / SQMM_PER_SQFT, 5),
         "unitWeightKg": None if installed_kg is None else money(installed_kg),
         "totalWeightKg": None if installed_kg is None else money(installed_kg * body.qty),
+        "knownUnitWeightKg": None if known_weight is None else money(known_weight),
+        "knownTotalWeightKg": None if known_weight is None else money(known_weight * body.qty),
         "trackCount": quote["trackCount"],
         "fixingDepthMm": quote["fixingDepthMm"],
         "fixingNote": quote_note if measured else quote["fixingNote"],
