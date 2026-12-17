@@ -54,6 +54,18 @@ def _window_slide_motion(meta, tx, ty, enabled):
             f' data-motion-layout="{escape("|".join(data))}"'), ids
 
 
+def _window_fold_motion(meta, tx, ty, *, enabled, plan_y):
+    if not enabled or meta.get("system") != "bifold":
+        return "", {}
+    lanes = [p for p in meta.get("shutters", []) if p.get("role") == "glass" and p.get("operable")]
+    if not lanes or not all(p.get("pack") in {"L", "R"} for p in lanes):
+        return "", {}
+    l, r = min(float(p["x0"]) for p in lanes), max(float(p["x1"]) for p in lanes)
+    data = "|".join(f'w{int(p["index"])} {float(p["x0"]):g} {float(p["x1"]):g} {p["pack"]}' for p in lanes)
+    return (f' data-sliding-demo="fold {tx(0):.6f} 1 {l:g} {r:g} {ty(0):.6f}"'
+            f' data-fold-layout="{data}" data-fold-plan-y="{plan_y:.3f}"'), {int(p["index"]): True for p in lanes}
+
+
 def _solid_sw(sw: float) -> str:
     """Print-safe solid stroke — no dasharray (RIP/svglib hairlines look dotted)."""
     return (
@@ -644,6 +656,7 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
     meta = model.metadata or {}
     c = {"stroke":"#737b80"} if painted else _handle_finish_colors(finish)
     # Hinge capsules (light fill + horizontal barrel split), centred on stile gap.
+    first_hinge = len(parts)
     for h in meta.get("hinges") or []:
         if not isinstance(h, Mapping):
             continue
@@ -652,6 +665,9 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
             parts, tx=tx, ty=ty, x0=x0, y0=y0, x1=x1, y1=y1,
             stroke=c["stroke"], painted=painted, stroke_width=max(0.50, min(0.38 * k, 0.85)),
         )
+    if motion and meta.get("system")=="bifold" and len(parts)>first_hinge:
+        parts.insert(first_hinge, '<g data-motion-fold-static="1">')
+        parts.append("</g>")
     from WEOS.factory.window_handle_symbol import CASEMENT_SYSTEMS, resolve_window_handle_symbol, symbol_scale
 
     casement = str(meta.get("system") or "").lower() in CASEMENT_SYSTEMS
@@ -1348,9 +1364,13 @@ def render_svg_string(
     _sh_data = "|".join(_sh_rows)
     _meta0 = model.metadata or {}
     motion_attr, motion = _window_slide_motion(_meta0, tx, ty, not pdf)
+    folding_attr, folding = _window_fold_motion(_meta0, tx, ty, enabled=not pdf and annotations and include_plan,
+        plan_y=ty(float(min(ys)) - dim_pad - plan_gap - 0.65*plan_h))
+    if folding:
+        motion_attr, motion = folding_attr, folding
     def tag_motion(first, name):
         if motion:
-            m = re.match(r"shutter_(\d+)_", name or "")
+            m = re.match(r"(?:shutter|leaf)_(\d+)_", name or "")
             if m and int(m[1]) in motion:
                 _motion_part(parts, first, int(m[1]))
     _sys0 = str(_meta0.get("system") or "sliding").lower()
@@ -1523,7 +1543,7 @@ def render_svg_string(
         stroke = frame_stroke if coat and coat["apply"] and (is_il or seg.layer == "PROFILES") else "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
         angle = 45 if "miter" in lname or "mitre" in lname else 90 if "joint" in lname or "_butt_" in lname else 0
-        joint_mark = ""
+        joint_mark = ' data-motion-fold-static="1"' if folding and lname=="interlock_center" else ""
         if painted and not angle and (is_il or lname.startswith(("shutter_","leaf_","fix_shutter_"))):
             stroke = sash_edge
             joint_mark = ' data-coated-sash-edge="1"'
@@ -1843,6 +1863,8 @@ def render_svg_string(
             # Seat plan directly under dim_pad (+ plan_gap), not under the SVG
             # bottom margin — that margin stays as padding below the PLAN label.
             _elev_bottom = float(min(ys))
+            if folding:
+                parts.append('<g data-motion-fold-static="1">')
             _draw_plan(
                 parts,
                 tx=tx,
@@ -1852,6 +1874,8 @@ def render_svg_string(
                 plan_h=plan_h,
                 stroke_scale=max(0.95, min(k * 0.85, 2.6)), motion=motion,
             )
+            if folding:
+                parts.append("</g>")
 
     parts.append("</svg>")
     return draft_tag(window_grain("\n".join(parts), coat), coat)

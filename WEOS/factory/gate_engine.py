@@ -2945,6 +2945,17 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         # Measure the accessible gate bay, not small clearances at posts or swing leaves.
         demo = (f' data-sliding-demo="gate {sx(0):.6f} {scale:.8f} '
                 f'{moving_left:.4f} {moving_right:.4f} {sy(H):.6f}"')
+    folding = (bay_type in {"folding_door", "folding_privacy"} and not mid_on and bool(leaves)
+               and all(leaf.get("side") in {"L", "R"} and leaf.get("role")=="fold" for leaf in leaves))
+    if folding:
+        l = min(float(p["x0Mm"]) for p in leaves)
+        r = max(float(p["x0Mm"]) + float(p["outerWidthMm"]) for p in leaves)
+        layout = "|".join(f'g{i} {float(p["x0Mm"]):g} '
+                          f'{float(p["x0Mm"])+float(p["outerWidthMm"]):g} {p["side"]}'
+                          for i,p in enumerate(leaves))
+        plan_y = (sy(H) + vb_h)/2
+        demo = (f' data-sliding-demo="fold {sx(0):.6f} {scale:.8f} {l:g} {r:g} {sy(H):.6f}"'
+                f' data-fold-layout="{layout}" data-fold-plan-y="{plan_y:.3f}"')
     bay = _mixed_gate_label(q) if bay_type == "sliding_swing_gate" else bay_type.replace("_", " ").title()
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:g} {vb_h:g}" '
@@ -3004,7 +3015,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             lf = _f(leaf.get("frameFaceMm"), leaf_face)
             leaf_h = _f(leaf.get("outerHeightMm"), H)
             ly = _f(leaf.get("y0Mm"), 0.0)
-            if moving_indices:
+            if folding:
+                parts.append(f'<g data-motion-part="g{i}">')
+            elif moving_indices:
                 dx = travel if i in moving_indices else 0
                 part = f' data-motion-part="g{i}"' if dx else ""
                 parts.append(f'<g{part} data-motion-leaf="g{i} {lx:.4f} {lx+leaf_w:.4f} {dx:.4f} 1">')
@@ -3050,7 +3063,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     side=_s(hnd.get("side"), "R"),
                 )
 
-            if moving_indices:
+            if moving_indices or folding:
                 parts.append("</g>")
 
         # Handles listed only on quote (if leaf.handle missing)
@@ -3074,6 +3087,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
 
         # Hinges
         if hinge_meta:
+            if folding:
+                parts.append('<g data-motion-fold-static="1">')
             for joint in hinge_meta.get("joints") or []:
                 if not isinstance(joint, Mapping):
                     continue
@@ -3098,6 +3113,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     count=_i(joint.get("count"), 3), thicker=True,
                     stile_mm=max(leaf_face, post_face, 40.0),
                 )
+            if folding:
+                parts.append("</g>")
     else:
         fallback_fill = (q.get("fillMetas") or [{}])[0]
         for panel in q.get("fixedBays") or [{"x0Mm": 0, "widthMm": W, "fill": fallback_fill}]:

@@ -925,8 +925,6 @@ def _build_bifold_leaves(
     L = max(int(fold_left), 0)
     R = max(int(fold_right), 0)
     total = max(L + R, 1)
-    if L == 0:
-        L, R = total, 0
     x0, y0, x1, y1 = area.x0, area.y0, area.x1, area.y1
     band_w = x1 - x0
     band_h = y1 - y0

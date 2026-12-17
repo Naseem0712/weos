@@ -17,6 +17,7 @@
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo')) return svg;
     svg.querySelectorAll('[data-motion-tape]').forEach(n=>n.remove());
+    svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.removeAttribute("visibility"));
     svg.querySelectorAll('[data-motion-offset]').forEach(n=>{
       n.removeAttribute('data-motion-offset');
       n.removeAttribute('transform');
@@ -28,7 +29,7 @@
     if (!svg) return null;
     const [system,...params] = (svg.dataset.slidingDemo || '').split(/\s+/);
     const [x,scale,l,r,y] = params.map(Number);
-    if (!['telescopic','gate','window'].includes(system) || params.length!==5 ||
+    if (!['telescopic','gate','window','fold'].includes(system) || params.length!==5 ||
         ![x,scale,l,r,y].every(Number.isFinite) || scale<=0 || l>=r) return null;
     const rows = svg.dataset.motionLayout?.split('|') ||
       Array.from(svg.querySelectorAll('[data-motion-leaf]'), n=>n.dataset.motionLeaf);
@@ -38,6 +39,14 @@
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(n);
     });
+    if (system==='fold') {
+      const planY=Number(svg.dataset.foldPlanY);
+      const moving=(svg.dataset.foldLayout||'').split('|').map(row=>{
+        const [id,a,b,bank]=row.split(/\s+/);
+        return {id,a:Number(a),b:Number(b),bank,nodes:groups.get(id)||[]};
+      }).filter(p=>['L','R'].includes(p.bank) && Number.isFinite(p.a) && Number.isFinite(p.b) && p.b>p.a && p.nodes.length);
+      return moving.length && Number.isFinite(planY) ? {system,x,scale,l,r,y,planY,moving} : null;
+    }
     const leaves = rows.map(row=>{
       const [id,...raw] = row.split(/\s+/);
       const [a,b,travel,rank] = raw.map(Number);
@@ -48,23 +57,50 @@
     return {system,x,scale,l,r,y,leaves,moving};
   }
 
+  function foldingPose(info, progress) {
+    const p = Math.max(0, Math.min(1, progress));
+    // A schematic stop: installed hinge/guide clearance varies with the hardware.
+    // It is not a manufacturing or fitting angle.
+    const theta = p * Math.acos(0.10), factor = Math.cos(theta);
+    const poses = [], plans = [];
+    let leftEdge=info.l, rightEdge=info.r;
+    for (const bank of ['L','R']) {
+      const dir=bank==='L'?1:-1;
+      const bankLeaves=info.moving.filter(leaf=>leaf.bank===bank).sort((a,b)=>(a.a-b.a)*dir);
+      if (!bankLeaves.length) continue;
+      const pivot=dir>0?bankLeaves[0].a:bankLeaves[0].b;
+      let end=pivot, depth=0;
+      const nodes=[[pivot,0]];
+      bankLeaves.forEach((leaf,j)=>{
+        const a=pivot+(leaf.a-pivot)*factor, b=pivot+(leaf.b-pivot)*factor;
+        poses.push({leaf,a,factor});
+        end=dir>0?b:a;
+        depth+=(j%2===0?1:-1)*(leaf.b-leaf.a)*Math.sin(theta);
+        nodes.push([end,depth]);
+      });
+      plans.push(nodes);
+      if (dir>0) leftEdge=end; else rightEdge=end;
+    }
+    return {poses,plans,leftEdge,rightEdge};
+  }
+
   function bind(box, button, status, canPlay) {
     if (!box || !button || !status) return;
-    let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [];
+    let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0;
     const pointers = new Set();
     const reduce = () => root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const setStatus = (value) => { if (status.textContent !== value) status.textContent=value; };
     const controls = () => {
       const enabled = !!info && canPlay();
       button.parentNode.hidden = !enabled;
-      button.textContent = opened ? 'Close' : 'Slide open';
+      button.textContent = opened ? 'Close' : info?.system==='fold' ? 'Fold open' : 'Slide open';
       button.setAttribute('aria-pressed', String(opened));
       box.classList.toggle('slide-demo-ready', enabled);
     };
     const reset = () => {
       cancelAnimationFrame(raf);
       scrub(svg);
-      tape = null; opened=false; active=[];
+      tape = null; opened=false; active=[]; foldProgress=0;
       setStatus(''); controls();
     };
     const refresh = () => {
@@ -127,6 +163,55 @@
       const widths=openings.map(([a,b])=>fmt(b-a)).join(' + ');
       setStatus(`${widths} mm · ${Math.min(100,Math.round(sum/total*100))}% ${system==='window'?'glass opening':system==='telescopic'?'of movable width':'open'}`);
     }
+    function drawFold(progress) {
+      foldProgress=progress;
+      if (progress<=0.0001) {
+        scrub(svg); tape=null; setStatus(''); return;
+      }
+      const {x,scale,l,r,y,planY}=info;
+      const {poses,plans,leftEdge,rightEdge}=foldingPose(info,progress);
+      const sx = mm => x+mm*scale;
+      for (const {leaf,a,factor} of poses) {
+        const offset = sx(a) - sx(leaf.a)*factor;
+        for (const n of leaf.nodes) {
+          n.setAttribute('transform', `matrix(${factor.toFixed(6)} 0 0 1 ${offset.toFixed(5)} 0)`);
+          n.setAttribute('data-motion-offset','1');
+        }
+      }
+      if (!tape) {
+        tape=document.createElementNS(ns,'g');
+        tape.setAttribute('data-motion-tape','1');
+        tape.setAttribute('pointer-events','none');
+        tape.setAttribute('aria-hidden','true');
+        for (const [color,w] of [['#17537b',2.2],['#0b6193',1.6]]) {
+          const path=document.createElementNS(ns,'path');
+          path.setAttribute('fill','none');path.setAttribute('stroke',color);
+          path.setAttribute('stroke-width',String(w));path.setAttribute('stroke-linejoin','round');
+          path.setAttribute('vector-effect','non-scaling-stroke');
+          tape.append(path);
+        }
+        const label=document.createElementNS(ns,'text');
+        label.textContent='PLAN · preview';
+        label.setAttribute('text-anchor','middle');
+        label.setAttribute('fill','#334155');
+        label.setAttribute('font-family','system-ui, sans-serif');
+        label.setAttribute('font-size',String(Math.max(7,(r-l)*scale*.019)));
+        label.setAttribute('x',String(sx((l+r)/2)));
+        label.setAttribute('y',String(planY-(r-l)*scale*.01));
+        tape.append(label);
+        svg.append(tape);
+        svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.setAttribute('visibility','hidden'));
+      }
+      const tick = Math.max(1,(r-l)*scale*.010);
+      const depthScale = .060 * (r-l)/(Math.max(...info.moving.map(p=>p.b-p.a),1));
+      const planPath=(depth=0)=>planY-Math.min(.085*(r-l)*scale,depth*depthScale*scale);
+      tape.firstElementChild.setAttribute('d',plans.map(points=>points.map(([a,d],j)=>
+        `${j?'L':'M'}${sx(a).toFixed(3)},${planPath(d).toFixed(3)}`).join(' ')).join(' '));
+      const a=sx(leftEdge), b=sx(rightEdge), yy=y-2*tick;
+      tape.children[1].setAttribute('d', b>a+tick ? `M${a},${yy-tick}v${2*tick} M${a},${yy}H${b} M${b},${yy-tick}v${2*tick}` : '');
+      const opening=rightEdge-leftEdge;
+      setStatus(opening>1 ? `Preview: ≈ ${Math.round(opening).toLocaleString('en-IN')} mm · ${Math.round(opening/(r-l)*100)}% open` : '');
+    }
     function toggle(e) {
       refresh();
       if (!info || !canPlay()) return false;
@@ -135,12 +220,21 @@
       opened=!opened; controls();
       cancelAnimationFrame(raf);
       const initiator=svg, on=opened, instant=reduce();
+      const foldFrom=foldProgress;
       const starts = new Map(active.map(p=>[p.id,Number(p.nodes[0]?.getAttribute('transform')?.match(/^translate\(([-.\d]+)/)?.[1] || 0)/info.scale]));
       const start=performance.now();
       const frame=(now)=>{
         if (initiator!==box.querySelector('svg') || !canPlay()) { reset(); return; }
         const elapsed=now-start;
         let finished=true;
+        if (info.system==='fold') {
+          const t=instant?1:Math.min(1,Math.max(0,elapsed/720));
+          drawFold(foldFrom + ((on?1:0)-foldFrom)*t*t*(3-2*t));
+          if (t<1) { raf=requestAnimationFrame(frame); return; }
+          if (!on) active=[];
+          if (!instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
+          return;
+        }
         const offsets=new Map(active.map(p=>{
           const delay=info.system==='telescopic' ? Math.min(120,Math.max(0,(on ? 6-p.rank : p.rank-1)*24)) : 0;
           const t=instant?1:Math.min(1,Math.max(0,(elapsed-delay)/610));
@@ -184,7 +278,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read};
+  const api = {bind,scrub,gaps,read,foldingPose};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);
