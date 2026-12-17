@@ -1051,68 +1051,65 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 @media(max-width:700px){#view-cart .cart-tb-export .actions-inline #btnCalc{width:100%;justify-content:center}}
 
 
-/* Three phone rows: quote context, canvas tools, and primary quote actions. */
+/* Phone toolbar: two rows with named secondary actions in More. */
 .quote-export-more,.quote-export-secondary{display:contents}
+#view-cart #btnQuoteLoadMore{display:none}
+.toolbar-phone-label,.quote-pdf-pricing-label{display:none}
+.quote-action-icon{display:inline-block;flex:none;vertical-align:middle;margin-inline-end:3px}
 #view-cart #btnQuoteExportMore{display:none}
 @media(max-width:700px){
  #view-cart .cart-topbar{gap:4px;padding:5px}
  #view-cart .cart-shell{gap:5px}
  #view-cart .cart-topbar .cart-tb-group{gap:4px}
- #view-cart .cart-topbar .cart-tb-export{grid-template-columns:minmax(0,1fr) 40px 86px 75px 40px}
+ #view-cart .cart-topbar .cart-tb-export{grid-template-columns:minmax(0,1.15fr) minmax(84px,1fr) minmax(77px,.9fr) 44px}
  #view-cart .cart-topbar .cart-tb-export #btnCartContext{grid-area:1/1;min-height:44px;font-size:.72rem}
- #view-cart .cart-topbar .cart-tb-export #btnPrintCopyToggle{grid-area:1/2}
- #view-cart .cart-topbar .cart-tb-export #quotePdfRateDisplay{grid-area:1/3;height:44px;font-size:16px;padding-inline:4px}
+ #view-cart .cart-topbar .cart-tb-export #btnSaveQuote{grid-area:1/2;min-height:44px;min-width:0;font-size:.75rem;white-space:nowrap;padding-inline:2px}
+ #view-cart .cart-topbar .quote-export-secondary #quotePdfRateDisplay{grid-area:auto;height:44px;font-size:16px;padding-inline:8px}
+ #view-cart .cart-topbar .quote-pdf-pricing-label{display:block;padding:3px 8px 0;font-size:.72rem;font-weight:650}
+ #view-cart .cart-topbar .quote-action-icon{width:13px;height:13px;margin-inline-end:2px}
  #view-cart .cart-topbar .cart-tb-export .actions-inline{display:contents}
- #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{grid-area:1/4;height:44px;width:100%;min-width:0;font-size:.68rem;padding-inline:2px}
- #view-cart .cart-topbar .quote-export-more{display:block;position:relative;grid-area:1/5;min-width:0}
+ #view-cart .cart-topbar .cart-tb-export .actions-inline #linkCust{grid-area:1/3;height:44px;width:100%;min-width:0;font-size:.68rem;padding-inline:2px}
+ #view-cart .cart-topbar .quote-export-more{display:block;position:relative;grid-area:1/4;min-width:0}
  #view-cart .cart-topbar #btnQuoteExportMore{display:inline-flex;width:100%}
- #view-cart .cart-topbar #btnSaveFactoryPdf.busy::before{width:14px;height:14px;margin:0}
+ #view-cart .cart-topbar .cart-tb-quote{display:none}
+ #view-cart:not(.inspector-collapsed) .cart-topbar .quote-export-secondary #btnToggleInspector{display:none}
  #view-cart .cart-topbar .quote-export-secondary{display:none}
  #view-cart .cart-topbar #btnQuoteExportMore[aria-expanded=true] + .quote-export-secondary{
    position:absolute;inset:calc(100% + 5px) 0 auto auto;z-index:35;width:min(226px,calc(100vw - 30px));
    max-height:min(65dvh,340px);overflow:auto;display:grid;gap:4px;padding:6px;background:#fffdf8;
    border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 28px #1235282d;
  }
+ #view-cart .cart-topbar .quote-export-secondary #btnQuoteLoadMore{display:flex}
+ #view-cart .cart-topbar .stage-tools :is(#btnToggleQuoteLines,#btnPrevLens) .toolbar-desktop-label{display:none}
+ #view-cart .cart-topbar .stage-tools :is(#btnToggleQuoteLines,#btnPrevLens) .toolbar-phone-label{display:inline}
  #view-cart .cart-topbar .quote-export-secondary .btn{
-   display:flex;justify-content:flex-start;align-items:center;min-height:38px;width:100%;font-size:.78rem;padding:0 9px;text-align:left;
+   display:flex;justify-content:flex-start;align-items:center;min-height:44px;width:100%;font-size:.78rem;padding:0 9px;text-align:left;
  }
- #view-cart .cart-topbar .cart-tb-stage .stage-tools{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
- #view-cart .cart-topbar .cart-tb-stage .stage-tools > :is(#btnPrevFit,#btnPrevZoomOut,#btnPrevZoomIn,#btnPrevDims,#btnPrevLens,#btnPrevDownload,#btnPowderPalette){grid-column:auto;min-width:0}
+ #view-cart .cart-topbar .cart-tb-stage .stage-tools{grid-template-columns:repeat(4,minmax(40px,1fr)) minmax(62px,1.4fr) minmax(50px,1.1fr);gap:3px}
+ #view-cart .cart-topbar .cart-tb-stage .stage-tools > :is(#btnPrevFit,#btnPrevZoomOut,#btnPrevZoomIn,#btnPrevDims,#btnPrevLens,#btnToggleQuoteLines){grid-column:auto;min-width:0}
  #view-cart .cart-topbar .cart-tb-stage .stage-tools :is(#btnPrevZoomOut,#btnPrevZoomIn){font-size:1.05rem}
- #view-cart .cart-topbar .cart-tb-quote>:is(#btnSaveQuote,#btnOpenQuoteDecision,#btnSaveFactoryPdf,#btnToggleInspector,#btnToggleQuoteLines){grid-column:auto;min-height:44px}
- #view-cart .cart-topbar .cart-tb-quote{grid-template-columns:minmax(76px,1.65fr) repeat(4,minmax(40px,1fr))}
- #view-cart .cart-topbar .cart-tb-quote #btnSaveQuote{font-size:.73rem;white-space:nowrap}
- #view-cart .cart-topbar :is(#btnPrintCopyToggle,#btnPrevFit,#btnPrevDims,#btnPrevLens,#btnPrevDownload,#btnPowderPalette,#btnOpenQuoteDecision,#btnSaveFactoryPdf,#btnToggleInspector,#btnToggleQuoteLines,#btnQuoteExportMore){
+ #view-cart .cart-topbar #btnQuoteExportMore{
    box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:44px;min-height:44px;
    min-width:0;font-size:0;padding:0;
  }
+ #view-cart .cart-topbar .stage-tools #btnPrevLens{display:inline-flex;justify-content:center;gap:3px;font-size:.69rem}
+ #view-cart .cart-topbar .stage-tools :is(#btnToggleQuoteLines,#btnPrevDims){font-size:.69rem}
  #view-cart .cart-topbar [aria-expanded=true]#btnQuoteExportMore,
  #view-cart .cart-topbar #btnToggleQuoteLines[aria-pressed=true]{background:#e8f4ee;color:#114b3b;border-color:#7da99b}
- #view-cart .cart-topbar :is(#btnPrintCopyToggle,#btnPrevFit,#btnPrevDims,#btnPrevLens,#btnPrevDownload,#btnPowderPalette,#btnOpenQuoteDecision,#btnSaveFactoryPdf,#btnToggleInspector,#btnToggleQuoteLines,#btnQuoteExportMore):not(.busy)::after{
+ #view-cart .cart-topbar #btnQuoteExportMore::after,#view-cart .cart-topbar #btnPrevLens::before{
    content:"";width:19px;height:19px;flex:none;background:currentColor;
    -webkit-mask:var(--toolbar-glyph) center / contain no-repeat;mask:var(--toolbar-glyph) center / contain no-repeat;
  }
- #view-cart .cart-topbar #btnCartContext{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%228%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M5%2020v-2a4%204%200%200%201%204-4h6a4%204%200%200%201%204%204v2%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPrintCopyToggle{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%203H5v18h14V9l-6-6H8m5%200v6h6M8%2013h8m-8%204h6%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPrevFit{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%204H4v5m11-5h5v5M4%2015v5h5m11-5v5h-5%22%2F%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%221%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPrevDims{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m3%2015%2012-12%206%206L9%2021zm5-5%202%202m1-5%202%202m1-5%202%202%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPrevLens{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2210.5%22%20cy%3D%2210.5%22%20r%3D%225.5%22%2F%3E%3Cpath%20d%3D%22m15%2015%205%205%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPrevDownload{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%224%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Ccircle%20cx%3D%228%22%20cy%3D%229%22%20r%3D%221%22%2F%3E%3Cpath%20d%3D%22m4%2017%205-4%203%203%204-5%204%205%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnPowderPalette{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%203a9%209%200%201%200%200%2018h1a2%202%200%200%200%201.4-3.4%201.5%201.5%200%200%201%201.1-2.6H18a3%203%200%200%200%203-3c0-5-4-9-9-9Z%22%2F%3E%3Cpath%20d%3D%22M7%2012h.01M9%208h.01m5-1h.01m4%204h.01%22%20stroke-width%3D%222.8%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnOpenQuoteDecision{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224%22%20y%3D%224%22%20width%3D%2216%22%20height%3D%2216%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22m8%2012%203%203%205-6%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnSaveFactoryPdf{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2021V10l6%203V9l6%203V3h4l2%2018H3zm4-4h1m3%200h1m3%200h1%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnToggleInspector{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h16M4%2012h16M4%2018h16%22%2F%3E%3Cpath%20d%3D%22M8%204v4m8%202v4m-6%202v4%22%20stroke-width%3D%223%22%2F%3E%3C%2Fsvg%3E")}
- #view-cart .cart-topbar #btnToggleQuoteLines{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224%22%20y%3D%225%22%20width%3D%2216%22%20height%3D%2214%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M4%2010h16m-10%200v9%22%2F%3E%3C%2Fsvg%3E")}
+ #view-cart .cart-topbar #btnPrevLens{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%226%22%2F%3E%3Cpath%20d%3D%22M12%209v6m-3-3h6%22%2F%3E%3C%2Fsvg%3E")}
  #view-cart .cart-topbar #btnQuoteExportMore{--toolbar-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%225%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2212%22%20r%3D%221%22%2F%3E%3C%2Fsvg%3E")}
  #view-cart .cart-preview.design-stage{height:clamp(260px,54svh,450px)}
  #view-cart .cart-workspace{grid-template-rows:clamp(260px,54svh,450px) auto}
  #view-cart.inspector-collapsed .cart-workspace{grid-template-rows:clamp(260px,54svh,450px)}
 }
-@media(max-width:365px){
+@media(max-width:700px){
  #view-cart .cart-topbar .cart-tb-export #btnCartContext{display:inline-flex;align-items:center;justify-content:center;font-size:0;padding:0}
  #view-cart .cart-topbar #btnCartContext::after{
-   content:"";width:19px;height:19px;flex:none;background:currentColor;
-   -webkit-mask:var(--toolbar-glyph) center / contain no-repeat;mask:var(--toolbar-glyph) center / contain no-repeat;
+   content:"Customer";font-size:.72rem;font-weight:650;white-space:nowrap;
  }
 }
 
@@ -1878,15 +1875,17 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
             </dialog>
             <button class="btn ghost sm" id="btnPrintCopyToggle" aria-label="Description and terms" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
-            <select id="quotePdfRateDisplay" aria-label="Quote PDF price" title="Changes only the printed price column, not the quote amounts">
+            <label class="quote-pdf-pricing-label" for="quotePdfRateDisplay">PDF pricing</label>
+            <select id="quotePdfRateDisplay" aria-label="PDF pricing" title="Changes only the printed price column, not the quote amounts">
               <option value="rate">Standard rate</option>
               <option value="unit">Price / unit</option>
             </select>
             <div class="actions-inline">
-                <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms.">📄 Quote PDF</a>
+                <a class="btn sm" id="linkCust" href="#" title="Customer quotation: branding, sizes, specs, pricing, GST, terms."><svg class="quote-action-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5 M14 3v6h6 M14 3l6 6v3 M14 17h8m-3-3 3 3-3 3"/></svg><span>Quote PDF</span></a>
                 <div class="quote-export-more">
-                  <button class="btn ghost sm" type="button" id="btnQuoteExportMore" aria-controls="quoteExportSecondary" aria-expanded="false" aria-label="More quote export options" title="More quote export options">More</button>
-                  <div id="quoteExportSecondary" class="quote-export-secondary" aria-label="More quote export options">
+                  <button class="btn ghost sm" type="button" id="btnQuoteExportMore" aria-controls="quoteExportSecondary" aria-expanded="false" aria-label="More quote and design actions" title="More quote and design actions">More</button>
+                  <div id="quoteExportSecondary" class="quote-export-secondary" aria-label="More quote and design actions">
+                <button class="btn ghost sm" type="button" id="btnQuoteLoadMore" aria-haspopup="dialog" aria-controls="cartContextDialog">Load saved quote</button>
                 <button class="btn ghost sm" id="btnEmailQuote" type="button" title="Email the customer quote PDF to your registered company email">Email PDF to me</button>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
                 <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">📊 Quote Excel</a>
@@ -1929,18 +1928,18 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <span id="prevZoomLabel" class="muted" style="text-align:center" aria-live="polite"></span>
               <button class="btn ghost sm" type="button" id="btnPrevZoomIn" title="Zoom in">+</button>
               <button class="btn ghost sm" type="button" id="btnPrevDims" aria-label="Dimensions" title="Show or hide dimension annotations" aria-pressed="true">Dims</button>
-              <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="Move the pointer or drag your finger over the design">Magnifier</button>
+              <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="Move the pointer or drag your finger over the design"><span class="toolbar-desktop-label">Magnifier</span><span class="toolbar-phone-label">Lens</span></button>
               <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-label="Save design image" aria-haspopup="dialog">Save image</button>
               <button class="btn ghost sm" type="button" id="btnPowderPalette" aria-label="Powder colours" aria-haspopup="dialog">Powder colours</button>
             </div>
           </div>
           <div class="cart-tb-group cart-tb-quote">
-            <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server">Save Quote</button>
+            <button class="btn sm" id="btnSaveQuote" type="button" title="Save this cart + setup as a named quote on the server"><svg class="quote-action-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H4V4h12l4 4v12ZM8 4v6h7V4M8 20v-6h8v6"/></svg><span>Save Quote</span></button>
             <button class="btn ghost sm" id="btnOpenQuoteDecision" aria-label="Quote approval" type="button">Quote approval</button>
             <button class="btn ghost sm" id="btnSaveFactoryPdf" aria-label="Factory PDF" type="button" title="Open the no-price factory sheet without saving the cart">Factory PDF</button>
             <button class="btn ghost sm" id="btnAutosave" title="Save this cart as a named quote on the server">Save Quote</button>
             <button class="btn ghost sm" id="btnToggleInspector" aria-label="Product specs" type="button" title="Hide / show product inspector">Specs</button>
-            <button class="btn ghost sm" id="btnToggleQuoteLines" aria-label="Quote Canvas" type="button" title="Review product drawings, pricing and actions">Quote Canvas</button>
+            <button class="btn ghost sm" id="btnToggleQuoteLines" aria-label="Quote Canvas" type="button" title="Review product drawings, pricing and actions"><span class="toolbar-desktop-label">Quote Canvas</span><span class="toolbar-phone-label">Items</span></button>
           </div>
         </div>
         <div class="cart-workspace">
@@ -15995,16 +15994,35 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
 {
   const button = $('btnQuoteExportMore');
   const options = $('quoteExportSecondary');
-  const rates = $('quotePdfRateDisplay');
   const narrow = matchMedia('(max-width: 700px)');
+  const stage = $('btnPrevFit').parentElement;
+  const mobilePositions = [
+    ['btnSaveQuote', $('btnCartContext').parentElement, $('cartContextDialog')],
+    ['btnToggleQuoteLines', stage, null],
+    ...['btnPrintCopyToggle','quotePdfRateDisplay','btnPrevDownload','btnPowderPalette','btnOpenQuoteDecision','btnSaveFactoryPdf','btnToggleInspector']
+      .map(id => [id, options, $('btnEmailQuote')])
+  ].map(([id, target, before]) => {
+    const node = $(id);
+    const home = document.createComment(id + ' desktop position');
+    node.before(home);
+    return {node, home, target, before};
+  });
+  const rateLabel = document.querySelector('.quote-pdf-pricing-label');
+  const rateHome = document.createComment('PDF pricing label desktop position');
+  rateLabel.before(rateHome);
+  $('btnQuoteLoadMore').onclick = () => $('btnCartContext').onclick({openSaved:true});
   const setOpen = (open, focus = false) => {
     button.setAttribute('aria-expanded', String(open));
     if (focus) button.focus({preventScroll:true});
   };
   const adapt = () => {
     setOpen(false);
-    rates.options[0].textContent = narrow.matches ? 'Rate' : 'Standard rate';
-    rates.options[1].textContent = narrow.matches ? 'Per unit' : 'Price / unit';
+    for (const {node, home, target, before} of mobilePositions) {
+      if (narrow.matches) target.insertBefore(node, before);
+      else home.after(node);
+    }
+    if (narrow.matches) $('quotePdfRateDisplay').before(rateLabel);
+    else rateHome.after(rateLabel);
   };
   button.addEventListener('click', () => setOpen(button.getAttribute('aria-expanded') !== 'true'));
   document.addEventListener('pointerdown', (event) => {
@@ -21675,8 +21693,9 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     copy.disabled = busy || !select.value || !!state.projectId;
     $('btnCartApplyBillTo').disabled = quoteCanvasLocked();
   };
-  opener.onclick = async () => {
+  opener.onclick = async (event) => {
     if (dialog.open) return;
+    const openSaved = event?.openSaved === true;
     const round = ++phase;
     busy = true;
     note.textContent = 'Loading saved quotes…';
@@ -21688,10 +21707,11 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     $('cartContextProject').hidden = quoteCanvasLocked();
     $('cartContextTitle').value = $('cartName')?.value || '';
     $('cartContextArchitect').value = $('projArchitect')?.value || '';
-    $('cartContextSaved').open = !!state.projectId;
+    $('cartContextSaved').open = openSaved || !!state.projectId;
     for (const [target, from] of Object.entries(fields)) $(target).value = $(from)?.value || '';
     toggles();
     dialog.showModal();
+    if (openSaved) select.focus({preventScroll:true});
     await refreshCartProjectPick();
     if (round !== phase || !dialog.open) return;
     busy = false;
