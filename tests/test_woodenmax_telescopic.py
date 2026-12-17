@@ -39,7 +39,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel",
             "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
             "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg",
-            "apiVersion", "designPreset", "layoutDecision", "fabrication", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
+            "apiVersion", "designPreset", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "fabrication", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
         })
         self.assertEqual(data["serviceScope"], "supply_only")
         self.assertEqual((data["trackCount"], data["fixingDepthMm"]), (4, 200))
@@ -180,9 +180,33 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             telescopic_public_preview(self.body(width=14 * 304.8, configuration="2+2"))
         opts = telescopic_public_options()["layoutSizing"]
         self.assertEqual(opts["maxStockOpeningWidthMm"], 15 * 304.8)
-        for width in (15.01 * 304.8, 24 * 304.8):
+        self.assertEqual(opts["maxOpeningWidthMm"], 7000)
+        for width in (7000.01, 24 * 304.8):
             with self.assertRaises(ValidationError):
                 self.body(configuration="auto", width=width)
+
+    def test_wide_geometry_retains_glass_and_cad_but_never_exposes_unverified_hardware_price(self):
+        for service in ("hyderabad", "telangana", "outside_telangana"):
+            for design in ("plain", "double-divider", "mixed-fluted"):
+                with self.subTest(service=service, design=design):
+                    d = telescopic_public_preview(self.body(width=7000, height=2500, configuration="auto",
+                                                          serviceArea=service, designPreset=design))
+                    self.assertEqual((d["status"], d["configuration"], d["requiredTrackSpanMm"]),
+                                     ("measured_quote", "1+5", 7000))
+                    self.assertEqual(d["layoutDecision"]["panelWidthMm"], 1179)
+                    self.assertTrue(d["layoutDecision"]["wideFallback"])
+                    self.assertEqual(len(d["fabrication"]["panels"]), 6)
+                    self.assertTrue(all(p["widthMm"] == 1179 and p["zones"] for p in d["fabrication"]["panels"]))
+                    self.assertIn("Indicative depth", d["svg"])
+                    self.assertIn("Track and fixing unverified", d["svg"])
+                    self.assertFalse(any("Top track" in row["label"] for row in d["fabrication"]["profileCuts"]))
+                    self.assertFalse(d["trackVerified"] or d["installationVerified"])
+                    for field in ("priceBeforeGst", "supplyAmount", "fittingAmount", "fittingPerSet", "unitWeightKg", "totalWeightKg"):
+                        self.assertIsNone(d[field])
+        for width, status in [(4572, "budget"), (4572.01, "measured_quote")]:
+            d = telescopic_public_preview(self.body(width=width, configuration="auto"))
+            self.assertEqual(d["status"], status)
+            self.assertEqual(d["trackVerified"], status == "budget")
 
     def test_options_do_not_offer_unpriced_glass(self):
         with patch("WEOS.factory.woodenmax_telescopic.partition_glass_library_item", return_value={}):
@@ -224,6 +248,11 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             self.assertEqual(r.headers["cache-control"], "no-store")
             self.assertIn(r.headers["access-control-allow-origin"], ("*", h["Origin"]))
             self.assertEqual(client.post("/api/public/woodenmax/telescopic-preview", json={**data, "partitionSetup": {}}).status_code, 422)
+            wide = client.post("/api/public/woodenmax/telescopic-preview", json={**data, "width": 7000, "configuration": "auto"}, headers=h)
+            self.assertEqual(wide.status_code, 200, wide.text[:300])
+            self.assertEqual(wide.json()["status"], "measured_quote")
+            self.assertIsNone(wide.json()["priceBeforeGst"])
+            self.assertEqual(client.post("/api/public/woodenmax/telescopic-preview", json={**data, "width": 7000.01, "configuration": "auto"}, headers=h).status_code, 422)
 
 
 if __name__ == "__main__":

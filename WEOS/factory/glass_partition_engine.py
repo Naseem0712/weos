@@ -70,7 +70,7 @@ def partition_fixing_requirements(config, installed_kg):
                 "Verify the substrate and anchors for the installed load.")
 
 
-def compute_partition(cfg):
+def compute_partition(cfg, *, geometry_only=False):
     basis = partition_catalogue()
     overrides = cfg.get("partitionSetup") or {}
     if not isinstance(overrides, dict):
@@ -167,7 +167,8 @@ def compute_partition(cfg):
     track_count = kit.get("trackCount", n)
     depth_per_lane = setting("laneDepthMm", minimum=1)
     fixing_depth = track_count * depth_per_lane
-    track_ft = ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
+    # Measured concepts need real panel geometry, not assumed track stock.
+    track_ft = None if geometry_only else ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
     masses = {key: setting(key) for key in ("verticalStockKg", "horizontalStockKg", "dividerStockKg",
               "trackKgPerFt", "cornerConnectorKg", "hardwareKgPerSet", "glassDensityKgM3")}
     thickness = number(cfg.get("glassThicknessMm"), "glass thickness", 1, 100)
@@ -404,7 +405,8 @@ def compute_partition(cfg):
             panel["zoneShapes"] = [{"id":"1","rings":visible_rings(default_zones["1"],aperture),
                                     "colour":default_glass["colour"],"fluted":default_glass["fluted"],
                                     "texture":False,"finish":default_glass["finish"]}]
-    profile("Top track · full width", track_span, track_count, "Opening")
+    if not geometry_only:
+        profile("Top track · full width", track_span, track_count, "Opening")
     row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
     row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
@@ -412,8 +414,11 @@ def compute_partition(cfg):
     row("gi", "Heavy-duty GI corner connector", n * basis["cornersPerPanel"], "pc", corner_rate)
     row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"] + custom_connectors, "pc", divider_connector_rate)
     row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
-    row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
-    rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
+    if geometry_only:
+        missing.append("track_stock_unverified")
+    else:
+        row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
+        rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
     if not (layouts or assembly_paths):
         row("glass", str(glass_label) + " – rate per billed sq ft", glass_area, "sqft", glass_rate)
         if treatment_rate:
@@ -446,7 +451,9 @@ def compute_partition(cfg):
     billing = qty * (1 if sale_unit == "opening" else area)
     manual = cfg.get("manualRatePerUnit")
     rate = None
-    if manual not in (None, ""):
+    if geometry_only:
+        selling = 0
+    elif manual not in (None, ""):
         base_rate = number(manual, "selling rate")
         selling = round(base_rate * billing + package_cost, 2)
         rate = round(selling / billing, 6) if package_cost else base_rate
@@ -483,10 +490,11 @@ def compute_partition(cfg):
                   + (cut(p["heightMm"] - 2 * rail_face) * masses["dividerStockKg"] if p["hasDivider"] else 0)
                   for p in panels) / profile_stock
               + sum(custom_divider_segments) * masses["dividerStockKg"] / profile_stock
-              + track_span / MM_PER_FT * track_count * masses["trackKgPerFt"])
+              + (0 if geometry_only else track_span / MM_PER_FT * track_count * masses["trackKgPerFt"]))
     hardware_kg = n * basis["cornersPerPanel"] * masses["cornerConnectorKg"] + masses["hardwareKgPerSet"]
     unit_weight = dict(aluminiumKg=round(alu_kg, 4), glassKg=round(glass_kg, 4),
-                       hardwareKg=round(hardware_kg, 4), totalKg=round(alu_kg + glass_kg + hardware_kg, 4),
+                       hardwareKg=round(hardware_kg, 4),
+                       totalKg=None if geometry_only else round(alu_kg + glass_kg + hardware_kg, 4),
                        estimatedGeometry=True)
     support, fixing_note = partition_fixing_requirements(key, alu_kg + glass_kg + hardware_kg)
     outdated_dimensions = check_member_anchors(marked_dimensions,panels,w,h,key)
