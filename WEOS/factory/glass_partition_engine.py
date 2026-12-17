@@ -605,15 +605,20 @@ def partition_svg(q):
         lead = (i in (1,2)) if centre else (i == (0 if q["doorSide"] == "left" else len(roles)-1))
         positions.append((moving, bank_order, i, x, y, pw, yy, lead, p, toward_left, lift_mm))
 
+    stops = {pos[2]: pos[3] for pos in positions if not pos[0]}
+    delta = {pos[2]: (stops[min(stops,key=lambda i:abs(i-pos[2]))]-pos[3]) / s
+             for pos in positions if pos[0]}
     fittings = []
-    for moving, _, i, x, y, pw, yy, lead, p, toward_left, lift_mm in sorted(positions):
+    for moving, bank, i, x, y, pw, yy, lead, p, toward_left, lift_mm in sorted(positions):
         xx, ph = x+pw, yy-y
         tf, rf = face*s, b["horizontalFaceMm"]*s
         sa, sb = y+collar, yy-collar
         gx, gr, gt, gb = x+tf, xx-tf, y+rf, yy-rf
         m = min(tf, rf-collar)
         fill = "#e9f5fb" if moving else "#f3f8fb"
-        out.append(f'<g aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
+        motion = f' data-motion-part="p{i}"' if moving else ''
+        motion += f' data-motion-leaf="p{i} {(x-x0)/s:.4f} {(xx-x0)/s:.4f} {delta.get(i,0):.4f} {bank:d}"'
+        out.append(f'<g{motion} aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
                    f' data-draft-panel="{x:.6f} {yy:.6f} {s:.8f} {(ph-2*rf)/(p["heightMm"]-2*b["horizontalFaceMm"]):.8f} {b["horizontalFaceMm"]:g}" data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
                    f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
                    f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65" data-glass-zone="{i+1}-1"/>')
@@ -653,7 +658,7 @@ def partition_svg(q):
             d = b["dividerFaceMm"]*s
             out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')
         if moving:
-            fittings.append(f'<g data-top-hardware="1" aria-label="Two top rollers connected to the track">')
+            fittings.append(f'<g data-motion-part="p{i}" data-top-hardware="1" aria-label="Two top rollers connected to the track">')
             if pw >= 12:
                 inset = min(max(pw*.20,14),pw*.34)
                 for hanger_x in (x+inset, xx-inset):
@@ -728,7 +733,8 @@ def partition_svg(q):
     for moving, bank, i, x, _, pw, _, _, _, _, _ in positions:
         lane = bank
         tick = plan_y + 8 + lane*4
-        out.append(f'<rect x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'
+        motion = f' data-motion-part="p{i}"' if moving else ""
+        out.append(f'<rect{motion} x="{x:.2f}" y="{tick:.2f}" width="{pw:.2f}" height="2.25"'
                    f' stroke="#405260" stroke-width=".5" fill="{"#dbeefb" if moving else "#f3f8fb"}"/>')
     plan_end = plan_y+9+(q["trackCount"]-1)*4
     depth_x = x0+tw+9
@@ -740,7 +746,7 @@ def partition_svg(q):
     xview,yview,view_w,view_h = view
     root = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}"'
             f' width="{view_w:.2f}" height="{view_h:.2f}" data-model-system="shower" font-family="sans-serif"'
-            f' data-draft-frame="{x0:g} {y1:g} {s:.8f}"'
+            f' data-draft-frame="{x0:g} {y1:g} {s:.8f}" data-sliding-demo="telescopic {x0:g} {s:.8f} 0 {w:g} {y1:g}"'
             f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}">')
     from WEOS.factory.powder_finishes import slim_shower_linework
     return slim_shower_linework(root+"".join(out)+"</g>"+marks+"</svg>")

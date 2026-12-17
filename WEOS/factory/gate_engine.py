@@ -2930,12 +2930,27 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     def sy(mm: float) -> float:
         return y0 + mm * scale
 
+    moving_indices = {i for i, leaf in enumerate(leaves)
+                      if track and _s(leaf.get("role"), "sliding") == "sliding"}
+    demo = ""
+    travel = 0.0
+    if moving_indices:
+        # A sliding frame can be drawn as multiple infill bays but travels as one gate.
+        moving_left = min(_f(leaves[i].get("x0Mm")) for i in moving_indices)
+        moving_right = max(_f(leaves[i].get("x0Mm")) + _f(leaves[i].get("outerWidthMm"))
+                           for i in moving_indices)
+        span = moving_right - moving_left
+        left_run, right_run = moving_left - track_x0, track_x1 - moving_right
+        travel = -min(span, max(0, left_run)) if left_run > right_run else min(span, max(0, right_run))
+        # Measure the accessible gate bay, not small clearances at posts or swing leaves.
+        demo = (f' data-sliding-demo="gate {sx(0):.6f} {scale:.8f} '
+                f'{moving_left:.4f} {moving_right:.4f} {sy(H):.6f}"')
     bay = _mixed_gate_label(q) if bay_type == "sliding_swing_gate" else bay_type.replace("_", " ").title()
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:g} {vb_h:g}" '
         f'data-model-system="gate" data-weos-dimension-style="{CAD_DIMENSION_REVISION}" data-bay-type="{escape(bay_type)}" '
         f'data-frame-face-mm="{face:g}" data-scale-mm-per-px="{1/scale if scale else 0:g}" '
-        f'data-handle-side="{escape(_s(q.get("handleSide"), ""))}" role="img">',
+        f'{demo} data-handle-side="{escape(_s(q.get("handleSide"), ""))}" role="img">',
         '<rect width="100%" height="100%" fill="#fff"/>',
         f'<text data-gate-canvas-title="true" x="{pad:g}" y="22" font-family="Arial" font-size="15" font-weight="700" fill="#1f2937">'
         f'{escape(bay)}</text>',
@@ -2989,6 +3004,10 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             lf = _f(leaf.get("frameFaceMm"), leaf_face)
             leaf_h = _f(leaf.get("outerHeightMm"), H)
             ly = _f(leaf.get("y0Mm"), 0.0)
+            if moving_indices:
+                dx = travel if i in moving_indices else 0
+                part = f' data-motion-part="g{i}"' if dx else ""
+                parts.append(f'<g{part} data-motion-leaf="g{i} {lx:.4f} {lx+leaf_w:.4f} {dx:.4f} 1">')
             _svg_mitred_hollow_frame(
                 parts, sx=sx, sy=sy, x_mm=lx, y_mm=ly, w_mm=leaf_w, h_mm=leaf_h, face_mm=lf,
                 role="moving_leaf_frame", mitre=q.get("mitreLeafFrames", True),
@@ -3017,7 +3036,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             if track and _s(leaf.get("role"), "sliding") == "sliding":
                 inset = min(_f(track.get("wheelInsetMm"), WHEEL_INSET_MM), leaf_w * .30)
                 for wx_mm in (lx + inset, lx + leaf_w - inset):
-                    wheel_positions.append((wx_mm, ly + leaf_h, inset))
+                    wheel_positions.append((wx_mm, ly + leaf_h, inset, i))
 
             hnd = leaf.get("handle") if isinstance(leaf.get("handle"), Mapping) else None
             if hnd:
@@ -3030,6 +3049,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     stub_mm=_f(hnd.get("stubMm"), HANDLE_STUB_MM),
                     side=_s(hnd.get("side"), "R"),
                 )
+
+            if moving_indices:
+                parts.append("</g>")
 
         # Handles listed only on quote (if leaf.handle missing)
         for hnd in handles:
@@ -3148,7 +3170,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         )
 
     # Show the exposed wheel in front of the rail; the rest is tucked behind the leaf.
-    for wx, leaf_bottom_mm, inset in wheel_positions:
+    for wx, leaf_bottom_mm, inset, leaf_index in wheel_positions:
+        parts.append(f'<g data-motion-part="g{leaf_index}">')
         radius_mm = 30.0  # drawing symbol, not a selected hardware size
         cy = sy(rail_top_mm + wheel_overlap_mm - radius_mm)
         leaf_bottom = sy(leaf_bottom_mm)
@@ -3163,6 +3186,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             sx(wx), cy, radius * .36, leaf_bottom,
             'fill="none" stroke="#111111" stroke-width=".75" data-role="wheel_hub"',
         ))
+
+        parts.append("</g>")
 
     # Per-gate clear dims (exclude walls / mid pillar)
     bay_dims = list(q.get("bayDims") or [])
@@ -3260,6 +3285,10 @@ def gate_customer_spec_rows(
         or "Gate / Privacy screen"
     )
     kind = _s(q.get("bayType"), "folding_privacy")
+    moving_indices = {i for i, leaf in enumerate(leaves)
+                      if track and _s(leaf.get("role"), "sliding") == "sliding"}
+    demo = (f' data-sliding-demo="gate {sx(0):.6f} {scale:.8f} 0 {visual_w:g} {sy(H):.6f}"'
+            if moving_indices else "")
     bay = _mixed_gate_label(q) if kind == "sliding_swing_gate" else kind.replace("_", " ").title()
     W = _f(q.get("widthMm") or ln.get("width"))
     H = _f(q.get("heightMm") or ln.get("height"))

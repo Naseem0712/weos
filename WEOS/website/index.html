@@ -14,6 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=1"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -418,6 +419,12 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #draftAmounts{font-weight:650;color:#27394d;flex:1 1 190px;align-self:center}
 .draft-price label{flex:0 1 120px}
 #livePreview [data-partition-panel]{cursor:crosshair}
+#livePreview.slide-demo-ready,#livePreview.slide-demo-ready [data-partition-panel]{cursor:pointer}
+.slide-demo-controls{position:absolute;z-index:2;left:8px;bottom:8px;display:flex;align-items:center;gap:5px;max-width:calc(100% - 16px);pointer-events:none}
+.slide-demo-controls[hidden]{display:none}
+.slide-demo-controls button{pointer-events:auto;min-height:32px;white-space:nowrap;background:#fff;font-size:.73rem;padding:.3rem .55rem}
+.slide-demo-controls output:not(:empty){background:#fff;color:#0b4e71;border:1px solid #c9dce5;border-radius:6px;padding:3px 5px;font-size:.72rem}
+
 #livePreview :is(.cad-profile-selected,.cad-profile-guide,.cad-profile-hit){fill:none;vector-effect:non-scaling-stroke}
 #livePreview .cad-profile-selected{stroke:#097691;stroke-width:2px;pointer-events:none}
 #livePreview .cad-profile-guide{stroke:#097691;stroke-width:1.1px;stroke-dasharray:4 3;pointer-events:none}
@@ -2008,6 +2015,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="panel cart-preview design-stage">
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
+            <div class="slide-demo-controls" hidden>
+              <button class="btn ghost sm" type="button" id="btnSlideDemo" aria-controls="livePreview" aria-pressed="false">Slide open</button>
+              <output id="slideDemoStatus" aria-live="off"></output>
+            </div>
             <div class="canvas-meta">
               <div id="windowUnitWeight" class="window-unit-weight" hidden></div>
             </div>
@@ -6442,7 +6453,8 @@ function captureLivePreviewSvg() {
   const box = $('livePreview');
   if (!box) return '';
   const svg = box.querySelector('svg');
-  return svg ? svg.outerHTML : '';
+  if (!svg) return '';
+  return (window.CutListSlideDemo?.scrub(svg.cloneNode(true)) || svg).outerHTML;
 }
 function previewZoomValue() {
   const z = Number(state.previewZoom);
@@ -6757,6 +6769,7 @@ function renderGateCanvasFacts(q, gatePrint, gateSvg) {
 }
 function cleanCanvasSvg(source, includeDims, includeGateCaptions = false) {
   const svg = source.cloneNode(true);
+  window.CutListSlideDemo?.scrub(svg);
   svg.removeAttribute('style'); // Never export or magnify the editor pan transform.
   svg.removeAttribute('id');
   svg.setAttribute('width','100%');
@@ -19491,6 +19504,13 @@ $('draftProfileRemove').onclick=()=>{
     draftStatus(ok?'Selected profile removed.':'Profile could not be removed. The previous drawing is unchanged.');
   });
 };
+
+document.addEventListener('DOMContentLoaded', () => {
+  const box = $('livePreview');
+  window.CutListSlideDemo?.bind(box,$('btnSlideDemo'),$('slideDemoStatus'),()=>
+    !box.hasAttribute('data-lens-active') &&
+    !(box.querySelector('[data-partition-panel]') && $('partitionCanvasTools').open));
+});
 
 $('livePreview').addEventListener('click', e=>{
   const q=state.shower?.quote;

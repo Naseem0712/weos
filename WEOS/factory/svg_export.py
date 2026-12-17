@@ -13,6 +13,47 @@ from WEOS.factory.geometry import casement_hinge_svg
 from WEOS.factory.types import DrawingModel, Polyline
 
 
+def _motion_part(parts, first, index):
+    if index is not None and len(parts) > first:
+        parts.insert(first, f'<g data-motion-part="w{int(index)}">')
+        parts.append("</g>")
+
+
+def _window_slide_motion(meta, tx, ty, enabled):
+    """Safe single-sash preview travel, bounded by the jamb and its actual track."""
+    if not enabled or meta.get("system") != "sliding" or meta.get("nestedSlidingBays"):
+        return "", {}
+    sashes = [s for s in meta.get("shutters") or () if s.get("role") == "glass"]
+    if len(sashes) < 2 or any(s.get("pack") == "sliding" for s in sashes):
+        return "", {}
+    left, right = meta.get("sliding_x0"), meta.get("sliding_x1")
+    if left is None or right is None or left >= right:
+        return "", {}
+    ids = {}
+    data = []
+    for s in sashes:
+        idx, a, b = int(s["index"]), float(s["x0"]), float(s["x1"])
+        d = float(s.get("openDir") or 0) if s.get("operable") else 0
+        peers = [peer for peer in sashes if s is not peer and peer.get("depth") == s.get("depth") and
+                 min(s["y1"], peer["y1"]) > max(s["y0"], peer["y0"])]
+        if d > 0:
+            edge = min([right] + [r["x0"] for r in peers if r["x0"] > a])
+            travel = max(0, edge-b)
+        elif d < 0:
+            edge = max([left] + [r["x1"] for r in peers if r["x1"] < b])
+            travel = min(0, edge-a)
+        else:
+            travel = 0
+        if abs(travel) > 1:
+            ids[idx] = travel
+        data.append(f"w{idx} {a:.4f} {b:.4f} {travel:.4f} 1")
+    if not ids:
+        return "", {}
+    baseline = ty(float(meta.get("sliding_y0") or 0))
+    return (f' data-sliding-demo="window {tx(0):.6f} 1 {left:g} {right:g} {baseline:.6f}"'
+            f' data-motion-layout="{escape("|".join(data))}"'), ids
+
+
 def _solid_sw(sw: float) -> str:
     """Print-safe solid stroke — no dasharray (RIP/svglib hairlines look dotted)."""
     return (
@@ -598,7 +639,7 @@ def _draw_casement_hinge_svg(
     )
 
 
-def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float, painted: bool = False) -> None:
+def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float, painted: bool = False, motion=None) -> None:
     """Draw handles (from shutter meta, oriented) and casement hinge capsules."""
     meta = model.metadata or {}
     c = {"stroke":"#737b80"} if painted else _handle_finish_colors(finish)
@@ -623,6 +664,7 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
         if not isinstance(hd, Mapping):
             continue
         rect = tuple(float(hd[key]) for key in ("x0", "y0", "x1", "y1"))
+        first = len(parts)
         if symbol:
             _draw_reference_handle_svg(
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"), finish=finish,
@@ -634,6 +676,9 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
                 parts, tx=tx, ty=ty, rect=rect, side=sp.get("handleSide"),
                 finish=finish, k=k, panel_index=sp.get("index"), painted=painted,
             )
+
+        if motion and sp.get("index") in motion:
+            _motion_part(parts, first, sp["index"])
 
 
 def _draw_grid_svg(
@@ -760,6 +805,7 @@ def _draw_plan(
     plan_y0: float,
     plan_h: float,
     stroke_scale: float = 1.0,
+    motion=None,
 ) -> None:
     """Top-down track/sash sketch — front/back stagger from per-sash depth."""
     W = model.width
@@ -931,6 +977,7 @@ def _draw_plan(
     ends = {(str(end["index"]), end["side"]): end for end in meta.get("slidingInterlockEnds", [])}
     # One offset track bar per glass sash: one line per track level
     for pos, s in enumerate(glass):
+        first = len(parts)
         x0, x1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
         depth = int(s.get("depth") or 1)
         is_front = depth == dmin
@@ -961,6 +1008,8 @@ def _draw_plan(
             f'font-family="Segoe UI, Arial, sans-serif" font-size="{15 * stroke_scale:.0f}" '
             f'font-weight="700" fill="#0b3d7a">{pos + 1}</text>'
         )
+        if motion and s.get("index") in motion:
+            _motion_part(parts, first, s["index"])
 
 
 def _draw_plan_bifold(parts: list[str], *, tx, ty, shutters, W: float, y_mid: float, plan_h: float, stroke_scale: float) -> None:
@@ -1093,7 +1142,7 @@ def _curve_rise_from_meta(meta: Mapping[str, Any] | None, *, width: float) -> fl
     return float(rise)
 
 
-def _window_powder_faces(model, tx, ty, coat):
+def _window_powder_faces(model, tx, ty, coat, motion=None):
     """Paint measured profile faces, not glass, using the existing 2D bounds."""
     from WEOS.factory.powder_finishes import texture_pattern
 
@@ -1170,7 +1219,10 @@ def _window_powder_faces(model, tx, ty, coat):
             except (KeyError, TypeError, ValueError):
                 continue
         if g:
+            first = len(result)
             draw(box, g, kind="sash")
+            if motion and index in motion:
+                _motion_part(result, first, index)
     return result
 
 
@@ -1295,6 +1347,12 @@ def render_svg_string(
         )
     _sh_data = "|".join(_sh_rows)
     _meta0 = model.metadata or {}
+    motion_attr, motion = _window_slide_motion(_meta0, tx, ty, not pdf)
+    def tag_motion(first, name):
+        if motion:
+            m = re.match(r"shutter_(\d+)_", name or "")
+            if m and int(m[1]) in motion:
+                _motion_part(parts, first, int(m[1]))
     _sys0 = str(_meta0.get("system") or "sliding").lower()
     _title_bits = [f"{mm_n(model.width)}×{mm_n(model.height)}"]
     try:
@@ -1320,7 +1378,7 @@ def render_svg_string(
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
         f'data-visual-profile-mm="{escape(str((model.metadata or {}).get("visualProfileMm") or ""))}" '
         f'data-visual-series="{escape(str((model.metadata or {}).get("visualSeries") or ""))}" '
-        f'data-shutters="{escape(_sh_data)}">',
+        f'data-shutters="{escape(_sh_data)}"{motion_attr}>',
         f"<title>{escape(' · '.join(_title_bits))}</title>",
         f'<rect width="100%" height="100%" fill="{bg}"/>',
         '<defs><marker id="slideArrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto">'
@@ -1376,17 +1434,19 @@ def render_svg_string(
 
     glasses_early = _glass_panels(model)
     if coat and coat["apply"]:
-        parts.extend(_window_powder_faces(model, tx, ty, coat))
+        parts.extend(_window_powder_faces(model, tx, ty, coat, motion))
     if panel_fill:
         for _name, gx0, gy0, gx1, gy1 in glasses_early:
             if _glass_under_mesh(gx0, gy0, gx1, gy1):
                 continue
+            first = len(parts)
             parts.extend(
                 svg_fill_for_rect(
                     x0=gx0, y0=gy0, x1=gx1, y1=gy1,
                     fill=panel_fill, tx=tx, ty=ty, k=k, annotate=annotations or pdf,
                 )
             )
+            tag_motion(first, _name)
     else:
         for pl in model.polylines:
             if pl.layer != "GLASS" or len(pl.points) < 2:
@@ -1395,10 +1455,13 @@ def render_svg_string(
             if bb and _glass_under_mesh(*bb):
                 continue
             pts = " ".join(f"{tx(p.x):.2f},{ty(p.y):.2f}" for p in pl.points)
+            first = len(parts)
             parts.append(
                 f'<polygon points="{pts}" fill="{glass_fill}" stroke="{glass_stroke}" '
                 f'{_solid_sw(sw_profile * 0.85)}/>'
             )
+
+            tag_motion(first, pl.name)
 
     def _is_mesh_frame(name: str) -> bool:
         nm = (name or "").lower()
@@ -1418,6 +1481,7 @@ def render_svg_string(
         is_sash = nm.startswith(("shutter_","leaf_","fix_shutter_"))
         edge = sash_edge if painted and is_sash else frame_stroke
         detail = ' data-coated-sash-edge="1"' if painted and is_sash else ""
+        first = len(parts)
         if pl.closed:
             parts.append(
                 f'<polygon points="{pts}" fill="none" stroke="{edge}" {_solid_sw(sw_pl)}{detail}/>'
@@ -1426,6 +1490,8 @@ def render_svg_string(
             parts.append(
                 f'<polyline points="{pts}" fill="none" stroke="{edge}" {_solid_sw(sw_pl * 0.9)}{detail}/>'
             )
+
+        tag_motion(first, nm)
 
     # Curved / arched top: lunette glass + outer/inner arcs above the rectangular head.
     if curve_rise > 0:
@@ -1464,11 +1530,14 @@ def render_svg_string(
         if angle and painted:
             stroke = joint_ink(coat["hex"])
             joint_mark = f' data-frame-joint="{angle}"'
+        first = len(parts)
         parts.append(
             f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
             f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
             f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}/>'
         )
+
+        tag_motion(first, lname)
 
     glasses = _glass_panels(model)
     meta = model.metadata or {}
@@ -1581,16 +1650,19 @@ def render_svg_string(
     if not finish:
         cl = str(colour or "").lower()
         finish = "black" if ("black" in cl or "dark" in cl) else "silver"
-    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k, painted=painted)
+    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k, painted=painted, motion=motion)
 
     # Grids / muntins inside each glass lite
     if grid_div:
         cols, rows = grid_div
         for _name, x0, y0, x1, y1 in glasses:
+            first = len(parts)
             _draw_grid_in_rect(
                 parts, tx=tx, ty=ty, x0=x0, y0=y0, x1=x1, y1=y1,
                 cols=cols, rows=rows, stroke="#4a6a88", stroke_width=sw_grid,
             )
+
+            tag_motion(first, _name)
 
     if annotations:
         import re as _re
@@ -1647,6 +1719,7 @@ def render_svg_string(
                 role_color = "#0b3d7a"
                 is_sliding = role == "SLIDING"
 
+            first = len(parts)
             # Sliding sashes read like the reference: clean arrow + A-label, no chip.
             if not is_sliding:
                 chip_w, chip_h = 80 * k, 36 * k
@@ -1689,6 +1762,8 @@ def render_svg_string(
                     f'font-family="Segoe UI, Arial, sans-serif" font-size="{label_font * 0.85:.0f}" '
                     f'font-weight="700" fill="#0b3d7a">{escape(panel_id)}</text>'
                 )
+
+            tag_motion(first, lname)
 
         # Mesh sash labels (M1, M2 …) — wire mesh on the front track
         for mi, (_mn, mx0, my0, mx1, my1) in enumerate(mesh_nets):
@@ -1775,7 +1850,7 @@ def render_svg_string(
                 model=model,
                 plan_y0=_elev_bottom - dim_pad - plan_gap - plan_h,
                 plan_h=plan_h,
-                stroke_scale=max(0.95, min(k * 0.85, 2.6)),
+                stroke_scale=max(0.95, min(k * 0.85, 2.6)), motion=motion,
             )
 
     parts.append("</svg>")
