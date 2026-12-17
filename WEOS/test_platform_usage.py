@@ -29,6 +29,7 @@ class PlatformUsageTest(TestCase):
 
         for target, val in [
             ("WEOS.db.engine.session_scope", scope),
+            ("WEOS.db.durable_store.session_scope", scope),
             ("WEOS.factory.platform_usage.owner_gst", lambda: OWNER),
         ]:
             ctx = patch(target, val)
@@ -53,6 +54,46 @@ class PlatformUsageTest(TestCase):
         self.assertEqual([r["activeToday"], r["activeYesterday"], r["activeLast30Days"]], [1, 2, 2])
         self.assertEqual(r["trackingFrom"], "2026-12-13")
         self.assertEqual([x["activeDays"] for x in r["workspaces"]], [2, 1])
+
+    def test_usage_and_outputs_are_separate_and_include_no_gst_workspaces(self):
+        from datetime import timedelta
+        from WEOS.db.engine import session_scope
+        from WEOS.db.models import DurableRecord
+        from WEOS.factory import platform_vendor_activity as vendor
+
+        no_gst = "CLW" + "A" * 32
+        login_only = "CLW" + "B" * 32
+        legacy_output = "CLW" + "C" * 32
+        removed = "CLW" + "D" * 32
+        now = datetime(2026, 12, 17, 18, 37, tzinfo=timezone.utc)  # 18 Dec, 00:07 IST
+        with session_scope() as session:
+            for key, name in [(no_gst, "Workshop"), (login_only, "New login"),
+                              (legacy_output, "Earlier output"), (OTHER, "Tester")]:
+                session.add(DurableRecord(key="company:gst:" + key, kind="company",
+                                          payload={"companyName": name}))
+        vendor.record(login_only, "login", now=now)
+        vendor.record(login_only, "launch", now=now, device="phone", installed=True)
+        vendor.record(removed, "interaction", now=now)
+        vendor.record(OTHER, "interaction", now=now)
+        vendor.record(OTHER, "interaction", now=now + timedelta(seconds=5))
+        vendor.record(OTHER, "interaction", now=now + timedelta(minutes=1))
+        vendor.record(no_gst, "work", now=now, output="quoteSaves")
+        usage.record_workspace_day(no_gst, now=now)
+        vendor.record(legacy_output, "work", now=now-timedelta(minutes=9), output="quotePdfs")
+        result = usage.usage_summary(now=now + timedelta(minutes=2))
+        engagement = result["engagement"]
+        self.assertEqual(result["registeredWorkspaces"], 4)
+        self.assertEqual(result["activeToday"], 1)  # No-GST milestone now counts.
+        self.assertEqual(engagement["usedToday"], 2)  # Login and removed workspace do not count.
+        self.assertEqual(engagement["usedLast30Days"], 3)
+        self.assertEqual(engagement["outputToday"], 1)  # Same vendor in both sources counts once.
+        self.assertEqual(engagement["history"][-2], {"date": "2026-12-17", "used": 1, "output": 1})
+        rows = {w["name"]: w for w in engagement["workspaces"]}
+        self.assertEqual(set(rows), {"Workshop", "Tester", "Earlier output"})
+        self.assertEqual(rows["Tester"]["minutesToday"], 2)
+        self.assertFalse(rows["Tester"]["outputsToday"])
+        self.assertTrue(rows["Workshop"]["outputsToday"])
+        self.assertIsNone(rows["Earlier output"]["minutesToday"])
 
     def test_only_real_workspace_actions_are_eligible(self):
         for method, path in [("GET", "/health"), ("POST", "/api/company/workspace/open"),

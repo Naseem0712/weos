@@ -5996,7 +5996,7 @@ async function loadOwnerVendors(offset = 0) {
       const minutes = a?.observedActiveMinutesToday;
       const total = Number(a?.activeMinutes45 || 0);
       const duration = n => n < 60 ? n + ' min' : Math.floor(n/60) + ' h ' + (n%60) + ' min';
-      const time = minutes == null ? 'No work recorded today' : 'Today: ~' + duration(minutes) + ' active';
+      const time = minutes == null ? 'No app interaction recorded today' : 'Today: ~' + duration(minutes) + ' active';
       engagement.textContent = a?.trackingStarted
         ? [a.engagementStage, time, a.currentStreakDays + ' day streak', a.activeDays45 + ' of last 45 days · ~' + duration(total),
            'Today: ' + a.quoteSavesToday + ' quote saves · ' + a.quotePdfsToday + ' quote PDFs'].join(' | ')
@@ -6161,7 +6161,7 @@ async function loadPlatformUsage() {
     wrap.id = 'dailyWorkspaceHistory';
     wrap.classList.add('usage-history');
     wrap.setAttribute('role','region');
-    wrap.setAttribute('aria-label','Daily active workspaces, India time');
+    wrap.setAttribute('aria-label','Daily workspace activity, India time');
     const recent = 5;
     if (dateRows.length <= recent) return;
     const label = el('label');
@@ -6185,17 +6185,26 @@ async function loadPlatformUsage() {
     toggle.onchange = update;
     update();
   }
-  $('platformUsageNote').textContent = 'India time · One workspace per day after a quote save or report export. Health checks, logins and customer QR views do not count.';
-  table('Overview', ['Registered workspaces', 'Active today', 'Active yesterday', 'Active in 30 days'], [
-    [data.registeredWorkspaces, data.activeToday, data.activeYesterday, data.activeLast30Days].map(number),
+  const engagement = data.engagement;
+  $('platformUsageNote').textContent = 'India time · App use includes recorded interactions, not just logins. Save / export includes recorded quote and workshop actions. Each workspace counts once per day.';
+  table('Overview', ['Registered workspaces', 'Used app today', 'Saved / exported today', 'Used app in 30 days'], [
+    [data.registeredWorkspaces, engagement?.usedToday, engagement?.outputToday, engagement?.usedLast30Days].map(number),
   ], {overview:true});
-  body.append(el('p', (data.trackingFrom ? 'Tracked from ' + data.trackingFrom + ' (first day may be partial). ' : 'No qualifying activity recorded yet. ') +
-    'Daily milestone: ' + number(data.activeToday) + ' / ' + number(data.threshold) + '.'));
-  table('Daily active workspaces', ['Date (IST)', 'Workspaces'],
-    [...data.history].reverse().map(d => [d.date, number(d.active)]), {compact:true});
-  if (data.workspaces.length) table('Active workspaces · last 30 days (up to 250)',
-    ['Workspace', 'Active days', 'Last active'],
-    data.workspaces.map(w => [w.name + ' ' + w.ref, number(w.activeDays), w.lastActiveDate]));
+  body.append(el('p', 'Daily save/export milestone: ' + number(data.activeToday) + ' / ' + number(data.threshold) +
+    (data.trackingFrom ? ' · Tracked from ' + data.trackingFrom : '') + '.'));
+  if (engagement) {
+    table('Daily workspace activity', ['Date (IST)', 'Used app', 'Saved / exported'],
+      [...engagement.history].reverse().map(d => [d.date, number(d.used), number(d.output)]), {compact:true});
+    const useTime = new Intl.DateTimeFormat('en-IN', {
+      timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'numeric', minute:'2-digit',
+    });
+    if (engagement.workspaces.length) table('Workspaces that used CutList · last 30 days (up to 250)',
+      ['Workspace', 'Days used', 'Last use (IST)', 'Today’s activity'],
+      engagement.workspaces.map(w => [w.name + ' ' + w.ref, number(w.usedDays),
+        w.lastUsedAt && Number.isFinite(Date.parse(w.lastUsedAt)) ? useTime.format(new Date(w.lastUsedAt)) : w.lastUsedDate,
+        [w.minutesToday ? '~' + number(w.minutesToday) + ' min' : null, w.outputsToday ? 'Saved/exported' : null]
+          .filter(Boolean).join(' · ') || '—']));
+  }
   $('platformUsageRefresh').onclick = loadPlatformUsage;
   $('platformUsage').hidden = false;
 }
