@@ -1,0 +1,138 @@
+import unittest
+from unittest.mock import patch
+
+from pydantic import ValidationError
+
+from WEOS.factory.glass_partition_engine import compute_partition
+from WEOS.factory.woodenmax_telescopic import (
+    TelescopicPricingUnavailable,
+    WoodenMaxTelescopicPreviewBody,
+    _validate_svg,
+    telescopic_public_options,
+    telescopic_public_preview,
+)
+
+
+class TestWoodenMaxTelescopic(unittest.TestCase):
+    def body(self, **opts):
+        return WoodenMaxTelescopicPreviewBody(**({
+            "width": 2100,
+            "height": 2130,
+            "configuration": "1+3",
+            "glass": "fluted_8_clear",
+            "qty": 3,
+            "serviceArea": "outside_hyderabad",
+        } | opts))
+
+    def test_public_sale_is_exactly_cost_times_two_and_only_sale_leaves_server(self):
+        data = telescopic_public_preview(self.body())
+        base = compute_partition({
+            "partitionConfig": "1+3", "widthMm": 2100, "heightMm": 2130, "qty": 3,
+            "glassId": "fluted_8_clear", "glassThicknessMm": 8, "colour": "matt_black",
+            "partitionSupplyOnly": True, "saleUnit": "opening",
+        })
+        self.assertEqual(data["priceBeforeGst"]["lineTotal"], round(base["costTotal"] * 2, 2))
+        self.assertEqual(data["priceBeforeGst"]["unitPrice"], round(base["costTotal"] * 2 / 3, 2))
+        self.assertEqual(set(data), {
+            "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel",
+            "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
+            "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg",
+        })
+        self.assertEqual(data["serviceScope"], "supply_only")
+        self.assertEqual((data["trackCount"], data["fixingDepthMm"]), (4, 200))
+        self.assertEqual(data["totalAreaSqft"], round(2100 * 2130 * 3 / (304.8 ** 2), 5))
+        self.assertAlmostEqual(data["unitWeightKg"], base["windowUnitWeight"]["totalKg"], delta=0.005)
+        self.assertAlmostEqual(data["totalWeightKg"], base["windowUnitWeight"]["totalKg"] * 3, delta=0.005)
+        with patch("WEOS.factory.woodenmax_telescopic.compute_partition", return_value={
+            **base, "sellingTotal": 1, "windowUnitWeight": {"totalKg": None},
+        }), patch("WEOS.factory.woodenmax_telescopic.partition_svg", return_value='<svg xmlns="http://www.w3.org/2000/svg"/>'):
+            unknown = telescopic_public_preview(self.body())
+            self.assertIsNone(unknown["unitWeightKg"])
+            self.assertIsNone(unknown["totalWeightKg"])
+        self.assertIn("data-partition-plan", data["svg"])
+        self.assertNotIn("₹", data["svg"])
+
+    def test_only_hyderabad_includes_the_catalogue_installation_amount(self):
+        from WEOS.factory.glass_partition_engine import partition_catalogue
+
+        raw_install = partition_catalogue()["installationPerSet"]
+        supply = telescopic_public_preview(self.body())
+        installed = telescopic_public_preview(self.body(serviceArea="hyderabad"))
+        self.assertEqual(installed["serviceScope"], "supply_and_installation")
+        self.assertEqual(installed["serviceArea"], "hyderabad")
+        self.assertEqual(installed["priceBeforeGst"]["lineTotal"] - supply["priceBeforeGst"]["lineTotal"], raw_install * 2 * 3)
+        missing = dict(partition_catalogue(), installationPerSet=0)
+        with patch("WEOS.factory.woodenmax_telescopic.partition_catalogue", return_value=missing):
+            with self.assertRaises(TelescopicPricingUnavailable):
+                telescopic_public_preview(self.body(serviceArea="hyderabad"))
+
+    def test_all_layouts_and_both_directions_are_renderable(self):
+        for config, tracks in [("1+1", 2), ("1+2", 3), ("1+3", 4), ("1+4", 5), ("1+5", 6), ("2+2", 2)]:
+            for side in ["left", "right"]:
+                with self.subTest(config=config, side=side):
+                    d = telescopic_public_preview(self.body(configuration=config, stackSide=side))
+                    self.assertEqual((d["configuration"], d["trackCount"], d["fixingDepthMm"]), (config, tracks, tracks * 50))
+                    self.assertGreater(d["priceBeforeGst"]["lineTotal"], 0)
+        left = telescopic_public_preview(self.body(configuration="1+2", stackSide="left"))
+        right = telescopic_public_preview(self.body(configuration="1+2", stackSide="right"))
+        self.assertNotEqual(left["svg"], right["svg"])
+        self.assertEqual(left["priceBeforeGst"], right["priceBeforeGst"])
+
+    def test_contract_rejects_price_vendor_and_unbounded_configuration(self):
+        for overrides in [
+            {"manualRatePerUnit": 1}, {"partitionSetup": {"markupPercent": 0}},
+            {"customerName": "test"}, {"configuration": "9+9"}, {"qty": 20.5},
+            {"qty": 21}, {"width": 1}, {"height": float("nan")}, {"finish": "#000"},
+            {"glass": "../../private"}, {"stackSide": "other"},
+            {"serviceArea": "unknown"}, {"installationRate": 1},
+        ]:
+            with self.subTest(overrides=overrides), self.assertRaises(ValidationError):
+                self.body(**overrides)
+        with self.assertRaises(ValueError):
+            telescopic_public_preview(self.body(glass="dgu_5_8_5"))
+        with self.assertRaises(ValueError):
+            telescopic_public_preview(self.body(width=4572, configuration="1+1"))
+
+    def test_options_do_not_offer_unpriced_glass(self):
+        with patch("WEOS.factory.woodenmax_telescopic.partition_glass_library_item", return_value={}):
+            opts = telescopic_public_options()
+            self.assertTrue(all(x["id"].startswith("fluted_") for x in opts["glasses"]))
+            self.assertEqual(len(opts["configurations"]), 6)
+            self.assertEqual(set(opts["finishes"][0]), {"id", "label"})
+            with self.assertRaises(TelescopicPricingUnavailable):
+                telescopic_public_preview(self.body(glass="8mm_toughened"))
+        with patch("WEOS.factory.woodenmax_telescopic.compute_partition", return_value={"costComplete": False, "sellingTotal": 0}):
+            with self.assertRaises(TelescopicPricingUnavailable):
+                telescopic_public_preview(self.body())
+
+    def test_svg_rejects_active_or_external_content(self):
+        normal = '<svg xmlns="http://www.w3.org/2000/svg"><path marker-end="url(#arr)"/></svg>'
+        self.assertEqual(_validate_svg(normal), normal)
+        for claim in [
+            '<script>alert(1)</script>', '<foreignObject/>', '<path onload="x"/>',
+            '<path fill="url(https://example.com/paint)"/>', '<path href="https://example.com/"/>',
+            '<path style="fill:#000"/>',
+        ]:
+            with self.subTest(claim=claim), self.assertRaises(TelescopicPricingUnavailable):
+                _validate_svg('<svg xmlns="http://www.w3.org/2000/svg">' + claim + "</svg>")
+
+    def test_anonymous_routes_ignore_workspace_header_and_return_no_store(self):
+        from fastapi.testclient import TestClient
+        from WEOS.api.server import app
+
+        client = TestClient(app)
+        h = {"Origin": "https://woodenmax.in", "X-WEOS-Session": "forbidden-from-public-preview"}
+        with patch("WEOS.factory.company_store.gst_for_session_token", side_effect=AssertionError("session looked up")):
+            options = client.get("/api/public/woodenmax/telescopic-options", headers=h)
+            self.assertEqual(options.status_code, 200, options.text)
+            self.assertEqual(options.headers["cache-control"], "no-store")
+            data = self.body().model_dump()
+            r = client.post("/api/public/woodenmax/telescopic-preview", json=data, headers=h)
+            self.assertEqual(r.status_code, 200, r.text[:300])
+            self.assertEqual(r.headers["cache-control"], "no-store")
+            self.assertIn(r.headers["access-control-allow-origin"], ("*", h["Origin"]))
+            self.assertEqual(client.post("/api/public/woodenmax/telescopic-preview", json={**data, "partitionSetup": {}}).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

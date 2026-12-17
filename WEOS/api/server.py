@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from WEOS import TAGLINE, __version__, BUILD_REVISION
 from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 from WEOS.factory.woodenmax_gate_preview import WoodenMaxGatePreviewBody
+from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody
 from WEOS.factory.woodenmax_cnc_louver_estimate import CNCRatesUnavailable, WoodenMaxCNCLouverEstimateBody, woodenmax_cnc_louver_estimate
 from WEOS.factory.woodenmax_louver_gate_estimate import (
     LouverGeometryUnavailable, WoodenMaxLouverGateEstimateBody, woodenmax_louver_gate_estimate,
@@ -103,6 +104,8 @@ async def bind_workspace(request: Request, call_next):
         "/api/cutlist/demo", "/api/public/woodenmax/swing-estimate",
         "/api/public/woodenmax/cnc-louver-estimate",
         "/api/public/woodenmax/louver-gate-estimate",
+        "/api/public/woodenmax/telescopic-options",
+        "/api/public/woodenmax/telescopic-preview",
     }
     token = None if anonymous_only else request.headers.get("X-WEOS-Session")
     if not anonymous_only and not token and request.method in {"GET", "HEAD"}:
@@ -5261,6 +5264,32 @@ def api_woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) ->
     except CNCRatesUnavailable as exc:
         raise HTTPException(status_code=503, detail="Louver estimate temporarily unavailable.", headers=headers) from exc
     return JSONResponse(estimate, headers=headers)
+
+
+@app.get("/api/public/woodenmax/telescopic-options")
+def api_woodenmax_telescopic_options() -> Response:
+    from WEOS.factory.woodenmax_telescopic import TelescopicPricingUnavailable, telescopic_public_options
+
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    try:
+        return JSONResponse(telescopic_public_options(), headers=headers)
+    except (TelescopicPricingUnavailable, FileNotFoundError) as exc:
+        raise HTTPException(503, "Telescopic options temporarily unavailable.", headers=headers) from exc
+
+
+@app.post("/api/public/woodenmax/telescopic-preview")
+def api_woodenmax_telescopic_preview(body: WoodenMaxTelescopicPreviewBody, request: Request) -> Response:
+    from WEOS.factory.woodenmax_telescopic import TelescopicPricingUnavailable, telescopic_public_preview
+
+    _limit_pin_attempts(request, "public-telescopic-preview", "", limit=150,
+                        message="Too many preview requests. Please retry in a few minutes.")
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    try:
+        return JSONResponse(telescopic_public_preview(body), headers=headers)
+    except (TelescopicPricingUnavailable, FileNotFoundError) as exc:
+        raise HTTPException(503, "Telescopic estimate temporarily unavailable.", headers=headers) from exc
+    except ValueError as exc:
+        raise HTTPException(422, "This size or option is not supported by the standard stock layout.", headers=headers) from exc
 
 
 class PublicPackageQuoteBody(BaseModel):
