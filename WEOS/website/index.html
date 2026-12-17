@@ -401,7 +401,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #view-cart #windowUnitWeight::-webkit-scrollbar{display:none}
 #view-cart .partition-canvas-tools{position:relative;flex:0 0 auto;min-width:0;margin:0 0 .35rem;padding:.3rem .45rem;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;font-size:.75rem}
 .partition-canvas-tools summary{cursor:pointer}
-.partition-canvas-tools [hidden]{display:none!important}
+.partition-canvas-tools[hidden],.partition-canvas-tools [hidden],#infillAbsolute[hidden],#infillTieWrap[hidden],#infillFluteWrap[hidden]{display:none!important}
 .draft-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:.35rem;margin:.35rem 0}
 .draft-toolbar label{display:grid;flex:1 1 105px;min-width:0}
 .draft-toolbar :is(input,select){width:100%;min-width:0}
@@ -2159,8 +2159,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <summary><b>Window design gallery</b></summary>
               <p class="muted">Start with a WoodenMax layout. Use your selected series, glass, finish and rates.</p>
               <div class="rt-row">
-                <button class="btn ghost sm" type="button" data-wm-window="2" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/aluminium-window-pic/balcony-sliding-window-slim-interlock.webp"><span>2-track · two glass shutters</span></button>
-                <button class="btn ghost sm" type="button" data-wm-window="3" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/aluminium-windows/3-track-aluminium-sliding-window-clear-glass-mosquito-mesh.webp"><span>3-track · two glass + mesh</span></button>
+                <button class="btn ghost sm" type="button" data-wm-window="2" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M58 5v62m4-62v62M17 36h27m-7-5 7 5-7 5"/></svg><span>2-track · two glass shutters</span></button>
+                <button class="btn ghost sm" type="button" data-wm-window="3" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M41 5v62m37-62v62M79 19l14-14m-14 29 30-29m-30 44 36-36m-36 51 36-36m-24 39 24-24"/></svg><span>3-track · two glass + mesh</span></button>
               </div>
               <p id="wmWindowStatus" class="muted" role="status"></p>
             </details>
@@ -3098,10 +3098,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" type="button" id="wmTelescopicUse">Use design</button>
               </div>
               <div class="rt-row" id="wmTelescopicCards">
-                <button type="button" class="btn ghost sm" data-wm-tel-card="capsule" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/capsule-glass-partition-frame-connected-drawing.webp"><span>Capsule</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="alternating-capsule" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/alternating-capsule-partition-frame-connected-drawing.webp"><span>High / low capsule</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="arch" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/arched-glass-partition-telescopic-drawing.webp"><span>Arch</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="georgian-bars" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/1-plus-2-black-georgian-bar-telescopic-glass-partition.webp"><span>Georgian bars</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="capsule" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><rect x="43" y="15" width="34" height="42" rx="17"/><path d="M4 36h39m34 0h39"/></svg><span>Capsule</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="alternating-capsule" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M60 5v62M4 25h14m27 0h15m0 22h13m28 0h15"/><rect x="18" y="11" width="27" height="29" rx="13"/><rect x="73" y="32" width="28" height="29" rx="14"/></svg><span>High / low capsule</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="arch" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M33 67V34a27 19 0 0 1 54 0v33"/></svg><span>Arch</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="georgian-bars" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M60 5v62M4 25h112M4 47h112"/></svg><span>Georgian bars</span></button>
               </div>
               <p class="muted" id="wmTelescopicStatus" role="status"></p>
             </details>
@@ -3179,6 +3179,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <div><label class="l" for="infillMode">Member</label><select id="infillMode">
                       <option value="split">Split glass</option><option value="trim">Decorative trim</option><option value="oval">Oval glass insert</option><option value="capsule">Capsule glass insert</option><option value="arch">Glass arch</option>
                     </select></div>
+                    <div id="infillTieWrap" hidden><label class="l" for="infillTie">Connect capsule to frame</label>
+                      <select id="infillTie"><option value="horizontal">Left and right</option><option value="vertical">Top and bottom</option></select>
+                    </div>
+                    <div id="infillAbsolute" class="quote-rate-grid" hidden style="grid-column:1/-1">
+                      <label class="l">Width mm <input id="infillAbsW" type="number" min="1" step=".1"></label>
+                      <label class="l">Height mm <input id="infillAbsH" type="number" min="1" step=".1"></label>
+                      <label class="l">Centre from left mm <input id="infillAbsX" type="number" min="0" step=".1"></label>
+                      <label class="l">Centre from bottom mm <input id="infillAbsY" type="number" min="0" step=".1"></label>
+                    </div>
                     <div><label class="l" for="infillAxis">Direction</label><select id="infillAxis"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></div>
                     <div><label class="l" id="infillStartLabel" for="infillStart">Start %</label><input id="infillStart" type="number" min="1" max="99" value="50" inputmode="decimal"></div>
                     <div><label class="l" id="infillEndLabel" for="infillEnd">End %</label><input id="infillEnd" type="number" min="1" max="99" value="50" inputmode="decimal"></div>
@@ -3197,6 +3206,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     </select></div>
                     <div><label class="l" for="infillGlassMm">Thickness</label><select id="infillGlassMm"></select></div>
                     <div><label class="l" for="infillGlassColour">Colour</label><select id="infillGlassColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></div>
+                    <div id="infillFluteWrap" hidden><label class="l" for="infillFluteDirection">Flute direction</label><select id="infillFluteDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></div>
                     <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
                     <div id="infillLibraryGlassWrap" hidden><label class="l" for="infillLibraryGlass">Glass Library</label><select id="infillLibraryGlass"></select></div>
                     <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
@@ -3347,22 +3357,12 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div id="gateTools" class="rail-tools hidden">
             <details class="gate-design-reference" id="gtWoodenMaxGallery">
               <summary><b>Iron Works design gallery</b></summary>
-              <p class="muted">Use a supported layout to resize it and choose your workspace profiles. A geometry draft does not produce a quote. Reference-only designs require a measured BOM and cannot be added from these cards. WoodenMax public prices are never imported.</p>
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.5rem"><article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/vertical-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed vertical louver elevation"><strong>Vertical fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-vertical-louvers">Use layout</button></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/horizontal-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed horizontal louver elevation"><strong>Horizontal fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-horizontal-louvers">Use layout</button></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/single-swing-ms-gate-floral-cnc-horizontal-bars.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Floral cut-out and horizontal steel louver reference"><strong>Single-leaf floral CNC safety gate</strong><small>Reference only: CNC sheet and mixed patterned members.</small><a href="https://woodenmax.in/products/iron-gates/iron-entrance-door" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/double-swing-ms-gate-horizontal-louvers-floral-cnc.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Double swing gate floral sheet and louvers"><strong>Double-leaf floral CNC swing gate</strong><small>Reference only: requires patterned CNC and a verified leaf BOM.</small><a href="https://woodenmax.in/products/iron-gates/double-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/double-swing-ms-gate-vertical-bars-geometric-infill.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Open vertical louvers and geometric centre feature"><strong>Open vertical geometric swing gate</strong><small>Reference only: decorative centre detail is not supported.</small><a href="https://woodenmax.in/products/iron-gates/double-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-floral-mixed-louver-steel-driveway-gate.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Mixed steel louver gate with decorative CNC bands"><strong>Double-layer CNC jaali and louvers</strong><small>Reference only: exact cut-outs, two sheet layers and spacers need a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-mixed-louver-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-privacy-gate-solid-horizontal-infill.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Solid panel privacy gate with CNC pattern"><strong>Solid CNC privacy gate</strong><small>Reference only: solid and ornamental sheet geometry needs a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-louver-privacy-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/sliding-floral-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Reference sliding gate with ground rail"><strong>Sliding iron driveway gate</strong><small>Reference only: match rail stock, weight-rated wheels and site run-back before quoting.</small><a href="https://woodenmax.in/products/iron-gates/sliding-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/collapsible-grille-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Single-sided folding iron gate reference elevation"><strong>Collapsible 3+1 vertical grill</strong><small>Resizable geometry draft; quote blocked until rated hardware and mounting are verified.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-collapsible-3-plus-1">Use geometry draft</button><a href="https://woodenmax.in/products/iron-gates/collapsible-iron-gate" target="_blank" rel="noopener noreferrer">View design reference ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/bi-fold-sliding-mixed-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Overhead 2+2 iron bi-fold door reference elevation"><strong>Overhead 2+2 iron bi-fold door</strong><small>Reference only: the required 50 × 50 × 3 mm and overhead folding/sliding hardware are not modelled together.</small><a href="https://woodenmax.in/products/iron-gates/bifold-iron-door" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/folding-horizontal-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Horizontal folding privacy gate reference elevation"><strong>Horizontal folding privacy gate</strong><small>Reference only: confirm louver layout, hinges and tracks in a measured BOM.</small><a href="https://woodenmax.in/products/iron-gates/folding-privacy-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/sliding-swing-mixed-louver-steel-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Sliding + swing mixed louver gate reference elevation"><strong>Sliding + swing mixed louver gate</strong><small>Reference only: validate the mixed louver arrangement, independent leaves and track load.</small><a href="https://woodenmax.in/products/iron-gates/sliding-swing-iron-gate" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/single-swing-ms-gate-floral-cnc-mesh-detail.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Floral single-leaf gate · mesh detail reference photo"><strong>Floral single-leaf gate · mesh detail</strong><small>Reference only: CNC contours and wire mesh are not modelled together.</small><a href="https://woodenmax.in/products/iron-gates/iron-entrance-door#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-scrollwork-mixed-louver-gate-fabrication.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Scrollwork CNC strip and mixed louvers reference photo"><strong>Scrollwork CNC strip and mixed louvers</strong><small>Reference only: bespoke scrollwork and mixed infill need a measured BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-mixed-louver-iron-gate#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article>
-<article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/cnc-privacy-gate-geometric-vertical-panels.webp" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Geometric CNC privacy panels reference photo"><strong>Geometric CNC privacy panels</strong><small>Reference only: tall CNC sheet contours and infill need a verified BOM.</small><a href="https://woodenmax.in/products/iron-gates/cnc-louver-privacy-gate#design-photos" target="_blank" rel="noopener noreferrer">View reference only ↗</a></article></div>
+              <p class="muted">Editable layouts use your selected profiles and rates. Collapsible geometry needs verified rated hardware before quoting.</p>
+              <div class="rt-row">
+                <button class="btn ghost sm" type="button" data-wm-fixed-preset="woodenmax-fixed-vertical-louvers" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M20 7v58m16-58v58m16-58v58m16-58v58m16-58v58m16-58v58"/></svg><span>Vertical fixed MS louvers</span></button>
+                <button class="btn ghost sm" type="button" data-wm-fixed-preset="woodenmax-fixed-horizontal-louvers" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M6 15h108M6 25h108M6 35h108M6 45h108M6 55h108"/></svg><span>Horizontal fixed MS louvers</span></button>
+                <button class="btn ghost sm" type="button" data-wm-fixed-preset="woodenmax-collapsible-3-plus-1" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M32 5v62m28-62v62m28-62v62M18 8v56m28-56v56m28-56v56m28-56v56"/></svg><span>Collapsible 3+1 vertical grill</span></button>
+              </div>
             </details>
             <section id="gtWoodenMaxSetup" hidden aria-labelledby="gtWoodenMaxHeading">
               <div class="rt-head"><strong id="gtWoodenMaxHeading">WoodenMax fixed screen</strong><button type="button" class="btn ghost sm" id="gtWoodenMaxExit">Return to standard editor</button></div>
@@ -18834,6 +18834,8 @@ function renderInfillGlassFields() {
   $('infillGlassType').value=raw.type || 'inherit';
   $('infillGlassColour').value=raw.colour || 'clear';
   $('infillGlassFinish').value=raw.finish || 'none';
+  $('infillFluteWrap').hidden=raw.type!=='fluted';
+  $('infillFluteDirection').value=raw.fluteDirection||'vertical';
   $('infillGlassName').value=raw.name || '';
   $('infillGlassRate').value=raw.rate ?? '';
   syncInfillGlassSize(raw.thickness, raw.glassId);
@@ -18873,7 +18875,7 @@ function renderPartitionDesign(q) {
   const list=state.partitionDesignDraft?.panels?.[panelPick.value]?.dividers || [];
   $('infillDividerList').innerHTML=list.map((d,i)=>`<div class="quote-service-actions"><span>
     ${esc(d.zone || 'Canvas')} · ${d.mode==='path' ? 'Drawn path' : ['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert' : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
-    </span><span><button ${d.mode==='path' || d.widthMm ? 'hidden' : ''} class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
+    </span><span><button ${d.mode==='path' ? 'hidden' : ''} class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
     <button class="btn ghost sm" data-infill-remove="${i}" type="button">Remove</button></span></div>`).join('');
   $('partitionWorkList').innerHTML=(q.extraWork||[]).map((w,i)=>`<div class="quote-service-actions"><span>
     ${esc(w.name)} · ${money(w.amount)} ${w.billing==='package' ? 'once' : '/ opening'}</span><button class="btn ghost sm" type="button" data-part-work-remove="${i}">Remove</button></div>`).join('');
@@ -19045,7 +19047,7 @@ async function placeDraftAt(point,ctx) {
   if(!(length>0)){draftStatus('Enter a length or width in mm.');return;}
   if(tool==='capsule'){
     if(!(rise>0)){draftStatus('Enter the capsule height.');return;}
-    return storeDraftMember({mode:'capsule',zone:ctx.zone,start:50,end:50,widthMm:length,heightMm:rise,xMm:x,yMm:y,pieces:1},ctx);
+    return storeDraftMember({mode:'capsule',zone:ctx.zone,start:50,end:50,widthMm:length,heightMm:rise,xMm:x,yMm:y,pieces:1,frameTie:'horizontal'},ctx);
   }
   let points;
   if(tool==='arch'){
@@ -19579,6 +19581,7 @@ function copyDraftDoor(mirror){
 $('draftCopy').onclick=()=>copyDraftDoor(false);
 $('draftMirror').onclick=()=>copyDraftDoor(true);
 $('infillGlassType').onchange=()=>{
+  $('infillFluteWrap').hidden=$('infillGlassType').value!=='fluted';
   $('infillGlassRate').value='';
   syncInfillGlassSize();
 };
@@ -19587,9 +19590,12 @@ $('infillMode').onchange=()=>{
   $('infillStartLabel').textContent=oval ? 'Insert width %' : 'Start %';
   $('infillEndLabel').textContent=oval ? 'Insert height %' : 'End %';
   $('infillAxis').disabled=$('infillBow').disabled=oval;
+  $('infillTieWrap').hidden=$('infillMode').value!=='capsule';
 };
 function cancelDividerEdit(){
   state.infillEdit=null;
+  $('infillAbsolute').hidden=true;
+  $('infillStart').disabled=$('infillEnd').disabled=false;
   $('infillMode').disabled=false;
   $('infillAddDivider').textContent='Add divider';
   $('infillCancelEdit').hidden=true;
@@ -19601,13 +19607,21 @@ $('infillAddDivider').onclick=async()=>{
   const mode=$('infillMode').value, axis=$('infillAxis').value;
   const start=+$('infillStart').value, end=+$('infillEnd').value, bow=+$('infillBow').value, pieces=+$('infillPieces').value;
   const edit=state.infillEdit;
+  const tie = mode==='capsule' ? {frameTie:$('infillTie').value} : {};
   if (edit?.panel===panel) {
-    if(await editPartitionDesign(next=>Object.assign(next.panels[panel].dividers[edit.index],{axis,start,end,bow,pieces}))) cancelDividerEdit();
+    const absolute = edit.absolute ? Object.fromEntries(
+      [['widthMm','infillAbsW'],['heightMm','infillAbsH'],['xMm','infillAbsX'],['yMm','infillAbsY']]
+        .map(([key,id]) => [key,$(id).valueAsNumber])) : {};
+    if (edit.absolute && Object.values(absolute).some(v => !Number.isFinite(v) || v < 0)) {
+      toast('Enter capsule width, height and centre in mm.');
+      return;
+    }
+    if(await editPartitionDesign(next=>Object.assign(next.panels[panel].dividers[edit.index],{axis,start,end,bow,pieces,...tie,...absolute}))) cancelDividerEdit();
     return;
   }
   editPartitionDesign(next=>{
     const p=next.panels[panel] ||= {glass:{},dividers:[]};
-    p.dividers.push({zone,mode,axis,start,end,bow,pieces});
+    p.dividers.push({zone,mode,axis,start,end,bow,pieces,...tie});
     if (mode!=='trim' && p.glass[zone]) {
       p.glass[zone+'A']=structuredClone(p.glass[zone]);
       p.glass[zone+'B']=structuredClone(p.glass[zone]);
@@ -19621,9 +19635,13 @@ $('infillDividerList').onclick=e=>{
     const {panel}=selectedInfill(), index=Number(edit.dataset.infillEdit);
     const d=state.partitionDesignDraft?.panels?.[panel]?.dividers?.[index];
     if(!d) return;
-    state.infillEdit={panel,index};
-    for (const [id,value] of Object.entries({infillMode:d.mode,infillAxis:d.axis,infillStart:d.start,
-      infillEnd:d.end,infillBow:d.bow,infillPieces:d.pieces||1})) $(id).value=value;
+    const absolute=Number.isFinite(d.widthMm);
+    state.infillEdit={panel,index,absolute};
+    $('infillAbsolute').hidden=!absolute;
+    $('infillStart').disabled=$('infillEnd').disabled=absolute;
+    for (const [id,value] of Object.entries({infillMode:d.mode||'split',infillAxis:d.axis||'horizontal',infillStart:d.start??50,
+      infillEnd:d.end??50,infillBow:d.bow??0,infillPieces:d.pieces||1,infillTie:d.frameTie||'horizontal',
+      infillAbsW:d.widthMm,infillAbsH:d.heightMm,infillAbsX:d.xMm,infillAbsY:d.yMm})) $(id).value=value??'';
     $('infillMode').onchange();
     $('infillMode').disabled=true;
     $('infillAddDivider').textContent='Update divider';
@@ -19645,7 +19663,7 @@ $('infillDividerList').onclick=e=>{
 $('infillGlassMm').addEventListener('input',()=>syncInfillGlassSize());
 let zoneGlassTimer;
 for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
-                 'infillLibraryGlass','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate']) $(id).addEventListener('input',()=>{
+                 'infillLibraryGlass','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
   const {panel,zone}=selectedInfill();
   if (!panel||!zone) return;
   clearTimeout(zoneGlassTimer);
@@ -19653,6 +19671,7 @@ for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGl
     if (selectedInfill().panel!==panel || selectedInfill().zone!==zone) return;
     const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
       ...($('infillGlassType').value==='catalogue'?{glassId:$('infillLibraryGlass').value}:{}),
+      ...($('infillGlassType').value==='fluted'?{fluteDirection:$('infillFluteDirection').value}:{}),
       colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
       rate:$('infillGlassRate').value, name:$('infillGlassName').value,
       surchargeName:$('infillGlassSpecialName').value.trim(),surchargeRate:$('infillGlassSpecialRate').value};
