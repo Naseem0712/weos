@@ -244,11 +244,15 @@ def compute_partition(cfg, *, geometry_only=False):
         colour = str(value.get("colour") or "clear")
         coat = value.get("finish") or "none"
         rate = None
+        horizontal_flutes = False
         if typ == "fluted":
             rate = basis["flutedRates"].get(f"{mm:g}", {}).get(colour)
             if rate is None:
                 raise ValueError("Choose 6 or 8 mm fluted glass")
             name = f"{mm:g} mm {colour} fluted glass"
+            horizontal_flutes = value.get("fluteDirection") == "horizontal"
+            if horizontal_flutes:
+                name += " (horizontal)"
         elif typ == "ready_nano":
             if mm != basis["readyNanoThicknessMm"]:
                 raise ValueError("Ready-made nano glass is 10 mm")
@@ -287,7 +291,8 @@ def compute_partition(cfg, *, geometry_only=False):
                        if value.get("effectiveFinishRate") is not None else treatment_rates.get(coat,0))
         return zone_surcharge(value, {"name":name + (" + " + treatment_labels[coat] if coat != "none" else ""),
                 "thickness":mm, "rate":rate, "finish":coat, "finishRate":finish_rate,
-                "fluted":typ == "fluted", "colour":colour, "type":typ})
+                "fluted":typ == "fluted", "colour":colour, "type":typ,
+                "horizontalFlutes": typ == "fluted" and horizontal_flutes})
 
     def zone_surcharge(value,spec):
         charge = value.get("surchargeRate")
@@ -336,8 +341,13 @@ def compute_partition(cfg, *, geometry_only=False):
     kerf = setting("dividerStockKerfMm")
     def add_pane(panel_name, zone_name, gw, gh, pc, spec, *, nominal_area=None, shape_cut=False):
         nonlocal glass_area
-        bill_w = ceil_stock(gw, glass_widths, f"{panel_name} {zone_name} glass width (mm)")
-        bill_h = ceil_stock(gh, glass_heights, f"{panel_name} {zone_name} glass height (mm)")
+        if spec.get("horizontalFlutes"):
+            # Turn the stock sheet, not the finished pane, to run the ribs across it.
+            bill_w = ceil_stock(gw, glass_heights, f"{panel_name} {zone_name} rotated stock width (mm)")
+            bill_h = ceil_stock(gh, glass_widths, f"{panel_name} {zone_name} rotated stock height (mm)")
+        else:
+            bill_w = ceil_stock(gw, glass_widths, f"{panel_name} {zone_name} glass width (mm)")
+            bill_h = ceil_stock(gh, glass_heights, f"{panel_name} {zone_name} glass height (mm)")
         bills = pc * bill_w * bill_h / SQMM_PER_SQFT
         glass_area += bills
         group = (spec["name"],spec["rate"],spec["finish"],spec["finishRate"],spec.get("surchargeName"),spec.get("surchargeRate"))
@@ -399,7 +409,8 @@ def compute_partition(cfg, *, geometry_only=False):
                          shape_cut=not rectangular)
                 panel["zoneShapes"].append({"id":zone_id,"rings":visible_rings(poly,aperture),
                                              "colour":spec["colour"],"fluted":spec["fluted"],
-                                             "texture":spec["type"]=="custom", "finish":spec["finish"]})
+                                             "texture":spec["type"]=="custom", "finish":spec["finish"],
+                                             "horizontalFlutes":spec.get("horizontalFlutes", False)})
             for guide in guides:
                 if guide["mode"] not in ("oval","capsule"):
                     custom_connectors += basis["connectorsPerDivider"]
@@ -623,10 +634,10 @@ def partition_svg(q):
                 d = " ".join(path_mm(ring,True) for ring in rings)
                 colour = palette.get(z["colour"], palette["clear"])
                 if z["colour"] == "clear":
-                    colour = "#d7e0e4" if z["finish"] == "frosting" else ("#d4e9ec" if z["texture"] else colour)
+                    colour = "#d7e0e4" if z["finish"] in ("frosting", "nr") else ("#d4e9ec" if z["texture"] else colour)
                 out.append(f'<path d="{d}" fill="{colour}" fill-rule="evenodd" data-glass-zone="{i+1}-{z["id"]}"/>')
                 if z["fluted"] or z["texture"]:
-                    hatch = " ".join(path_mm(seg) for seg in texture_strokes(rings,fluted=z["fluted"]))
+                    hatch = " ".join(path_mm(seg) for seg in texture_strokes(rings,fluted=z["fluted"],horizontal=z.get("horizontalFlutes",False)))
                     if hatch:
                         out.append(f'<path d="{hatch}" fill="none" stroke="#87a0ae" stroke-opacity=".52" stroke-width=".36"'
                                    ' pointer-events="none" data-zone-texture="1"/>')

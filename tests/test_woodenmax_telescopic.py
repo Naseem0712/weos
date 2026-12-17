@@ -57,6 +57,57 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertIn("data-partition-plan", data["svg"])
         self.assertNotIn("₹", data["svg"])
 
+    def test_reference_photo_defaults_have_live_estimates(self):
+        cases = [
+            ("1+3", 3200, "plain", "fluted_8_clear", "brush_gold", 200),
+            ("2+2", 3000, "fluted-cross-band", "fluted_8_clear", "brush_gold", 100),
+            ("1+5", 5200, "plain", "fluted_8_clear", "brush_gold", 300),
+            ("1+2", 2400, "georgian-transom", "8mm_toughened", "matt_black", 150),
+            ("1+1", 1650, "low-contrast-band", "8mm_toughened", "brush_gold", 100),
+            ("1+2", 1900, "plain", "8mm_toughened", "brush_gold", 150),
+            ("1+1", 1650, "nr-privacy", "8mm_toughened", "matt_black", 100),
+        ]
+        presets = {p["id"] for p in telescopic_public_options()["designPresets"]}
+        for config, w, pattern, glass, finish, depth in cases:
+            with self.subTest(layout=config):
+                self.assertIn(pattern, presets)
+                data = telescopic_public_preview(self.body(
+                    configuration=config, width=w, height=2438.4,
+                    designPreset=pattern, glass=glass, finish=finish, qty=1,
+                ))
+                self.assertEqual(data["status"], "budget")
+                self.assertEqual(data["fixingDepthMm"], depth)
+                self.assertGreater(data["supplyAmount"], 0)
+                self.assertGreater(data["unitWeightKg"], 0)
+                self.assertEqual(data["designPreset"], pattern)
+                if pattern == "fluted-cross-band":
+                    self.assertIn("horizontal fluted band", data["glassLabel"])
+                    self.assertEqual(len(data["fabricZones"]), 12)
+                    self.assertGreater(data["supplyAmount"],
+                        telescopic_public_preview(self.body(
+                            configuration=config, width=w, height=2438.4, qty=1,
+                            glass=glass, finish=finish))["supplyAmount"])
+                elif pattern == "georgian-transom":
+                    self.assertEqual(len(data["fabricZones"]), 6)
+                    self.assertGreater(data["decorativeAmount"], 0)
+                elif pattern == "low-contrast-band":
+                    self.assertEqual(len(data["fabricZones"]), 6)
+                    self.assertIn("brown fluted lower bands", data["glassLabel"])
+                elif pattern == "nr-privacy":
+                    self.assertIn("NR privacy job work", data["glassLabel"])
+                    self.assertGreater(data["supplyAmount"], telescopic_public_preview(self.body(
+                        configuration=config, width=w, height=2438.4, qty=1,
+                        glass=glass, finish=finish))["supplyAmount"])
+
+    def test_horizontal_texture_strokes_do_not_rotate_vertical_flutes(self):
+        from WEOS.factory.partition_infill import texture_strokes
+        rings = [[(0, 0), (400, 0), (400, 200), (0, 200)]]
+        vertical = texture_strokes(rings, fluted=True)
+        horizontal = texture_strokes(rings, fluted=True, horizontal=True)
+        self.assertTrue(vertical and horizontal)
+        self.assertTrue(all(seg[0][0] == seg[-1][0] for seg in vertical))
+        self.assertTrue(all(seg[0][1] == seg[-1][1] for seg in horizontal))
+
     def test_ten_foot_opening_keeps_profile_and_hardware_billing(self):
         options = telescopic_public_options()
         self.assertEqual(options["defaults"]["heightMm"], 2438.4)
@@ -131,7 +182,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertEqual(opts["apiVersion"], 2)
         self.assertEqual((opts["defaults"]["glass"], opts["defaults"]["finish"]), ("fluted_8_clear", "brush_gold"))
         self.assertEqual([v["id"] for v in opts["serviceAreas"]], ["hyderabad", "telangana", "outside_telangana"])
-        self.assertEqual([v["id"] for v in opts["designPresets"]], ["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars"])
+        self.assertEqual([v["id"] for v in opts["designPresets"]], ["plain", "double-divider", "mixed-fluted", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy", "capsule", "alternating-capsule", "arch", "georgian-bars"])
         self.assertNotIn("10mm_toughened", opts["designPresets"][1]["allowedGlasses"])
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(designPreset="double-divider", glass="10mm_toughened"))

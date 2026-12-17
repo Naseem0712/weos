@@ -43,6 +43,10 @@ PRESET_LABELS = {
     "plain": "Clean full-panel glass",
     "double-divider": "Double divider · brown fluted middle band",
     "mixed-fluted": "Alternate clear and brown fluted panels",
+    "fluted-cross-band": "Vertical fluted with horizontal fluted band",
+    "georgian-transom": "Georgian bars · single horizontal rail",
+    "low-contrast-band": "Clear glass with lower brown fluted band",
+    "nr-privacy": "Clear toughened glass with NR privacy finish",
 }
 PRESET_GLASS = ("fluted_8_clear", "8mm_toughened")
 DECORATIVE_PRESETS = {
@@ -93,7 +97,7 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     qty: int = Field(default=1, ge=1, le=QTY_MAX)
     stackSide: Literal["left", "right"] = "right"
     serviceArea: Literal["hyderabad", "telangana", "outside_telangana", "outside_hyderabad"] = "hyderabad"
-    designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars"] = "plain"
+    designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy"] = "plain"
     accentGlass: str | None = Field(default=None, max_length=36, pattern=r"^[a-z0-9_]+$")
     fabricMode: Literal["none", "inside", "alternate-panels", "alternate-zones", "one-panel", "one-zone", "all"] = "none"
     fabricPanel: int | None = Field(default=None, ge=1, le=6)
@@ -129,6 +133,12 @@ def _positive_glass_rate(spec):
 def _preset_available(preset, glass_ids):
     if preset == "plain":
         return list(glass_ids)
+    if preset == "fluted-cross-band":
+        return ["fluted_8_clear"] if "fluted_8_clear" in glass_ids else []
+    if preset == "georgian-transom":
+        return list(glass_ids)
+    if preset == "nr-privacy":
+        return ["8mm_toughened"] if "8mm_toughened" in glass_ids else []
     if "fluted_8_brown" not in glass_ids or (preset == "mixed-fluted" and "8mm_toughened" not in glass_ids):
         return []
     return [key for key in PRESET_GLASS if key in glass_ids]
@@ -173,6 +183,25 @@ def _native_design(preset, kit, body, basis, accent):
                                   {"zone": side + "B", "axis": "horizontal", "start": 50, "end": 50}])
             panels[f"P{i}"] = {"dividers": divisions, "glass": {"1": {"type": "inherit"},
                                       **{z: accent_spec for z in ("1AA", "1ABB", "1BBA")}}}
+        elif preset == "fluted-cross-band":
+            # A slim band near the lower quarter, divided into its own pane.
+            panels[f"P{i}"] = {
+                "dividers": [
+                    {"zone": "1", "axis": "horizontal", "start": 72, "end": 72},
+                    {"zone": "1B", "axis": "horizontal", "start": 32.14, "end": 32.14},
+                ],
+                "glass": {"1BA": {"type": "fluted", "thickness": 8, "colour": "clear", "fluteDirection": "horizontal"}},
+            }
+        elif preset == "georgian-transom":
+            panels[f"P{i}"] = {"dividers": [{"zone": "1", "axis": "horizontal", "start": 58, "end": 58}]}
+        elif preset == "nr-privacy":
+            panels[f"P{i}"] = {"glass": {"1": {**clear, "finish": "nr"}}}
+        elif preset == "low-contrast-band":
+            panels[f"P{i}"] = {
+                "dividers": [{"zone": "1", "axis": "horizontal", "start": 69, "end": 69},
+                             {"zone": "1B", "axis": "horizontal", "start": 38.71, "end": 38.71}],
+                "glass": {"1BA": brown},
+            }
         elif preset == "double-divider":
             # 35% from the top; split the lower zone again at ~65% overall.
             panels[f"P{i}"] = {
@@ -381,7 +410,13 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
             raise TelescopicPricingUnavailable() from exc
     elif body.accentGlass is not None:
         raise ValueError("This design does not take an accent glass selection")
-    elif body.designPreset != "plain":
+    elif body.designPreset == "fluted-cross-band":
+        if body.glass != "fluted_8_clear":
+            raise ValueError("The cross-fluted band requires 8 mm clear fluted glass")
+    elif body.designPreset == "nr-privacy":
+        if body.glass != "8mm_toughened":
+            raise ValueError("The NR preset requires 8 mm clear toughened glass")
+    elif body.designPreset not in ("plain", "georgian-transom"):
         if body.glass not in PRESET_GLASS:
             raise ValueError("This design requires compatible clear 8 mm glass")
         options = _glass_basis()
@@ -451,7 +486,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     sqm_per_sqft = Decimal("304.8") ** 2
     opening_area = Decimal(str(body.width)) * Decimal(str(body.height)) * body.qty / sqm_per_sqft
     fabric_area = sum((Decimal(str(p["cutAreaMm2"])) * p["qty"] for p in fabric), Decimal(0)) * body.qty / sqm_per_sqft
-    decorative_amount = rounded(opening_area * DECORATIVE_RATE) if decorative else Decimal(0)
+    decorative_amount = rounded(opening_area * DECORATIVE_RATE) if decorative or body.designPreset == "georgian-transom" else Decimal(0)
     fabric_amount = rounded(fabric_area * FABRIC_GLASS_RATE)
     supply += decorative_amount + fabric_amount
     total = supply + fitting_amount
@@ -474,6 +509,14 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     glass_label = glass["label"]
     if body.designPreset == "double-divider":
         glass_label += " + 8 mm brown fluted middle bands"
+    elif body.designPreset == "fluted-cross-band":
+        glass_label = "8 mm clear vertical fluted glass + horizontal fluted band"
+    elif body.designPreset == "low-contrast-band":
+        glass_label += " + 8 mm brown fluted lower bands"
+    elif body.designPreset == "nr-privacy":
+        glass_label += " + NR privacy job work"
+    elif body.designPreset == "georgian-transom":
+        glass_label += " · single Georgian bar per panel"
     elif body.designPreset == "mixed-fluted":
         glass_label = "8 mm clear toughened + 8 mm brown fluted (alternating)"
     quote_note = ("Budget includes a track material allowance. Final track specification and support need site verification before fabrication; "

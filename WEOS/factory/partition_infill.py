@@ -270,8 +270,11 @@ def visible_rings(poly, aperture):
             for p in geoms if p.geom_type == "Polygon" and not p.is_empty]
 
 
-def texture_strokes(rings, *, fluted):
+def texture_strokes(rings, *, fluted, horizontal=False):
     """Clip simple CAD strokes to each pane. No SVG patterns required in PDFs."""
+    if fluted and horizontal:
+        rotated = [[(y, x) for x, y in ring] for ring in rings]
+        return [[(y, x) for x, y in seg] for seg in texture_strokes(rotated, fluted=True)]
     poly = Polygon(rings[0], rings[1:])
     if poly.is_empty:
         return []
