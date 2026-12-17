@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
 import math
+import json
+from functools import lru_cache
+from pathlib import Path
 import re
 from typing import Literal
 from xml.etree import ElementTree
@@ -78,8 +81,26 @@ GLASS_TALL_BILLING_MM = 3048
 QTY_MAX = 20
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
-SVG_TAGS = {"svg", "title", "defs", "marker", "path", "g", "rect", "circle", "line", "text", "polygon", "polyline", "ellipse", "tspan"}
+SVG_TAGS = {"svg", "title", "defs", "marker", "path", "g", "rect", "circle", "line", "text", "polygon", "polyline", "ellipse", "tspan", "pattern"}
 LOCAL_PAINT = re.compile(r"url\(#[A-Za-z][A-Za-z0-9_-]*\)")
+
+
+# Pure SVG patterns with no images, scripts, or external references. Public
+# catalogue IDs and display names can change independently of the price rule.
+FABRIC_MOTIFS = {
+    "bronze-weave": (5, 5, "#aa8b60", '<path d="M0 1.1h5M0 3.6h5M1 0v5M3.5 0v5" fill="none" stroke="#e0c499" stroke-width=".45"/>'),
+    "dark-thread": (7, 14, "#4c413b", '<path d="M1 0Q2 3 1 7T1 14M5 0Q4.2 4 5 7T5 14" fill="none" stroke="#d2c6b7" stroke-width=".55"/>'),
+    "black-mesh": (8, 8, "#666565", '<path d="M0 1h8m-8 3h8m-8 3h8M1 0v8m3-8v8m3-8v8" fill="none" stroke="#bbb8b1" stroke-width=".47"/><rect width="4" height="4" fill="#373637" opacity=".5"/><rect x="4" y="4" width="4" height="4" fill="#373637" opacity=".5"/>'),
+    "gold-wave": (26, 8, "#c4a16c", '<path d="M0 2C5 2 5 .4 13 .4S20 2 26 2L26 3.4C20 3.4 20 5 13 5S5 3.4 0 3.4Z" fill="#3a332c"/>'),
+    "silver-mesh": (8, 7, "#aeada9", '<path d="M0 2h8M0 5h8M1 0v7M2.5 0v7M6 0v7" fill="none" stroke="#ecece4" stroke-width=".55"/>'),
+}
+
+
+@lru_cache(maxsize=1)
+def _fabric_swatches():
+    path = Path(__file__).resolve().parents[1] / "seed_data/telescopic_fabric_swatches.json"
+    return {entry["id"]: entry for entry in json.loads(path.read_text())
+            if re.fullmatch(r"[a-z0-9-]{1,40}", entry["id"]) and entry["motif"] in FABRIC_MOTIFS}
 
 
 class TelescopicPricingUnavailable(RuntimeError):
@@ -100,6 +121,7 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy"] = "plain"
     accentGlass: str | None = Field(default=None, max_length=36, pattern=r"^[a-z0-9_]+$")
     fabricMode: Literal["none", "inside", "alternate-panels", "alternate-zones", "one-panel", "one-zone", "all"] = "none"
+    fabricPattern: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9-]+$")
     fabricPanel: int | None = Field(default=None, ge=1, le=6)
     fabricZone: str | None = Field(default=None, max_length=8, pattern=r"^1[AB]*$")
 
@@ -263,14 +285,25 @@ def _fabric_choices(quote, preset):
     return choices
 
 
-def _fabric_svg(svg, panes):
+def _fabric_svg(svg, panes, fabric=None):
+    fill = "#c8a482"
+    if fabric:
+        w, h, base, ink = FABRIC_MOTIFS[fabric["motif"]]
+        # Local paint travels inside the same drawing used for the quote PDF.
+        definition = (f'<pattern id="wmFabricTile" patternUnits="userSpaceOnUse" width="{w}" height="{h}">'
+                      f'<rect width="{w}" height="{h}" fill="{base}"/>{ink}</pattern>')
+        if "</defs>" in svg:
+            svg = svg.replace("</defs>", definition + "</defs>", 1)
+        else:
+            svg = re.sub(r"(<svg\b[^>]*>)", lambda m: m[1] + "<defs>" + definition + "</defs>", svg, count=1)
+        fill = "url(#wmFabricTile)"
     zones = {f"{p['panel'][1:]}-{p['zone']}" for p in panes}
     def mark(m):
         tag = m[0]
         zone = re.search(r'data-glass-zone="([^"]+)"', tag)
         if not zone or zone[1] not in zones:
             return tag
-        tag = re.sub(r'\bfill="[^"]*"', 'fill="#c8a482"', tag, count=1)
+        tag = re.sub(r'\bfill="[^"]*"', f'fill="{fill}"', tag, count=1)
         return tag[:-2] + ' data-fabric-glass="1"/>' if tag.endswith('/>') else tag
     return re.sub(r"<path\b[^>]*>", mark, svg)
 
@@ -341,6 +374,7 @@ def telescopic_public_options():
         ],
         "fabricModes": [{"id": key, "label": label} for key, label in FABRIC_MODES.items()],
         "fabricGlassRatePerSqft": float(FABRIC_GLASS_RATE),
+        "fabricPatterns": [{"id": p["id"], "label": p["label"]} for p in _fabric_swatches().values()],
         "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
                      "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
                      "designPreset": "plain", "fabricMode": "none", "heightMm": HEIGHT_DEFAULT},
@@ -388,6 +422,9 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     decorative = body.designPreset in DECORATIVE_PRESETS
     kit = basis["kits"][configuration]
     panel_count = kit["fixed"] + kit["sliding"]
+    fabric_swatch = _fabric_swatches().get(body.fabricPattern) if body.fabricPattern else None
+    if body.fabricPattern and (body.fabricMode == "none" or not fabric_swatch):
+        raise ValueError("Choose an available fabric sample and coverage")
     if body.fabricMode not in _fabric_modes(body.designPreset):
         raise ValueError("Inside-only fabric requires a capsule or arch insert")
     if body.fabricMode in ("one-panel", "one-zone"):
@@ -524,7 +561,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
                   if long_span else None)
     svg = partition_svg(quote)
     if fabric:
-        svg = _fabric_svg(svg, fabric)
+        svg = _fabric_svg(svg, fabric, fabric_swatch)
     if long_span:
         svg = svg.replace("· Fixing depth ", "· Indicative depth ")
     # No internal BOM, cost, margin metadata, or editable vendor setup fields.
@@ -551,6 +588,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "accentGlass": accent["id"] if accent else None,
         "accentGlassLabel": accent["label"] if accent else None,
         "fabricMode": body.fabricMode,
+        **({"fabricPattern": fabric_swatch["id"], "fabricPatternLabel": fabric_swatch["label"]} if fabric_swatch else {}),
         "fabricPanel": body.fabricPanel,
         "fabricZone": body.fabricZone,
         "fabricZones": _fabric_choices(quote, body.designPreset),

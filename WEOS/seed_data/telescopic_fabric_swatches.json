@@ -1,0 +1,27 @@
+[
+  {
+    "id": "champagne-bronze",
+    "label": "Champagne Bronze",
+    "motif": "bronze-weave"
+  },
+  {
+    "id": "black-brown-thread",
+    "label": "Black Brown \u00b7 Vertical Threads",
+    "motif": "dark-thread"
+  },
+  {
+    "id": "metalam-black",
+    "label": "Metalam Black",
+    "motif": "black-mesh"
+  },
+  {
+    "id": "black-gold-sandwaves",
+    "label": "Black & Gold \u00b7 Sandwaves",
+    "motif": "gold-wave"
+  },
+  {
+    "id": "metalam-silver",
+    "label": "Metalam Silver",
+    "motif": "silver-mesh"
+  }
+]

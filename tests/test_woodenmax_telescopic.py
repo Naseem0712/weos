@@ -108,6 +108,28 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertTrue(all(seg[0][0] == seg[-1][0] for seg in vertical))
         self.assertTrue(all(seg[0][1] == seg[-1][1] for seg in horizontal))
 
+    def test_catalogue_fabrics_change_only_the_selected_panes_not_the_price(self):
+        options = telescopic_public_options()
+        self.assertEqual(options["fabricGlassRatePerSqft"], 1000)
+        self.assertEqual(len(options["fabricPatterns"]), 5)
+        base = telescopic_public_preview(self.body(fabricMode="one-panel", fabricPanel=2))
+        images = set()
+        for choice in options["fabricPatterns"]:
+            d = telescopic_public_preview(self.body(fabricMode="one-panel", fabricPanel=2, fabricPattern=choice["id"]))
+            self.assertEqual(d["priceBeforeGst"], base["priceBeforeGst"])
+            self.assertEqual(d["fabricGlassAmount"], base["fabricGlassAmount"])
+            self.assertEqual(d["fabricPatternLabel"], choice["label"])
+            self.assertIn('fill="url(#wmFabricTile)"',d["svg"])
+            root = ElementTree.fromstring(d["svg"])
+            marked = [node.attrib["data-glass-zone"] for node in root.iter() if node.attrib.get("data-fabric-glass")]
+            self.assertEqual(marked, ["2-1"])
+            images.add(d["svg"])
+        self.assertEqual(len(images), 5)
+        with self.assertRaises(ValueError):
+            telescopic_public_preview(self.body(fabricMode="all", fabricPattern="no-such-swatch"))
+        with self.assertRaises(ValueError):
+            telescopic_public_preview(self.body(fabricPattern="metalam-black"))
+
     def test_ten_foot_opening_keeps_profile_and_hardware_billing(self):
         options = telescopic_public_options()
         self.assertEqual(options["defaults"]["heightMm"], 2438.4)
