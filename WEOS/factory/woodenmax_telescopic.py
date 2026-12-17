@@ -61,6 +61,7 @@ FABRIC_MODES = {
     "one-zone": "One specific glass zone",
     "all": "All glass",
 }
+PUBLIC_MARKUP_PERCENT = 60
 DECORATIVE_RATE = Decimal("200")
 FABRIC_GLASS_RATE = Decimal("1000")
 # Indicative display only; these are not powder catalogue or supplier codes.
@@ -342,7 +343,7 @@ def _validate_svg(svg: str):
 def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     basis = partition_catalogue()
     configuration = _select_layout(body.width, body.configuration, basis)
-    measured = body.width > _stock_opening_limit(basis)
+    long_span = body.width > _stock_opening_limit(basis)
     if body.finish not in basis["finishes"]:
         raise ValueError("Unsupported finish")
     glass = _glass_basis().get(body.glass)
@@ -409,13 +410,30 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "partitionDesign": _native_design(body.designPreset, kit, body, basis, accent["id"] if accent else None),
         "saleUnit": "opening",
         "partitionSetup": {
-            "markupPercent": 100,
+            "markupPercent": PUBLIC_MARKUP_PERCENT,
             "glassHeightStockMm": sorted(set(basis["glassHeightStockMm"]) | {GLASS_TALL_BILLING_MM}),
         },
     }
-    quote = compute_partition(cfg, geometry_only=True) if measured else compute_partition(cfg)
-    supply = None if measured else Decimal(str(quote["sellingTotal"]))
-    if not measured and (not quote["costComplete"] or not supply.is_finite() or supply <= 0):
+    quote = compute_partition(cfg, geometry_only=long_span)
+    if long_span:
+        # Budget the smallest pair of existing stock lengths that covers each lane.
+        # This is a pricing allowance, not a specification for joining or installing rails.
+        if set(quote["missingRates"]) != {"track_stock_unverified"}:
+            raise TelescopicPricingUnavailable()
+        stocks = [Decimal(str(ft)) for ft in basis["trackStockFt"]]
+        opening_ft = Decimal(str(body.width)) / Decimal("304.8")
+        candidates = [a+b for a in stocks for b in stocks if a+b >= opening_ft]
+        if not candidates:
+            raise TelescopicPricingUnavailable()
+        track_cost = min(candidates) * quote["trackCount"] * Decimal(str(basis["trackRatePerFt"]))
+        supply = (
+            (Decimal(str(quote["unitCost"])) + track_cost) * (1 + Decimal(PUBLIC_MARKUP_PERCENT) / 100)
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * body.qty
+    else:
+        if not quote["costComplete"]:
+            raise TelescopicPricingUnavailable()
+        supply = Decimal(str(quote["sellingTotal"]))
+    if not supply.is_finite() or supply <= 0:
         raise TelescopicPricingUnavailable()
     panel_width = quote["panelWidthMm"]
     ceiling = PANEL_MAX if configuration == "1+5" else PANEL_PREFERRED_MAX
@@ -435,15 +453,19 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     fabric_area = sum((Decimal(str(p["cutAreaMm2"])) * p["qty"] for p in fabric), Decimal(0)) * body.qty / sqm_per_sqft
     decorative_amount = rounded(opening_area * DECORATIVE_RATE) if decorative else Decimal(0)
     fabric_amount = rounded(fabric_area * FABRIC_GLASS_RATE)
-    if not measured:
-        supply += decorative_amount + fabric_amount
-    total = None if measured else supply + fitting_amount
+    supply += decorative_amount + fabric_amount
+    total = supply + fitting_amount
 
     try:
-        installed_kg = Decimal(str(quote["windowUnitWeight"]["totalKg"]))
+        weights = quote["windowUnitWeight"]
+        if long_span:
+            installed_kg = sum((Decimal(str(weights[k])) for k in ("aluminiumKg","glassKg","hardwareKg")), Decimal(0))
+            installed_kg += opening_ft * quote["trackCount"] * Decimal(str(basis["trackKgPerFt"]))
+        else:
+            installed_kg = Decimal(str(weights["totalKg"]))
     except (KeyError, TypeError, ValueError, ArithmeticError):
         installed_kg = None
-    if measured or (installed_kg is not None and (not installed_kg.is_finite() or installed_kg <= 0)):
+    if installed_kg is not None and (not installed_kg.is_finite() or installed_kg <= 0):
         installed_kg = None
     known_weight = installed_kg if fabric else None
     if fabric:
@@ -454,24 +476,24 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         glass_label += " + 8 mm brown fluted middle bands"
     elif body.designPreset == "mixed-fluted":
         glass_label = "8 mm clear toughened + 8 mm brown fluted (alternating)"
-    quote_note = ("Concept only. Each lane must span the full opening. Track stock, support, fitting and price require a measured quote. Do not fabricate from this drawing."
-                  if measured else None)
+    quote_note = ("Budget includes a track material allowance. Final track specification and support need site verification before fabrication; "
+                  "any special track or support work is priced separately."
+                  if long_span else None)
     svg = partition_svg(quote)
     if fabric:
         svg = _fabric_svg(svg, fabric)
-    if measured:
-        svg = svg.replace("· Fixing depth ", "· Indicative depth ").replace(
-            "Panel width:", "Concept only · Track and fixing unverified · Panel width:")
+    if long_span:
+        svg = svg.replace("· Fixing depth ", "· Indicative depth ")
     # No internal BOM, cost, margin metadata, or editable vendor setup fields.
     return {
         "apiVersion": API_VERSION,
-        "status": "measured_quote" if measured else "budget",
+        "status": "budget",
         "svg": _validate_svg(_finish_svg(svg, body.finish)),
         "requiredTrackSpanMm": body.width,
         "profile": "16 × 45 mm",
         "hardwareSummary": "Top-roller sliding kit · fixed-panel top and floor connectors",
-        "trackVerified": not measured,
-        "installationVerified": False if measured else not supply_only,
+        "trackVerified": not long_span,
+        "installationVerified": not long_span and not supply_only,
         "quoteNote": quote_note,
         "widthMm": body.width,
         "heightMm": body.height,
@@ -489,9 +511,9 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "fabricPanel": body.fabricPanel,
         "fabricZone": body.fabricZone,
         "fabricZones": _fabric_choices(quote, body.designPreset),
-        "decorativeAmount": None if measured else money(decorative_amount),
+        "decorativeAmount": money(decorative_amount),
         "fabricGlassAreaSqft": round(float(fabric_area), 5),
-        "fabricGlassAmount": None if measured else money(fabric_amount),
+        "fabricGlassAmount": money(fabric_amount),
         "finish": body.finish,
         "stackSide": body.stackSide,
         "areaSqft": quote["areaSqft"],
@@ -502,12 +524,12 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "knownTotalWeightKg": None if known_weight is None else money(known_weight * body.qty),
         "trackCount": quote["trackCount"],
         "fixingDepthMm": quote["fixingDepthMm"],
-        "fixingNote": quote_note if measured else quote["fixingNote"],
-        "priceBeforeGst": None if measured else {"unitPrice": money(total / body.qty), "lineTotal": money(total), "currency": "INR"},
-        "fittingPerSet": None if measured else money(fitting_per_set),
-        "fittingAmount": None if measured else money(fitting_amount),
-        "supplyAmount": None if measured else money(supply),
-        "serviceNote": quote_note if measured else ("Delivery only; delivery cost is confirmed separately. Includes setup guide, video and call guidance. No on-site fitting."
+        "fixingNote": quote["fixingNote"],
+        "priceBeforeGst": {"unitPrice": money(total / body.qty), "lineTotal": money(total), "currency": "INR"},
+        "fittingPerSet": money(fitting_per_set),
+        "fittingAmount": money(fitting_amount),
+        "supplyAmount": money(supply),
+        "serviceNote": ("Delivery only; delivery cost is confirmed separately. Includes setup guide, video and call guidance. No on-site fitting."
                         if supply_only else "Quoted fitting is included as a separate line."),
         "serviceArea": body.serviceArea,
         "serviceScope": "supply_only" if supply_only else "supply_and_installation",
