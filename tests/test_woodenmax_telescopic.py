@@ -56,6 +56,38 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertIn("data-partition-plan", data["svg"])
         self.assertNotIn("₹", data["svg"])
 
+    def test_ten_foot_opening_keeps_profile_and_hardware_billing(self):
+        options = telescopic_public_options()
+        self.assertEqual(options["defaults"]["heightMm"], 2438.4)
+        self.assertEqual(options["limits"]["heightMaxMm"], 3048)
+        quotes = []
+
+        def record(*args, **kwargs):
+            quotes.append(compute_partition(*args, **kwargs))
+            return quotes[-1]
+
+        with patch("WEOS.factory.woodenmax_telescopic.compute_partition", side_effect=record):
+            standard, tall = [
+                telescopic_public_preview(self.body(height=height, qty=1))
+                for height in (2438.4, 3048)
+            ]
+        self.assertEqual(tall["status"], "budget")
+        self.assertGreater(tall["unitWeightKg"], standard["unitWeightKg"])
+        self.assertGreater(tall["supplyAmount"], standard["supplyAmount"])
+        rows = [{row["key"]: row for row in q["items"]} for q in quotes]
+        for key in ("vertical", "horizontal", "sliding_kit", "track", "gi"):
+            self.assertEqual(rows[0][key]["amount"], rows[1][key]["amount"])
+        self.assertEqual([{pane["billingHeightMm"] for pane in q["glassCuts"]} for q in quotes],
+                         [{2440}, {3048}])
+        self.assertGreater(sum(row["amount"] for key, row in rows[1].items() if key.startswith("glass")),
+                           sum(row["amount"] for key, row in rows[0].items() if key.startswith("glass")))
+        self.assertNotIn("fabrication", tall)
+        with self.assertRaises(ValidationError):
+            self.body(height=3048.01)
+        self.assertEqual(telescopic_public_preview(
+            self.body(width=7000, height=3048, configuration="auto")
+        )["status"], "measured_quote")
+
     def test_regions_add_final_per_set_fitting_without_marking_it_up(self):
         supply = telescopic_public_preview(self.body(serviceArea="outside_telangana"))
         legacy = telescopic_public_preview(self.body(serviceArea="outside_hyderabad"))

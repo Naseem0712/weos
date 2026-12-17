@@ -66,7 +66,10 @@ FABRIC_GLASS_RATE = Decimal("1000")
 # Indicative display only; these are not powder catalogue or supplier codes.
 FINISH_INK = {"matt_black": "#32363b", "brush_gold": "#b69557", "rose_gold": "#b77e72"}
 WIDTH_MIN, WIDTH_MAX, PUBLIC_STOCK_CAP = 450, 7000, 4572
-HEIGHT_MIN, HEIGHT_MAX = 600, 2500
+HEIGHT_MIN, HEIGHT_DEFAULT, HEIGHT_MAX = 600, 2438.4, 3048
+# Public quote only: use the existing 6/8 ft tiers, plus a 10 ft billing tier.
+# This does not change workshop defaults or the profile / hardware basis.
+GLASS_TALL_BILLING_MM = 3048
 QTY_MAX = 20
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
@@ -310,7 +313,7 @@ def telescopic_public_options():
         "fabricGlassRatePerSqft": float(FABRIC_GLASS_RATE),
         "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
                      "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
-                     "designPreset": "plain", "fabricMode": "none"},
+                     "designPreset": "plain", "fabricMode": "none", "heightMm": HEIGHT_DEFAULT},
         "limits": {"widthMinMm": WIDTH_MIN, "widthMaxMm": WIDTH_MAX, "heightMinMm": HEIGHT_MIN, "heightMaxMm": HEIGHT_MAX, "qtyMax": QTY_MAX},
     }
 
@@ -405,7 +408,10 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "partitionSupplyOnly": True,  # Public fitting is a separate final selling add-on.
         "partitionDesign": _native_design(body.designPreset, kit, body, basis, accent["id"] if accent else None),
         "saleUnit": "opening",
-        "partitionSetup": {"markupPercent": 100},
+        "partitionSetup": {
+            "markupPercent": 100,
+            "glassHeightStockMm": sorted(set(basis["glassHeightStockMm"]) | {GLASS_TALL_BILLING_MM}),
+        },
     }
     quote = compute_partition(cfg, geometry_only=True) if measured else compute_partition(cfg)
     supply = None if measured else Decimal(str(quote["sellingTotal"]))
