@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from pydantic import ValidationError
 
@@ -77,6 +78,23 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         right = telescopic_public_preview(self.body(configuration="1+2", stackSide="right"))
         self.assertNotEqual(left["svg"], right["svg"])
         self.assertEqual(left["priceBeforeGst"], right["priceBeforeGst"])
+
+    def test_public_stack_side_matches_cad_fixed_bank(self):
+        def panels(config, side):
+            d = telescopic_public_preview(self.body(configuration=config, stackSide=side))
+            self.assertEqual(d["stackSide"], side)
+            return sorted((float(e.attrib["data-draft-panel"].split()[0]), e.attrib["data-role"])
+                          for e in ElementTree.fromstring(d["svg"]).iter() if "data-draft-panel" in e.attrib)
+
+        for config in ("1+1", "1+2", "1+3", "1+4", "1+5"):
+            with self.subTest(configuration=config):
+                left = panels(config, "left")
+                right = panels(config, "right")
+                self.assertEqual([role for _, role in left], ["fixed"] + ["sliding"] * (len(left)-1))
+                self.assertEqual([role for _, role in right], ["sliding"] * (len(right)-1) + ["fixed"])
+        centre = panels("2+2", "left")
+        self.assertEqual(centre, panels("2+2", "right"))
+        self.assertEqual([role for _, role in centre], ["fixed", "sliding", "sliding", "fixed"])
 
     def test_contract_rejects_price_vendor_and_unbounded_configuration(self):
         for overrides in [

@@ -160,7 +160,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "glassId": body.glass,
         "glassThicknessMm": glass["thicknessMm"],
         "colour": body.finish,
-        "doorSide": body.stackSide,
+        "doorSide": "left" if body.stackSide == "right" else "right",  # Engine door side is opposite the stacking bank.
         "partitionSupplyOnly": supply_only,
         "saleUnit": "opening",
         "partitionSetup": {"markupPercent": 100},
