@@ -3285,10 +3285,6 @@ def gate_customer_spec_rows(
         or "Gate / Privacy screen"
     )
     kind = _s(q.get("bayType"), "folding_privacy")
-    moving_indices = {i for i, leaf in enumerate(leaves)
-                      if track and _s(leaf.get("role"), "sliding") == "sliding"}
-    demo = (f' data-sliding-demo="gate {sx(0):.6f} {scale:.8f} 0 {visual_w:g} {sy(H):.6f}"'
-            if moving_indices else "")
     bay = _mixed_gate_label(q) if kind == "sliding_swing_gate" else kind.replace("_", " ").title()
     W = _f(q.get("widthMm") or ln.get("width"))
     H = _f(q.get("heightMm") or ln.get("height"))
