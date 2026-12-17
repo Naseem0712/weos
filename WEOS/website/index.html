@@ -1928,7 +1928,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <span id="prevZoomLabel" class="muted" style="text-align:center" aria-live="polite"></span>
               <button class="btn ghost sm" type="button" id="btnPrevZoomIn" title="Zoom in">+</button>
               <button class="btn ghost sm" type="button" id="btnPrevDims" aria-label="Dimensions" title="Show or hide dimension annotations" aria-pressed="true">Dims</button>
-              <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="Move the pointer or drag your finger over the design"><span class="toolbar-desktop-label">Magnifier</span><span class="toolbar-phone-label">Lens</span></button>
+              <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="One finger magnifies; drag with two fingers to move the drawing"><span class="toolbar-desktop-label">Magnifier</span><span class="toolbar-phone-label">Lens</span></button>
               <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-label="Save design image" aria-haspopup="dialog">Save image</button>
               <button class="btn ghost sm" type="button" id="btnPowderPalette" aria-label="Powder colours" aria-haspopup="dialog">Powder colours</button>
             </div>
@@ -6678,6 +6678,20 @@ function installCanvasMagnifier(box) {
   box._lensBound = true;
   document.body.append(lens);
   let url = '', svg = null, dims = true, point = null, raf = 0, held = null;
+  const touches = new Map();
+  let touchPan = null;
+  const touchCenter = () => {
+    const [a,b] = touches.values();
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  };
+  const beginTouchPan = () => {
+    touchPan = {...touchCenter(),ox:Number(state.previewPanX)||0,oy:Number(state.previewPanY)||0};
+    box.classList.add('is-panning');
+  };
+  const endTouchPan = () => {
+    touchPan=null;
+    box.classList.remove('is-panning');
+  };
   const enabled = () => button.getAttribute('aria-pressed') === 'true';
   const hide = () => {point=null;lens.hidden=true;};
   const reset = () => {
@@ -6717,23 +6731,58 @@ function installCanvasMagnifier(box) {
   const toggle = on => {
     button.setAttribute('aria-pressed',String(on));
     box.toggleAttribute('data-lens-active',on);
-    if(on){box.setAttribute('tabindex','0');box.setAttribute('aria-label','Design magnifier. Move over the drawing or use the arrow keys.');}
-    else{held=null;reset();box.removeAttribute('tabindex');box.removeAttribute('aria-label');}
+    if(on){
+      box.setAttribute('tabindex','0');
+      box.setAttribute('aria-label','Design magnifier. One finger magnifies; drag with two fingers to move the drawing. Arrow keys move the lens.');
+    } else {
+      held=null;touches.clear();endTouchPan();reset();
+      box.removeAttribute('tabindex');box.removeAttribute('aria-label');
+    }
   };
   button.onclick=()=>toggle(!enabled());
   box.addEventListener('pointerdown',e=>{
     if(!enabled() || (e.button!==0 && e.pointerType==='mouse'))return;
-    held=e.pointerId;try{box.setPointerCapture(held);}catch(_){}
-    e.preventDefault();e.stopImmediatePropagation();move(e.clientX,e.clientY,e.pointerType!=='mouse');
-  },true);
-  box.addEventListener('pointermove',e=>{
-    if(!enabled() || (e.pointerType!=='mouse' && held!==e.pointerId))return;
-    e.stopImmediatePropagation();
+    try{box.setPointerCapture(e.pointerId);}catch(_){}
+    e.preventDefault();e.stopImmediatePropagation();
+    if(e.pointerType==='touch'){
+      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(touches.size>=2){
+        if(!touchPan)beginTouchPan();
+        hide();return;
+      }
+    } else held=e.pointerId;
     move(e.clientX,e.clientY,e.pointerType!=='mouse');
   },true);
-  for (const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])box.addEventListener(name,e=>{
+  box.addEventListener('pointermove',e=>{
     if(!enabled())return;
-    if(name!=='pointerleave' || held==null){held=null;hide();}
+    if(e.pointerType==='touch'){
+      if(!touches.has(e.pointerId))return;
+      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      e.stopImmediatePropagation();
+      if(touchPan){
+        const center=touchCenter();
+        state.previewPanX=touchPan.ox+center.x-touchPan.x;
+        state.previewPanY=touchPan.oy+center.y-touchPan.y;
+        applyPreviewPan(box);
+        return;
+      }
+    } else {
+      if(touches.size || (e.pointerType!=='mouse' && held!==e.pointerId))return;
+      e.stopImmediatePropagation();
+    }
+    move(e.clientX,e.clientY,e.pointerType!=='mouse');
+  },true);
+  for (const name of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(name,e=>{
+    if(!enabled())return;
+    if(touches.has(e.pointerId)){
+      const wasPanPointer=[...touches.keys()].slice(0,2).includes(e.pointerId);
+      touches.delete(e.pointerId);
+      if(touches.size<2){endTouchPan();hide();}
+      else if(wasPanPointer)beginTouchPan();
+    } else if(held===e.pointerId){held=null;hide();}
+  },true);
+  box.addEventListener('pointerleave',e=>{
+    if(enabled() && e.pointerType==='mouse' && held==null && !touches.size)hide();
   },true);
   box.addEventListener('click',e=>{if(enabled()){e.preventDefault();e.stopImmediatePropagation();}},true);
   box.addEventListener('keydown',e=>{
