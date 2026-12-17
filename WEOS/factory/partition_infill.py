@@ -145,6 +145,8 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
         x0, y0, x1, y1 = poly.bounds
         w, h = x1-x0, y1-y0
         mode = entry.get("mode") or "split"
+        inner_ties = []
+        suffixes = ("A", "B")
         axis = entry.get("axis") or "horizontal"
         a = number(entry.get("start", 50), "start %", 1, 99)/100
         b = number(entry.get("end", 50), "end %", 1, 99)/100
@@ -168,8 +170,31 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
             if not poly.contains(path.buffer(joint_face / 2)):
                 raise ValueError(f"{label} {zone}: insert must fit inside the selected glass zone")
             inner = Polygon(path.coords)
-            parts = [inner.buffer(-half_gap), poly.difference(inner.buffer(half_gap))]
+            outside = poly.difference(inner.buffer(half_gap))
+            parts = [inner.buffer(-half_gap), outside]
             centre = path
+            tie_axis = entry.get("frameTie")
+            if tie_axis is not None:
+                if mode != "capsule" or tie_axis not in ("horizontal", "vertical"):
+                    raise ValueError(f"{label} {zone}: choose horizontal or vertical capsule ties")
+                # Two members bridge from the capsule midline to the sash on
+                # opposite sides. The outside is two separate pieces of glass,
+                # not one rectangular pane with a closed hole cut through it.
+                horizontal = tie_axis == "horizontal"
+                bridge = LineString([(x0-w,cy),(x1+w,cy)] if horizontal else [(cx,y0-h),(cx,y1+h)])
+                ties = bridge.intersection(opening).difference(inner)
+                inner_ties = list(ties.geoms) if ties.geom_type == "MultiLineString" else [ties]
+                if len(inner_ties) != 2 or any(t.geom_type != "LineString" or t.length < joint_face for t in inner_ties):
+                    raise ValueError(f"{label} {zone}: insufficient space for two frame ties")
+                gap = bridge.buffer(half_gap, cap_style=2)
+                outside_halves = outside.difference(gap)
+                halves = list(outside_halves.geoms) if outside_halves.geom_type == "MultiPolygon" else []
+                if len(halves) != 2 or any(part.interiors for part in halves):
+                    raise ValueError(f"{label} {zone}: ties must divide the surrounding glass into two open-edge panes")
+                halves.sort(key=lambda part:part.centroid.y if horizontal else part.centroid.x)
+                parts = [parts[0], *halves]
+                # Keep inside accent and existing outside-glass inheritance.
+                suffixes = ("A", "BA", "BB")
         elif mode == "arch":
             rx, height = w*a/2,h*b
             ry = min(rx,height)
@@ -225,12 +250,15 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
                         for seg in segments for i in range(count)]
         dividers.append({"zone":zone, "mode":mode, "axis":axis, "curved":curves, "angled":angled,
                          "segments":[{"path":list(seg.coords), "lengthMm":round(seg.length, 3)} for seg in segments]})
+        for tie in inner_ties:
+            dividers.append({"zone":zone,"mode":"frame-tie","axis":tie_axis,"curved":False,"angled":False,
+                             "segments":[{"path":list(tie.coords),"lengthMm":round(tie.length,3)}]})
         if parts is not None:
             if any(p.geom_type != "Polygon" or p.is_empty or p.area <= 0 or
                    min(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1]) <= joint_face for p in parts):
                 raise ValueError(f"{label} {zone}: divider leaves a glass zone too small or disconnected")
             del zones[zone]
-            for suffix, child in zip(("A","B"),parts):
+            for suffix, child in zip(suffixes,parts):
                 zones[zone + suffix] = child
 
     if layout.get("mirrored"):

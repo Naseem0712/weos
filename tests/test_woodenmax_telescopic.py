@@ -130,6 +130,30 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(fabricPattern="metalam-black"))
 
+    def test_capsule_panel_has_two_real_frame_ties_and_no_holes_in_glass(self):
+        from WEOS.factory.partition_infill import design_zones
+        for axis in ("horizontal", "vertical"):
+            polygons, guides, clear_opening = design_zones(
+                {"dividers":[{"zone":"1","mode":"capsule","frameTie":axis,
+                              "start":55,"end":50}],"glass":{}},
+                900, 2200, 16, 30, 6, 16, 7,
+                lambda v, label, lo, hi: float(v), "Panel"
+            )
+            self.assertEqual(set(polygons), {"1A","1BA","1BB"})
+            self.assertTrue(not any(p.interiors for p in polygons.values()))
+            ties = [g["segments"][0]["path"] for g in guides if g["mode"]=="frame-tie"]
+            self.assertEqual(len(ties),2)
+            v = 0 if axis=="horizontal" else 1
+            self.assertAlmostEqual(ties[0][0][v],clear_opening.bounds[v])
+            self.assertAlmostEqual(ties[1][-1][v],clear_opening.bounds[2+v])
+        for layout,w in (("1+1",1500),("1+3",3200),("1+5",6705.6),("1+5",7000),("2+2",3000)):
+            for pattern in ("capsule","alternating-capsule"):
+                d = telescopic_public_preview(self.body(width=w,height=2438.4,configuration=layout,designPreset=pattern))
+                self.assertEqual(d["status"],"budget")
+                self.assertEqual(len(d["fabricZones"]),sum(map(int,layout.split("+")))*3)
+                self.assertEqual(d["svg"].count('data-custom-divider="1"'),sum(map(int,layout.split("+")))*4)
+                self.assertGreater(d["priceBeforeGst"]["lineTotal"],0)
+
     def test_ten_foot_opening_keeps_profile_and_hardware_billing(self):
         options = telescopic_public_options()
         self.assertEqual(options["defaults"]["heightMm"], 2438.4)
@@ -319,7 +343,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             self.assertEqual(d["trackVerified"], verified)
 
     def test_decorative_presets_use_native_bounded_glass_in_supported_layouts(self):
-        for design, zones in [("capsule", 2), ("alternating-capsule", 2), ("arch", 2), ("georgian-bars", 6)]:
+        for design, zones in [("capsule", 3), ("alternating-capsule", 3), ("arch", 2), ("georgian-bars", 6)]:
             for conf, n in [("1+1", 2), ("1+2", 3), ("1+3", 4), ("1+4", 5), ("1+5", 6), ("2+2", 4)]:
                 with self.subTest(design=design, conf=conf):
                     d = telescopic_public_preview(self.body(width=1800 if conf == "1+1" else 2100,

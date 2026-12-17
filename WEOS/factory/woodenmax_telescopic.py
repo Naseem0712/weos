@@ -53,8 +53,8 @@ PRESET_LABELS = {
 }
 PRESET_GLASS = ("fluted_8_clear", "8mm_toughened")
 DECORATIVE_PRESETS = {
-    "capsule": "Capsule insert",
-    "alternating-capsule": "Alternating high / low capsule",
+    "capsule": "Frame-connected capsule",
+    "alternating-capsule": "Frame-connected high / low capsule",
     "arch": "Arch with contrasting glass",
     "georgian-bars": "Georgian bar grid",
 }
@@ -194,6 +194,8 @@ def _native_design(preset, kit, body, basis, accent):
         if preset in INSIDE_PRESETS:
             insert = {"zone": "1", "mode": "arch" if preset == "arch" else "capsule",
                       "start": 56, "end": 61, "pieces": 2}
+            if preset != "arch":
+                insert["frameTie"] = "horizontal"
             if preset == "alternating-capsule":
                 insert.update(widthMm=pw * 0.54, heightMm=ph * 0.44,
                               xMm=pw / 2, yMm=ph * (0.65 if i % 2 else 0.35))
@@ -268,7 +270,11 @@ def _fabric_panes(quote, mode, selected_panel, selected_zone):
     if mode == "one-panel":
         return [p for p in panes if p["panel"] == f"P{selected_panel}"]
     if mode == "one-zone":
-        return [p for p in panes if p["panel"] == f"P{selected_panel}" and p["zone"] == selected_zone]
+        match = [p for p in panes if p["panel"] == f"P{selected_panel}" and p["zone"] == selected_zone]
+        if not match and selected_zone == "1B":
+            # Older saved capsule picks named the unsplit outside as 1B.
+            return [p for p in panes if p["panel"] == f"P{selected_panel}" and p["zone"] in ("1BA", "1BB")]
+        return match
     return list(panes)
 
 
@@ -280,7 +286,7 @@ def _fabric_choices(quote, preset):
         if (panel, zone) in seen:
             continue
         seen.add((panel, zone))
-        name = ({"1A": "Inside", "1B": "Outside"}.get(zone) if preset in INSIDE_PRESETS else None)
+        name = ({"1A": "Inside", "1B": "Outside", "1BA":"Outside above", "1BB":"Outside below"}.get(zone) if preset in INSIDE_PRESETS else None)
         choices.append({"panel": panel, "zone": zone, "label": f"Panel {panel} · {name or ('Zone ' + zone)}"})
     return choices
 
@@ -518,6 +524,12 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         return float(rounded(n))
 
     fabric = _fabric_panes(quote, body.fabricMode, body.fabricPanel, body.fabricZone)
+    fabric_choices = _fabric_choices(quote, body.designPreset)
+    if (body.fabricMode == "one-zone" and body.fabricZone == "1B" and body.fabricPanel
+            and any(p["zone"] in ("1BA", "1BB") for p in fabric)
+            and body.designPreset in ("capsule", "alternating-capsule")):
+        fabric_choices.append({"panel":body.fabricPanel,"zone":"1B",
+                               "label":f"Panel {body.fabricPanel} · Both outside panes"})
     if body.fabricMode != "none" and not fabric:
         raise ValueError("No glass area matches the fabric selection")
     sqm_per_sqft = Decimal("304.8") ** 2
@@ -591,7 +603,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         **({"fabricPattern": fabric_swatch["id"], "fabricPatternLabel": fabric_swatch["label"]} if fabric_swatch else {}),
         "fabricPanel": body.fabricPanel,
         "fabricZone": body.fabricZone,
-        "fabricZones": _fabric_choices(quote, body.designPreset),
+        "fabricZones": fabric_choices,
         "decorativeAmount": money(decorative_amount),
         "fabricGlassAreaSqft": round(float(fabric_area), 5),
         "fabricGlassAmount": money(fabric_amount),
