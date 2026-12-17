@@ -15,7 +15,7 @@
   }
 
   function scrub(svg) {
-    if (!svg?.hasAttribute('data-sliding-demo')) return svg;
+    if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
     svg.querySelectorAll('[data-motion-tape]').forEach(n=>n.remove());
     svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.removeAttribute("visibility"));
     svg.querySelectorAll('[data-motion-offset]').forEach(n=>{
@@ -29,16 +29,25 @@
     if (!svg) return null;
     const [system,...params] = (svg.dataset.slidingDemo || '').split(/\s+/);
     const [x,scale,l,r,y] = params.map(Number);
-    if (!['telescopic','gate','window','fold'].includes(system) || params.length!==5 ||
-        ![x,scale,l,r,y].every(Number.isFinite) || scale<=0 || l>=r) return null;
-    const rows = svg.dataset.motionLayout?.split('|') ||
-      Array.from(svg.querySelectorAll('[data-motion-leaf]'), n=>n.dataset.motionLeaf);
     const groups = new Map();
     svg.querySelectorAll(part).forEach(n=>{
       const id = n.dataset.motionPart;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(n);
     });
+    const [xScale,yScale]=(svg.dataset.pivotScale||'').split(/\s+/).map(Number);
+    const pivotY=Number(svg.dataset.pivotPlanY);
+    const pivots=Number.isFinite(pivotY) && xScale>0 && yScale>0 ?
+      (svg.dataset.pivotLayout||'').split('|').map(row=>{
+        const [id,a,b,top,bottom,side]=row.split(/\s+/);
+        return {id,a:+a,b:+b,top:+top,bottom:+bottom,side,nodes:groups.get(id)||[]};
+      }).filter(p=>['L','R','T'].includes(p.side) && [p.a,p.b,p.top,p.bottom].every(Number.isFinite) &&
+        p.b>p.a && p.bottom>p.top && p.nodes.length) : [];
+    const pivotOnly=pivots.length ? {system:'pivot',pivots,pivotY,xScale,yScale} : null;
+    if (!['telescopic','gate','window','fold'].includes(system) || params.length!==5 ||
+        ![x,scale,l,r,y].every(Number.isFinite) || scale<=0 || l>=r) return pivotOnly;
+    const rows = svg.dataset.motionLayout?.split('|') ||
+      Array.from(svg.querySelectorAll('[data-motion-leaf]'), n=>n.dataset.motionLeaf);
     if (system==='fold') {
       const planY=Number(svg.dataset.foldPlanY);
       const moving=(svg.dataset.foldLayout||'').split('|').map(row=>{
@@ -53,8 +62,8 @@
       return {id,a,b,travel,rank,nodes:groups.get(id)||[]};
     }).filter(p=>[p.a,p.b,p.travel,p.rank].every(Number.isFinite) && p.b>p.a);
     const moving = leaves.filter(p=>Math.abs(p.travel)>1 && p.nodes.length);
-    if (!moving.length) return null;
-    return {system,x,scale,l,r,y,leaves,moving};
+    if (!moving.length) return pivotOnly;
+    return {system,x,scale,l,r,y,leaves,moving,pivots,pivotY,xScale,yScale};
   }
 
   function foldingPose(info, progress) {
@@ -86,21 +95,21 @@
 
   function bind(box, button, status, canPlay) {
     if (!box || !button || !status) return;
-    let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0;
+    let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0, pivotProgress=0, phase='';
     const pointers = new Set();
     const reduce = () => root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const setStatus = (value) => { if (status.textContent !== value) status.textContent=value; };
     const controls = () => {
       const enabled = !!info && canPlay();
       button.parentNode.hidden = !enabled;
-      button.textContent = opened ? 'Close' : info?.system==='fold' ? 'Fold open' : 'Slide open';
+      button.textContent = opened ? 'Close' : info?.system==='fold' ? 'Fold open' : info?.system==='pivot' ? 'Open' : 'Slide open';
       button.setAttribute('aria-pressed', String(opened));
       box.classList.toggle('slide-demo-ready', enabled);
     };
     const reset = () => {
       cancelAnimationFrame(raf);
       scrub(svg);
-      tape = null; opened=false; active=[]; foldProgress=0;
+      tape = null; opened=false; active=[]; foldProgress=0; pivotProgress=0; phase='';
       setStatus(''); controls();
     };
     const refresh = () => {
@@ -212,24 +221,100 @@
       const opening=rightEdge-leftEdge;
       setStatus(opening>1 ? `Preview: ≈ ${Math.round(opening).toLocaleString('en-IN')} mm · ${Math.round(opening/(r-l)*100)}% open` : '');
     }
+    function drawPivot(progress) {
+      pivotProgress=progress;
+      if (progress<=.0001) {
+        scrub(svg); tape=null; setStatus(''); return;
+      }
+      const {xScale,yScale,pivotY}=info;
+      if (!tape) {
+        tape=document.createElementNS(ns,'g');
+        tape.setAttribute('data-motion-tape','1');
+        tape.setAttribute('pointer-events','none');
+        tape.setAttribute('aria-hidden','true');
+        svg.append(tape);
+        svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.setAttribute('visibility','hidden'));
+      }
+      tape.replaceChildren();
+      const vb=svg.viewBox.baseVal;
+      const w=vb.width || Math.max(...active.map(p=>p.b))*1.2;
+      const size=Math.max(6,w*.014);
+      const draw=(d,colour,dashed=false)=>{
+        const path=document.createElementNS(ns,'path');
+        path.setAttribute('d',d);
+        path.setAttribute('stroke',colour); path.setAttribute('fill','none');
+        path.setAttribute('stroke-width',dashed?'1':'1.8');
+        if(dashed)path.setAttribute('stroke-dasharray',`${size*.25} ${size*.2}`);
+        path.setAttribute('vector-effect','non-scaling-stroke');
+        tape.append(path);
+      };
+      const label=(x,y,t)=>{
+        const node=document.createElementNS(ns,'text');
+        node.setAttribute('text-anchor','middle');
+        node.setAttribute('font-size',String(size));
+        node.setAttribute('font-family','system-ui, sans-serif');
+        node.setAttribute('fill','#334155');
+        node.setAttribute('x',String(x));node.setAttribute('y',String(y));
+        node.textContent=t;
+        tape.append(node);
+      };
+      const summaries = [];
+      const topOnly=active.every(p=>p.side==='T');
+      for (const p of active) {
+        const top=p.side==='T', right=p.side==='R';
+        // Demonstration angle, deliberately not reported as a hardware limit.
+        const theta=(top ? Math.PI/6 : Math.PI*.44)*progress;
+        const c=Math.cos(theta);
+        const x=right ? p.b : p.a;
+        const transform=top ? `matrix(1 0 0 ${c} 0 ${p.top*(1-c)})` :
+          `matrix(${c} 0 0 1 ${x*(1-c)} 0)`;
+        p.nodes.forEach(n=>{
+          n.setAttribute('data-motion-offset','1');n.setAttribute('transform',transform);
+        });
+        const free = top ? (p.bottom-p.top) : (p.b-p.a);
+        const viewSpan=Math.min(free,top?w*.062:w*.11);
+        if(top){
+          const tx=(p.a+p.b)/2-viewSpan*.35, ty=pivotY-viewSpan*.46;
+          draw(`M${tx},${ty}v${viewSpan}`,'#94a3b8',true);
+          draw(`M${tx},${ty}l${viewSpan*Math.sin(theta)},${viewSpan*c}`,'#17537b');
+          summaries.push(`bottom out ≈ ${Math.round(free/yScale*Math.sin(theta)).toLocaleString('en-IN')} mm`);
+        }else{
+          const dir=right?-1:1, end=x+dir*viewSpan,
+            px=x+dir*viewSpan*c, py=pivotY-viewSpan*Math.sin(theta);
+          draw(`M${p.a},${pivotY}H${p.b} M${end},${pivotY} Q${end},${py} ${px},${py}`,'#94a3b8',true);
+          draw(`M${x},${pivotY}L${px},${py}`,'#17537b');
+          summaries.push(`clear ≈ ${Math.round(free/xScale*(1-c)).toLocaleString('en-IN')} mm`);
+        }
+      }
+      const cx=(Math.min(...active.map(p=>p.a))+Math.max(...active.map(p=>p.b)))/2;
+      label(cx,pivotY+size*(topOnly?2.6:1.18),topOnly?'SIDE · preview':'PLAN · preview');
+      setStatus(`Preview: ${summaries.join(' · ')}`);
+    }
     function toggle(e) {
       refresh();
       if (!info || !canPlay()) return false;
       const wasOpen = opened;
-      if (!wasOpen && !active.length) active=select(e);
+      if (!wasOpen && !active.length) {
+        const element=e?.target?.closest?.(part);
+        const chosen=info.pivots?.find(p=>p.id===element?.dataset.motionPart);
+        phase=chosen ? 'pivot' : info.system;
+        active=chosen ? [chosen] : phase==='pivot' ? (info.pivots.every(p=>p.side!=='T') ? info.pivots : [info.pivots[0]]) : select(e);
+      }
       opened=!opened; controls();
       cancelAnimationFrame(raf);
       const initiator=svg, on=opened, instant=reduce();
-      const foldFrom=foldProgress;
+      const foldFrom=foldProgress, pivotFrom=pivotProgress;
       const starts = new Map(active.map(p=>[p.id,Number(p.nodes[0]?.getAttribute('transform')?.match(/^translate\(([-.\d]+)/)?.[1] || 0)/info.scale]));
       const start=performance.now();
       const frame=(now)=>{
         if (initiator!==box.querySelector('svg') || !canPlay()) { reset(); return; }
         const elapsed=now-start;
         let finished=true;
-        if (info.system==='fold') {
+        if (phase==='fold' || phase==='pivot') {
           const t=instant?1:Math.min(1,Math.max(0,elapsed/720));
-          drawFold(foldFrom + ((on?1:0)-foldFrom)*t*t*(3-2*t));
+          const ease=t*t*(3-2*t);
+          if(phase==='fold')drawFold(foldFrom+((on?1:0)-foldFrom)*ease);
+          else drawPivot(pivotFrom+((on?1:0)-pivotFrom)*ease);
           if (t<1) { raf=requestAnimationFrame(frame); return; }
           if (!on) active=[];
           if (!instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }

@@ -671,6 +671,7 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
     ]
     x0 = margin
     y0 = 26.0
+    pivot_rows = []
     # Outside fix mesh — overhang the outer frame so it reads as external
     if q.get("fixMesh") or q.get("meshCost"):
         out_pad = max(frame_t * 0.55, 3.5)
@@ -721,6 +722,8 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
                 swd = x0 + elev_w - sx
             if sy + sh > y0 + elev_h:
                 sh = y0 + elev_h - sy
+            pivot_rows.append((f"v{side}", sx, sx+swd, sy, sy+sh, hinge_pos))
+            parts.append(f'<g data-motion-part="v{side}">')
             parts.append(
                 f'<rect x="{sx + sash_t:.1f}" y="{sy + sash_t:.1f}" '
                 f'width="{max(swd - 2 * sash_t, 4):.1f}" height="{max(sh - 2 * sash_t, 4):.1f}" '
@@ -730,6 +733,7 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
             _sash_frame(parts, sx, sy, swd, sh, sash_t, stroke, sw)
             if handle_on:
                 _handle_bottom(parts, sx + sash_t, sy + sh - sash_t, max(swd - 2 * sash_t, 8), sash_t)
+            parts.append("</g>")
             # Hinges on the configured stile/rail. No centre stroke through the glass.
             leaf_h_mm = sh / max(scale, 1e-6)
             stile_mm = 50.0 * 0.85
@@ -798,7 +802,12 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
         for _role, bx, bw, side in hung:
             _top_hung_sash(bx, bw, side)
         if exhaust and fan_on_hung:
+            owner = next((row[0] for row in pivot_rows if row[1] <= fcx <= row[2]), "")
+            if owner:
+                parts.append(f'<g data-motion-part="{owner}">')
             _fan_opening(parts, fcx, fcy, fan_draw, stroke)
+            if owner:
+                parts.append("</g>")
 
         parts.append(
             f'<text x="{lx + left_inner_w / 2:.1f}" y="{y0 + elev_h / 2:.1f}" text-anchor="middle" '
@@ -818,6 +827,10 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
                 text=f"{mm_n(width)} mm", text_y=y0 + elev_h + 31, font=10)
     _dim_line_v(parts, tx=float, ty=float, y0=y0, y1=y0 + elev_h, x=x0 + elev_w + 15,
                 text=f"{mm_n(height)} mm", text_x=x0 + elev_w + 24, font=10)
+    from WEOS.factory.operable_preview import pivot_preview
+    meta = pivot_preview(pivot_rows, x_scale=elev_w/width, y_scale=scale, baseline=svg_h-15)
+    if meta:
+        parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure
     return colour_structure("\n".join(parts), None if str(cfg.get("frameMaterial")).lower() == "upvc" else cfg.get("colour"), "ventilator")

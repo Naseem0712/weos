@@ -1345,6 +1345,12 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
                 f'font-size="10" font-family="sans-serif" fill="#444">{mm_n(pw_mm)} mm</text>'
             )
 
+    preview_hinge = op=="hinged" and hinge_side in ("left", "right")
+    def stamp_door(first):
+        if preview_hinge and len(parts)>first:
+            parts.insert(first,'<g data-motion-part="showdoor">')
+            parts.append("</g>")
+
     skip_early_glass = bool(frameless and op == "sliding" and len(panel_geom) >= 2)
     if not skip_early_glass:
         for p, px_i, pw, _pw_mm in panel_geom:
@@ -1353,10 +1359,14 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
             gh = elev_h
             if role in ("sliding", "openable"):
                 gh = max(elev_h - clear_px, frame_t * 3)
+            first = len(parts)
             parts.append(
                 f'<rect x="{px_i:.1f}" y="{y0:.1f}" width="{pw:.1f}" height="{gh:.1f}" '
                 f'fill="{fill}" stroke="none"/>'
             )
+
+            if role=="openable":
+                stamp_door(first)
 
     door_box: tuple[float, float, float, float] | None = None
     slide_g = next((g for g in panel_geom if str(g[0].get("role")) == "sliding"), None)
@@ -1400,10 +1410,13 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         _emit_panel_labels()
     elif frameless:
         for p, px_i, pw, _pw_mm in panel_geom:
+            first = len(parts)
             parts.append(
                 f'<rect x="{px_i:.1f}" y="{y0:.1f}" width="{pw:.1f}" height="{elev_h:.1f}" '
                 f'fill="none" stroke="{stroke}" stroke-width="{sw:.2f}"/>'
             )
+            if str(p.get("role"))=="openable":
+                stamp_door(first)
         _emit_panel_labels()
     elif op == "sliding" and len(panel_geom) >= 2:
         # Two overlapping leaves; ONE visible meeting stile with 45° on the FRONT leaf only.
@@ -1488,16 +1501,20 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
             if fix_box:
                 _panel_frame(parts, *fix_box, frame_t, stroke, sw, tag="fix-frame", skip_miters=fix_skip)
             if door_box:
+                first = len(parts)
                 _panel_frame(
                     parts, *door_box, frame_t, stroke, sw, tag="door-frame",
                     skip_miters=door_skip, meeting=True, bottom_clear=True,
                 )
+                stamp_door(first)
         else:
             if door_box:
+                first = len(parts)
                 _panel_frame(
                     parts, *door_box, frame_t, stroke, sw, tag="door-frame",
                     skip_miters=door_skip, bottom_clear=True,
                 )
+                stamp_door(first)
             if fix_box:
                 _panel_frame(parts, *fix_box, frame_t, stroke, sw, tag="fix-frame", skip_miters=fix_skip, meeting=True)
         _u_chokhat(parts, x0, y0, elev_w, elev_h, chok_t, stroke, sw)
@@ -1529,6 +1546,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         _slide_wheel_connectors(parts, wx0, ww, y0, stroke, sw)
     if door_box:
         dx, dy, dw, dh = door_box
+        first = len(parts)
         if op in ("sliding", "hinged"):
             _open_arrow(
                 parts,
@@ -1557,6 +1575,7 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
                     lock_cy,
                     glass_side=("left" if handle_side == "right" else "right"),
                 )
+        stamp_door(first)
         if op == "hinged" and not frameless:
             # Stile gap on the jamb this leaf meets — never the far jamb or the glass.
             hx_h = shower_hinge_x(
@@ -1683,5 +1702,11 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         f'{escape(glass_bit)} · {_s(q.get("handleName") or "—")} · lock {"yes" if lock_on else "no"}'
         f' · {round(_f(q.get("areaSqft")), 2)} sft</text>'
     )
+    if preview_hinge and door_box:
+        from WEOS.factory.operable_preview import pivot_preview
+        x, y, w, h = door_box
+        meta = pivot_preview([("showdoor", x, x+w, y, y+h, hinge_side)],
+            x_scale=scale, y_scale=scale, baseline=py+6)
+        parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
     return colour_structure(slim_shower_linework("\n".join(parts)), coat, "shower")

@@ -66,6 +66,26 @@ def _window_fold_motion(meta, tx, ty, *, enabled, plan_y):
             f' data-fold-layout="{data}" data-fold-plan-y="{plan_y:.3f}"'), {int(p["index"]): True for p in lanes}
 
 
+def _window_pivot_motion(meta, tx, ty, *, enabled, plan_y):
+    from WEOS.factory.operable_preview import pivot_preview
+    from WEOS.factory.window_handle_symbol import CASEMENT_SYSTEMS
+
+    if not enabled or str(meta.get("system")).lower() not in CASEMENT_SYSTEMS:
+        return "", {}
+    pivots = {}
+    for p in meta.get("shutters", []):
+        if not p.get("operable") or p.get("role") != "glass" or p.get("pack") == "sliding":
+            continue
+        side = p.get("hingeSide")
+        if p.get("pack") == "top_hung":
+            side = "top"
+        if side not in ("left", "right", "top"):
+            continue
+        idx = int(p["index"])
+        pivots[idx] = (f"w{idx}", tx(p["x0"]), tx(p["x1"]), ty(p["y1"]), ty(p["y0"]), side)
+    return pivot_preview(pivots.values(), x_scale=1, y_scale=1, baseline=plan_y), pivots
+
+
 def _solid_sw(sw: float) -> str:
     """Print-safe solid stroke — no dasharray (RIP/svglib hairlines look dotted)."""
     return (
@@ -1368,6 +1388,10 @@ def render_svg_string(
         plan_y=ty(float(min(ys)) - dim_pad - plan_gap - 0.65*plan_h))
     if folding:
         motion_attr, motion = folding_attr, folding
+    pivot_attr, pivot = _window_pivot_motion(_meta0, tx, ty, enabled=not pdf and annotations and include_plan,
+        plan_y=ty(float(min(ys)) - dim_pad - plan_gap - .65*plan_h))
+    if pivot:
+        motion_attr, motion = pivot_attr, pivot
     def tag_motion(first, name):
         if motion:
             m = re.match(r"(?:shutter|leaf)_(\d+)_", name or "")
@@ -1740,6 +1764,8 @@ def render_svg_string(
                 is_sliding = role == "SLIDING"
 
             first = len(parts)
+            if pivot and sp_meta and sp_meta.get("pack") == "top_hung":
+                role = "TOP HUNG"
             # Sliding sashes read like the reference: clean arrow + A-label, no chip.
             if not is_sliding:
                 chip_w, chip_h = 80 * k, 36 * k
@@ -1863,7 +1889,7 @@ def render_svg_string(
             # Seat plan directly under dim_pad (+ plan_gap), not under the SVG
             # bottom margin — that margin stays as padding below the PLAN label.
             _elev_bottom = float(min(ys))
-            if folding:
+            if folding or pivot:
                 parts.append('<g data-motion-fold-static="1">')
             _draw_plan(
                 parts,
@@ -1874,7 +1900,7 @@ def render_svg_string(
                 plan_h=plan_h,
                 stroke_scale=max(0.95, min(k * 0.85, 2.6)), motion=motion,
             )
-            if folding:
+            if folding or pivot:
                 parts.append("</g>")
 
     parts.append("</svg>")

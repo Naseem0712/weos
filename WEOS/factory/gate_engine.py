@@ -2956,6 +2956,23 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         plan_y = (sy(H) + vb_h)/2
         demo = (f' data-sliding-demo="fold {sx(0):.6f} {scale:.8f} {l:g} {r:g} {sy(H):.6f}"'
                 f' data-fold-layout="{layout}" data-fold-plan-y="{plan_y:.3f}"')
+    from WEOS.factory.operable_preview import pivot_preview
+
+    swing_indices = {}
+    for joint in (hinge_meta or {}).get("joints") or []:
+        i = _i(joint.get("atLeaf"), -1)
+        if joint.get("kind") != "wall_leaf" or not 0 <= i < len(leaves):
+            continue
+        leaf = leaves[i]
+        if leaf.get("role") != "swing" or not leaf.get("operable", True):
+            continue
+        a, yt = _f(leaf.get("x0Mm")), _f(leaf.get("y0Mm"))
+        b = a + _f(leaf.get("outerWidthMm"))
+        side = _s(joint.get("side"))
+        if side not in ("L", "R"):
+            continue
+        swing_indices[i] = (f"g{i}", sx(a), sx(b), sy(yt), sy(yt+_f(leaf.get("outerHeightMm"), H)), side)
+    demo += pivot_preview(swing_indices.values(), x_scale=scale, y_scale=scale, baseline=(sy(H)+vb_h)/2)
     bay = _mixed_gate_label(q) if bay_type == "sliding_swing_gate" else bay_type.replace("_", " ").title()
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:g} {vb_h:g}" '
@@ -3015,8 +3032,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             lf = _f(leaf.get("frameFaceMm"), leaf_face)
             leaf_h = _f(leaf.get("outerHeightMm"), H)
             ly = _f(leaf.get("y0Mm"), 0.0)
-            if folding:
-                parts.append(f'<g data-motion-part="g{i}">')
+            if folding or i in swing_indices:
+                part = f' data-motion-leaf="g{i} {lx:.4f} {lx+leaf_w:.4f} 0 1"' if moving_indices else ""
+                parts.append(f'<g data-motion-part="g{i}"{part}>')
             elif moving_indices:
                 dx = travel if i in moving_indices else 0
                 part = f' data-motion-part="g{i}"' if dx else ""
@@ -3063,7 +3081,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     side=_s(hnd.get("side"), "R"),
                 )
 
-            if moving_indices or folding:
+            if moving_indices or folding or i in swing_indices:
                 parts.append("</g>")
 
         # Handles listed only on quote (if leaf.handle missing)
