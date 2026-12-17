@@ -70,6 +70,28 @@ def partition_fixing_requirements(config, installed_kg):
                 "Verify the substrate and anchors for the installed load.")
 
 
+def plan_track_stock(track_span_mm, track_count, stock_lengths_ft):
+    """Buy the fewest total stock feet for equal, full-width cuts in one opening."""
+    # State n covers exactly n lanes; a stock bar may produce more than one lane.
+    # No joints or cross-opening remnants are assumed by this workshop plan.
+    best = [()] + [None] * track_count
+    for n in range(1, track_count + 1):
+        candidates = []
+        for ft in stock_lengths_ft:
+            fits = min(n, int((ft * MM_PER_FT + 1e-7) // track_span_mm))
+            for lanes in range(1, fits + 1):
+                prior = best[n - lanes]
+                if prior is not None:
+                    candidates.append(prior + ((ft, lanes),))
+        if candidates:
+            best[n] = min(candidates, key=lambda plan: (
+                round(sum(ft for ft, _ in plan), 8), len(plan), tuple(sorted(plan))
+            ))
+    if best[track_count] is None:
+        raise ValueError(f"Track length (ft): {track_span_mm / MM_PER_FT:g} exceeds the largest configured stock")
+    return sorted(best[track_count], reverse=True)
+
+
 def compute_partition(cfg, *, geometry_only=False):
     basis = partition_catalogue()
     overrides = cfg.get("partitionSetup") or {}
@@ -168,7 +190,7 @@ def compute_partition(cfg, *, geometry_only=False):
     depth_per_lane = setting("laneDepthMm", minimum=1)
     fixing_depth = track_count * depth_per_lane
     # Measured concepts need real panel geometry, not assumed track stock.
-    track_ft = None if geometry_only else ceil_stock(track_span / MM_PER_FT, track_stocks, "Track length (ft)")
+    track_plan = [] if geometry_only else plan_track_stock(track_span, track_count, track_stocks)
     masses = {key: setting(key) for key in ("verticalStockKg", "horizontalStockKg", "dividerStockKg",
               "trackKgPerFt", "cornerConnectorKg", "hardwareKgPerSet", "glassDensityKgM3")}
     thickness = number(cfg.get("glassThicknessMm"), "glass thickness", 1, 100)
@@ -417,8 +439,13 @@ def compute_partition(cfg, *, geometry_only=False):
     if geometry_only:
         missing.append("track_stock_unverified")
     else:
-        row("track", "Top track – full stock", track_ft * track_count, "ft", track_rate)
-        rows[-1].update(stockCount=track_count, stockLengthFt=track_ft)
+        row("track", "Top track – full stock", sum(ft for ft, _ in track_plan), "ft", track_rate)
+        lengths = {ft for ft, _ in track_plan}
+        rows[-1].update(
+            stockCount=len(track_plan),
+            stockLengthFt=next(iter(lengths)) if len(lengths) == 1 else None,
+            stockPlan=[{"stockLengthFt": ft, "trackCuts": cuts} for ft, cuts in track_plan],
+        )
     if not (layouts or assembly_paths):
         row("glass", str(glass_label) + " – rate per billed sq ft", glass_area, "sqft", glass_rate)
         if treatment_rate:
