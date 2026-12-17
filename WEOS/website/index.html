@@ -968,8 +968,22 @@ textarea{max-width:100%}
 html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 /* Only engage the transform during a real pull: normal sticky/fixed layout stays untouched. */
 #workspacePullSurface:is(.cutlist-rubber-pull,.cutlist-rubber-return){transform:translate3d(0,var(--cutlist-rubber-y,0px),0)}
-#workspacePullSurface.cutlist-rubber-return{transition:transform 165ms cubic-bezier(.2,.78,.36,1)}
+#workspacePullSurface.cutlist-rubber-return{transition:transform 240ms cubic-bezier(.2,.94,.36,1)}
 @media(prefers-reduced-motion:reduce){#workspacePullSurface.cutlist-rubber-return{transition:none}}
+#workspacePullBrand[hidden]{display:none!important}
+#workspacePullBrand{position:fixed;inset:env(safe-area-inset-top) 0 auto;height:var(--cutlist-pull-depth,0px);z-index:10000;display:flex;justify-content:center;align-items:center;gap:10px;overflow:hidden;pointer-events:none;color:#184b3c;background:linear-gradient(180deg,#f5f7ed,#e2eee5);font-size:.75rem;font-weight:700}
+#workspacePullBrand[data-settle]{transition:height 240ms cubic-bezier(.2,.94,.36,1)}
+.pull-measure-mark{position:relative;display:grid;place-items:center;width:48px;height:54px;padding-top:6px;flex:none}
+.pull-measure-mark img{display:block;width:30px;height:30px;border-radius:6px;transform:rotate(calc(var(--cutlist-pull-progress,0) * 85deg - 85deg))}
+.pull-measure-mark .tape{position:absolute;opacity:.75;color:#397462}
+.pull-measure-mark .tape-top{top:3px;left:2px;right:2px;height:6px;border-top:1px solid currentColor;background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 5px) left top / 100% 3px no-repeat;transform:scaleX(var(--cutlist-pull-progress,0))}
+.pull-measure-mark :is(.tape-left,.tape-right){top:12px;bottom:2px;width:6px;border-left:1px solid currentColor;background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 5px) left top / 3px 100% no-repeat;transform:scaleY(var(--cutlist-pull-progress,0))}
+.pull-measure-mark .tape-left{left:2px}
+.pull-measure-mark .tape-right{right:2px;transform:scale(-1,var(--cutlist-pull-progress,0))}
+#workspacePullBrand[data-armed]{background:linear-gradient(180deg,#f1f9ec,#d2e9d8)}
+#workspacePullBrand[data-armed] .tape{opacity:1}
+#workspacePullBrand:not([hidden]) + #workspacePullStatus:not([hidden]){clip-path:inset(50%)}
+@media(prefers-reduced-motion:reduce){#workspacePullBrand[data-settle]{transition:none}.pull-measure-mark img,.pull-measure-mark .tape{transform:none}}
 #workspacePullStatus{position:fixed;z-index:10001;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:.4rem .7rem;border:1px solid #a3c3b7;border-radius:999px;background:#f4fbf7;color:#173f33;font-size:.77rem;text-align:center;pointer-events:none;box-shadow:0 2px 12px #19352b20}
 @media(max-width:700px){
  body:has(#view-cart:not(.hidden)) .top:has(#workspaceRefreshButton:not([hidden])){grid-template-columns:42px minmax(0,1fr) auto auto auto auto}
@@ -1519,6 +1533,51 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
   #view-cart .cart-lines-sticky{flex-basis:100%}
   #view-cart .cart-lines-sticky .cls-total{font-size:.9rem}
 }
+
+/* Mobile quote panels: grouped touch controls and a clear next action. */
+.quote-more-group{display:none}
+@media(max-width:700px){
+  #view-cart .cart-topbar #btnQuoteExportMore[aria-expanded=true] + .quote-export-secondary{width:min(310px,calc(100vw - 30px));padding:9px;gap:8px;max-height:min(65dvh,460px);overscroll-behavior:contain}
+  #view-cart .cart-topbar .quote-more-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:6px;background:#f3f7f5;border:1px solid #dde8e2;border-radius:8px;min-width:0}
+  #view-cart .cart-topbar .quote-more-heading,#view-cart .cart-topbar .quote-more-group #btnQuoteLoadMore{grid-column:1/-1}
+  #view-cart .cart-topbar .quote-more-heading{padding:2px 3px;color:#286052;font-size:.67rem;font-weight:750;letter-spacing:.035em}
+  #view-cart .cart-topbar .quote-more-group .btn{box-sizing:border-box;min-width:0;min-height:44px;justify-content:center;text-align:center;white-space:normal;padding:4px 5px;line-height:1.15;font-size:.73rem;overflow-wrap:anywhere}
+  #view-cart .cart-topbar .quote-more-group #btnQuoteLoadMore{background:#e1efe8;border-color:#b6d5c6}
+  #view-cart .cart-topbar .quote-more-group .quote-pdf-pricing-label{align-self:center;padding:0 5px}
+  #view-cart .cart-topbar .quote-more-group #quotePdfRateDisplay{max-width:none;width:100%;padding-inline:5px}
+  #cartContextDialog{max-height:min(85dvh,700px)}
+  #cartContextDialog .cart-context-header{padding:6px 9px;gap:4px;display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #cartContextDialog #cartContextMessage:not(:empty){grid-column:1/-1;font-size:.74rem}
+  #cartContextDialog #cartContextHeading{font-size:.91rem;line-height:1.1}
+  #cartContextDialog .cart-context-actions{margin:0;gap:4px}
+  #cartContextDialog .cart-context-actions .btn{min-height:44px;font-size:.74rem;padding-inline:.43rem}
+  #cartContextDialog .cart-context-body{padding:0 9px 8px}
+  #cartContextDialog #cartContextCurrent{font-size:.74rem;margin:.42rem 0}
+  #cartContextDialog #cartContextSaved{margin:.35rem 0 .55rem;padding:0 7px 1px;border:1px solid #d6e6dd;background:#f1f7f3;border-radius:8px}
+  #cartContextDialog #cartContextSaved summary{min-height:44px;box-sizing:border-box;padding:12px 1px;font-size:.81rem;color:#21594a}
+  #cartContextDialog #cartContextSaved .row{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:.38rem 0}
+  #cartContextDialog #cartContextSaved .btn{min-height:44px;padding:3px;font-size:.72rem;white-space:normal}
+  #cartContextDialog .billto-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:.32rem 0}
+  #cartContextDialog label.l{font-size:.65rem;letter-spacing:0;margin:.15rem 0 .12rem;line-height:1.1}
+  #cartContextDialog input,#cartContextDialog select{box-sizing:border-box;min-height:44px;font-size:16px;padding:5px 7px}
+  #cartContextDialog #cartContextBillTo>p{font-size:.72rem;margin:.4rem 0}
+  #view-cart .cart-lines-head{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;align-items:center}
+  #view-cart .cart-lines-head>div:first-child{grid-column:1/3;grid-row:1;min-width:0}
+  #view-cart .cart-lines-head .board-kicker{display:none}
+  #view-cart .cart-lines-head #cartCanvasTitle{font-size:1.12rem;line-height:1.05}
+  #view-cart .cart-lines-head #cartMeta{font-size:.7rem;margin-top:.12rem}
+  #view-cart .cart-lines-head .board-controls{display:contents}
+  #view-cart .cart-lines-head .board-controls .btn{grid-row:2;min-height:44px;min-width:0;white-space:normal;font-size:.72rem;padding:4px}
+  #view-cart .cart-lines-head .board-controls #btnCloseQuoteLines{grid-row:1;grid-column:3;justify-self:end;width:44px;font-size:1.24rem;line-height:1}
+  #btnCloseQuoteLines .toolbar-desktop-label{display:none}
+  #btnCloseQuoteLines .toolbar-phone-label{display:inline}
+  #view-cart .cart-lines-foot{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:.4rem}
+  #view-cart .board-foot-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-width:0}
+  #view-cart .board-foot-tools summary,#view-cart .board-foot-tools .btn{box-sizing:border-box;min-height:44px;padding:3px 2px;font-size:.69rem;line-height:1.15;text-align:center;white-space:normal;overflow-wrap:normal}
+  #view-cart .board-foot-tools summary{align-content:center}
+  #view-cart .board-foot-tools .btn{width:100%}
+}
+
 /* These dialogs are shared by all signed-in views; never open one under a hidden section. */
 :is(#proposalNoticeDialog,#cpRequestsDialog):not([open]){display:none!important}
 :is(#proposalNoticeDialog,#cpRequestsDialog){width:min(510px,calc(100% - 1.25rem));max-height:calc(100dvh - 1.5rem);overflow:auto;overscroll-behavior:contain;border:1px solid #c6d7ce;border-radius:14px;padding:.85rem;color:#17352c;background:#fff}
@@ -1849,20 +1908,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </header>
               <div class="cart-context-body">
               <p class="muted" id="cartContextCurrent"></p>
-              <div id="cartContextProject" class="billto-grid">
-                <div class="billto-wide"><label class="l" for="cartContextTitle">Project title (required on Save Quote)</label><input id="cartContextTitle" maxlength="120" placeholder="e.g. Aditya Villa" autocomplete="off"></div>
-                <div class="billto-wide"><label class="l" for="cartContextArchitect">Architect / contact person (optional)</label><input id="cartContextArchitect" maxlength="120" autocomplete="off"></div>
-              </div>
-              <div id="cartContextBillTo">
-                <div class="billto-grid">
-                  <div><label class="l" for="cartContextName">Name</label><input id="cartContextName" autocomplete="off"></div>
-                  <div><label class="l" for="cartContextMobile">Mobile</label><input id="cartContextMobile" type="tel" autocomplete="off"></div>
-                  <div class="billto-wide"><label class="l" for="cartContextAddress">Address</label><input id="cartContextAddress" autocomplete="off"></div>
-                  <div><label class="l" for="cartContextEmail">Email (optional)</label><input id="cartContextEmail" type="email" autocomplete="off"></div>
-                  <div><label class="l" for="cartContextGst">GSTIN / Tax ID (optional)</label><input id="cartContextGst" autocomplete="off"></div>
-                </div>
-                <p class="muted">Your designs stay as they are. Save Quote stores the quote; Quote PDF does not.</p>
-              </div>
               <details class="quote-advanced" id="cartContextSaved">
                 <summary>Use a saved customer or quote</summary>
               <label class="l" for="cartVersionPick">Saved quote / customer</label>
@@ -1872,6 +1917,20 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" id="btnCartUseCustomer" type="button" disabled>Use customer only</button>
               </div>
               </details>
+              <div id="cartContextProject" class="billto-grid">
+                <div class="billto-wide"><label class="l" for="cartContextTitle">Project title <span aria-hidden="true">*</span></label><input id="cartContextTitle" maxlength="120" placeholder="e.g. Aditya Villa" autocomplete="off"></div>
+                <div class="billto-wide"><label class="l" for="cartContextArchitect">Architect / contact (optional)</label><input id="cartContextArchitect" maxlength="120" autocomplete="off"></div>
+              </div>
+              <div id="cartContextBillTo">
+                <div class="billto-grid">
+                  <div><label class="l" for="cartContextName">Name</label><input id="cartContextName" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextMobile">Mobile</label><input id="cartContextMobile" type="tel" autocomplete="off"></div>
+                  <div class="billto-wide"><label class="l" for="cartContextAddress">Address</label><input id="cartContextAddress" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextEmail">Email (optional)</label><input id="cartContextEmail" type="email" autocomplete="off"></div>
+                  <div><label class="l" for="cartContextGst">Tax ID (optional)</label><input id="cartContextGst" autocomplete="off"></div>
+                </div>
+                <p class="muted">Save Quote stores the designs. Export PDF does not save the quote.</p>
+              </div>
               </div>
             </dialog>
             <button class="btn ghost sm" id="btnPrintCopyToggle" aria-label="Description and terms" type="button" aria-haspopup="dialog" aria-controls="quoteCopyDialog" title="See what description and terms will print, then edit if needed">Desc &amp; terms</button>
@@ -1885,6 +1944,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div class="quote-export-more">
                   <button class="btn ghost sm" type="button" id="btnQuoteExportMore" aria-controls="quoteExportSecondary" aria-expanded="false" aria-label="More quote and design actions" title="More quote and design actions">More</button>
                   <div id="quoteExportSecondary" class="quote-export-secondary" aria-label="More quote and design actions">
+                    <div class="quote-more-group" id="quoteMoreQuote" role="group" aria-label="Quote setup"><span class="quote-more-heading" aria-hidden="true">Quote setup</span></div>
+                    <div class="quote-more-group" id="quoteMoreDesign" role="group" aria-label="Drawing and workshop"><span class="quote-more-heading" aria-hidden="true">Drawing &amp; workshop</span></div>
+                    <div class="quote-more-group" id="quoteMoreExport" role="group" aria-label="Export and share"><span class="quote-more-heading" aria-hidden="true">Export &amp; share</span></div>
                 <button class="btn ghost sm" type="button" id="btnQuoteLoadMore" aria-haspopup="dialog" aria-controls="cartContextDialog">Load saved quote</button>
                 <button class="btn ghost sm" id="btnEmailQuote" type="button" title="Email the customer quote PDF to your registered company email">Email PDF to me</button>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
@@ -3594,7 +3656,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <button class="btn sm" type="button" id="btnCanvasNewDesign">+ New design</button>
               <button class="btn ghost sm" type="button" id="btnCanvasCustomer">Customer</button>
               <button class="btn ghost sm" type="button" id="btnRefreshQuoteLines" title="Refresh workspace and keep the canvas open">Refresh</button>
-              <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" aria-label="Back to editor">Close</button>
+              <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" aria-label="Close product canvas" title="Close product canvas"><span class="toolbar-desktop-label">Close</span><span class="toolbar-phone-label" aria-hidden="true">×</span></button>
             </div>
           </div>
           <div class="cart-lines-cards" id="cartLinesCards"></div>
@@ -4530,6 +4592,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       </div>
     </section>
   </div>
+</div>
+<div id="workspacePullBrand" aria-hidden="true" hidden>
+  <span class="pull-measure-mark"><i class="tape tape-top"></i><i class="tape tape-left"></i><i class="tape tape-right"></i><img src="/static/cutlist-icon-192.png" width="30" height="30" alt=""/></span>
+  <span id="workspacePullBrandLabel">Pull to refresh</span>
 </div>
 <div id="workspacePullStatus" role="status" aria-live="polite" hidden></div>
 <div class="toast" id="toast"></div>
@@ -6740,46 +6806,64 @@ function installCanvasMagnifier(box) {
     }
   };
   button.onclick=()=>toggle(!enabled());
+  // One TouchEvent supplies both current positions, even if the fingers land
+  // one after the other. iOS can lose an individual PointerEvent capture.
+  const lensTouch = event => {
+    if (!enabled()) return;
+    const startsHere = Array.from(event.changedTouches || []).some(finger => box.contains(finger.target));
+    if (!touches.size && (event.type !== 'touchstart' || !startsHere)) return;
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation();
+    const priorPair = [...touches.keys()].slice(0,2);
+    const active = new Map(Array.from(event.touches || [], finger => [finger.identifier, finger]));
+    for (const id of touches.keys()) if (!active.has(id)) touches.delete(id);
+    for (const [id,finger] of active) {
+      if (touches.has(id) || box.contains(finger.target) || (touches.size &&
+          finger.target === box.closest('.design-canvas-frame'))) {
+        touches.set(id,{x:finger.clientX,y:finger.clientY});
+      }
+    }
+    if (touches.size >= 2) {
+      if (!touchPan || priorPair.length < 2 || !priorPair.every(id => touches.has(id))) {
+        beginTouchPan();
+        hide();
+        return;
+      }
+      const center=touchCenter();
+      state.previewPanX=touchPan.ox+center.x-touchPan.x;
+      state.previewPanY=touchPan.oy+center.y-touchPan.y;
+      applyPreviewPan(box);
+      return;
+    }
+    if (touchPan) endTouchPan();
+    if (touches.size) {
+      const [remaining] = touches.values();
+      move(remaining.x,remaining.y,true);
+    } else hide();
+  };
+  for (const name of ['touchstart','touchmove','touchend','touchcancel'])
+    document.addEventListener(name,lensTouch,{capture:true,passive:false});
   box.addEventListener('pointerdown',e=>{
     if(!enabled() || (e.button!==0 && e.pointerType==='mouse'))return;
+    e.stopImmediatePropagation();
+    if(e.pointerType==='touch')return; // Handled as a complete contact list above.
     try{box.setPointerCapture(e.pointerId);}catch(_){}
-    e.preventDefault();e.stopImmediatePropagation();
-    if(e.pointerType==='touch'){
-      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-      if(touches.size>=2){
-        if(!touchPan)beginTouchPan();
-        hide();return;
-      }
-    } else held=e.pointerId;
+    e.preventDefault();
+    held=e.pointerId;
     move(e.clientX,e.clientY,e.pointerType!=='mouse');
   },true);
   box.addEventListener('pointermove',e=>{
     if(!enabled())return;
     if(e.pointerType==='touch'){
-      if(!touches.has(e.pointerId))return;
-      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
       e.stopImmediatePropagation();
-      if(touchPan){
-        const center=touchCenter();
-        state.previewPanX=touchPan.ox+center.x-touchPan.x;
-        state.previewPanY=touchPan.oy+center.y-touchPan.y;
-        applyPreviewPan(box);
-        return;
-      }
-    } else {
-      if(touches.size || (e.pointerType!=='mouse' && held!==e.pointerId))return;
-      e.stopImmediatePropagation();
+      return;
     }
+    if(touches.size || (e.pointerType!=='mouse' && held!==e.pointerId))return;
+    e.stopImmediatePropagation();
     move(e.clientX,e.clientY,e.pointerType!=='mouse');
   },true);
   for (const name of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(name,e=>{
-    if(!enabled())return;
-    if(touches.has(e.pointerId)){
-      const wasPanPointer=[...touches.keys()].slice(0,2).includes(e.pointerId);
-      touches.delete(e.pointerId);
-      if(touches.size<2){endTouchPan();hide();}
-      else if(wasPanPointer)beginTouchPan();
-    } else if(held===e.pointerId){held=null;hide();}
+    if(enabled() && held===e.pointerId){held=null;hide();}
   },true);
   box.addEventListener('pointerleave',e=>{
     if(enabled() && e.pointerType==='mouse' && held==null && !touches.size)hide();
@@ -13783,15 +13867,15 @@ function loadRecentQuotePickList() {
 
 async function refreshCartProjectPick() {
   const sel = $('cartVersionPick');
-  if (!sel) return;
+  if (!sel) return false;
+  const workspace = savedCompanyGst(), session = savedSessionToken();
   try {
-    const workspace = savedCompanyGst(), session = savedSessionToken();
     const data = await loadRecentQuotePickList();
-    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
+    if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return false;
     const projects = data.projects || [];
     if (!projects.length) {
       sel.innerHTML = '<option value="">No saved quotes yet — click Save Quote</option>';
-      return;
+      return true;
     }
     const opts = [];
     projects.forEach(p => {
@@ -13807,9 +13891,14 @@ async function refreshCartProjectPick() {
         opts.push(`<option value="${esc(p.projectId)}::excel:${esc(v.id)}">${esc(qn)} · Excel ${esc(v.quotationId || v.sheetName || 'sheet')} · ${esc(v.lineCount || 0)} line(s)</option>`);
       });
     });
+    const selected = sel.value;
     sel.innerHTML = '<option value="">Choose a saved quote…</option>' + opts.join('');
+    if (selected && [...sel.options].some(option => option.value === selected)) sel.value = selected;
+    return true;
   } catch (e) {
-    sel.innerHTML = `<option value="">${esc(e.message || 'Could not load quotes')}</option>`;
+    if (session === savedSessionToken() && workspace === savedCompanyGst())
+      sel.innerHTML = `<option value="">${esc(e.message || 'Could not load quotes')}</option>`;
+    return false;
   }
 }
 function cartContextDraftKey(payload = quoteSavePayload()) {
@@ -16048,8 +16137,11 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
   const mobilePositions = [
     ['btnSaveQuote', $('btnCartContext').parentElement, $('cartContextDialog')],
     ['btnToggleQuoteLines', stage, null],
-    ...['btnPrintCopyToggle','quotePdfRateDisplay','btnPrevDownload','btnPowderPalette','btnOpenQuoteDecision','btnSaveFactoryPdf','btnToggleInspector']
-      .map(id => [id, options, $('btnEmailQuote')])
+    ...[
+      ['quoteMoreQuote',['btnQuoteLoadMore','btnPrintCopyToggle','btnOpenQuoteDecision','btnCalc']],
+      ['quoteMoreDesign',['btnPowderPalette','btnPrevDownload','btnToggleInspector','btnMaterialsList','btnStockViewer','btnSaveFactoryPdf']],
+      ['quoteMoreExport',['quotePdfRateDisplay','btnEmailQuote','linkCustPrint','linkCustXlsx','linkFact']]
+    ].flatMap(([group, ids]) => ids.map(id => [id, $(group), null]))
   ].map(([id, target, before]) => {
     const node = $(id);
     const home = document.createComment(id + ' desktop position');
@@ -21764,8 +21856,7 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     await refreshCartProjectPick();
     if (round !== phase || !dialog.open) return;
     busy = false;
-    note.textContent = state.projectId ? 'Open a saved quote, or keep working on the current quote.' :
-      'Open the quote with its saved items, or use only its customer and keep this cart.';
+    note.textContent = '';
     toggles();
   };
   dialog.addEventListener('cancel', event => { if (busy && load.dataset.opening) event.preventDefault(); });
@@ -26756,7 +26847,7 @@ function workspaceRefreshNetworkStart(path, opts) {
       markWorkspaceRefreshSaved(view);
   };
 }
-function workspaceRefreshBlock() {
+function workspaceRefreshBlock({keepCart=false} = {}) {
   if (!isCompanyLoggedIn() || !viewPersistenceReady || state.view === 'scan') return 'Wait for your workspace to finish opening.';
   if (navigator.onLine === false) return 'You’re offline. Your current work stays open.';
   if (workspaceRefreshState.writes || state._saving || state.manualQuoteSaving || state.quoteHydrating
@@ -26765,7 +26856,7 @@ function workspaceRefreshBlock() {
     return 'Finish the current action, then refresh.';
   const r = workspaceRefreshState;
   if (r.session !== savedSessionToken()) { r.session = savedSessionToken(); r.dirty.clear(); }
-  if (r.dirty.size) return r.dirty.has('cart')
+  if ([...r.dirty.keys()].some(view => view !== 'cart' || !keepCart)) return r.dirty.has('cart')
     ? 'Add or update the current design in the cart before refreshing.'
     : 'Save or finish your current edits before refreshing.';
   return '';
@@ -26776,6 +26867,27 @@ function workspaceRefreshStatus(message, hideAfter = 0) {
   if (el.textContent !== message) el.textContent = message;
   el.hidden = !message;
   if (message && hideAfter) workspaceRefreshState.navTimer = setTimeout(() => workspaceRefreshStatus(''), hideAfter);
+}
+function workspacePullPulse(ms) {
+  if (typeof window === 'undefined' || document.hidden ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ||
+      typeof navigator.vibrate !== 'function') return;
+  try { navigator.vibrate(ms); } catch (_) {}
+}
+async function refreshCartKeepingDrawing(session, tactile) {
+  let message;
+  try {
+    // Refresh saved-quote references, never load a quote over the current canvas.
+    const refreshed = await refreshCartProjectPick();
+    message = refreshed ? 'Saved quotes refreshed. Current drawing kept.'
+      : 'Could not refresh saved quotes. Current drawing kept.';
+  } catch (_) {
+    message = 'Could not refresh saved quotes. Current drawing kept.';
+  }
+  workspaceRefreshState.triggered = false;
+  if (session !== savedSessionToken() || state.view !== 'cart') return;
+  workspaceRefreshStatus(message, 2700);
+  if (tactile && message.startsWith('Saved quotes refreshed')) workspacePullPulse(12);
 }
 async function refreshWindowInPlace(revision, session) {
   const finish = message => {
@@ -26807,11 +26919,21 @@ async function refreshWindowInPlace(revision, session) {
   finish(rendered ? 'Drawing refreshed' : 'Drawing could not refresh. Your work stays open.');
   return true;
 }
-function requestWorkspaceRefresh() {
-  const reason = workspaceRefreshBlock();
+function requestWorkspaceRefresh(options) {
+  const fromPull = options?.fromPull === true;
+  const keepCart = state.view === 'cart' && (fromPull || workspaceRefreshState.dirty.has('cart'));
+  const reason = workspaceRefreshBlock({keepCart});
   if (reason) { workspaceRefreshStatus(reason, 3800); return false; }
   if (workspaceRefreshState.triggered) return false;
   if (cancelScrollRestore) cancelScrollRestore();
+  if (keepCart) {
+    // Uncommitted editor state stays in this document. Do not serialize, reload,
+    // or reconstruct the drawing even if the network or storage fails.
+    workspaceRefreshState.triggered = true;
+    workspaceRefreshStatus('Refreshing saved quotes…');
+    void refreshCartKeepingDrawing(savedSessionToken(), fromPull);
+    return true;
+  }
   const refreshGst = savedCompanyGst();
   try {
     saveViewPosition();
@@ -26829,10 +26951,20 @@ function requestWorkspaceRefresh() {
   }
   workspaceRefreshState.triggered = true;
   workspaceRefreshStatus('Refreshing workspace…');
+  const refreshSession = savedSessionToken(), refreshView = state.view;
   const reloadApp = () => requestAnimationFrame(() => {
+    const safeReload = () => {
+      const blocked = workspaceRefreshBlock();
+      if (blocked || refreshSession !== savedSessionToken() || refreshView !== state.view) {
+        workspaceRefreshState.triggered = false;
+        workspaceRefreshStatus(blocked || '', 2700);
+        return;
+      }
+      location.reload();
+    };
     const cache = typeof window === 'object' && window.CutListCatalogueCache;
-    if (cache) void cache.refresh().finally(() => location.reload());
-    else location.reload();
+    if (cache) void cache.refresh().finally(safeReload);
+    else safeReload();
   });
   const revision = document.querySelector('script[src^="/weos-app/"]')?.getAttribute?.('src')
     ?.match(/^\/weos-app\/([a-f0-9]{64})\.js$/)?.[1];
@@ -26890,7 +27022,9 @@ function bindWorkspacePullRefresh() {
     }
     return !document.querySelector('dialog[open],.pdf-machine.active,#side.open,#view-cart.lines-open');
   };
-  const pullThreshold = 72, engageThreshold = 5;
+  // 20 CSS mm ≈ 76 px at the release point. Add resistance after it.
+  const pullThreshold = 100, pullDepth = 76, engageThreshold = 5;
+  const brand = $('workspacePullBrand'), brandLabel = $('workspacePullBrandLabel');
   const rubberSurface = $('workspacePullSurface');
   let returnTimer = 0;
   function clearRubber() {
@@ -26898,14 +27032,26 @@ function bindWorkspacePullRefresh() {
     returnTimer = 0;
     rubberSurface?.classList.remove('cutlist-rubber-pull','cutlist-rubber-return');
     rubberSurface?.style.removeProperty('--cutlist-rubber-y');
+    if (brand) {
+      brand.hidden = true;
+      brand.removeAttribute('data-settle');
+      brand.removeAttribute('data-armed');
+      brand.style.removeProperty('--cutlist-pull-depth');
+      brand.style.removeProperty('--cutlist-pull-progress');
+    }
   }
   function moveRubber(dy) {
     if (!rubberSurface) return;
     const travel = Math.max(0,dy);
-    // About 60 CSS px at release, then increased resistance rather than
-    // letting the screen follow the full finger distance.
-    const stretch = .84 * Math.min(travel,pullThreshold) +
-      14 * (1 - Math.exp(-Math.max(0,travel-pullThreshold)/33));
+    const stretch = pullDepth * Math.min(travel/pullThreshold,1) +
+      16 * (1 - Math.exp(-Math.max(0,travel-pullThreshold)/38));
+    if (brand) {
+      brand.hidden = stretch < 8;
+      brand.style.setProperty('--cutlist-pull-depth',stretch.toFixed(2)+'px');
+      brand.style.setProperty('--cutlist-pull-progress',String(Math.min(1,travel/pullThreshold)));
+      brand.toggleAttribute('data-armed',travel>=pullThreshold);
+      if (brandLabel) brandLabel.textContent = travel>=pullThreshold ? 'Release to refresh' : 'Pull to refresh';
+    }
     rubberSurface.classList.add('cutlist-rubber-pull');
     rubberSurface.style.setProperty('--cutlist-rubber-y',stretch.toFixed(2)+'px');
   }
@@ -26918,10 +27064,12 @@ function bindWorkspacePullRefresh() {
     }
     rubberSurface.classList.replace('cutlist-rubber-pull','cutlist-rubber-return');
     rubberSurface.style.setProperty('--cutlist-rubber-y','0px');
+    brand?.setAttribute('data-settle','');
+    brand?.style.setProperty('--cutlist-pull-depth','0px');
     returnTimer = setTimeout(() => {
       clearRubber();
       whenReady?.();
-    },175);
+    },250);
   }
   const distance = (finger, start) => {
     const dy = finger.clientY - start.y, dx = Math.abs(finger.clientX - start.x);
@@ -26937,7 +27085,7 @@ function bindWorkspacePullRefresh() {
     touch = null;
     document.removeEventListener('touchmove', move, true);
     if (!run) workspaceRefreshStatus('');
-    settleRubber(run ? requestWorkspaceRefresh : null);
+    settleRubber(run ? () => requestWorkspaceRefresh({fromPull:true}) : null);
   };
   function move(event) {
     if (!touch || event.touches.length !== 1 || !atTop()) { end(event,true); return; }
@@ -26953,7 +27101,12 @@ function bindWorkspacePullRefresh() {
     if (!event.cancelable) { end(event,true); return; }
     event.preventDefault();
     touch.intercepted = true;
-    touch.armed = dy >= pullThreshold;
+    const armed = dy >= pullThreshold;
+    if (armed && !touch.pulsed) {
+      touch.pulsed = true;
+      if (event.isTrusted) workspacePullPulse(8);
+    }
+    touch.armed = armed;
     moveRubber(dy);
     workspaceRefreshStatus(touch.armed ? 'Release to refresh' : 'Pull down to refresh');
   }

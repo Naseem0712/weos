@@ -8,7 +8,7 @@ const cart = { classList:{contains:name => name === 'lines-open'}, contains:() =
 const nodes = new Map([['view-cart',cart]]);
 const inspector = {scrollTop:82};
 const state = {view:'cart',projectId:'fixture',lines:[{lineId:'W1'},{lineId:'W2'}],selectedLine:1,cartQuoteGroups:['Main','Premium'],activeQuoteGroup:'Premium'};
-let session = 'test-A', busy = false, reloaded = 0;
+let session = 'test-A', busy = false, reloaded = 0, refetched = 0;
 const store = new Map();
 const ctx = vm.createContext({
   $:id => nodes.get(id),
@@ -20,7 +20,7 @@ const ctx = vm.createContext({
   WEOS_VIEW_KEY:'view', WEOS_CART_KEY:'cart', requestAnimationFrame:fn=>fn(),
   saveViewPosition:()=>store.set('view',JSON.stringify({companyGst:'company-A'})),
   persistCartSession:()=>store.set('cart',JSON.stringify({companyGst:'company-A',projectId:'fixture',lines:state.lines})),
-  clearTimeout,setTimeout:()=>0,
+  clearTimeout,setTimeout:()=>0, refreshCartProjectPick:async()=>{refetched++;return true;},
 });
 vm.runInContext("const workspaceRefreshState = {writes:0,dirty:new Map(),revision:0,navTimer:0,triggered:false,session:''};\n"+body,ctx);
 nodes.set('workspacePullStatus',{});
@@ -49,8 +49,13 @@ const release=ctx.workspaceRefreshNetworkStart('/api/projects/p/approve',{method
 assert.equal(ctx.requestWorkspaceRefresh(),false);release();
 ctx.workspaceRefreshBlock();
 vm.runInContext("workspaceRefreshState.dirty.set('cart',1)",ctx);
-assert.equal(ctx.requestWorkspaceRefresh(),false);
-assert.match(nodes.get('workspacePullStatus').textContent,/Add or update/);
+assert.equal(ctx.requestWorkspaceRefresh({fromPull:true}),true);
+assert.equal(refetched,1);
+assert.equal(reloaded,0);
+assert.equal(state.selectedLine,1);
+assert.deepEqual(state.lines,[{lineId:'W1'},{lineId:'W2'}]);
+assert.match(nodes.get('workspacePullStatus').textContent,/Refreshing saved quotes/);
+vm.runInContext('workspaceRefreshState.triggered=false',ctx);
 ctx.markWorkspaceRefreshSaved('cart');
 ctx.navigator.onLine=false;
 assert.equal(ctx.requestWorkspaceRefresh(),false);
@@ -97,8 +102,8 @@ for (const standalone of [false, true]) {
       addEventListener:(type,fn) => eventMap[type]=fn,
       removeEventListener:(type,fn) => { if(eventMap[type]===fn) delete eventMap[type]; },
     },
-    $:id => id === 'workspacePullSurface' ? rubber : {}, getComputedStyle:node=>({overflowY:node.nested?'auto':'visible'}),
-    setTimeout:(fn,ms)=>{assert.equal(ms,175); scheduled.set(++timer,fn); return timer;},
+    $:id => id === 'workspacePullSurface' ? rubber : id.startsWith('workspacePullBrand') ? null : {}, getComputedStyle:node=>({overflowY:node.nested?'auto':'visible'}),
+    setTimeout:(fn,ms)=>{assert.equal(ms,250); scheduled.set(++timer,fn); return timer;},
     clearTimeout:id=>scheduled.delete(id),
     requestWorkspaceRefresh:()=>reload++,
     workspaceRefreshStatus:value=>{message=value;},
@@ -117,11 +122,11 @@ for (const standalone of [false, true]) {
   const move = (x,y)=>fire('touchmove',plain,touch(x,y));
   const end = (x,y,id=1)=>fire('touchend',plain,[],touch(x,y,id));
   start(); assert.equal(move(44,29),true); assert.match(message,/Pull down/);
-  move(44,92); assert.match(message,/Release/);
-  assert.equal(parseFloat(style.get('--cutlist-rubber-y')).toFixed(1),'60.5');
+  move(44,120); assert.match(message,/Release/);
+  assert.equal(parseFloat(style.get('--cutlist-rubber-y')).toFixed(1),'76.0');
   assert(classes.has('cutlist-rubber-pull'));
-  move(44,230); assert(parseFloat(style.get('--cutlist-rubber-y')) < 75);
-  end(44,110);
+  move(44,230); assert(parseFloat(style.get('--cutlist-rubber-y')) < 93);
+  end(44,130);
   assert.equal(reload,0);
   assert(classes.has('cutlist-rubber-return'));
   assert.equal(style.get('--cutlist-rubber-y'),'0px');
@@ -129,12 +134,12 @@ for (const standalone of [false, true]) {
   assert.equal(reload,1);
   assert.equal(classes.size,0);
   assert(!style.has('--cutlist-rubber-y'));
-  start(); move(44,110); move(44,25); end(44,25); assert.equal(reload,1);
-  start(); move(44,110); end(44,40); assert.equal(reload,1);
-  start(); assert.equal(move(97,27),false); move(44,115); end(44,115); assert.equal(reload,1);
-  start(); move(44,110); end(44,110,2); assert.equal(reload,1);
-  start(); move(44,110); fire('touchcancel',plain,[],touch(44,110)); assert.equal(reload,1);
-  start(); move(44,110); fire('touchstart',plain,[f(44,110),f(54,110,2)]); end(44,110); assert.equal(reload,1);
+  start(); move(44,130); move(44,25); end(44,25); assert.equal(reload,1);
+  start(); move(44,130); end(44,40); assert.equal(reload,1);
+  start(); assert.equal(move(97,27),false); move(44,135); end(44,135); assert.equal(reload,1);
+  start(); move(44,130); end(44,130,2); assert.equal(reload,1);
+  start(); move(44,130); fire('touchcancel',plain,[],touch(44,130)); assert.equal(reload,1);
+  start(); move(44,130); fire('touchstart',plain,[f(44,130),f(54,110,2)]); end(44,130); assert.equal(reload,1);
   start(new TestElement({nested:true})); assert.equal(move(44,125),false); end(44,125);
   start(new TestElement({blocked:true})); assert.equal(move(44,125),false); end(44,125);
   win.scrollY=42; start(); assert.equal(move(44,125),false); end(44,125); win.scrollY=0;
@@ -142,7 +147,7 @@ for (const standalone of [false, true]) {
   loggedIn=false; start(); assert.equal(move(44,125),false); end(44,125);
   assert.equal(reload,1);
   loggedIn=true; reduced=true;
-  start(); move(44,110); end(44,110);
+  start(); move(44,130); end(44,130);
   assert.equal(reload,2);
   assert.equal(classes.size,0);
   assert.equal(scheduled.size,0);

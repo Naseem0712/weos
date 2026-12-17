@@ -3,7 +3,7 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const src = fs.readFileSync(__dirname + '/website/index.html', 'utf8');
 const slice = (a,b) => src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+1));
 const drawing = slice('async function startVerifiedWindowDrawing()', 'let _previewGen');
-const refresh = slice('async function refreshWindowInPlace(', 'function requestWorkspaceRefresh()');
+const refresh = slice('async function refreshWindowInPlace(', 'function requestWorkspaceRefresh(');
 async function run() {
   let session = 'verified-A', workspace = 'workspace-A', busy = '', notice = '', known = true;
   let drawCalls = 0, costs = 0, queue = [], waiting = null, fit = 0, requests = [];
