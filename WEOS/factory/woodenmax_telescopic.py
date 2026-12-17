@@ -243,6 +243,37 @@ def _native_design(preset, kit, body, basis, accent):
     return {"panels": panels}
 
 
+class WoodenMaxTelescopicDesignBody(BaseModel):
+    """Vendor gallery inputs: geometry only, never catalogues or money."""
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    width: float = Field(ge=WIDTH_MIN, le=WIDTH_MAX)
+    height: float = Field(ge=HEIGHT_MIN, le=HEIGHT_MAX)
+    configuration: Literal["1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
+    preset: str = Field(max_length=32)
+
+
+def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
+    if body.preset not in PRESET_LABELS and body.preset not in DECORATIVE_PRESETS:
+        raise ValueError("Unknown design.")
+    basis = partition_catalogue()
+    kit = basis["kits"][body.configuration]
+    # Reuse the exact WoodenMax divider and pane rules, not a public quote.
+    design = _native_design(body.preset, kit, body, basis, "fluted_8_brown")
+    dividers = {"zone", "axis", "start", "end", "mode", "pieces", "frameTie",
+                "widthMm", "heightMm", "xMm", "yMm"}
+    glazing = {"type", "thickness", "colour", "finish", "fluteDirection"}
+    return {"panels": {
+        panel: {
+            "dividers": [{k: v for k, v in row.items() if k in dividers}
+                         for row in rules.get("dividers", [])],
+            "glass": {zone: {k: v for k, v in spec.items() if k in glazing}
+                      for zone, spec in rules.get("glass", {}).items()},
+        }
+        for panel, rules in design["panels"].items()
+    }}
+
+
 def _finish_svg(svg, finish):
     # Update only generated structural fills and the inner divider linework;
     # never tint glazing, dimensions, the white background or quote metadata.

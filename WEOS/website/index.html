@@ -2155,6 +2155,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
               <div class="grow" id="gateProductPicker"><label class="l" for="lineProduct">Product</label><select id="lineProduct"></select></div>
             </div>
+            <details class="partition-canvas-tools" id="wmWindowGallery" hidden>
+              <summary><b>Window design gallery</b></summary>
+              <p class="muted">Start with a WoodenMax layout. Use your selected series, glass, finish and rates.</p>
+              <div class="rt-row">
+                <button class="btn ghost sm" type="button" data-wm-window="2" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/aluminium-window-pic/balcony-sliding-window-slim-interlock.webp"><span>2-track · two glass shutters</span></button>
+                <button class="btn ghost sm" type="button" data-wm-window="3" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/aluminium-windows/3-track-aluminium-sliding-window-clear-glass-mosquito-mesh.webp"><span>3-track · two glass + mesh</span></button>
+              </div>
+              <p id="wmWindowStatus" class="muted" role="status"></p>
+            </details>
           <div class="row" id="sharedMaterialRow" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div id="windowFrameMaterialField"><label class="l" for="lineFrameMaterial">Frame material</label>
               <select id="lineFrameMaterial" style="width:120px" title="Aluminium or UPVC">
@@ -3067,6 +3076,35 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   </select>
                 </label>
               </div>
+            <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
+              <summary><b>WoodenMax design gallery</b></summary>
+              <p class="muted">Choose a layout for your current size. Edit it in Drawing tools and price it using your workspace rates.</p>
+              <div class="rt-row">
+                <label for="wmTelescopicDesign">Design</label>
+                <select id="wmTelescopicDesign" style="max-width:100%">
+                  <option value="">Select a design</option>
+                  <option value="plain">Clean full-panel glass</option>
+                  <option value="double-divider">Double divider · brown fluted band</option>
+                  <option value="mixed-fluted">Alternating clear and brown fluted</option>
+                  <option value="capsule">Frame-connected capsule</option>
+                  <option value="alternating-capsule">High / low capsules</option>
+                  <option value="arch">Arch with contrasting glass</option>
+                  <option value="georgian-bars">Georgian bar grid</option>
+                  <option value="fluted-cross-band">Horizontal fluted band</option>
+                  <option value="georgian-transom">Georgian transom</option>
+                  <option value="low-contrast-band">Lower brown fluted band</option>
+                  <option value="nr-privacy">Clear toughened · NR privacy</option>
+                </select>
+                <button class="btn ghost sm" type="button" id="wmTelescopicUse">Use design</button>
+              </div>
+              <div class="rt-row" id="wmTelescopicCards">
+                <button type="button" class="btn ghost sm" data-wm-tel-card="capsule" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/capsule-glass-partition-frame-connected-drawing.webp"><span>Capsule</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="alternating-capsule" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/alternating-capsule-partition-frame-connected-drawing.webp"><span>High / low capsule</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="arch" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/arched-glass-partition-telescopic-drawing.webp"><span>Arch</span></button>
+                <button type="button" class="btn ghost sm" data-wm-tel-card="georgian-bars" style="display:grid;gap:.2rem;white-space:normal"><img width="130" height="76" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;max-width:150px;height:76px;object-fit:cover;border-radius:.35rem" src="https://woodenmax.in/images/products/telescope-windows/1-plus-2-black-georgian-bar-telescopic-glass-partition.webp"><span>Georgian bars</span></button>
+              </div>
+              <p class="muted" id="wmTelescopicStatus" role="status"></p>
+            </details>
             <details id="partitionCanvasTools" class="partition-canvas-tools" hidden>
               <summary><b>Drawing tools</b> <span class="muted" id="draftSelected">Select a door</span></summary>
               <div class="draft-toolbar">
@@ -3308,7 +3346,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           </div>
           <div id="gateTools" class="rail-tools hidden">
             <details class="gate-design-reference" id="gtWoodenMaxGallery">
-              <summary>WoodenMax layouts and design gallery</summary>
+              <summary><b>Iron Works design gallery</b></summary>
               <p class="muted">Use a supported layout to resize it and choose your workspace profiles. A geometry draft does not produce a quote. Reference-only designs require a measured BOM and cannot be added from these cards. WoodenMax public prices are never imported.</p>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.5rem"><article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/vertical-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed vertical louver elevation"><strong>Vertical fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-vertical-louvers">Use layout</button></article>
 <article style="padding:.6rem;border:1px solid #e2e8f0;border-radius:.6rem;display:grid;gap:.3rem;align-content:start"><img src="https://woodenmax.in/images/products/iron-gates/horizontal-fixed-ms-louvers-cutlist-champagne-elevation.svg" width="220" height="130" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:85px;object-fit:contain" alt="Fixed horizontal louver elevation"><strong>Horizontal fixed MS louver screen</strong><small>Editable opening, clear gap and selected MS profiles.</small><button type="button" class="btn ghost sm" data-wm-fixed-preset="woodenmax-fixed-horizontal-louvers">Use layout</button></article>
@@ -10722,6 +10760,7 @@ function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
+  $('wmWindowGallery').hidden = world !== 'window';
   if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
   syncFabricatedQuoteFields(world);
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
@@ -19695,6 +19734,7 @@ const partitionFields = () => [...document.querySelectorAll('[data-partition-fie
 function syncShowerUi() {
   const partition = !!$('shPartition')?.value;
   $('shPartitionSetup')?.classList.toggle('hidden', !partition);
+  $('wmTelescopicGallery').hidden = !partition;
   syncPartitionRates(partition);
   for (const id of ['shLegacySaleUnit','shLegacySell']) $(id).classList.toggle('hidden', partition);
   syncPartitionGlassPicker();
@@ -20635,6 +20675,49 @@ document.querySelectorAll('#shFrameBtns [data-sh-frame]').forEach(btn => {
     state.showerMode = true; syncShowerUi(); showerCalc();
   };
 });
+$('wmTelescopicCards').onclick = event => {
+  const card = event.target.closest('[data-wm-tel-card]');
+  if (!card || $('wmTelescopicUse').disabled) return;
+  $('wmTelescopicDesign').value = card.dataset.wmTelCard;
+  $('wmTelescopicUse').click();
+};
+$('wmTelescopicUse').onclick = async () => {
+  const status = $('wmTelescopicStatus'), button = $('wmTelescopicUse');
+  const values = () => ({
+    width: Number($('shW').value), height: Number($('shH').value),
+    configuration: $('shPartition').value, preset: $('wmTelescopicDesign').value,
+  });
+  const input = values(), layout = currentPartitionDesign(), signature = JSON.stringify(layout);
+  if (!input.preset) { status.textContent = 'Choose a design first.'; return; }
+  if (!input.configuration || state.partitionDesignBusy) return;
+  if ((Object.keys(layout.panels || {}).length || layout.assemblyPaths?.length || layout.dimensions?.length)
+      && !window.confirm('Replace the current dividers, pane glass and drawing marks? Your quote rates and extra work charges stay as entered.')) return;
+  const session = savedSessionToken(), workspace = savedCompanyGst(), product = state.selectedLine;
+  const active = () => session === savedSessionToken() && workspace === savedCompanyGst()
+    && product === state.selectedLine && state.view === 'cart' && isShowerMode();
+  button.disabled = true;
+  status.textContent = 'Loading design…';
+  try {
+    const result = await readCanvasEndpoint('/api/shower/woodenmax-design', input, 6000);
+    if (!active()) return;
+    if (JSON.stringify(values()) !== JSON.stringify(input) || JSON.stringify(currentPartitionDesign()) !== signature
+        || state.partitionDesignBusy) { status.textContent = 'The drawing changed. Choose Use design again.'; return; }
+    const priorCanvas = canvasDraft;
+    canvasDraft = null;
+    const loaded = await editPartitionDesign(next => {
+      // Do not import catalogue IDs, vendor selections, costs, or public website rates.
+      next.panels = result.panels;
+      delete next.assemblyPaths;
+      delete next.dimensions;
+    });
+    if (active() && !loaded) { canvasDraft = priorCanvas; void showerCalc(); }
+    if (active()) status.textContent = loaded
+      ? 'Design loaded. Edit any panel in Drawing tools; your workspace rates were not changed.'
+      : 'This design did not fit the current setup. Your previous design was kept.';
+  } catch (_) {
+    if (active()) status.textContent = 'Could not load this design for the current size. Your previous design was kept.';
+  } finally { button.disabled = false; }
+};
 $('shPartition').addEventListener('change', () => {
   canvasDraft=null;
   for (const el of partitionFields()) if (el.dataset.partitionField === 'kitRate') el.value = '';
@@ -21170,6 +21253,33 @@ function stampSelectedDraftAmount() {
   }
   updateLiveCartTotal();
 }
+$('wmWindowGallery').onclick = event => {
+  const button = event.target.closest('[data-wm-window]');
+  if (!button || designerWorld() !== 'window') return;
+  const status = $('wmWindowStatus'), track = $('lineTrack'), count = button.dataset.wmWindow;
+  if ($('lineSystem').value !== 'sliding' || !Array.from(track.options).some(o => o.value === count && !o.disabled)) {
+    status.textContent = 'Choose a sliding series with ' + count + ' tracks set up in your workspace.';
+    return;
+  }
+  if (!window.confirm('Apply this layout to the current drawing? Your sizes, glass, finish and rates stay as entered.')) return;
+  const withMesh = count === '3';
+  delete track.dataset.meshPreviousTrack;
+  track.value = count;
+  $('lineGlassShutters').value = '2';
+  $('lineMinimulShutters').value = '2';
+  $('lineOpening').value = 'side';
+  $('lineFixShutters').value = '';
+  $('lineMesh').checked = withMesh;
+  if (withMesh && !isIntrackMeshType(currentMeshType())) $('lineMeshType').value = 'standard';
+  $('lineMeshShutters').value = withMesh ? '1' : '0';
+  state.draftHandleOverrides = {};
+  state.draftSlidingHandles = {};
+  applyMeshTrackRules();
+  renderSlidingHandleList();
+  forceCanvasRebuild('saved-design');
+  scheduleLivePrice();
+  status.textContent = 'Layout loaded. Pricing uses your workspace.';
+};
 $('lineProductFamily')?.addEventListener('focus', () => {
   try { state._seriesDesignBucketBefore = seriesDesignBucketKey(currentLineDraft()); } catch (_) {}
 });

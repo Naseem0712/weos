@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from WEOS import TAGLINE, __version__, BUILD_REVISION
 from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 from WEOS.factory.woodenmax_gate_preview import WoodenMaxGatePreviewBody
-from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody
+from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody, WoodenMaxTelescopicDesignBody
 from WEOS.factory.woodenmax_cnc_louver_estimate import CNCRatesUnavailable, WoodenMaxCNCLouverEstimateBody, woodenmax_cnc_louver_estimate
 from WEOS.factory.woodenmax_louver_gate_estimate import (
     LouverGeometryUnavailable, WoodenMaxLouverGateEstimateBody, woodenmax_louver_gate_estimate,
@@ -5264,6 +5264,20 @@ def api_woodenmax_louver_gate_estimate(body: WoodenMaxLouverGateEstimateBody) ->
     except CNCRatesUnavailable as exc:
         raise HTTPException(status_code=503, detail="Louver estimate temporarily unavailable.", headers=headers) from exc
     return JSONResponse(estimate, headers=headers)
+
+
+@app.post("/api/shower/woodenmax-design")
+def api_woodenmax_telescopic_design(body: WoodenMaxTelescopicDesignBody) -> Response:
+    from WEOS.factory.woodenmax_telescopic import telescopic_design_template
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    if not vendor_gst.get():
+        raise HTTPException(401, "Sign in to use a design template.")
+    try:
+        design = telescopic_design_template(body)
+    except ValueError as exc:
+        raise HTTPException(422, "Unsupported telescopic design.") from exc
+    return JSONResponse(design, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/api/public/woodenmax/telescopic-options")
