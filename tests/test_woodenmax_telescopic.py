@@ -39,7 +39,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel",
             "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
             "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg",
-            "apiVersion", "designPreset", "fabrication", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
+            "apiVersion", "designPreset", "layoutDecision", "fabrication", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
         })
         self.assertEqual(data["serviceScope"], "supply_only")
         self.assertEqual((data["trackCount"], data["fixingDepthMm"]), (4, 200))
@@ -78,7 +78,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             prices = {}
             for design, (zones, cuts) in cases.items():
                 with self.subTest(config=config, design=design):
-                    d = telescopic_public_preview(self.body(configuration=config, designPreset=design, finish="brush_gold"))
+                    d = telescopic_public_preview(self.body(configuration=config, width=1828.8 if config == "1+1" else 2100, designPreset=design, finish="brush_gold"))
                     prices[design] = d["supplyAmount"]
                     f = d["fabrication"]
                     self.assertEqual(d["apiVersion"], 2)
@@ -119,7 +119,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         for config, tracks in [("1+1", 2), ("1+2", 3), ("1+3", 4), ("1+4", 5), ("1+5", 6), ("2+2", 2)]:
             for side in ["left", "right"]:
                 with self.subTest(config=config, side=side):
-                    d = telescopic_public_preview(self.body(configuration=config, stackSide=side))
+                    d = telescopic_public_preview(self.body(configuration=config, width=1828.8 if config == "1+1" else 2100, stackSide=side))
                     self.assertEqual((d["configuration"], d["trackCount"], d["fixingDepthMm"]), (config, tracks, tracks * 50))
                     self.assertGreater(d["priceBeforeGst"]["lineTotal"], 0)
         left = telescopic_public_preview(self.body(configuration="1+2", stackSide="left"))
@@ -129,7 +129,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
 
     def test_public_stack_side_matches_cad_fixed_bank(self):
         def panels(config, side):
-            d = telescopic_public_preview(self.body(configuration=config, stackSide=side))
+            d = telescopic_public_preview(self.body(configuration=config, width=1828.8 if config == "1+1" else 2100, stackSide=side))
             self.assertEqual(d["stackSide"], side)
             return sorted((float(e.attrib["data-draft-panel"].split()[0]), e.attrib["data-role"])
                           for e in ElementTree.fromstring(d["svg"]).iter() if "data-draft-panel" in e.attrib)
@@ -159,6 +159,30 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             telescopic_public_preview(self.body(glass="dgu_5_8_5"))
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(width=4572, configuration="1+1"))
+
+    def test_auto_chooses_smallest_fit_using_actual_partition_geometry(self):
+        for ft, expected in [(5, "1+1"), (6, "1+1"), (6.01, "1+2"), (8, "1+2"), (10, "1+2"),
+                             (11, "1+3"), (13.5, "1+3"), (14, "1+4"), (15, "1+4")]:
+            with self.subTest(ft=ft):
+                q = telescopic_public_preview(self.body(width=ft * 304.8, configuration="auto"))
+                self.assertEqual(q["configuration"], expected)
+                decision = q["layoutDecision"]
+                self.assertEqual((decision["requested"], decision["resolved"]), ("auto", expected))
+                self.assertFalse(decision["wideFallback"])
+                self.assertTrue(all(p["widthMm"] == decision["panelWidthMm"] <= 1066.8
+                                    for p in q["fabrication"]["panels"]))
+
+    def test_manual_caps_and_stock_limit_dont_quote_wider_openings(self):
+        centre = telescopic_public_preview(self.body(width=12 * 304.8, configuration="2+2"))
+        self.assertEqual(centre["layoutDecision"]["panelCount"], 4)
+        self.assertEqual(centre["layoutDecision"]["resolved"], "2+2")
+        with self.assertRaises(ValueError):
+            telescopic_public_preview(self.body(width=14 * 304.8, configuration="2+2"))
+        opts = telescopic_public_options()["layoutSizing"]
+        self.assertEqual(opts["maxStockOpeningWidthMm"], 15 * 304.8)
+        for width in (15.01 * 304.8, 24 * 304.8):
+            with self.assertRaises(ValidationError):
+                self.body(configuration="auto", width=width)
 
     def test_options_do_not_offer_unpriced_glass(self):
         with patch("WEOS.factory.woodenmax_telescopic.partition_glass_library_item", return_value={}):

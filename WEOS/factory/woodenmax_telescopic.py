@@ -29,6 +29,8 @@ CLEAR_GLASS = {
     "10mm_toughened": (10, "10 mm Clear Toughened"),
 }
 API_VERSION = 2
+PANEL_PREFERRED_MIN, PANEL_PREFERRED_MAX, PANEL_MAX = 762.0, 1066.8, 1219.2
+ONE_PLUS_ONE_MAX = 1828.8
 DEFAULT_GLASS = "fluted_8_clear"
 DEFAULT_FINISH = "brush_gold"
 FIT_PER_OPENING = {"hyderabad": Decimal("4000"), "telangana": Decimal("6000")}
@@ -63,7 +65,7 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
 
     width: float = Field(ge=WIDTH_MIN, le=WIDTH_MAX)
     height: float = Field(ge=HEIGHT_MIN, le=HEIGHT_MAX)
-    configuration: Literal["1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
+    configuration: Literal["auto", "1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
     glass: str = Field(default=DEFAULT_GLASS, max_length=36, pattern=r"^[a-z0-9_]+$")
     finish: Literal["matt_black", "brush_gold", "rose_gold"] = DEFAULT_FINISH
     qty: int = Field(default=1, ge=1, le=QTY_MAX)
@@ -162,6 +164,36 @@ def _public_fabrication(quote):
     return {"panels": panels, "profileCuts": cuts, "surveyRequired": True}
 
 
+def _stock_opening_limit(basis):
+    return min(WIDTH_MAX, max(float(ft) for ft in basis["trackStockFt"]) * 304.8)
+
+
+def _nominal_panel_width(width, kit, basis):
+    overlap = float(basis["overlapMm"])
+    clear_opening = width - float(basis["movementGapMm"])
+    if kit.get("centre"):
+        return (clear_opening / 2 + overlap) / 2
+    return (clear_opening + overlap * kit["sliding"]) / (kit["fixed"] + kit["sliding"])
+
+
+def _select_layout(width, requested, basis):
+    # Public estimates do not splice track. Vendor-only setup remains unchanged.
+    if width > _stock_opening_limit(basis):
+        raise ValueError("This opening exceeds verified single-piece track stock; request a measured quote.")
+    candidates = LAYOUTS[:-1] if requested == "auto" else (requested,)
+    for key in candidates:
+        kit = basis["kits"].get(key)
+        if not kit or (key == "1+1" and width > ONE_PLUS_ONE_MAX + 1e-6):
+            continue
+        panel_width = _nominal_panel_width(width, kit, basis)
+        # 2.5 ft is a planning target, not a minimum: small openings and
+        # deliberately chosen multi-panel designs can still be priced.
+        ceiling = PANEL_MAX if key == "1+5" else PANEL_PREFERRED_MAX
+        if panel_width <= ceiling:
+            return key
+    raise ValueError("This layout does not fit the opening width; select Auto layout or request a measured quote.")
+
+
 def telescopic_public_options():
     basis = partition_catalogue()
     glass = []
@@ -177,6 +209,11 @@ def telescopic_public_options():
     return {
         "apiVersion": API_VERSION,
         "profile": "16 × 45 mm",
+        "layoutSizing": {"autoConfiguration": "auto", "maxStockOpeningWidthMm": _stock_opening_limit(basis),
+                         "maxOpeningWidthMm": _stock_opening_limit(basis),
+                         "preferredPanelWidthMinMm": PANEL_PREFERRED_MIN,
+                         "preferredPanelWidthMaxMm": PANEL_PREFERRED_MAX, "maxPanelWidthMm": PANEL_MAX,
+                         "onePlusOneMaxOpeningWidthMm": ONE_PLUS_ONE_MAX},
         "configurations": [
             {"id": key, "label": ("2 fixed + 2 sliding · centre opening" if key == "2+2" else f"{key} · 1 fixed + {basis['kits'][key]['sliding']} sliding"), "fixedPanels": basis["kits"][key]["fixed"], "slidingPanels": basis["kits"][key]["sliding"]}
             for key in LAYOUTS if key in basis["kits"]
@@ -218,8 +255,9 @@ def _validate_svg(svg: str):
 
 def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     basis = partition_catalogue()
-    if body.configuration not in basis["kits"] or body.finish not in basis["finishes"]:
-        raise ValueError("Unsupported layout or finish")
+    configuration = _select_layout(body.width, body.configuration, basis)
+    if body.finish not in basis["finishes"]:
+        raise ValueError("Unsupported finish")
     glass = _glass_basis().get(body.glass)
     if not glass:
         raise ValueError("Unsupported glass")
@@ -247,7 +285,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     fitting_amount = fitting_per_set * body.qty
     supply_only = fitting_per_set == 0
     quote = compute_partition({
-        "partitionConfig": body.configuration,
+        "partitionConfig": configuration,
         "widthMm": body.width,
         "heightMm": body.height,
         "qty": body.qty,
@@ -256,13 +294,17 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "colour": body.finish,
         "doorSide": "left" if body.stackSide == "right" else "right",  # Engine door side is opposite the stacking bank.
         "partitionSupplyOnly": True,  # Public fitting is a separate final selling add-on.
-        "partitionDesign": _native_design(body.designPreset, basis["kits"][body.configuration]),
+        "partitionDesign": _native_design(body.designPreset, basis["kits"][configuration]),
         "saleUnit": "opening",
         "partitionSetup": {"markupPercent": 100},
     })
     supply = Decimal(str(quote["sellingTotal"]))
     if not quote["costComplete"] or not supply.is_finite() or supply <= 0:
         raise TelescopicPricingUnavailable()
+    panel_width = quote["panelWidthMm"]
+    ceiling = PANEL_MAX if configuration == "1+5" else PANEL_PREFERRED_MAX
+    if panel_width > ceiling:
+        raise ValueError("This layout exceeds the supported panel width; request a measured quote.")
     total = supply + fitting_amount
 
     def money(n):
@@ -288,7 +330,10 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "widthMm": body.width,
         "heightMm": body.height,
         "quantity": body.qty,
-        "configuration": body.configuration,
+        "configuration": configuration,
+        "layoutDecision": {"requested": body.configuration, "resolved": configuration,
+                           "panelCount": len(quote["panels"]), "panelWidthMm": panel_width,
+                           "wideFallback": panel_width > PANEL_PREFERRED_MAX},
         "glass": body.glass,
         "glassLabel": glass_label,
         "designPreset": body.designPreset,
