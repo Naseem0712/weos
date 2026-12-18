@@ -20,7 +20,7 @@ vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTarg
  let attemptedPdf=0, receipt=null, lastBody;
  const project={projectId:null,lines:[{product:'29mm_sliding'}],_custPdfCache:{}};
  const exp=vm.createContext({
-   $:()=>null,state:project,savedSessionToken:()=> 'fixture-session',isLineCancelled:ln=>!!ln.cancelled,
+   $:()=>null,quotePdfUnitMap:()=>({}),state:project,savedSessionToken:()=> 'fixture-session',isLineCancelled:ln=>!!ln.cancelled,
    showPdfMachine(){},toast(){},updatePdfMachineStep(){},
    _liveExportBody:(brand,opts)=>({lines:project.lines,persist:opts.persist}),
    URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
@@ -58,7 +58,7 @@ vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTarg
  assert.equal(lastBody.persist,false);
  let token='token-a', payload={name:'before'};
  const checkState={projectId:'demo',_cartContextBaseline:{projectId:'demo',updatedAt:'revision',session:token,payload:JSON.stringify(payload)}};
- const confirm=vm.createContext({state:checkState,savedSessionToken:()=>token,cartContextDraftKey:()=>JSON.stringify(payload)});
+ const confirm=vm.createContext({state:checkState,savedSessionToken:()=>token,cartContextDraftKey:()=>JSON.stringify(payload),quoteBaselineMatches:(b,k)=>b.payload===k});
  vm.runInContext(slice('function confirmedQuoteSaveForExport()', 'async function saveProject('),confirm);
  assert.ok(confirm.confirmedQuoteSaveForExport());
  checkState.loadedQuoteVersion='excel:old';
