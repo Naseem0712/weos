@@ -278,7 +278,7 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
     """Live canvas SVG: keep ``preview.svg`` or regenerate from the designer engine."""
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
-    from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg
+    from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg, is_stale_window_joinery_svg, strip_window_motion_art
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
 
     from WEOS.factory.powder_finishes import line_powder, stale_coated_linework
@@ -291,16 +291,16 @@ def _line_canvas_svg(line: Mapping[str, Any]) -> str:
         uncoated_gate = gate_coating_disabled(gate_cfg)
     current_coat = not coat or (f'data-powder-coat="{coat["id"]}"' in live and not
         (coat["apply"] and 'data-model-system="sliding"' in live and 'data-powder-face=' not in live))
-    if is_svg and current_coat and not (uncoated_gate and "data-powder-coat=" in live) and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_default_handle_svg(line, live):
-        return live
+    if is_svg and current_coat and not (uncoated_gate and "data-powder-coat=" in live) and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_window_joinery_svg(live) and not is_stale_default_handle_svg(line, live):
+        return strip_window_motion_art(live)
     try:
         svg = elevation_svg_for_line(line, style="preview") or ""
         if svg and "<svg" in str(svg).lower():
-            return str(svg)
+            return strip_window_motion_art(str(svg))
     except Exception:
         _log.debug("canvas svg rebuild skipped", exc_info=True)
     # Old drawings that no longer rebuild still print their original geometry.
-    return live if is_svg else ""
+    return strip_window_motion_art(live) if is_svg else ""
 
 
 
@@ -1744,7 +1744,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
         if is_window(line):
             spec_rows = [(label, value) for label, value in spec_rows if label != "AREA"]
-            spec_rows.insert(3 if any(label == "PROFILE COLOUR" for label, _ in spec_rows) else 2, ("AREA", f"{_area_sqft(w, h):.3f} sq ft per unit · {area:.3f} sq ft total"))
+            spec_rows.insert(3 if any(label == "PROFILE COLOUR" for label, _ in spec_rows) else 2, ("AREA", f"{_area_sqft(w, h):.2f} sq ft per unit · {area:.2f} sq ft total"))
         if line_addon_rows:
             from WEOS.factory.line_addons import addon_label
 

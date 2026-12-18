@@ -479,12 +479,6 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #designImageDialog .btn{min-height:44px}
 #designImageDialog [hidden]{display:none!important}
 #designImageDialog .design-image-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
-@media(min-width:701px){
-  #view-cart .cart-topbar{flex-wrap:wrap}
-  #view-cart .cart-topbar .cart-tb-export{flex:1 1 300px}
-  #view-cart .cart-topbar :is(.cart-tb-stage,.cart-tb-quote){flex:0 0 auto;max-width:100%}
-  #view-cart .cart-topbar .cart-tb-quote{flex-wrap:wrap}
-}
 @media(max-width:700px){
   #view-cart .cart-topbar .cart-tb-group.cart-tb-stage{grid-template-columns:minmax(0,1fr)!important}
   #view-cart .cart-tb-stage .stage-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
@@ -1133,6 +1127,36 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
  #view-cart .cart-topbar #btnCartContext::after{
    content:"Customer";font-size:.72rem;font-weight:650;white-space:nowrap;
  }
+}
+
+/* The laptop canvas controls stay in one row. Secondary operations are named in More. */
+@media(min-width:701px){
+ #view-cart .cart-topbar{flex-wrap:nowrap;gap:clamp(3px,.5vw,9px);padding:5px}
+ #view-cart .cart-topbar .cart-tb-export{flex:0 0 auto;overflow:visible}
+ #view-cart .cart-topbar .cart-tb-stage{flex:1 1 auto;justify-content:center;min-width:0}
+ #view-cart .cart-topbar .cart-tb-quote{flex:0 0 auto;margin-inline-start:0}
+ #view-cart .cart-topbar .stage-tools{flex:0 1 auto;min-width:0}
+ #view-cart .cart-topbar :is(.btn,.stage-tools .btn){min-height:34px;padding-inline:clamp(4px,.65vw,10px);font-size:clamp(.71rem,1vw,.83rem)}
+ #view-cart .cart-topbar .stage-tools :is(#btnPrevZoomIn,#btnPrevZoomOut){min-width:31px;font-size:1.05rem}
+ #view-cart .cart-topbar #btnCartContext{max-width:clamp(85px,13vw,165px)}
+ #view-cart .cart-topbar .quote-export-more{display:block;position:static}
+ #view-cart .cart-topbar #btnQuoteExportMore{display:inline-flex}
+ #view-cart .cart-topbar .quote-export-secondary{display:none}
+ #view-cart .cart-topbar #btnQuoteExportMore[aria-expanded=true] + .quote-export-secondary{
+   position:absolute;inset:calc(100% + 5px) auto auto 0;z-index:35;width:min(360px,90vw);
+   display:grid;gap:6px;padding:8px;max-height:62vh;overflow:auto;overscroll-behavior:contain;
+   background:#fffdf8;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 28px #1235282d;
+ }
+ #view-cart .cart-topbar .quote-more-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:5px;background:#f3f7f5;border-radius:6px}
+ #view-cart .cart-topbar .quote-more-heading{grid-column:1/-1;font-size:.73rem;font-weight:700;color:#286052}
+ #view-cart .cart-topbar .quote-more-group :is(.btn,select){width:100%;max-width:none;min-width:0;white-space:normal;text-align:center;justify-content:center}
+ #view-cart .cart-topbar .quote-more-group #btnQuoteLoadMore{display:inline-flex}
+ #view-cart .cart-topbar .quote-pdf-pricing-label{display:block;align-self:center;font-size:.75rem;font-weight:650}
+}
+@media(min-width:701px) and (max-width:1100px){
+ #view-cart .cart-topbar .toolbar-desktop-label{display:none}
+ #view-cart .cart-topbar .toolbar-phone-label{display:inline}
+ #view-cart .cart-topbar .cart-tb-quote #btnToggleInspector{min-width:0}
 }
 
 /* WEOS mobile-only compact Window Cart form — desktop intentionally untouched */
@@ -1957,11 +1981,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <div class="quote-more-group" id="quoteMoreExport" role="group" aria-label="Export and share"><span class="quote-more-heading" aria-hidden="true">Export &amp; share</span></div>
                 <button class="btn ghost sm" type="button" id="btnQuoteLoadMore" aria-haspopup="dialog" aria-controls="cartContextDialog">Load saved quote</button>
                 <button class="btn ghost sm" id="btnEmailQuote" type="button" title="Email the customer quote PDF to your registered company email">Email PDF to me</button>
-                <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">🖨 Print quote</a>
-                <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">📊 Quote Excel</a>
-                <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">🏭 Factory Sheet (PDF)</a>
-                <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Materials + hardware list for products on this quote (catalogue names, customer, date, colour)">📋 Materials list</button>
-                <button class="btn ghost sm" type="button" id="btnStockViewer" title="Reusable aluminium remnants / stock (series · section · colour · lengths &gt; ~3 ft)">📦 Stock</button>
+                <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">Print quote</a>
+                <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">Quote Excel</a>
+                <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">Factory Sheet (PDF)</a>
+                <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Materials + hardware list for products on this quote (catalogue names, customer, date, colour)">Materials list</button>
+                <button class="btn ghost sm" type="button" id="btnStockViewer" title="Reusable aluminium remnants / stock (series · section · colour · lengths &gt; ~3 ft)">Stock</button>
                 <button class="btn ghost sm" id="btnCalc" title="Recalculate and save quotation before export, if needed">Recalculate quote</button>
                   </div>
                 </div>
@@ -2420,6 +2444,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div id="wrapMeshName" style="display:none"><label class="l">Mesh name</label><input id="lineMeshName" type="text" placeholder="e.g. SS304 mesh" style="width:150px"/></div>
             <div class="muted" id="meshHint" style="font-size:.78rem;flex:1"></div>
           </div>
+          <div id="meshShutterSummary" class="muted" style="display:none;font-size:.74rem;margin-top:.3rem"></div>
           <div id="wrapMeshAddon" class="row" style="display:none;margin-top:.4rem;padding:.45rem .6rem;border:1px dashed var(--line);border-radius:10px;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div id="wrapMeshPlacement"><label class="l">Mesh placement</label>
               <select id="lineMeshPlacement" style="width:200px">
@@ -9658,23 +9683,25 @@ function applyMeshAddonVisibility() {
   if (ms) ms.style.display = meshOn && !addon && sys === 'sliding' &&
     productHasTracks(selectedProductMeta(), state.lines[state.selectedLine], sys) ? '' : 'none';
   const hint = $('meshAddonHint');
+  const sashSummary = $('meshShutterSummary');
+  if (sashSummary) sashSummary.style.display = meshOn && !addon ? '' : 'none';
   if (hint && addon) {
     const d = meshAddonDraftAmount();
     hint.textContent = d && d.amount > 0
-      ? `${d.label} → ₹${d.amount.toFixed(2)} (${d.areaSqft.toFixed(2)} sft × ₹${d.rate} × ${d.qty}) · full window`
+      ? `${d.label} → ₹${d.amount.toFixed(2)} (${d.areaSqft.toFixed(2)} sft × ₹${d.rate.toFixed(2)} × ${d.qty}) · full window`
       : (mtype === 'collapsible'
         ? 'Collapsible mesh: full W×H × ₹480/sft · preview inside with 38 mm members'
         : 'Rolling mesh: full W×H × ₹450/sft · preview one side with 38 mm vertical');
-  } else if (hint && meshOn && isIntrackMeshType(mtype)) {
+  } else if (sashSummary && meshOn && isIntrackMeshType(mtype)) {
     const W = parseFloat($('lineW') && $('lineW').value) || 0;
     const H = parseFloat($('lineH') && $('lineH').value) || 0;
     const rate = Math.max(0, parseFloat($('lineMeshRate')?.value) || 0) || defaultMeshRateForType(mtype);
     const glassN = Math.max(1, parseInt($('lineGlassShutters')?.value, 10) || 2);
     const count = Math.max(1, parseInt($('lineMeshShutters')?.value, 10) || 1);
     const area = count * (W / glassN) * H * 10.7639 / 1e6;
-    hint.textContent = area > 0
-      ? `Estimated fabric for ${count} mesh shutter(s): ${area.toFixed(2)} sft × ₹${rate}`
-      : `In-track ${mtype}: ₹${rate}/sft (per shutter)`;
+    sashSummary.textContent = area > 0
+      ? `${count} mesh shutter${count===1?'':'s'} · approx. ${(W/glassN).toFixed(2)} × ${H.toFixed(2)} mm each · ${area.toFixed(2)} sq ft/unit · ₹${rate.toFixed(2)}/sq ft · ₹${(area*rate).toFixed(2)} fabric/unit`
+      : `Mesh shutter · fabric ₹${rate.toFixed(2)}/sq ft`;
   }
 }
 // Local estimate of the add-on (mirrors WEOS.factory.mesh_addon) for the hint / live total.
@@ -16208,6 +16235,7 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
   const button = $('btnQuoteExportMore');
   const options = $('quoteExportSecondary');
   const narrow = matchMedia('(max-width: 700px)');
+  const smallLaptop = matchMedia('(max-width: 1100px)');
   const stage = $('btnPrevFit').parentElement;
   const mobilePositions = [
     ['btnSaveQuote', $('btnCartContext').parentElement, $('cartContextDialog')],
@@ -16234,18 +16262,19 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
   const adapt = () => {
     setOpen(false);
     for (const {node, home, target, before} of mobilePositions) {
-      if (narrow.matches) target.insertBefore(node, before);
+      const desktopInline = ['btnSaveQuote','btnToggleQuoteLines','btnToggleInspector'].includes(node.id) ||
+        (!smallLaptop.matches && ['btnPrevDownload','btnPowderPalette'].includes(node.id));
+      if (narrow.matches || !desktopInline) target.insertBefore(node, before);
       else home.after(node);
     }
-    if (narrow.matches) $('quotePdfRateDisplay').before(rateLabel);
-    else rateHome.after(rateLabel);
+    $('quotePdfRateDisplay').before(rateLabel);
   };
   button.addEventListener('click', () => setOpen(button.getAttribute('aria-expanded') !== 'true'));
   document.addEventListener('pointerdown', (event) => {
     if (button.getAttribute('aria-expanded') === 'true' && !button.parentElement.contains(event.target)) setOpen(false);
   });
   options.addEventListener('click', (event) => {
-    if (narrow.matches && event.target.closest('.btn') && button.getAttribute('aria-expanded') === 'true') {
+    if (event.target.closest('.btn') && button.getAttribute('aria-expanded') === 'true') {
       setOpen(false, options.contains(document.activeElement));
     }
   });
@@ -16256,6 +16285,7 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
     }
   });
   narrow.addEventListener('change', adapt);
+  smallLaptop.addEventListener('change', adapt);
   adapt();
 }
 

@@ -13,9 +13,9 @@ from WEOS.factory.geometry import casement_hinge_svg
 from WEOS.factory.types import DrawingModel, Polyline
 
 
-def _motion_part(parts, first, index):
+def _motion_part(parts, first, index, prefix="w"):
     if index is not None and len(parts) > first:
-        parts.insert(first, f'<g data-motion-part="w{int(index)}">')
+        parts.insert(first, f'<g data-motion-part="{prefix}{int(index)}">')
         parts.append("</g>")
 
 
@@ -47,6 +47,18 @@ def _window_slide_motion(meta, tx, ty, enabled):
         if abs(travel) > 1:
             ids[idx] = travel
         data.append(f"w{idx} {a:.4f} {b:.4f} {travel:.4f} 1")
+    # Mesh lives on its own track. A tap on the mesh opens only that
+    # screen; glass clearance still ignores mesh and uses its own tracks.
+    meshes = [m for m in meta.get("shutters") or () if m.get("role") == "mesh"]
+    for m in meshes:
+        idx, a, b = int(m["index"]), float(m["x0"]), float(m["x1"])
+        others = [n for n in meshes if n is not m]
+        to_right = min([right] + [n["x0"] for n in others if n["x0"] >= b-0.02])-b
+        to_left = max([left] + [n["x1"] for n in others if n["x1"] <= a+0.02])-a
+        travel = to_right if to_right >= -to_left else to_left
+        if abs(travel) > 1:
+            ids[idx] = travel
+            data.append(f"m{idx} {a:.4f} {b:.4f} {travel:.4f} 1")
     if not ids:
         return "", {}
     baseline = ty(float(meta.get("sliding_y0") or 0))
@@ -255,6 +267,22 @@ def is_stale_dimension_svg(svg: str) -> bool:
     return ((('data-model-minx="' in svg and 'data-model-system="' in svg)
              or any(f'data-model-system="{system}"' in svg for system in ("shower", "pergola", "ventilator", "gate")))
             and f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}"' not in svg)
+
+
+def is_stale_window_joinery_svg(svg: str) -> bool:
+    if 'data-weos-window-joinery="v1"' in svg:
+        return False
+    if 'data-model-system="casement"' in svg:
+        return True
+    if 'data-model-system="sliding"' not in svg:
+        return False
+    shutters = re.search(r'data-shutters="([^"]*)"', svg)
+    return 'data-mesh="wire"' in svg or bool(shutters and len(shutters[1].split("|")) == 2)
+
+
+def strip_window_motion_art(svg: str) -> str:
+    # SVG-to-PDF libraries do not all honour SVG display/visibility attributes.
+    return re.sub(r'<!-- window-motion-start -->.*?<!-- window-motion-end -->', '', svg, flags=re.S)
 
 
 def is_stale_four_shutter_svg(svg: str) -> bool:
@@ -1000,6 +1028,7 @@ def _draw_plan(
     mesh_y = int_y - band * (0.5 if n_levels <= 2 else 0.4)
     for s in meshes:
         x0, x1 = float(s.get("x0") or 0), float(s.get("x1") or 0)
+        first = len(parts)
         parts.append(
             f'<line x1="{tx(x0):.2f}" y1="{ty(mesh_y):.2f}" x2="{tx(x1):.2f}" y2="{ty(mesh_y):.2f}" '
             f'stroke="#111111" {_solid_sw(2.6 * stroke_scale)}/>'
@@ -1009,6 +1038,9 @@ def _draw_plan(
             f'font-family="Segoe UI, Arial, sans-serif" font-size="{12 * stroke_scale:.0f}" '
             f'font-weight="700" fill="#111111">MESH</text>'
         )
+
+        if motion and s.get("index") in motion:
+            _motion_part(parts, first, s["index"], "m")
 
     ends = {(str(end["index"]), end["side"]): end for end in meta.get("slidingInterlockEnds", [])}
     # One offset track bar per glass sash: one line per track level
@@ -1402,6 +1434,7 @@ def render_svg_string(
         plan_y=ty(float(min(ys)) - dim_pad - plan_gap - .65*plan_h))
     if pivot:
         motion_attr, motion = pivot_attr, pivot
+    motion_full = _meta0.get("motionFullGlass") if motion and not folding and not pivot else None
     inset_ids = set()
     if pivot or folding:
         rows = []
@@ -1433,6 +1466,8 @@ def render_svg_string(
                     parts.insert(first, '<g data-motion-infill="1">')
                     parts.append("</g>")
                 _motion_part(parts, first, int(m[1]))
+                if motion_full:
+                    parts[first] = parts[first].replace('>', ' data-window-closed-art="1">', 1)
     _sys0 = str(_meta0.get("system") or "sliding").lower()
     _title_bits = [f"{mm_n(model.width)}×{mm_n(model.height)}"]
     try:
@@ -1450,9 +1485,10 @@ def render_svg_string(
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
+    joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
     parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}{joinery_revision}'
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '
         f'data-weos-dimension-style="{CAD_DIMENSION_REVISION}" {lap_revision}{module_revision}{elevation_meta}'
         f'data-model-system="{escape(str((model.metadata or {}).get("system") or "sliding"))}" '
@@ -1514,7 +1550,11 @@ def render_svg_string(
 
     glasses_early = _glass_panels(model)
     if coat and coat["apply"]:
-        parts.extend(_window_powder_faces(model, tx, ty, coat, motion))
+        painted_parts = _window_powder_faces(model, tx, ty, coat, motion)
+        if motion_full:
+            painted_parts = [re.sub(r'<g data-motion-part="(w\d+)">', r'<g data-motion-part="\1" data-window-closed-art="1">', bit)
+                if bit.startswith('<g data-motion-part') else bit for bit in painted_parts]
+        parts.extend(painted_parts)
     reveal = _meta0.get("casementFrameReveal")
     if pivot and reveal:
         # Keep the original closed/CAD linework. Interaction alone reveals the
@@ -1634,6 +1674,32 @@ def render_svg_string(
 
     # Wire mesh sashes — opaque plate + hatch + outer/inner/45° miters on top so
     # rear glass corners cannot show through (XX / inverted cut / inner stubs).
+    if motion_full:
+        # Closed elevation suppresses overlapped stiles and mesh hides some lites.
+        # Play uses complete independent glass frames behind the independent mesh sash.
+        parts.append('<!-- window-motion-start --><g data-window-full-art="1" display="none">')
+        for sh in sorted(_meta0["shutters"], key=lambda sh: -sh["depth"]):
+            idx = sh["index"]
+            if idx not in motion_full:
+                continue
+            x0, y0, x1, y1 = (sh[name] for name in ("x0", "y0", "x1", "y1"))
+            a, b, c, d = motion_full[idx]
+            if x1 <= x0 or y1 <= y0 or c <= a or d <= b:
+                continue
+            part = f' data-motion-part="w{idx}"' if idx in motion else ""
+            body = coat["hex"] if painted else bg
+            parts.append(f'<g{part} data-window-full-sash="{idx}">')
+            parts.append(f'<rect x="{tx(x0):.2f}" y="{ty(y1):.2f}" width="{x1-x0:.2f}" height="{y1-y0:.2f}" '
+                         f'fill="{body}" stroke="{frame_stroke}" {_solid_sw(sw_outer)}/>')
+            parts.append(f'<rect x="{tx(a):.2f}" y="{ty(d):.2f}" width="{c-a:.2f}" height="{d-b:.2f}" '
+                         f'fill="{glass_fill}" stroke="{glass_stroke}" {_solid_sw(sw_inner)}/>')
+            for ox, oy, gx, gy in ((x0,y0,a,b),(x1,y0,c,b),(x1,y1,c,d),(x0,y1,a,d)):
+                if abs(ox-gx) < abs(oy-gy)*.75:
+                    ox = gx  # slim interlock meets the rails at 90 degrees
+                parts.append(f'<line x1="{tx(ox):.2f}" y1="{ty(oy):.2f}" x2="{tx(gx):.2f}" y2="{ty(gy):.2f}" '
+                             f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>')
+            parts.append('</g>')
+        parts.append('</g><!-- window-motion-end -->')
     mesh_nets: list[tuple[str, float, float, float, float]] = []
     mesh_net_pls: list[Polyline] = []
     for pl in model.polylines:
@@ -1645,15 +1711,22 @@ def render_svg_string(
         mesh_nets.append((pl.name or f"mesh_{len(mesh_nets)+1}", *bb))
         mesh_net_pls.append(pl)
     if mesh_net_pls:
+        def tag_mesh_motion(first, name):
+            match = re.match(r"mesh_(\d+)_", name or "")
+            if match and int(match[1]) in motion:
+                _motion_part(parts, first, int(match[1]), "m")
+
         # Opaque sash plate (covers any glass outer/inner still under the mesh bay).
         for pl in model.polylines:
             nm = (pl.name or "").lower()
             if not (nm.startswith("mesh_") and nm.endswith("_outer")) or len(pl.points) < 2:
                 continue
             pts = " ".join(f"{tx(p.x):.2f},{ty(p.y):.2f}" for p in pl.points)
+            first = len(parts)
             parts.append(
                 f'<polygon points="{pts}" fill="{bg}" stroke="none" data-mesh-plate="1"/>'
             )
+            tag_mesh_motion(first, pl.name)
         parts.append("<defs>")
         for i, pl in enumerate(mesh_net_pls):
             pts = " ".join(f"{tx(p.x):.2f},{ty(p.y):.2f}" for p in pl.points)
@@ -1673,16 +1746,19 @@ def render_svg_string(
                 )
             else:
                 pts = " ".join(f"{tx(p.x):.2f},{ty(p.y):.2f}" for p in pl.points)
+            first = len(parts)
             parts.append(
                 f'<g clip-path="url(#meshClip{i})">'
                 f'<polygon points="{pts}" fill="url(#meshWire)" stroke="none" data-mesh="wire"/>'
                 f"</g>"
             )
+            tag_mesh_motion(first, pl.name)
         # Outer then inner profile (glass-identical), then 45° miters.
         for pl in model.polylines:
             if not _is_mesh_frame(pl.name or "") or len(pl.points) < 2:
                 continue
             pts = " ".join(f"{tx(p.x):.2f},{ty(p.y):.2f}" for p in pl.points)
+            first = len(parts)
             if pl.closed:
                 parts.append(
                     f'<polygon points="{pts}" fill="none" stroke="{frame_stroke}" {_solid_sw(sw_inner)}/>'
@@ -1691,14 +1767,17 @@ def render_svg_string(
                 parts.append(
                     f'<polyline points="{pts}" fill="none" stroke="{frame_stroke}" {_solid_sw(sw_inner * 0.9)}/>'
                 )
+            tag_mesh_motion(first, pl.name)
         for seg in model.segments:
             if not (seg.name or "").lower().startswith("mesh_"):
                 continue
+            first = len(parts)
             parts.append(
                 f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
                 f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
                 f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>'
             )
+            tag_mesh_motion(first, seg.name)
 
     # Add-on: an open grid from the jamb/header edge to a thin, unfilled pull bar.
     _addon = meta.get("mesh_addon")
@@ -1858,7 +1937,8 @@ def render_svg_string(
             tag_motion(first, lname)
 
         # Mesh sash labels (M1, M2 …) — wire mesh on the front track
-        for mi, (_mn, mx0, my0, mx1, my1) in enumerate(mesh_nets):
+        for mi, (mesh_name, mx0, my0, mx1, my1) in enumerate(mesh_nets):
+            first = len(parts)
             mcx = (mx0 + mx1) / 2.0
             mcy = my0 + (my1 - my0) * 0.12
             chip_w, chip_h = 110 * k, 36 * k
@@ -1872,6 +1952,8 @@ def render_svg_string(
                 f'font-family="Segoe UI, Arial, sans-serif" font-size="{label_font * 0.85:.0f}" font-weight="700" fill="#111">'
                 f"M{mi + 1} MESH</text>"
             )
+
+            tag_mesh_motion(first, mesh_name)
 
         W = float(model.width)
         H = float(model.height)
@@ -1986,7 +2068,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
         live_svg = ""
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_window_joinery_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

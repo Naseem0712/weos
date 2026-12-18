@@ -15,8 +15,20 @@
     return out;
   }
 
+  function windowArt(svg, playing) {
+    const art = svg?.querySelector('[data-window-full-art]');
+    if (!art) return;
+    if (playing) art.removeAttribute('display');
+    else art.setAttribute('display','none');
+    svg.querySelectorAll('[data-window-closed-art]').forEach(n=>{
+      if (playing) n.setAttribute('display','none');
+      else n.removeAttribute('display');
+    });
+  }
+
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
+    windowArt(svg,false);
     svg.querySelectorAll('[data-motion-tape],[data-motion-thickness]').forEach(n=>n.remove());
     svg.querySelectorAll('[data-motion-reveal]').forEach(n=>{
       n.setAttribute('visibility','hidden');
@@ -82,7 +94,9 @@
     }).filter(p=>[p.a,p.b,p.travel,p.rank].every(Number.isFinite) && p.b>p.a);
     const moving = leaves.filter(p=>Math.abs(p.travel)>1 && p.nodes.length);
     if (!moving.length) return pivotOnly;
-    return {system,x,scale,l,r,y,leaves,moving,pivots,pivotY,xScale,yScale};
+    const isMesh = p => system==='window' && p.id.startsWith('m');
+    return {system,x,scale,l,r,y,leaves:leaves.filter(p=>!isMesh(p)),
+      moving:moving.filter(p=>!isMesh(p)), meshMoving:moving.filter(isMesh), pivots,pivotY,xScale,yScale};
   }
 
   const openAngle = (kind, configured) => {
@@ -188,7 +202,7 @@
     const controls = () => {
       const enabled = !!info && canPlay();
       button.parentNode.hidden = !enabled;
-      button.textContent = opened ? 'Close' : info?.system==='fold' ? 'Fold open' : info?.system==='pivot' ? 'Open' : 'Slide open';
+      button.textContent = opened ? (active[0]?.id.startsWith('m') ? 'Close mesh' : 'Close') : info?.system==='fold' ? 'Fold open' : info?.system==='pivot' ? 'Open' : 'Slide open';
       button.setAttribute('aria-pressed', String(opened));
       box.classList.toggle('slide-demo-ready', enabled);
     };
@@ -210,15 +224,17 @@
       if (info.system!=='window') return info.moving;
       const id = motionNode(e)?.dataset.motionPart;
       // Tapping glass selects that sash; a tap elsewhere uses the first movable sash.
-      const hit = info.moving.find(p=>p.id===id);
+      const hit = [...info.meshMoving, ...info.moving].find(p=>p.id===id);
       if (hit) return [hit];
       // Four-panel centre openings have one moving pair, travelling apart.
+      if (!info.moving.length) return info.meshMoving.slice(0,1);
       const [first, second] = info.moving;
       if (info.leaves.length===4 && info.moving.length===2 &&
           first.travel<0 && second.travel>0) return info.moving;
       return [[...info.moving].sort((a,b)=>b.nodes.length-a.nodes.length)[0]];
     }
     function render(offsets, measuring) {
+      if (info.system === "window") windowArt(svg, measuring);
       for (const p of active) {
         const dx = (offsets.get(p.id)||0)*info.scale;
         for (const n of p.nodes) {
@@ -231,6 +247,9 @@
         }
       }
       if (!measuring) { tape?.remove(); tape=null; setStatus(''); return; }
+      if (info.system==='window' && active[0]?.id.startsWith('m')) {
+        tape?.remove(); tape=null; setStatus('Mesh slides independently on its own track'); return;
+      }
       const {x,scale,l,r,y,leaves,system} = info;
       const openings = gaps(leaves,offsets,l,r);
       if (!openings.length) { tape?.remove(); tape=null; setStatus(''); return; }

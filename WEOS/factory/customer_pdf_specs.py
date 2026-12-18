@@ -225,6 +225,8 @@ def _customer_profile_rows(profiles: list[tuple[str, str, bool]]) -> list[tuple[
             else:
                 role = "Sliding panel horizontal frame"
             text = text.split(" · ", 1)[-1] if " · " in text and not text[0].isdigit() else text
+        elif "mesh shutter" in role.casefold() and " / " in role:
+            role = "Mesh shutter frame"
         elif role == "Reinforcement interlock":
             role = "Reinforced interlock"
         rows.append((role, text))
@@ -295,7 +297,7 @@ def pdf_spec_rows(line: Mapping[str, Any], base: list[tuple[str, str]]) -> list[
         layout = line.get("layout") or {}
         count = layout.get("trackCount") or (line.get("options") or {}).get("trackCount") or line.get("trackCount")
         if count and any("track" in role.lower() for role, _, _ in profiles):
-            base.insert(2, ("TRACK COUNT", str(count)))
+            base.insert(2, ("TRACK COUNT", f"{float(count):g}" if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", str(count)) else str(count)))
         base[2:2] = _customer_profile_rows(profiles)
     else:
         # Older quotations without a resolved BOM can still carry explicit saved print data.

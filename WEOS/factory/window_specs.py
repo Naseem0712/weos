@@ -934,38 +934,58 @@ def short_window_spec_rows(line: Mapping[str, Any], *, audience: str = "customer
         # Rolling / collapsible: separate item — type · size · amount
         mesh_on = True
         mesh_n_i = 0
-    mesh_bits = ["yes" if mesh_on else "no"]
-    if mesh_addon:
-        if factory:
-            mesh_bits.append(str(mesh_addon.get("label") or mesh_addon.get("typeLabel") or ""))
+    if not factory and (mesh_on or mesh_addon):
+        from WEOS.factory.pdf_fonts import money_text
+
+        if mesh_addon:
+            # Already carried in the window total. Never add this display row again.
+            quote_sell = line.get("selling") or {}
+            amount = quote_sell.get("meshAmount")
+            if amount is None:
+                amount = mesh_addon.get("amount")
+            add("MESH", " · ".join(filter(None, [
+                str(mesh_addon.get("typeLabel") or "Mesh"),
+                f"{_mm_txt(mesh_addon['widthMm'])} × {_mm_txt(mesh_addon['heightMm'])} mm",
+                f"{float(mesh_addon['areaSqft']):.2f} sq ft/unit",
+                f"{money_text(mesh_addon['rate'])}/sq ft",
+                f"{money_text(amount)} included",
+            ])))
         else:
-            mesh_bits.append(str(mesh_addon.get("typeLabel") or ""))
-            if mesh_addon.get("widthMm") and mesh_addon.get("heightMm"):
-                mesh_bits.append(
-                    f"{_mm_txt(mesh_addon['widthMm'])} × {_mm_txt(mesh_addon['heightMm'])} mm"
-                )
-        if mesh_brand:
-            mesh_bits.append(str(mesh_brand))
-        if mesh_colour:
-            mesh_bits.append(f"colour {mesh_colour}")
-    elif mesh_on:
-        if mesh_n_i <= 0:
-            # Mesh ticked but no count persisted → count mesh panels in the layout, else 1.
-            mesh_n_i = sum(
-                1 for p in list((layout or {}).get("panels") or []) if str(p.get("role") or "").lower() == "mesh"
-            ) or 1
-        mesh_bits.append(f"{mesh_n_i} shutter" + ("s" if mesh_n_i != 1 else ""))
-        if mesh_fabric and mesh_fabric.get("kind") == "intrack":
-            mesh_bits.append(str(mesh_fabric.get("typeLabel") or ""))
-            if factory and mesh_fabric.get("areaSqft"):
-                mesh_bits.append(f"{mesh_fabric.get('areaSqft'):g} sft × ₹{mesh_fabric.get('rate'):g}")
-        if mesh_name:
-            mesh_bits.append(str(mesh_name))
-        if mesh_brand:
-            mesh_bits.append(str(mesh_brand))
-        if mesh_colour:
-            mesh_bits.append(f"colour {mesh_colour}")
-    add("MESH", " · ".join(b for b in mesh_bits if b))
+            dims = [(float(p["widthMm"]), float(p["heightMm"])) for p in (layout.get("panels") or [])
+                    if p.get("role") == "mesh" and p.get("widthMm") and p.get("heightMm")]
+            count = len(dims) or mesh_n_i or int((mesh_fabric or {}).get("meshShutters") or 1)
+            estimated = not dims
+            if not dims and w > 0 and h > 0:
+                dims = [(w / max(glass_n_i, 1), h)] * count
+            bits = [f"{count} mesh shutter" + ("s" if count != 1 else "")]
+            if dims:
+                sizes = list(dict.fromkeys(f"{_mm_txt(a)} × {_mm_txt(b)} mm" for a, b in dims))
+                bits.append(("Approx. " if estimated else "") + " / ".join(sizes) + (" each" if count > 1 and len(sizes) == 1 else ""))
+                bits.append(f"{sum(a*b for a,b in dims)/92903.04:.2f} sq ft/unit")
+            # In-track mesh is bundled into the sash, unlike a separately sold
+            # rolling/pleated add-on. Do not expose the fabric procurement rate.
+            desc = " ".join(dict.fromkeys(str(v).strip() for v in (mesh_name, mesh_brand, mesh_colour) if v))
+            if desc:
+                bits.append(desc)
+            bits.append("Included in window price")
+            add("MESH", " · ".join(bits))
+    else:
+        mesh_bits = ["yes" if mesh_on else "no"]
+        if mesh_addon:
+            mesh_bits.append(str(mesh_addon.get("label") or mesh_addon.get("typeLabel") or ""))
+        elif mesh_on:
+            if mesh_n_i <= 0:
+                mesh_n_i = sum(
+                    1 for p in (layout.get("panels") or []) if str(p.get("role") or "").lower() == "mesh"
+                ) or 1
+            mesh_bits.append(f"{mesh_n_i} shutter" + ("s" if mesh_n_i != 1 else ""))
+            if mesh_fabric and mesh_fabric.get("kind") == "intrack":
+                mesh_bits.append(str(mesh_fabric.get("typeLabel") or ""))
+                if mesh_fabric.get("areaSqft"):
+                    mesh_bits.append(f"{mesh_fabric['areaSqft']:.2f} sft × ₹{mesh_fabric['rate']:.2f}")
+        if mesh_on or mesh_addon:
+            mesh_bits.extend(str(v) for v in (mesh_name, mesh_brand, mesh_colour) if v)
+        add("MESH", " · ".join(b for b in mesh_bits if b))
 
     if mat == "upvc":
         add("MATERIAL", "UPVC")

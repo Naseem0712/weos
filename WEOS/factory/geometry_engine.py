@@ -1809,10 +1809,10 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
     portion is masked in elevation, but both nominal and drawn sash widths
     are identical and the plan shows the full two-track overlap.
     """
-    if interlock_cards is None or layout.system not in ("sliding", "telescopic", "synchron") or layout.mesh:
+    if interlock_cards is None or layout.system not in ("sliding", "telescopic", "synchron") or (layout.mesh and layout.system != "sliding"):
         return layout, None
     glass = [sp for sp in layout.shutters if sp.role == "glass"]
-    if len(glass) != 2 or len(layout.shutters) != 2:
+    if len(glass) != 2:
         return layout, None
     left, right = sorted(glass, key=lambda sp: sp.nom_x0)
     if not (left.operable and right.operable) or left.depth == right.depth:
@@ -1841,7 +1841,7 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
         return layout, None
     mapped = {left.index: replace(left, outer=l_out, glass=l_glass),
               right.index: replace(right, outer=r_out, glass=r_glass)}
-    updated = replace(layout, shutters=tuple(mapped[sp.index] for sp in layout.shutters))
+    updated = replace(layout, shutters=tuple(mapped.get(sp.index, sp) for sp in layout.shutters))
     front_edge = lap_right if upper.index == left.index else lap_left
     rear_edge = lap_left if upper.index == left.index else lap_right
     return updated, {"frontIndex": upper.index, "frontEdge": front_edge, "rearEdge": rear_edge,
@@ -1906,6 +1906,11 @@ def build_drawing(
     )
     if pair_lap:
         model.metadata["balancedSlidingLap"] = pair_lap
+    if L.system == "sliding" and (pair_lap or L.mesh):
+        model.metadata["motionFullGlass"] = {
+            sp.index: (sp.glass.x0, sp.glass.y0, sp.glass.x1, sp.glass.y1)
+            for sp in L.shutters if sp.role == "glass"
+        }
     if L.system == "sliding" and L.glass_count == 4 and interlock_cards is not None:
         model.metadata["fourShutterLaps"] = four_laps
     if L.system == "grid":
@@ -1916,6 +1921,16 @@ def build_drawing(
     _build_profiles(model, L, interlock_cards=interlock_cards, square_joinery=square_joinery)
     _build_dimensions(model, L, style)
     return model
+
+
+def _emit_fixed_glazing_butts(model: DrawingModel, outer: Rect, glass: Rect, prefix: str) -> None:
+    # The fixed glass clip is visible. Vertical clips run through, with head
+    # and sill square-butted at their inside faces. No clip line on door leaves.
+    for side, a, b in (("left", outer.x0, glass.x0), ("right", glass.x1, outer.x1)):
+        if b > a:
+            for end, y in (("bottom", glass.y0), ("top", glass.y1)):
+                model.add_segment(horizontal_segment(y, a, b, layer="PROFILES",
+                    name=f"{prefix}_clip_butt_{side}_{end}"))
 
 
 def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
@@ -1954,7 +1969,7 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
         model.add_segment(vertical_segment(inner.x1, a, b, layer="PROFILES", name=f"frame_inner_right_{i}"))
 
     # Fix partitions (top / bottom / left / right) — framed fixed lites.
-    _emit_fix_partitions(model, L)
+    _emit_fix_partitions(model, L, square_clips=True)
 
     # Mullions: 90° T into outer frame (no 45°, no end caps).
     # Catalogue face includes 20 mm wings each side; doors sit on the wings so
@@ -2033,6 +2048,8 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
         if fixed:
             # Fix lite: glass + rebate. Omit edges coincident with outer-frame inner.
             model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=f"{prefix}_{sp.index}_glass"))
+            if sp.pack != "sliding":
+                _emit_fixed_glazing_butts(model, o, g, prefix=f"{prefix}_{sp.index}")
             bi, k = pos_of[id(sp)]
             row = by_band.get(bi) or []
             # Mullion-adjacent stiles only (90°). Hide if a front openable covers that edge.
@@ -2100,7 +2117,7 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
     _emit_mesh_sashes(model, L)
 
 
-def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout) -> None:
+def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout, *, square_clips: bool = False) -> None:
     """Framed fixed lites for top / bottom / left / right partitions."""
     for index, coupling in enumerate(L.external_connectors, 1):
         model.add_polyline(rect_polyline(coupling, closed=True, layer="PROFILES", name=f"fixed_interface_{index}"))
@@ -2109,6 +2126,9 @@ def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout) -> None:
         model.add_polyline(rect_polyline(fp.glass, closed=True, layer="GLASS", name=f"fix_{fp.side}_glass"))
         # Corner ticks so fix reads as framed lite
         g, o = fp.glass, fp.outer
+        if square_clips:
+            _emit_fixed_glazing_butts(model, o, g, f"fix_{fp.side}")
+            continue
         for name, p0, p1 in (
             (f"fix_{fp.side}_miter_bl", Point(o.x0, o.y0), Point(g.x0, g.y0)),
             (f"fix_{fp.side}_miter_br", Point(o.x1, o.y0), Point(g.x1, g.y0)),
@@ -2292,7 +2312,10 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 model.add_segment(Segment(Point(jamb, y), Point(edge, y),
                                           layer="PROFILES", name=f"{oname}_{label}"))
             model.add_segment(vertical_segment(jamb, o.y0, o.y1, layer="PROFILES", name=f"{oname}_jamb"))
-            # No separate stroke over the interlock; the visible edge is the front sash stile.
+            if L.mesh and (clip_l is not None or clip_r is not None):
+                model.add_segment(vertical_segment(edge, o.y0, o.y1, layer="PROFILES",
+                                                  name=f"{oname}_shared_stile"))
+            # The closed view only shows the shared (front) stile.
         elif hide_l and hide_r:
             model.add_segment(Segment(Point(x_left, o.y1), Point(x_right, o.y1), layer="PROFILES", name=f"{oname}_top"))
             model.add_segment(Segment(Point(x_left, o.y0), Point(x_right, o.y0), layer="PROFILES", name=f"{oname}_bot"))
