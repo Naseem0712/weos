@@ -25,6 +25,16 @@ _MAIL_FOOTER = "ALLUKRAFT™\nENGINEERED ALUMINIUM SYSTEMS"
 _MAIL_LOGO_URL = "https://weos.allukraft.com/static/cutlist-icon-192.png"
 
 
+def _mail_paragraph_text(paragraph: str) -> str:
+    safe = escape(paragraph)
+    for label, url in (
+        ("How to use CutList", "https://weos.allukraft.com/cutlist/guide"),
+        ("CutList login", "https://weos.allukraft.com/login"),
+    ):
+        safe = safe.replace(f"{label}: {url}", f'<a href="{url}">{label}</a>')
+    return safe.replace(chr(10), "<br>")
+
+
 def _mail_html(subject: str, body: str) -> str:
     mark = (f'<img src="{_MAIL_LOGO_URL}" width="44" height="44" alt="CutList" '
             'style="display:block;border-radius:10px;margin:0 0 12px">')
@@ -32,7 +42,7 @@ def _mail_html(subject: str, body: str) -> str:
         ('<p style="margin:0 0 12px"><code style="font-size:24px;padding:6px 12px;background:#eef3f0">'
          + escape(paragraph.strip()) + "</code></p>")
         if re.fullmatch(r"[0-9]{6}", paragraph.strip()) else
-        '<p style="margin:0 0 12px">' + escape(paragraph).replace(chr(10), "<br>") + "</p>"
+        '<p style="margin:0 0 12px">' + _mail_paragraph_text(paragraph) + "</p>"
         for paragraph in body.strip().split("\n\n")
     )
     footer = escape(_MAIL_FOOTER).replace(chr(10), "<br>")
@@ -111,6 +121,15 @@ def _transport() -> str:
 
 def mail_configured() -> bool:
     return bool(_transport()) and monotonic() >= _unavailable_until
+
+
+def no_reply_configured() -> bool:
+    """Do not substitute a personal or reply-enabled sender for onboarding."""
+    transport = _transport()
+    configured = (_resend_config()[1] if transport == "resend" else
+                  smtp_value("FROM_EMAIL") or smtp_value("FROM") or smtp_value("USER"))
+    addr = parseaddr(configured)[1]
+    return bool(mail_configured() and re.fullmatch(r"no-?reply", addr.partition("@")[0], re.I))
 
 
 def _transport_down() -> None:

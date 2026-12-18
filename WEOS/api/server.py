@@ -6214,13 +6214,15 @@ def api_company_work_activity(request: Request):
 
 
 @app.get("/api/platform/vendors")
-def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("", max_length=100)) -> dict[str, Any]:
+def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("", max_length=100),
+                                  reminders: bool = False) -> dict[str, Any]:
     from WEOS.factory.company_store import displayed_gst, iter_company_docs
     from WEOS.factory.company_workspace import recovery_mobile
 
     owner = _vendor_recovery_owner()
     term = q.strip().casefold()
     vendors = []
+    candidates = []
     for company in iter_company_docs():
         key = company.get("gstNo") or ""
         if not key or key == owner:
@@ -6230,6 +6232,9 @@ def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("
         mail = str(company.get("email") or "").strip()
         if term and term not in " ".join((name, displayed_gst(key), phone, mail)).casefold():
             continue
+        if reminders and (company.get("accountStatus") or "active") == "active":
+            from WEOS.factory.first_quote_onboarding import email_for
+            candidates.append((key, email_for(company)))
         who, _, domain = mail.partition("@")
         vendors.append({
             "workspaceId": key,
@@ -6239,6 +6244,14 @@ def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("
             "email": (who[:2] + "•••@" + domain) if domain else "",
             "status": company.get("accountStatus") or "active",
         })
+    if reminders:
+        from WEOS.factory.first_quote_onboarding import eligibility
+        try:
+            eligible = eligibility(candidates)
+        except Exception as exc:
+            raise HTTPException(503, detail="Reminder eligibility is temporarily unavailable.") from exc
+        vendors = [{**row, "reminder": eligible[row["workspaceId"]]} for row in vendors
+                   if row["workspaceId"] in eligible]
     vendors.sort(key=lambda row: (row["name"].casefold(), row["workspaceId"]))
     page = vendors[offset:offset+24]
     try:
@@ -6249,6 +6262,98 @@ def api_platform_vendor_directory(offset: int = Query(0, ge=0), q: str = Query("
     for row in page:
         row["activity"] = activity.get(row["workspaceId"])
     return {"vendors": page, "total": len(vendors), "offset": offset, "limit": 24}
+
+
+class OwnerVendorGuideBody(BaseModel):
+    workspaceId: str = Field(max_length=35)
+    reviewedRecipient: str = Field(min_length=64, max_length=64)
+    ownerPin: str = Field(max_length=64)
+    hasQuote: bool = False
+
+
+def _guide_review_marker(row, doc):
+    from hashlib import sha256
+    from WEOS.factory.first_quote_onboarding import copy_for
+
+    subject, message = copy_for(row["hasQuote"], doc)
+    return sha256(f'{row["recipient"]}\n{subject}\n{message}'.encode()).hexdigest()
+
+
+@app.get("/api/platform/vendor-guide")
+def api_owner_vendor_guide(workspaceId: str = Query(..., max_length=35)):
+    from WEOS.factory.company_mail import no_reply_configured
+    from WEOS.factory.company_store import load_company_by_gst, workspace_access_paused
+    from WEOS.factory.first_quote_onboarding import GUIDE_URL, copy_for, eligibility, email_for, guide_bytes
+
+    owner = _vendor_recovery_owner()
+    target = workspaceId.upper()
+    doc = load_company_by_gst(target, strict=True) if target != owner else None
+    if not doc or workspace_access_paused(doc) or not (email := email_for(doc)):
+        raise HTTPException(409, detail="This vendor is no longer eligible for this email.")
+    try:
+        guide_bytes(WEBSITE_DIR)
+        row = eligibility([(target, email)]).get(target)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(503, detail="The screenshot guide is temporarily unavailable.") from exc
+    if not row or not row["canSend"]:
+        raise HTTPException(409, detail="This vendor does not currently need a reminder. Refresh the list.")
+    subject, message = copy_for(row["hasQuote"], doc)
+    return {"subject": subject, "body": message, "guideUrl": GUIDE_URL,
+            "senderReady": no_reply_configured(), "hasQuote": row["hasQuote"],
+            "reviewedRecipient": _guide_review_marker(row, doc)}
+
+
+@app.post("/api/platform/vendor-guide/send")
+def api_owner_vendor_guide_send(body: OwnerVendorGuideBody, request: Request):
+    from hmac import compare_digest
+    from WEOS.factory.company_mail import no_reply_configured, send_email
+    from WEOS.factory.company_store import load_company_by_gst, verify_login_pin, workspace_access_paused
+    from WEOS.factory.first_quote_onboarding import (
+        GUIDE_NAME, copy_for, eligibility, email_for, finish, guide_bytes, reserve,
+    )
+
+    owner = _vendor_recovery_owner()
+    _require_panel_write_origin(request)
+    _limit_pin_attempts(request, "owner-guide-send", owner, limit=16,
+                        message="Too many send attempts. Wait five minutes.")
+    if not verify_login_pin(owner, body.ownerPin):
+        raise HTTPException(403, detail="Enter your own correct owner PIN or password.")
+    target = body.workspaceId.upper()
+    doc = load_company_by_gst(target, strict=True) if target != owner else None
+    if not doc or workspace_access_paused(doc) or not (email := email_for(doc)):
+        raise HTTPException(409, detail="This vendor is no longer eligible for this email.")
+    try:
+        row = eligibility([(target, email)]).get(target)
+        if not row:
+            raise HTTPException(409, detail="This vendor has used CutList recently and no longer needs a reminder.")
+        if not compare_digest(_guide_review_marker(row, doc), body.reviewedRecipient):
+            raise HTTPException(409, detail="The recipient or email preview changed. Refresh and review the vendor again.")
+        if row["hasQuote"] != body.hasQuote:
+            raise HTTPException(409, detail="This account changed. Refresh the list and review the email again.")
+        if not row["canSend"]:
+            raise HTTPException(409, detail="Wait seven days before sending another reminder.")
+        if not no_reply_configured():
+            raise HTTPException(503, detail="The CutList no-reply sender is unavailable. No mail was sent.")
+        attachment = guide_bytes(WEBSITE_DIR)
+        reserve(owner, target, email)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, detail="Reminder preparation is temporarily unavailable. No mail was sent.") from exc
+    accepted = False
+    try:
+        subject, message = copy_for(row["hasQuote"], doc)
+        accepted = send_email(email, subject, message, purpose="vendor-first-quote-guide",
+                              attachment=(GUIDE_NAME, attachment))
+    except Exception:
+        _log.warning("CutList guide mail provider did not confirm dispatch.")
+    try:
+        finish(email, accepted)
+    except Exception:
+        _log.error("Could not finalize CutList guide send; durable reservation prevents immediate duplicates.")
+    if not accepted:
+        raise HTTPException(502, detail="Delivery was not confirmed. The attempt is logged and repeat sending is paused.")
+    return {"ok": True, "message": "Guide email accepted by the mail provider."}
 
 
 class OwnerWorkspaceAction(BaseModel):

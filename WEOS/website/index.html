@@ -1732,15 +1732,35 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div id="platformUsageBody"></div>
           <details id="ownerVendorDirectory" style="margin-top:.75rem">
             <summary>Vendor accounts</summary>
-            <p class="muted">Find a vendor, send a recovery link or suspend access. Deletion review keeps existing records.</p>
+            <p class="muted">Find a vendor, send an onboarding guide or recovery link, or manage workspace access.</p>
             <form id="ownerVendorSearch" class="row" style="align-items:end;gap:.5rem;flex-wrap:wrap">
               <div class="grow"><label class="l" for="ownerVendorQuery">Search vendors</label><input id="ownerVendorQuery" placeholder="Name, GSTIN, mobile or email" maxlength="100"></div>
               <button class="btn ghost sm" type="submit">Search</button>
             </form>
+            <label class="row" style="gap:.5rem;align-items:center;margin-top:.5rem">
+              <input id="ownerVendorReminders" type="checkbox" style="width:auto"> First-quote &amp; inactive reminders
+            </label>
+            <p class="muted" id="ownerVendorReminderHint" hidden>New accounts with no recorded use, plus accounts inactive for at least 7 days. Sending is manual. Active accounts automatically leave the list.</p>
             <p id="ownerVendorStatus" role="status" aria-live="polite"></p>
             <p class="muted" style="font-size:.78rem">Active time is estimated from work interactions, not from leaving a tab open. Regular: 5 consecutive workdays. Established: 40 workdays and 30 active hours in the last 45 days. A workday needs 3 observed minutes or a saved quote/export.</p>
             <div id="ownerVendorRows"></div>
           </details>
+          <dialog id="ownerVendorGuide" aria-labelledby="ownerVendorGuideTitle" style="width:min(38rem,94vw);max-height:89dvh">
+            <form id="ownerVendorGuideForm">
+              <h3 id="ownerVendorGuideTitle">Review guide email</h3>
+              <p id="ownerVendorGuideRecipient"></p>
+              <p id="ownerVendorGuideSubject"></p>
+              <div id="ownerVendorGuideBody" style="white-space:pre-wrap;font-size:.9rem;max-height:36dvh;overflow:auto;padding:.65rem;border:1px solid var(--line);border-radius:.5rem" tabindex="0"></div>
+              <p><a id="ownerVendorGuideAttachment" hidden target="_blank" rel="noopener">Preview attached screenshot PDF</a></p>
+              <label class="l" for="ownerVendorGuidePin">Your owner PIN or password</label>
+              <input id="ownerVendorGuidePin" type="password" maxlength="64" autocomplete="off" required>
+              <p id="ownerVendorGuideStatus" role="status" aria-live="polite"></p>
+              <div class="row" style="gap:.45rem;flex-wrap:wrap">
+                <button id="ownerVendorGuideCancel" class="btn ghost sm" type="button">Cancel</button>
+                <button id="ownerVendorGuideSend" class="btn sm" type="submit" disabled>Send guide email</button>
+              </div>
+            </form>
+          </dialog>
           <dialog id="ownerVendorAction" aria-labelledby="ownerVendorTitle">
             <form id="ownerVendorActionForm">
               <h3 id="ownerVendorTitle">Confirm vendor account action</h3>
@@ -6132,7 +6152,7 @@ function setView(v, options = {}) {
 }
 window.setView = setView;
 
-let ownerVendorPage = 0, ownerVendorActionReview = null, ownerVendorFetch = 0;
+let ownerVendorPage = 0, ownerVendorActionReview = null, ownerVendorGuideReview = null, ownerVendorFetch = 0;
 function wipeOwnerVendorDirectory() {
   ownerVendorFetch++;
   ownerVendorPage = 0;
@@ -6140,6 +6160,10 @@ function wipeOwnerVendorDirectory() {
   if ($('ownerVendorDirectory')) $('ownerVendorDirectory').open = false;
   $('ownerVendorRows')?.replaceChildren();
   $('ownerVendorSearch')?.reset();
+  if ($('ownerVendorReminders')) $('ownerVendorReminders').checked = false;
+  if ($('ownerVendorReminderHint')) $('ownerVendorReminderHint').hidden = true;
+  if ($('ownerVendorGuide')?.open) $('ownerVendorGuide').close();
+  ownerVendorGuideReview = null;
   if ($('ownerVendorStatus')) $('ownerVendorStatus').textContent = '';
   if ($('ownerVendorAction')?.open) $('ownerVendorAction').close();
 }
@@ -6179,10 +6203,13 @@ async function loadOwnerVendors(offset = 0) {
   status.textContent = 'Loading vendors…';
   try {
     const qs = new URLSearchParams({offset:String(offset),q:$('ownerVendorQuery').value.trim()});
+    const reminders = Boolean($('ownerVendorReminders')?.checked);
+    if (reminders) qs.set('reminders', 'true');
     const data = await api('/api/platform/vendors?'+qs, {timeoutMs:12000});
     if (request !== ownerVendorFetch || session !== savedSessionToken() || state.view !== 'dashboard') return;
     ownerVendorPage = data.offset;
-    status.textContent = data.total ? data.total + (data.total === 1 ? ' vendor' : ' vendors') : 'No vendors found.';
+    status.textContent = data.total ? data.total + (data.total === 1 ? ' vendor' : ' vendors') :
+      (reminders ? 'No accounts currently need a reminder.' : 'No vendors found.');
     const button = (label, action) => {
       const el = document.createElement('button');
       el.className = 'btn ghost sm'; el.type = 'button'; el.textContent = label; el.onclick = action;
@@ -6234,7 +6261,23 @@ async function loadOwnerVendors(offset = 0) {
         ? [a.engagementStage, time, a.currentStreakDays + ' day streak', a.activeDays45 + ' of last 45 days · ~' + duration(total),
            'Today: ' + a.quoteSavesToday + ' quote saves · ' + a.quotePdfsToday + ' quote PDFs'].join(' | ')
         : time + ' · New usage history not recorded yet';
-      item.append(heading, meta, activity, engagement, group);
+      if (reminders && row.reminder) {
+        const r = row.reminder;
+        const detail = document.createElement('p');
+        detail.className = 'muted';
+        detail.textContent = (r.kind === 'new' ? 'New · No app use recorded' :
+          'Inactive · Last used ' + seen(r.lastUseAt))
+          + (r.hasQuote ? '' : ' · No saved quote')
+          + ' · Last guide email: ' + (r.lastSentAt ? seen(r.lastSentAt) : 'Never sent')
+          + (r.status === 'unconfirmed' || r.status === 'pending' ? ' · Last attempt unconfirmed: ' + seen(r.lastAttemptAt) : '')
+          + (!r.canSend ? ' · Send again after ' + seen(r.nextSendAt) : '');
+        const send = button(r.lastSentAt ? 'Send reminder' : 'Send quote guide',
+          () => void reviewOwnerVendorGuide(row));
+        send.disabled = !r.canSend;
+        item.append(heading, meta, detail, send);
+      } else {
+        item.append(heading, meta, activity, engagement, group);
+      }
       rows.append(item);
     }
     if (data.offset > 0) rows.append(button('Previous', () => loadOwnerVendors(Math.max(0,data.offset-data.limit))));
@@ -6243,6 +6286,78 @@ async function loadOwnerVendors(offset = 0) {
     if (request === ownerVendorFetch && session === savedSessionToken()) status.textContent = err.message;
   }
 }
+$('ownerVendorReminders')?.addEventListener('change', () => {
+  $('ownerVendorReminderHint').hidden = !$('ownerVendorReminders').checked;
+  void loadOwnerVendors();
+});
+setInterval(() => {
+  if (!document.hidden && state.view === 'dashboard' && $('ownerVendorDirectory')?.open
+      && $('ownerVendorReminders')?.checked && !$('ownerVendorGuide')?.open) {
+    void loadOwnerVendors(ownerVendorPage);
+  }
+}, 60000);
+async function reviewOwnerVendorGuide(row) {
+  const session = savedSessionToken(), dlg = $('ownerVendorGuide');
+  const review = {workspaceId: row.workspaceId};
+  ownerVendorGuideReview = review;
+  $('ownerVendorGuideForm').reset();
+  $('ownerVendorGuideRecipient').textContent = 'To: ' + row.name + ' (' + row.email + ')';
+  $('ownerVendorGuideSubject').textContent = '';
+  $('ownerVendorGuideBody').textContent = '';
+  $('ownerVendorGuideAttachment').hidden = true;
+  $('ownerVendorGuideSend').disabled = true;
+  $('ownerVendorGuideStatus').textContent = 'Loading email preview…';
+  dlg.showModal();
+  try {
+    const draft = await api('/api/platform/vendor-guide?workspaceId='+encodeURIComponent(review.workspaceId), {timeoutMs:12000});
+    if (session !== savedSessionToken() || review !== ownerVendorGuideReview || !dlg.open) return;
+    review.reviewedRecipient = draft.reviewedRecipient;
+    review.hasQuote = draft.hasQuote;
+    $('ownerVendorGuideSubject').textContent = 'Subject: ' + draft.subject;
+    $('ownerVendorGuideBody').textContent = draft.body;
+    const attachment = $('ownerVendorGuideAttachment');
+    if (draft.guideUrl === '/static/learn/CutList-First-Quote-Guide.pdf') {
+      attachment.href = draft.guideUrl;
+      attachment.hidden = false;
+    }
+    $('ownerVendorGuideSend').disabled = !draft.senderReady;
+    $('ownerVendorGuideStatus').textContent = draft.senderReady ? 'From: CutList no-reply' :
+      'The CutList no-reply sender is unavailable. No email was sent.';
+  } catch(err) {
+    if (review === ownerVendorGuideReview) $('ownerVendorGuideStatus').textContent = err.message;
+  }
+}
+$('ownerVendorGuideCancel')?.addEventListener('click', () => $('ownerVendorGuide').close());
+$('ownerVendorGuide')?.addEventListener('close', () => {
+  ownerVendorGuideReview = null;
+  $('ownerVendorGuideForm').reset();
+  $('ownerVendorGuideSend').disabled = true;
+});
+$('ownerVendorGuideForm')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const review = ownerVendorGuideReview, send = $('ownerVendorGuideSend'), session = savedSessionToken();
+  if (!review || send.disabled) return;
+  const pin = $('ownerVendorGuidePin'), ownerPin = pin.value;
+  pin.value = '';
+  send.disabled = true;
+  setButtonBusy(send, true, 'Sending…');
+  $('ownerVendorGuideStatus').textContent = 'Waiting for the mail provider…';
+  try {
+    const result = await api('/api/platform/vendor-guide/send', {
+      method:'POST', body:{...review, ownerPin}, timeoutMs:30000
+    });
+    if (session !== savedSessionToken() || review !== ownerVendorGuideReview) return;
+    $('ownerVendorGuide').close();
+    toast(result.message);
+    void loadOwnerVendors(ownerVendorPage);
+  } catch (err) {
+    if (session === savedSessionToken() && review === ownerVendorGuideReview)
+      $('ownerVendorGuideStatus').textContent = err.message;
+  } finally {
+    setButtonBusy(send, false);
+    if (review === ownerVendorGuideReview) send.disabled = false;
+  }
+});
 function reviewOwnerVendorAction(row, action) {
   ownerVendorActionReview = {workspaceId:row.workspaceId, expectedStatus:row.status, action};
   $('ownerVendorActionForm').reset();
