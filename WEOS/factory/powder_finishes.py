@@ -176,6 +176,18 @@ def gloss_rose_gold(svg, *, hardware_only=False):
     def recolour(match):
         nonlocal matches
         tag = match[0]
+        # These divider paths have zero height or width when straight, so
+        # object-bounding-box gradient strokes can vanish. Keep the measured
+        # metal-width body and add a narrow glint along the same path.
+        if not hardware_only and 'data-divider-metal="1"' in tag:
+            width = re.search(r'stroke-width="([0-9.]+)"', tag)
+            if width and 'stroke="#ececef"' in tag:
+                matches = True
+                body = tag.replace('stroke="#ececef"', 'stroke="#ad6e60"', 1)
+                glint = tag.replace('stroke="#ececef"', 'stroke="#f9dbc8"', 1)
+                glint = glint.replace(width[0], f'stroke-width="{float(width[1])*.32:.2f}"', 1)
+                glint = glint.replace('data-divider-metal="1"', 'data-divider-glint="1" stroke-opacity=".8"', 1)
+                return body + glint
         metal_hardware = any(k in tag for k in ('data-hinge=', 'data-roller=', 'data-wheel-bracket=',
             'data-shower-handle-', 'data-hanger=', 'data-floor-connector=', 'data-fixed-top-connector='))
         metal_profile = not hardware_only and any(k in tag for k in ('data-profile-coat=',

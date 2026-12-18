@@ -653,7 +653,7 @@ def partition_svg(q, *, rose_gloss=True):
                 out.append(f'<path d="{d}" fill="none" stroke="#111" stroke-width="{stroke_w+.48:.2f}"'
                            ' stroke-linejoin="round" data-custom-divider="1"/>'
                            f'<path d="{d}" fill="none" stroke="#ececef" stroke-width="{stroke_w:.2f}"'
-                           ' stroke-linejoin="round"/>')
+                           ' stroke-linejoin="round" data-divider-metal="1"/>')
         if p["hasDivider"]:
             d = b["dividerFaceMm"]*s
             out.append(f'<rect x="{x+(pw-d)/2:.2f}" y="{gt:.2f}" width="{d:.2f}" height="{gb-gt:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="#111" stroke-width=".65"/>')
