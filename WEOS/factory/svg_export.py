@@ -1402,8 +1402,20 @@ def render_svg_string(
         plan_y=ty(float(min(ys)) - dim_pad - plan_gap - .65*plan_h))
     if pivot:
         motion_attr, motion = pivot_attr, pivot
+    inset_ids = set()
     if pivot or folding:
         rows = []
+        apertures = []
+        for name, left, bottom, right, top in _glass_panels(model):
+            match = re.fullmatch(r"(?:shutter|leaf)_(\d+)_glass", name)
+            if not match:
+                continue
+            idx = int(match[1])
+            if idx in motion and (_meta0.get("motionSectionDepths") or {}).get(idx):
+                apertures.append(f"w{idx} {tx(left):.5f} {ty(top):.5f} {tx(right):.5f} {ty(bottom):.5f}")
+                inset_ids.add(idx)
+        if apertures:
+            motion_attr += f' data-motion-apertures="{"|".join(apertures)}"'
         for leaf in _meta0.get("shutters") or ():
             idx = int(leaf["index"])
             depth = (_meta0.get("motionSectionDepths") or {}).get(idx)
@@ -1413,10 +1425,13 @@ def render_svg_string(
             motion_attr += f' data-motion-profiles="{"|".join(rows)}"'
             if painted:
                 motion_attr += f' data-motion-frame="{coat["hex"]}"'
-    def tag_motion(first, name):
+    def tag_motion(first, name, *, infill=False):
         if motion:
             m = re.match(r"(?:shutter|leaf)_(\d+)_", name or "")
             if m and int(m[1]) in motion:
+                if infill and int(m[1]) in inset_ids and first < len(parts):
+                    parts.insert(first, '<g data-motion-infill="1">')
+                    parts.append("</g>")
                 _motion_part(parts, first, int(m[1]))
     _sys0 = str(_meta0.get("system") or "sliding").lower()
     _title_bits = [f"{mm_n(model.width)}×{mm_n(model.height)}"]
@@ -1520,7 +1535,7 @@ def render_svg_string(
                     fill=panel_fill, tx=tx, ty=ty, k=k, annotate=annotations or pdf,
                 )
             )
-            tag_motion(first, _name)
+            tag_motion(first, _name, infill=True)
     else:
         for pl in model.polylines:
             if pl.layer != "GLASS" or len(pl.points) < 2:
@@ -1535,7 +1550,7 @@ def render_svg_string(
                 f'{_solid_sw(sw_profile * 0.85)}/>'
             )
 
-            tag_motion(first, pl.name)
+            tag_motion(first, pl.name, infill=True)
 
     def _is_mesh_frame(name: str) -> bool:
         nm = (name or "").lower()
@@ -1737,7 +1752,7 @@ def render_svg_string(
                 cols=cols, rows=rows, stroke="#4a6a88", stroke_width=sw_grid,
             )
 
-            tag_motion(first, _name)
+            tag_motion(first, _name, infill=True)
 
     if annotations:
         import re as _re

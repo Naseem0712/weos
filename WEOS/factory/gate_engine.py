@@ -3037,10 +3037,14 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             lf = _f(leaf.get("frameFaceMm"), leaf_face)
             leaf_h = _f(leaf.get("outerHeightMm"), H)
             ly = _f(leaf.get("y0Mm"), 0.0)
+            recessed = (folding or i in swing_indices) and leaf_depth > 0 and leaf_w > 2*lf and leaf_h > 2*lf
             if folding or i in swing_indices:
                 part = f' data-motion-leaf="g{i} {lx:.4f} {lx+leaf_w:.4f} 0 1"' if moving_indices else ""
                 section = (f' data-motion-depth="{leaf_depth*scale:.6f}" '
                            f'data-motion-bounds="{sy(ly):.5f} {sy(ly+leaf_h):.5f}"') if leaf_depth > 0 else ""
+                if recessed:
+                    section += (f' data-motion-aperture="{sx(lx+lf):.5f} {sy(ly+lf):.5f} '
+                                f'{sx(lx+leaf_w-lf):.5f} {sy(ly+leaf_h-lf):.5f}"')
                 parts.append(f'<g data-motion-part="g{i}"{part}{section}>')
             elif moving_indices:
                 dx = travel if i in moving_indices else 0
@@ -3055,6 +3059,8 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             clear_w = max(leaf_w - 2 * lf, 0)
             clear_h = max(leaf_h - 2 * lf, 0)
             fill = leaf.get("fill") if isinstance(leaf.get("fill"), Mapping) else {}
+            if recessed:
+                parts.append('<g data-motion-infill="1">')
             if _s(fill.get("fillType")) == "grill" or bay_type == "fixed_grill":
                 _svg_grill_fill(
                     parts, sx=sx, sy=sy, x0=clear_x, y0=clear_y,
@@ -3070,6 +3076,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
                     fallback_count=int(fill.get("bladeCount") or q.get("bladeCountPerLeaf") or 0),
                     clear_w=clear_w, clear_h=clear_h,
                 )
+
+            if recessed:
+                parts.append("</g>")
 
             if track and _s(leaf.get("role"), "sliding") == "sliding":
                 inset = min(_f(track.get("wheelInsetMm"), WHEEL_INSET_MM), leaf_w * .30)

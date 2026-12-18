@@ -4,6 +4,7 @@
   const part = '[data-motion-part]';
   const ns = 'http://www.w3.org/2000/svg';
   let revealSerial = 0;
+  let clipSerial = 0;
 
   function gaps(leaves, offsets, l, r) {
     const covered = leaves.map(p => [p.a + (offsets.get(p.id) || 0), p.b + (offsets.get(p.id) || 0)])
@@ -18,9 +19,15 @@
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
     svg.querySelectorAll('[data-motion-tape],[data-motion-thickness]').forEach(n=>n.remove());
+    svg.querySelectorAll('[data-motion-recessed]').forEach(n=>{
+      n.removeAttribute('clip-path');
+      n.removeAttribute('transform');
+      n.removeAttribute('data-motion-recessed');
+    });
     svg.querySelectorAll('[data-motion-reveal]').forEach(n=>{
       n.setAttribute('visibility','hidden');
       n.removeAttribute('mask');
+      n.removeAttribute('data-mask-key');
     });
     svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.removeAttribute("visibility"));
     svg.querySelectorAll('[data-motion-offset]').forEach(n=>{
@@ -45,13 +52,20 @@
       const [id,depth,top,bottom]=row.trim().split(/\s+/);
       return [id,{depth:+depth,top:+top,bottom:+bottom}];
     }));
+    const apertures = new Map((svg.dataset.motionApertures || '').split('|').map(row=>{
+      const [id,...bounds]=row.trim().split(/\s+/);
+      return [id,bounds.map(Number)];
+    }));
     function frame(id) {
       const group=groups.get(id)?.find(n=>n.hasAttribute('data-motion-depth'));
       const [top,bottom]=(group?.dataset.motionBounds||'').split(/\s+/).map(Number);
+      const aperture=group?.dataset.motionAperture?.trim().split(/\s+/).map(Number) || apertures.get(id);
+      const infill=(groups.get(id)||[]).flatMap(n=>Array.from(n.querySelectorAll('[data-motion-infill]')))
+        .filter(n=>!n.hasAttribute('transform')&&!n.hasAttribute('clip-path'));
       const colour=group?.dataset.motionFrame || svg.dataset.motionFrame ||
         groups.get(id)?.map(n=>(n.querySelector('[data-powder-face="sash"],[data-role="moving_leaf_frame"][fill]:not([fill="none"]):not([fill="#fff"]),[data-coated-part][fill]:not([fill="none"])')?.getAttribute('fill'))).find(Boolean);
       return {...(group ? {depth:Number(group.dataset.motionDepth),top,bottom} : profiles.get(id)),
-        colour:/^#[\da-f]{6}$/i.test(colour||'') ? colour : '#a7b1b5'};
+        aperture,infill,colour:/^#[\da-f]{6}$/i.test(colour||'') ? colour : '#a7b1b5'};
     }
     const [xScale,yScale]=(svg.dataset.pivotScale||'').split(/\s+/).map(Number);
     const pivotY=Number(svg.dataset.pivotPlanY);
@@ -142,8 +156,16 @@
     ];
   }
 
-  function drawThickness(leaf,corners,dx,dy) {
-    // Place the side faces with this leaf, not over other leaves in the stack.
+  function recessedFaces(corners, dx, dy) {
+    const [tl,tr,br,bl]=corners;
+    const cap=(a,b)=>[a,b,[b[0]+dx,b[1]+dy],[a[0]+dx,a[1]+dy]];
+    return [
+      ...(Math.abs(dx)>.01 ? [{points:dx>0?cap(tl,bl):cap(br,tr),shade:.68}] : []),
+      ...(Math.abs(dy)>.01 ? [{points:dy>0?cap(tl,tr):cap(br,bl),shade:.84}] : [])
+    ];
+  }
+
+  function drawThickness(leaf,corners,dx,dy,m) {
     const parent=leaf.nodes.at(-1);
     if (!parent?.parentNode || !corners.flat().every(Number.isFinite)) return;
     let edge=leaf.thickness;
@@ -153,17 +175,49 @@
       edge.setAttribute('aria-hidden','true');edge.setAttribute('pointer-events','none');
       parent.after(edge);
       leaf.thickness=edge;
+      leaf.recessClip=null;
     }
     const rgb=leaf.frame.colour.slice(1).match(/../g).map(s=>parseInt(s,16));
     const faces=thicknessFaces(corners,dx,dy);
-    while(edge.childElementCount<faces.length) edge.append(document.createElementNS(ns,'polygon'));
-    while(edge.childElementCount>faces.length) edge.lastElementChild.remove();
+    const [l,t,r,b]=leaf.frame.aperture || [];
+    if (l<r && t<b && [l,t,r,b].every(Number.isFinite) && m?.every(Number.isFinite)) {
+      const [a,k,c,d,e,f]=m, det=a*d-k*c;
+      // A schematic inset of the existing artwork. No fabricated infill gauge.
+      // Inside walls stop at the inset; the outer tube still uses full depth.
+      const shiftX=.5*dx, shiftY=.5*dy;
+      if (Math.abs(det)>.005 && leaf.frame.infill?.length) {
+        const u=(d*shiftX-c*shiftY)/det, v=(a*shiftY-k*shiftX)/det;
+        if (!leaf.recessClip) {
+          const clip=document.createElementNS(ns,'clipPath');
+          clip.id='motion-aperture-'+(++clipSerial);
+          clip.setAttribute('clipPathUnits','userSpaceOnUse');
+          const rect=document.createElementNS(ns,'rect');
+          rect.setAttribute('width', r-l);rect.setAttribute('height',b-t);
+          clip.append(rect);edge.prepend(clip);leaf.recessClip=clip;
+        }
+        const rect=leaf.recessClip.firstElementChild;
+        rect.setAttribute('x',l-u);rect.setAttribute('y',t-v);
+        for(const n of leaf.frame.infill) {
+          n.setAttribute('transform', `translate(${u.toFixed(5)} ${v.toFixed(5)})`);
+          n.setAttribute('clip-path',`url(#${leaf.recessClip.id})`);
+          n.setAttribute('data-motion-recessed','1');
+        }
+        const aperture=[[l,t],[r,t],[r,b],[l,b]].map(([x,y])=>[a*x+c*y+e,k*x+d*y+f]);
+        faces.push(...recessedFaces(aperture,shiftX,shiftY));
+      }
+    }
+    const polygons=Array.from(edge.children).filter(el=>el.localName==='polygon');
+    while(polygons.length<faces.length) {
+      const face=document.createElementNS(ns,'polygon');
+      edge.append(face);polygons.push(face);
+    }
+    while(polygons.length>faces.length) polygons.pop().remove();
     faces.forEach(({points,shade},i)=>{
-      const face=edge.children[i];
+      const face=polygons[i];
       face.setAttribute('points',points.map(pt=>pt.map(n=>n.toFixed(3)).join(',')).join(' '));
       face.setAttribute('fill','#'+rgb.map(c=>Math.round(c*shade).toString(16).padStart(2,'0')).join(''));
       face.setAttribute('stroke', '#343939');
-      face.setAttribute('stroke-width','.6');
+      face.setAttribute('stroke-width','.55');
       face.setAttribute('vector-effect','non-scaling-stroke');
     });
   }
@@ -273,7 +327,7 @@
           const corners=[[left,top],[right,top],[right,bottom],[left,bottom]].map(([u,v])=>project(u,v));
           const sin=(rightDepth-leftDepth)/(leaf.b-leaf.a);
           const dx=sin*depth;
-          drawThickness(leaf,corners,dx,-.16*factor*depth);
+          drawThickness(leaf,corners,dx,-.16*factor*depth,m);
           if(leaf.bank==='L') clearLeft=Math.max(clearLeft,pose.a+(leaf.b-leaf.a)*factor+Math.max(0,dx/scale));
           else clearRight=Math.min(clearRight,pose.a+Math.min(0,dx/scale));
         }
@@ -367,11 +421,12 @@
         if(validDepth(p)) {
           const depth=p.frame.depth;
           const corners=[[p.a,p.top],[p.b,p.top],[p.b,p.bottom],[p.a,p.bottom]].map(([u,v])=>pose.project(u,v));
+          const m=transform.slice(7,-1).split(/\s+/).map(Number);
           if(top) {
             const size=depth*yScale/xScale;
-            drawThickness(p,corners,-Math.cos(theta)*size*.18,Math.sin(theta)*size);
+            drawThickness(p,corners,-Math.cos(theta)*size*.18,Math.sin(theta)*size,m);
           } else {
-            drawThickness(p,corners,(right?-1:1)*Math.sin(theta)*depth,-.18*Math.cos(theta)*depth);
+            drawThickness(p,corners,(right?-1:1)*Math.sin(theta)*depth,-.18*Math.cos(theta)*depth,m);
           }
         }
         const free = top ? (p.bottom-p.top) : (p.b-p.a);
