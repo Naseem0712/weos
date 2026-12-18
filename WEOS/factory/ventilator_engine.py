@@ -827,9 +827,14 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
                 text=f"{mm_n(width)} mm", text_y=y0 + elev_h + 31, font=10)
     _dim_line_v(parts, tx=float, ty=float, y0=y0, y1=y0 + elev_h, x=x0 + elev_w + 15,
                 text=f"{mm_n(height)} mm", text_x=x0 + elev_w + 24, font=10)
-    from WEOS.factory.operable_preview import pivot_preview
+    from WEOS.factory.operable_preview import pivot_preview, named_section_pair
     meta = pivot_preview(pivot_rows, x_scale=elev_w/width, y_scale=scale, baseline=svg_h-15)
     if meta:
+        _, depth = named_section_pair(cfg.get("sashProfile") or q.get("sashProfile") or DEFAULT_SASH)
+        if depth > 0:
+            rows = "|".join(f"{key} {depth*(elev_w/width):.5f} {top:.5f} {bottom:.5f}"
+                            for key, _, _, top, bottom, _ in pivot_rows)
+            meta += f' data-motion-profiles="{rows}"'
         parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure

@@ -2863,6 +2863,11 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     H = _f(q.get("heightMm") or cfg.get("heightMm"), 2438)
     face = _f(q.get("frameFaceMm"), 75)
     leaf_face = _f(q.get("leafFaceMm"), face)
+    leaf_section = (q.get("fabricationProfiles") or {}).get(q.get("leafFrameSectionId")) or {}
+    # A turned RHS swaps the face and depth; wall gauge is a third dimension.
+    turned = 45 <= (_f(leaf_section.get("orientationDeg")) % 180) < 135
+    leaf_depth = _f((leaf_section.get("faceWidthMm") or leaf_section.get("widthMm")) if turned
+                    else (leaf_section.get("depthMm") or leaf_section.get("heightMm")))
     post_face = _f(q.get("wallPostFaceMm"), face)
     left = _i(q.get("foldLeft"), 0)
     right = _i(q.get("foldRight"), 0)
@@ -3034,7 +3039,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
             ly = _f(leaf.get("y0Mm"), 0.0)
             if folding or i in swing_indices:
                 part = f' data-motion-leaf="g{i} {lx:.4f} {lx+leaf_w:.4f} 0 1"' if moving_indices else ""
-                parts.append(f'<g data-motion-part="g{i}"{part}>')
+                section = (f' data-motion-depth="{leaf_depth*scale:.6f}" '
+                           f'data-motion-bounds="{sy(ly):.5f} {sy(ly+leaf_h):.5f}"') if leaf_depth > 0 else ""
+                parts.append(f'<g data-motion-part="g{i}"{part}{section}>')
             elif moving_indices:
                 dx = travel if i in moving_indices else 0
                 part = f' data-motion-part="g{i}"' if dx else ""

@@ -115,6 +115,55 @@ def casement_hardware_for_operable(
     return out
 
 
+def _operable_section_depths(product, system, section_series, section_sizes,
+                             casement_layout, casement_panels, handle_overrides, count):
+    """Preview depth follows the actual section setup, never the visible stile face."""
+    from math import isfinite
+    from WEOS.factory.layout_options import normalize_casement_bands, casement_panel_subdivision
+
+    def depth(row):
+        try:
+            n = float(row.get("hMm") or row.get("sectionDepthMm") or row.get("depthMm") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return 0
+        return n if isfinite(n) and n > 0 else 0
+
+    if system not in {"bifold", "casement", "openable", "opening"}:
+        return {}
+    source = product
+    if section_series and section_series not in {product.get("sectionSeries"), product.get("id")}:
+        try:
+            source = load_product(str(section_series))
+        except FileNotFoundError:
+            return {}
+    setup = source.get("setup") or {}
+    cm = setup.get("casement") or {}
+    if system == "bifold":
+        # Registered folding leaf section uses the same saved setup editor.
+        # Do not infer depth from the unrelated casement profile or leafStile.
+        d = depth({"hMm": (section_sizes or {}).get("leafDepthMm")})
+        if str(setup.get("type") or "").lower() in {"fold", "bifold", "fold_sliding"}:
+            d = d or depth(cm.get("shutter"))
+        return {i: d for i in range(count)} if d else {}
+    doors = cm.get("doors") or {}
+    if not doors:
+        return {}
+    default = (casement_layout or {}).get("doorSize") or doors.get("active") or "slim"
+    def picked(key):
+        if cm.get("kind") == "stile":
+            return doors.get("hingeSide") or doors.get("allSides")
+        if cm.get("kind") == "slim_profile":
+            return doors.get("allSides") or doors.get("vertical") or doors.get(key)
+        return doors.get(key) or doors.get("allSides")
+    bands = normalize_casement_bands(casement_layout, casement_panels, handle_overrides, glass_count=count)
+    dims = []
+    for band in bands:
+        for panel in band.get("panels") or ():
+            d = depth(picked(panel.get("doorSize") or default))
+            dims.extend([d] * (2 if casement_panel_subdivision(panel) else 1))
+    return {i: d for i, d in enumerate(dims) if d}
+
+
 def generate_job(
     width: float,
     height: float,
@@ -418,6 +467,10 @@ def generate_job(
     meta["opening"] = layout.opening
     meta["opening_side"] = shutter_cfg.get("openingSide") or opening_side or "right"
     meta["system"] = layout.system
+    depth_by_leaf = _operable_section_depths(product, layout.system, section_series, section_sizes,
+        casement_layout, casement_panels, handle_overrides, shutter_cfg["glassCount"])
+    if depth_by_leaf:
+        meta["motionSectionDepths"] = depth_by_leaf
     meta["visualProfileMm"] = round(float(visual_mm), 1)
     meta["visualSeries"] = (
         "casement50"

@@ -1703,10 +1703,13 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         f' · {round(_f(q.get("areaSqft")), 2)} sft</text>'
     )
     if preview_hinge and door_box:
-        from WEOS.factory.operable_preview import pivot_preview
+        from WEOS.factory.operable_preview import pivot_preview, named_section_pair
         x, y, w, h = door_box
         meta = pivot_preview([("showdoor", x, x+w, y, y+h, hinge_side)],
             x_scale=scale, y_scale=scale, baseline=py+6)
+        depth, _ = named_section_pair(q.get("verticalProfile") or DEFAULT_VERT)
+        if not frameless and depth > 0:
+            meta += f' data-motion-profiles="showdoor {depth*scale:.5f} {y:.5f} {y+h:.5f}"'
         parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
     return colour_structure(slim_shower_linework("\n".join(parts)), coat, "shower")

@@ -7,8 +7,8 @@ const compare=(a,b)=>assert(Math.abs(a-b)<1e-6);
 for(const [l,r] of [[2,2],[3,1],[0,3],[3,0],[1,1],[1,2]]){
   const info=fixture(l,r), closed=foldingPose(info,0), mid=foldingPose(info,.5), open=foldingPose(info,1);
   compare(closed.leftEdge,closed.rightEdge);
-  compare(open.leftEdge,l*10);
-  compare(open.rightEdge,info.r-r*10);
+  compare(open.leftEdge,l*5);
+  compare(open.rightEdge,info.r-r*5);
   assert(open.rightEdge-open.leftEdge>mid.rightEdge-mid.leftEdge);
   for(const plan of open.plans) {
     for(let i=1;i<plan.length;i++) compare(Math.hypot(plan[i][0]-plan[i-1][0],plan[i][1]-plan[i-1][1]),100);

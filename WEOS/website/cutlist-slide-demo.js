@@ -17,7 +17,7 @@
 
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
-    svg.querySelectorAll('[data-motion-tape]').forEach(n=>n.remove());
+    svg.querySelectorAll('[data-motion-tape],[data-motion-thickness]').forEach(n=>n.remove());
     svg.querySelectorAll('[data-motion-reveal]').forEach(n=>{
       n.setAttribute('visibility','hidden');
       n.removeAttribute('mask');
@@ -40,12 +40,25 @@
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(n);
     });
+    // Leaf profile depth is a section dimension, not the face width nor track index.
+    const profiles = new Map((svg.dataset.motionProfiles || '').split('|').map(row => {
+      const [id,depth,top,bottom]=row.trim().split(/\s+/);
+      return [id,{depth:+depth,top:+top,bottom:+bottom}];
+    }));
+    function frame(id) {
+      const group=groups.get(id)?.find(n=>n.hasAttribute('data-motion-depth'));
+      const [top,bottom]=(group?.dataset.motionBounds||'').split(/\s+/).map(Number);
+      const colour=group?.dataset.motionFrame || svg.dataset.motionFrame ||
+        groups.get(id)?.map(n=>(n.querySelector('[data-powder-face="sash"],[data-role="moving_leaf_frame"][fill]:not([fill="none"]):not([fill="#fff"]),[data-coated-part][fill]:not([fill="none"])')?.getAttribute('fill'))).find(Boolean);
+      return {...(group ? {depth:Number(group.dataset.motionDepth),top,bottom} : profiles.get(id)),
+        colour:/^#[\da-f]{6}$/i.test(colour||'') ? colour : '#a7b1b5'};
+    }
     const [xScale,yScale]=(svg.dataset.pivotScale||'').split(/\s+/).map(Number);
     const pivotY=Number(svg.dataset.pivotPlanY);
     const pivots=Number.isFinite(pivotY) && xScale>0 && yScale>0 ?
       (svg.dataset.pivotLayout||'').split('|').map(row=>{
         const [id,a,b,top,bottom,side]=row.split(/\s+/);
-        return {id,a:+a,b:+b,top:+top,bottom:+bottom,side,nodes:groups.get(id)||[]};
+        return {id,a:+a,b:+b,top:+top,bottom:+bottom,side,nodes:groups.get(id)||[],frame:frame(id)};
       }).filter(p=>['L','R','T'].includes(p.side) && [p.a,p.b,p.top,p.bottom].every(Number.isFinite) &&
         p.b>p.a && p.bottom>p.top && p.nodes.length) : [];
     const pivotOnly=pivots.length ? {system:'pivot',pivots,pivotY,xScale,yScale} : null;
@@ -57,7 +70,7 @@
       const planY=Number(svg.dataset.foldPlanY);
       const moving=(svg.dataset.foldLayout||'').split('|').map(row=>{
         const [id,a,b,bank]=row.split(/\s+/);
-        return {id,a:Number(a),b:Number(b),bank,nodes:groups.get(id)||[]};
+        return {id,a:Number(a),b:Number(b),bank,nodes:groups.get(id)||[],frame:frame(id)};
       }).filter(p=>['L','R'].includes(p.bank) && Number.isFinite(p.a) && Number.isFinite(p.b) && p.b>p.a && p.nodes.length);
       return moving.length && Number.isFinite(planY) ? {system,x,scale,l,r,y,planY,moving} : null;
     }
@@ -75,7 +88,7 @@
     const p = Math.max(0, Math.min(1, progress));
     // A schematic stop: installed hinge/guide clearance varies with the hardware.
     // It is not a manufacturing or fitting angle.
-    const theta = p * Math.acos(0.10), factor = Math.cos(theta);
+    const theta = p * Math.acos(0.05), factor = Math.cos(theta);
     const poses = [], plans = [];
     let leftEdge=info.l, rightEdge=info.r;
     for (const bank of ['L','R']) {
@@ -119,6 +132,43 @@
     return {c, project, transform: top ? `matrix(1 0 ${skew} ${c} ${-p.top*skew} ${p.top*(1-c)})` :
       `matrix(${c} ${right?skew:-skew} 0 1 ${x*(1-c)} ${x*(right?-skew:skew)})`};
   }
+
+  function thicknessFaces(corners, dx, dy) {
+    const [tl,tr,br,bl]=corners;
+    const cap=(a,b)=>[a,b,[b[0]+dx,b[1]+dy],[a[0]+dx,a[1]+dy]];
+    return [
+      ...(Math.abs(dx)>.01 ? [{points:dx>0?cap(tr,br):cap(bl,tl),shade:.76}] : []),
+      ...(Math.abs(dy)>.01 ? [{points:dy>0?cap(br,bl):cap(tl,tr),shade:.92}] : [])
+    ];
+  }
+
+  function drawThickness(leaf,corners,dx,dy) {
+    // Place the side faces with this leaf, not over other leaves in the stack.
+    const parent=leaf.nodes.at(-1);
+    if (!parent?.parentNode || !corners.flat().every(Number.isFinite)) return;
+    let edge=leaf.thickness;
+    if (!edge?.parentNode) {
+      edge=document.createElementNS(ns,'g');
+      edge.setAttribute('data-motion-thickness','1');
+      edge.setAttribute('aria-hidden','true');edge.setAttribute('pointer-events','none');
+      parent.after(edge);
+      leaf.thickness=edge;
+    }
+    const rgb=leaf.frame.colour.slice(1).match(/../g).map(s=>parseInt(s,16));
+    const faces=thicknessFaces(corners,dx,dy);
+    while(edge.childElementCount<faces.length) edge.append(document.createElementNS(ns,'polygon'));
+    while(edge.childElementCount>faces.length) edge.lastElementChild.remove();
+    faces.forEach(({points,shade},i)=>{
+      const face=edge.children[i];
+      face.setAttribute('points',points.map(pt=>pt.map(n=>n.toFixed(3)).join(',')).join(' '));
+      face.setAttribute('fill','#'+rgb.map(c=>Math.round(c*shade).toString(16).padStart(2,'0')).join(''));
+      face.setAttribute('stroke', '#343939');
+      face.setAttribute('stroke-width','.6');
+      face.setAttribute('vector-effect','non-scaling-stroke');
+    });
+  }
+
+  const validDepth = leaf => Number.isFinite(leaf.frame?.depth) && leaf.frame.depth>0;
 
   function bind(box, button, status, canPlay) {
     if (!box || !button || !status) return;
@@ -207,11 +257,25 @@
       const {x,scale,l,r,y,planY}=info;
       const {poses,plans,leftEdge,rightEdge}=foldingPose(info,progress);
       const sx = mm => x+mm*scale;
+      let clearLeft=leftEdge, clearRight=rightEdge;
       for (const pose of poses) {
-        const matrix=foldingElevationMatrix(pose,x,scale).map(n=>n.toFixed(6)).join(' ');
+        const m=foldingElevationMatrix(pose,x,scale);
+        const matrix=m.map(n=>n.toFixed(6)).join(' ');
         for (const n of pose.leaf.nodes) {
           n.setAttribute('transform', `matrix(${matrix})`);
           n.setAttribute('data-motion-offset','1');
+        }
+        const {leaf,factor,leftDepth,rightDepth}=pose;
+        if (validDepth(leaf) && leaf.frame.bottom>leaf.frame.top) {
+          const [a,b,,,e,f]=m;
+          const left=sx(leaf.a),right=sx(leaf.b),{depth,top,bottom}=leaf.frame;
+          const project=(u,v)=>[a*u+e,b*u+v+f];
+          const corners=[[left,top],[right,top],[right,bottom],[left,bottom]].map(([u,v])=>project(u,v));
+          const sin=(rightDepth-leftDepth)/(leaf.b-leaf.a);
+          const dx=sin*depth;
+          drawThickness(leaf,corners,dx,-.16*factor*depth);
+          if(leaf.bank==='L') clearLeft=Math.max(clearLeft,pose.a+(leaf.b-leaf.a)*factor+Math.max(0,dx/scale));
+          else clearRight=Math.min(clearRight,pose.a+Math.min(0,dx/scale));
         }
       }
       if (!tape) {
@@ -243,9 +307,9 @@
       const planPath=(depth=0)=>planY-Math.min(.085*(r-l)*scale,depth*depthScale*scale);
       tape.firstElementChild.setAttribute('d',plans.map(points=>points.map(([a,d],j)=>
         `${j?'L':'M'}${sx(a).toFixed(3)},${planPath(d).toFixed(3)}`).join(' ')).join(' '));
-      const a=sx(leftEdge), b=sx(rightEdge), yy=y-2*tick;
+      const a=sx(clearLeft), b=sx(clearRight), yy=y-2*tick;
       tape.children[1].setAttribute('d', b>a+tick ? `M${a},${yy-tick}v${2*tick} M${a},${yy}H${b} M${b},${yy-tick}v${2*tick}` : '');
-      const opening=rightEdge-leftEdge;
+      const opening=clearRight-clearLeft;
       setStatus(opening>1 ? `Preview: ≈ ${Math.round(opening).toLocaleString('en-IN')} mm · ${Math.round(opening/(r-l)*100)}% open` : '');
     }
     function drawPivot(progress) {
@@ -300,6 +364,16 @@
         p.nodes.forEach(n=>{
           n.setAttribute('data-motion-offset','1');n.setAttribute('transform',transform);
         });
+        if(validDepth(p)) {
+          const depth=p.frame.depth;
+          const corners=[[p.a,p.top],[p.b,p.top],[p.b,p.bottom],[p.a,p.bottom]].map(([u,v])=>pose.project(u,v));
+          if(top) {
+            const size=depth*yScale/xScale;
+            drawThickness(p,corners,-Math.cos(theta)*size*.18,Math.sin(theta)*size);
+          } else {
+            drawThickness(p,corners,(right?-1:1)*Math.sin(theta)*depth,-.18*Math.cos(theta)*depth);
+          }
+        }
         const free = top ? (p.bottom-p.top) : (p.b-p.a);
         const viewSpan=Math.min(free,top?w*.062:w*.11);
         if(top){
@@ -413,7 +487,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose};
+  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);

@@ -130,6 +130,7 @@ def _panel_dict(raw: Any, *, index: int = 0) -> dict[str, Any]:
             "handleSide": side,
             "side": side,
             "widthMm": w if w and w > 0 else None,
+            "doorSize": raw.get("doorSize"),
         }
         split = casement_panel_subdivision(raw)
         if split:

@@ -1402,6 +1402,17 @@ def render_svg_string(
         plan_y=ty(float(min(ys)) - dim_pad - plan_gap - .65*plan_h))
     if pivot:
         motion_attr, motion = pivot_attr, pivot
+    if pivot or folding:
+        rows = []
+        for leaf in _meta0.get("shutters") or ():
+            idx = int(leaf["index"])
+            depth = (_meta0.get("motionSectionDepths") or {}).get(idx)
+            if idx in motion and depth:
+                rows.append(f'w{idx} {depth:.5f} {ty(leaf["y1"]):.5f} {ty(leaf["y0"]):.5f}')
+        if rows:
+            motion_attr += f' data-motion-profiles="{"|".join(rows)}"'
+            if painted:
+                motion_attr += f' data-motion-frame="{coat["hex"]}"'
     def tag_motion(first, name):
         if motion:
             m = re.match(r"(?:shutter|leaf)_(\d+)_", name or "")
@@ -1586,7 +1597,8 @@ def render_svg_string(
         stroke = frame_stroke if coat and coat["apply"] and (is_il or seg.layer == "PROFILES") else "#052c54" if is_il else (frame_stroke if seg.layer == "PROFILES" else "#333")
         lw = sw_interlock if is_il else sw_seg
         angle = 45 if "miter" in lname or "mitre" in lname else 90 if "joint" in lname or "_butt_" in lname else 0
-        joint_mark = ' data-motion-fold-static="1"' if folding and lname=="interlock_center" else ""
+        fold_mark = ' data-motion-fold-static="1"' if folding and lname=="interlock_center" else ""
+        joint_mark = ""
         if painted and not angle and (is_il or lname.startswith(("shutter_","leaf_","fix_shutter_"))):
             stroke = sash_edge
             joint_mark = ' data-coated-sash-edge="1"'
@@ -1597,7 +1609,7 @@ def render_svg_string(
         parts.append(
             f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
             f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
-            f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}/>'
+            f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}{fold_mark}/>'
         )
 
         tag_motion(first, lname)

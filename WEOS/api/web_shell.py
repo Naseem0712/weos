@@ -3,14 +3,20 @@
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
+import re
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, Response
 
 
 @lru_cache(maxsize=1)
-def _prepare(index: Path, mtime_ns: int, size: int):
+def _prepare(index: Path, mtime_ns: int, size: int, motion_mtime: int | None = None):
     original = index.read_text(encoding="utf-8")
+    if motion_mtime is not None:
+        motion = index.with_name("cutlist-slide-demo.js")
+        version = sha256(motion.read_bytes()).hexdigest()[:12]
+        original = re.sub(r"/static/cutlist-slide-demo\.js(?:\?v=[^\" ]*)?(?=\")",
+                          f"/static/cutlist-slide-demo.js?v={version}", original, count=1)
     front, start, rest = original.partition("\n<script>\n")
     script, end, tail = rest.rpartition("\n</script>")
     if not (start and end and tail.strip() == "</body>\n</html>"):
@@ -48,9 +54,15 @@ def _prepare(index: Path, mtime_ns: int, size: int):
     return html, revision, js, etag, bundles
 
 
-def _assets(index: Path):
+def _prepared_assets(index: Path):
     stats = index.stat()
-    return _prepare(index, stats.st_mtime_ns, stats.st_size)[:4]
+    motion = index.with_name("cutlist-slide-demo.js")
+    motion_mtime = motion.stat().st_mtime_ns if motion.is_file() else None
+    return _prepare(index, stats.st_mtime_ns, stats.st_size, motion_mtime)
+
+
+def _assets(index: Path):
+    return _prepared_assets(index)[:4]
 
 
 def serve_index(index: Path, request: Request) -> Response:
@@ -66,8 +78,7 @@ def serve_index(index: Path, request: Request) -> Response:
 
 def serve_script(index: Path, revision: str) -> Response:
     if index.is_file():
-        stats = index.stat()
-        _, current, js, _, bundles = _prepare(index, stats.st_mtime_ns, stats.st_size)
+        _, current, js, _, bundles = _prepared_assets(index)
         base, separator, chunk = revision.partition("-")
         payload = bundles.get(chunk) if separator else js
         if payload is not None and base == current:
