@@ -1366,7 +1366,12 @@ def derive_casement_profile_cuts(
         ):
             break
         pw = _f(p.get("clipWidthMm", p["widthMm"])) / 1000
-        ph = _f(p.get("clipHeightMm", p["heightMm"])) / 1000
+        # Fixed-lite vertical beads run the full rebate height. The horizontal
+        # clear span already deducts both vertical bead faces; don't deduct again.
+        if p["role"] == "fix":
+            ph = _f(p.get("leafHeightMm", p["heightMm"])) / 1000
+        else:
+            ph = _f(p.get("clipHeightMm", p["heightMm"])) / 1000
         add_profile(
             f"Glass clip · vertical",
             ph,

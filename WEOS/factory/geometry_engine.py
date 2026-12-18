@@ -1926,10 +1926,12 @@ def build_drawing(
 def _emit_fixed_glazing_butts(model: DrawingModel, outer: Rect, glass: Rect, prefix: str) -> None:
     # The fixed glass clip is visible. Vertical clips run through, with head
     # and sill square-butted at their inside faces. No clip line on door leaves.
-    for side, a, b in (("left", outer.x0, glass.x0), ("right", glass.x1, outer.x1)):
-        if b > a:
-            for end, y in (("bottom", glass.y0), ("top", glass.y1)):
-                model.add_segment(horizontal_segment(y, a, b, layer="PROFILES",
+    for side, x in (("left", glass.x0), ("right", glass.x1)):
+        if not outer.x0 < x < outer.x1:
+            continue
+        for end, a, b in (("bottom", outer.y0, glass.y0), ("top", glass.y1, outer.y1)):
+            if b > a:
+                model.add_segment(vertical_segment(x, a, b, layer="PROFILES",
                     name=f"{prefix}_clip_butt_{side}_{end}"))
 
 

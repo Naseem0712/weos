@@ -70,6 +70,14 @@ class C50LiveCostTests(TestCase):
                     self.assertTrue(child_rows)
                     self.assertFalse(any(row["name"].startswith("Casement ") for row in child_rows))
 
+    def test_standard_fixed_clip_cost_uses_full_vertical_and_clear_horizontal(self):
+        _, response = quote([{"role": "fix"}], sectionSeries="40mm_casement_standard",
+                            width=1085, height=2200)
+        cuts = [r["lengthM"] for r in response["designCost"]["cutSpecs"] if r["use"] == "glass_clip"]
+        # For the standard catalogue geometry, verticals span the rebate;
+        # horizontal lengths are already reduced by both bead faces.
+        self.assertEqual([round(v * 1000, 2) for v in cuts], [2122.8, 2122.8, 930.69, 930.69])
+
     def test_length_rates_and_quantity(self):
         lengths = []
         for glass, price in (("6mm_toughened", 650), ("dgu_6_12_6", 550)):

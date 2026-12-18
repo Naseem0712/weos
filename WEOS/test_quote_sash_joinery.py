@@ -33,7 +33,25 @@ class QuoteSashJoineryTest(TestCase):
                            glass_count=2, casement_panels=[{"role":"openable"}, {"role":"fix"}])
         clips = [s for s in job.drawing.segments if "clip_butt" in s.name]
         self.assertEqual(len(clips), 4)
-        self.assertTrue(all(s.name.startswith("fix_shutter_") and s.start.y==s.end.y for s in clips))
+        self.assertTrue(all(s.name.startswith("fix_shutter_") and s.start.x==s.end.x for s in clips))
+
+    def test_fixed_clip_verticals_reach_ends_and_horizontals_fit_between(self):
+        job = generate_job(1085, 2200, "40mm_casement_standard", system="casement",
+                           glass_count=1, casement_panels=[{"role":"fix"}],
+                           section_sizes={"outerFrame": 50, "glassClip": 50})
+        model = job.drawing
+        segs = [s for s in model.segments if "_clip_butt_" in s.name]
+        self.assertEqual(len(segs), 4)
+        glass = next(p for p in model.polylines if p.name == "fix_shutter_0_glass")
+        x0, x1 = min(p.x for p in glass.points), max(p.x for p in glass.points)
+        y0, y1 = min(p.y for p in glass.points), max(p.y for p in glass.points)
+        self.assertEqual({s.start.x for s in segs}, {x0, x1})
+        self.assertTrue(all(s.start.x == s.end.x for s in segs))
+        miter_ends = [s.end for s in model.segments if s.name.startswith("frame_miter")]
+        lo, hi = min(e.y for e in miter_ends), max(e.y for e in miter_ends)
+        self.assertEqual({(s.start.y, s.end.y) for s in segs}, {(lo, y0), (y1, hi)})
+        self.assertTrue(all(s.start.x != s.end.x and s.start.y != s.end.y
+                            for s in model.segments if s.name.startswith("frame_miter")))
 
     def test_customer_mesh_specs_distinguish_bundled_and_paid(self):
         line = dict(product="29mm_premium", width=1200, height=600, qty=40, system="sliding",
