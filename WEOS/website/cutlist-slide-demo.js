@@ -73,7 +73,7 @@
         const [id,a,b,bank]=row.split(/\s+/);
         return {id,a:Number(a),b:Number(b),bank,nodes:groups.get(id)||[],frame:frame(id)};
       }).filter(p=>['L','R'].includes(p.bank) && Number.isFinite(p.a) && Number.isFinite(p.b) && p.b>p.a && p.nodes.length);
-      return moving.length && Number.isFinite(planY) ? {system,x,scale,l,r,y,planY,moving} : null;
+      return moving.length && Number.isFinite(planY) ? {system,x,scale,l,r,y,planY,moving,foldMaxDeg:svg.dataset.foldMaxDeg} : null;
     }
     const leaves = rows.map(row=>{
       const [id,...raw] = row.split(/\s+/);
@@ -85,11 +85,19 @@
     return {system,x,scale,l,r,y,leaves,moving,pivots,pivotY,xScale,yScale};
   }
 
+  const openAngle = (kind, configured) => {
+    const degrees=Number(configured);
+    const fold=Number.isFinite(degrees) && degrees>0
+      ? Math.max(78,Math.min(88,degrees))
+      : Math.acos(.05)*180/Math.PI; // approximately 87°, preserves nominal fold clearance
+    return (kind==='fold' ? fold : kind==='top' ? 45 : 90)*Math.PI/180;
+  };
+
   function foldingPose(info, progress) {
     const p = Math.max(0, Math.min(1, progress));
     // A schematic stop: installed hinge/guide clearance varies with the hardware.
     // It is not a manufacturing or fitting angle.
-    const theta = p * Math.acos(0.05), factor = Math.cos(theta);
+    const theta = p * openAngle('fold',info.foldMaxDeg), factor = Math.cos(theta);
     const poses = [], plans = [];
     let leftEdge=info.l, rightEdge=info.r;
     for (const bank of ['L','R']) {
@@ -357,7 +365,7 @@
       for (const p of active) {
         const top=p.side==='T', right=p.side==='R';
         // Demonstration angle, deliberately not reported as a hardware limit.
-        const theta=(top ? Math.PI/6 : Math.PI*.44)*progress;
+        const theta=openAngle(top?'top':'swing')*progress;
         const pose=pivotPose(p,theta);
         const {c,transform}=pose;
         poses.set(p.id,pose);
@@ -488,7 +496,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces};
+  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);
