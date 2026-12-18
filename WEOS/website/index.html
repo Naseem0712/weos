@@ -14,7 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
-<script defer src="/static/cutlist-slide-demo.js?v=1"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=2"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -422,6 +422,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #livePreview.slide-demo-ready,#livePreview.slide-demo-ready [data-partition-panel]{cursor:pointer}
 .slide-demo-controls{position:absolute;z-index:2;left:8px;bottom:8px;display:flex;align-items:center;gap:5px;max-width:calc(100% - 16px);pointer-events:none}
 .slide-demo-controls[hidden]{display:none}
+.design-canvas-frame:has(.canvas-meta > :not([hidden])) .slide-demo-controls{bottom:36px}
 .slide-demo-controls button{pointer-events:auto;min-height:32px;white-space:nowrap;background:#fff;font-size:.73rem;padding:.3rem .55rem}
 .slide-demo-controls output:not(:empty){background:#fff;color:#0b4e71;border:1px solid #c9dce5;border-radius:6px;padding:3px 5px;font-size:.72rem}
 
@@ -8833,7 +8834,7 @@ async function openPowderPalette() {
   box.replaceChildren();extra.replaceChildren();
   $('powderMore').open=false;
   $('powderFinishType').value=current?.texture?'t':'s';
-  $('powderApplyToDrawing').checked=!!current?.apply;
+  $('powderApplyToDrawing').checked=current ? current.apply : true;
   let chosen=current?.baseId || null;
   const sync=()=>{
     for (const tile of $('powderPaletteDialog').querySelectorAll('.powder-tile')) {
@@ -9352,6 +9353,7 @@ function renderCasementBandList() {
       const i = +inp.dataset.cbH;
       const v = parseFloat(inp.value);
       if (!isFinite(v) || v < 80) return;
+      if (Number(state.draftCasementLayout.bands[i].heightMm) === v) return;
       state.draftCasementLayout.bands[i].heightMm = v;
       ensureCasementPanels();
       refreshPreview();
@@ -9528,6 +9530,7 @@ function renderCasementPanelList() {
       const i = +inp.dataset.cpW;
       const v = parseFloat(inp.value);
       if (!isFinite(v) || v < 80) return;
+      if (Number(state.draftCasementLayout.bands[bi].panels[i].widthMm) === v) return;
       state.draftCasementLayout.bands[bi].panels[i].widthMm = v;
       ensureCasementPanels();
       refreshPreview();
@@ -13478,6 +13481,7 @@ async function startVerifiedWindowDrawing() {
 }
 
 let _previewGen = 0;
+const renderedCasementKeys = new WeakMap();
 function markSpecialPreview() {
   fitPreviewToStage({ immediate: true });
 }
@@ -13563,6 +13567,15 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   if (ln.mesh) bits.push('mesh');
   if ((ln.partitions||[]).length) bits.push(`${ln.partitions.length} fix`);
   bits.push(ln.colour||'');
+  const request = previewRequestForLine(ln, true);
+  const shown = $('livePreview')?.querySelector('svg');
+  const drawingKey = ln.system === 'casement' ?
+    JSON.stringify([savedCompanyGst(), workspaceToken, request]) : null;
+  if (shown && drawingKey && renderedCasementKeys.get(shown) === drawingKey) {
+    cancelEditorDrawing('/api/preview');
+    if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
+    return true;
+  }
   if ($('previewLabel')) {
     const lbl = bits.filter(Boolean).join(' · ');
     $('previewLabel').textContent = $('livePreview')?.querySelector('svg')
@@ -13579,7 +13592,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     fitPreviewToStage({immediate:true});
   }
   try {
-    const prev = await readLatestEditorDrawing('/api/preview', previewRequestForLine(ln, true), timeoutMs || 12000);
+    const prev = await readLatestEditorDrawing('/api/preview', request, timeoutMs || 12000);
     if (!active()) return;
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
@@ -13621,9 +13634,19 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     }
     if (!active()) return;
     const target = (state.lines || []).find((x) => x && previewTargetId && (x.lineId === previewTargetId || x.id === previewTargetId)) || null;
+    if (!prev.svg && ln.system === 'casement' && shown && !shown.hasAttribute('data-startup-example') &&
+        shown.dataset.modelSystem === 'casement') {
+      if ($('previewLabel')) {
+        $('previewLabel').textContent = 'Last detailed drawing · check current dimensions and panels';
+        $('previewLabel').title = prev.message || '';
+      }
+      return false;
+    }
     if (prev.svg && target && sameIdentity) stampLinePreviewSvg(target, prev.svg);
     if (prev.svg) {
       $('livePreview').innerHTML = prev.svg;
+      const mounted = $('livePreview').querySelector('svg');
+      if (mounted && drawingKey) renderedCasementKeys.set(mounted, drawingKey);
       markDesignCanvas({width:ln.width,height:ln.height,qty:ln.qty,line:ln});
       attachHandleDrag($('livePreview'), (prev.layout && prev.layout.meta) || prev.meta || null, ln.system || prev.system || 'sliding');
       markLivePreviewLine(sameIdentity ? target : null, lineIdentityKey(ln));

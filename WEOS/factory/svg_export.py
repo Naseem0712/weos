@@ -1336,6 +1336,16 @@ def render_svg_string(
     from WEOS.factory.powder_finishes import draft_tag, frame_ink, joint_ink, powder_finish, window_grain
 
     coat = powder_finish(colour)
+    # Plain finish menu entries predate the coded swatches. Preview their
+    # indicative shades without changing the finish ID, charge or PDF palette.
+    if not coat and not pdf and str((model.metadata or {}).get("system")) == "casement":
+        shade = {
+            "black": "#202628", "black_texture": "#202628", "matt_black": "#202628",
+            "brown": "#634333", "bronze": "#695246", "wood_oak": "#956539",
+            "brush_gold": "#b0a06b", "gold": "#ba9655", "grey": "#777d82", "rose_gold": "#b88575",
+        }.get(colour)
+        if shade:
+            coat = dict(id=colour, baseId=colour, hex=shade, apply=True, texture=colour == "black_texture")
     painted = bool(coat and coat["apply"])
     # Outline the *existing visible* edges on top of the face fill. A stroke
     # in the same RGB as its infill disappears in both SVG and raster export.
@@ -1479,6 +1489,15 @@ def render_svg_string(
     glasses_early = _glass_panels(model)
     if coat and coat["apply"]:
         parts.extend(_window_powder_faces(model, tx, ty, coat, motion))
+    reveal = _meta0.get("casementFrameReveal")
+    if pivot and reveal:
+        # Keep the original closed/CAD linework. Interaction alone reveals the
+        # frame and mullion shoulders previously covered by closed sashes.
+        parts.append('<g data-motion-reveal="1" visibility="hidden" pointer-events="none">')
+        for a, b, c, d in [reveal, *_meta0.get("coatingMullionFaces", ())]:
+            parts.append(f'<rect x="{tx(a):.2f}" y="{ty(d):.2f}" width="{c-a:.2f}" height="{d-b:.2f}" '
+                         f'fill="none" stroke="{frame_stroke}" {_solid_sw(sw_inner)}/>')
+        parts.append('</g>')
     if panel_fill:
         for _name, gx0, gy0, gx1, gy1 in glasses_early:
             if _glass_under_mesh(gx0, gy0, gx1, gy1):

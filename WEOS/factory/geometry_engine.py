@@ -1929,6 +1929,7 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
 
     glass_panels = [sp for sp in L.shutters if sp.role == "glass"]
     openables = [sp for sp in glass_panels if sp.operable]
+    model.metadata["casementFrameReveal"] = (inner.x0, inner.y0, inner.x1, inner.y1)
     # Inner frame edges: hide only the side a sash actually overlaps (kills stray head line on A1).
     cuts_top: list[tuple[float, float]] = []
     cuts_bot: list[tuple[float, float]] = []

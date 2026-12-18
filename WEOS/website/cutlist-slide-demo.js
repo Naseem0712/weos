@@ -3,6 +3,7 @@
   'use strict';
   const part = '[data-motion-part]';
   const ns = 'http://www.w3.org/2000/svg';
+  let revealSerial = 0;
 
   function gaps(leaves, offsets, l, r) {
     const covered = leaves.map(p => [p.a + (offsets.get(p.id) || 0), p.b + (offsets.get(p.id) || 0)])
@@ -17,6 +18,10 @@
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
     svg.querySelectorAll('[data-motion-tape]').forEach(n=>n.remove());
+    svg.querySelectorAll('[data-motion-reveal]').forEach(n=>{
+      n.setAttribute('visibility','hidden');
+      n.removeAttribute('mask');
+    });
     svg.querySelectorAll('[data-motion-fold-static]').forEach(n=>n.removeAttribute("visibility"));
     svg.querySelectorAll('[data-motion-offset]').forEach(n=>{
       n.removeAttribute('data-motion-offset');
@@ -91,6 +96,18 @@
       if (dir>0) leftEdge=end; else rightEdge=end;
     }
     return {poses,plans,leftEdge,rightEdge};
+  }
+
+  function pivotPose(p, theta) {
+    const c=Math.cos(theta), sin=Math.sin(theta);
+    const right=p.side==='R', top=p.side==='T', x=right?p.b:p.a;
+    // Oblique elevation: the hinge stays pinned; the free edge also moves
+    // vertically (or sideways for top-hung), so the sash reads as swinging out.
+    const skew=sin*.18;
+    const project=top ? (x,y)=>[x+(y-p.top)*skew,p.top+(y-p.top)*c] :
+      (u,y)=>[x+(u-x)*c,y-(u-x)*(right?-1:1)*skew];
+    return {c, project, transform: top ? `matrix(1 0 ${skew} ${c} ${-p.top*skew} ${p.top*(1-c)})` :
+      `matrix(${c} ${right?skew:-skew} 0 1 ${x*(1-c)} ${x*(right?-skew:skew)})`};
   }
 
   function bind(box, button, status, canPlay) {
@@ -258,16 +275,18 @@
         node.textContent=t;
         tape.append(node);
       };
+      const reveal=svg.querySelector('[data-motion-reveal]');
+      const poses=new Map();
       const summaries = [];
       const topOnly=active.every(p=>p.side==='T');
       for (const p of active) {
         const top=p.side==='T', right=p.side==='R';
         // Demonstration angle, deliberately not reported as a hardware limit.
         const theta=(top ? Math.PI/6 : Math.PI*.44)*progress;
-        const c=Math.cos(theta);
+        const pose=pivotPose(p,theta);
+        const {c,transform}=pose;
+        poses.set(p.id,pose);
         const x=right ? p.b : p.a;
-        const transform=top ? `matrix(1 0 0 ${c} 0 ${p.top*(1-c)})` :
-          `matrix(${c} 0 0 1 ${x*(1-c)} 0)`;
         p.nodes.forEach(n=>{
           n.setAttribute('data-motion-offset','1');n.setAttribute('transform',transform);
         });
@@ -285,6 +304,27 @@
           draw(`M${x},${pivotY}L${px},${py}`,'#17537b');
           summaries.push(`clear ≈ ${Math.round(free/xScale*(1-c)).toLocaleString('en-IN')} mm`);
         }
+      }
+      if (reveal) {
+        const mask=document.createElementNS(ns,'mask');
+        mask.id=reveal.dataset.maskKey || (reveal.dataset.maskKey='casement-reveal-'+(++revealSerial));
+        mask.setAttribute('maskUnits','userSpaceOnUse');
+        mask.setAttribute('x',vb.x); mask.setAttribute('y',vb.y);
+        mask.setAttribute('width',vb.width); mask.setAttribute('height',vb.height);
+        const clear=document.createElementNS(ns,'rect');
+        clear.setAttribute('x',vb.x); clear.setAttribute('y',vb.y);
+        clear.setAttribute('width',vb.width); clear.setAttribute('height',vb.height);
+        clear.setAttribute('fill','white'); mask.append(clear);
+        for (const p of info.pivots) {
+          const project=poses.get(p.id)?.project || ((x,y)=>[x,y]);
+          const poly=document.createElementNS(ns,'polygon');
+          poly.setAttribute('points',[[p.a,p.top],[p.b,p.top],[p.b,p.bottom],[p.a,p.bottom]]
+            .map(([x,y])=>project(x,y).join(',')).join(' '));
+          poly.setAttribute('fill','black'); mask.append(poly);
+        }
+        tape.append(mask);
+        reveal.setAttribute('mask','url(#'+mask.id+')');
+        reveal.setAttribute('visibility','visible');
       }
       const cx=(Math.min(...active.map(p=>p.a))+Math.max(...active.map(p=>p.b)))/2;
       label(cx,pivotY+size*(topOnly?2.6:1.18),topOnly?'SIDE · preview':'PLAN · preview');
@@ -363,7 +403,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,foldingPose};
+  const api = {bind,scrub,gaps,read,foldingPose,pivotPose};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);
