@@ -15,6 +15,7 @@ FINDER_PAGE = "aluminium-window-price-calculator"
 FOUR_TRACK_PAGE = "4-track-sliding-window-price"
 FOUR_TRACK_BUDGET = "4track_budget"
 EURO_PAGE = "system-casement-window-price"
+CASEMENT_HUB_PAGE = "aluminium-casement-window-price"
 EURO_50 = "50mm_casement_prestige"  # WoodenMax confirmed Euro/Prestige profile and hardware are the same set.
 EURO_OPENINGS = {
     "side_hung_left": ("openable", "left", "Side-hung · hinge left"),
@@ -112,7 +113,8 @@ GLASS = {
     "dgu_5_8_5": "DGU 5 + 8 + 5 mm · air",
     "dgu_5_8_5_argon": "DGU 5 + 8 + 5 mm · argon",
 }
-FINISH = {"black": "Matte black", "white": "Classic white", "oak": "Wood-grain oak",
+FINISH = {"black": "Matte black", "white": "Classic white", "black_texture": "Textured matt powder coat",
+          "oak": "Wood-grain oak",
           "teak": "Wood-grain teak", "walnut": "Wood-grain walnut"}
 WOOD_FINISHES = {"oak", "teak", "walnut"}
 WOOD_SURCHARGE = Decimal("1.05")
@@ -168,6 +170,8 @@ def _page_allows_layout(page, layout):
 def woodenmax_window_options(page):
     if page == FINDER_PAGE:
         ids = list(SLIDING_SERIES) + [EURO_50, EURO_40]
+    elif page == CASEMENT_HUB_PAGE:
+        ids = [EURO_50, EURO_40]
     elif page in CASEMENT_PAGES:
         ids = [CASEMENT_PAGES[page][0]]
     elif page == FOUR_TRACK_PAGE:
@@ -308,6 +312,10 @@ def locked_window_preview(page, width, height, glass, finish, qty=1, opening=Non
         product, forced = CASEMENT_PAGES[page]
     if page == FINDER_PAGE:
         product = series or "29mm_premium"
+    if page == CASEMENT_HUB_PAGE:
+        if series not in (None, EURO_50, EURO_40):
+            raise ValueError("Choose a supported casement series.")
+        product = series or EURO_50
     if product is None or series not in (None, product) or finish not in FINISH:
         raise ValueError("No matching preview for this page.")
     if glass not in {g["id"] for g in _glass_rows(product)}:

@@ -95,7 +95,8 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
         return {"status":status,"svg":svg,"priceBeforeGst":before,"priceWithGst":after,
                 "description":"MINIMUL Luxury Sliding Window", "specifications":specs, "message":message,
                 "widthMm":width,"heightMm":height,"glassShutters":glassShutters,"quantity":qty,
-                "market":market,"currency":"INR","serviceScope":"supply_only",
+                "market":market,"currency":"INR","serviceScope":"supply_only","glass":glass,
+                "finish":finish,"rollingMesh":bool(rollingMesh),
                 "installationGeometry":installation,"areaSqft":round(width*height/92903.04,2),"priceBasis":"indicative" if status=="budget" else "pending"}
     finally:
         tenant_catalogue.vendor_gst.reset(token)
