@@ -49,6 +49,15 @@ _SLIDING_PACK_RATES = {
 }
 
 
+def linked_window_hardware_ids(product):
+    """Exact, bounded hardware IDs consulted by the published pricing path."""
+    if product.get("productType") != "sliding":
+        return []
+    pack = (((product.get("setup") or {}).get("sliding") or {}).get("hardwarePack") or {})
+    return [item_id for key, (item_id, _field, _unit) in _SLIDING_PACK_RATES.items()
+            if isinstance(pack.get(key), dict)]
+
+
 def apply_linked_hardware_rates(product, shared_product):
     """Update known library associations, unless the series sets its own rate."""
     if product.get("productType") != "sliding":

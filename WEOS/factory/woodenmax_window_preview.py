@@ -7,7 +7,8 @@ from WEOS.factory.product_loader import load_product
 from WEOS.factory.glass_catalogue import get_glass
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 from WEOS.factory import tenant_catalogue
-from WEOS.factory.woodenmax_rate_source import WOODENMAX_CATALOGUE_GST, apply_linked_hardware_rates, service_rates
+from WEOS.factory.woodenmax_rate_source import (WOODENMAX_CATALOGUE_GST, apply_linked_hardware_rates,
+                                               linked_window_hardware_ids, service_rates)
 
 DOMAL = "27mm_domal"
 FINDER_PAGE = "aluminium-window-price-calculator"
@@ -53,11 +54,15 @@ def _woodenmax_service_rates(product_id, market="IN"):
     return {"labourPerSft": making, "installationPerSft": installation if market == "IN" else 0}
 
 
+@tenant_catalogue.memoize_export_catalogue_reads
 def _woodenmax_design_cost(line, shared_product, finish, market):
     """Cost a public drawing with current WEOS catalogue rates; return internal data only."""
     pid = line["product"]
     token = tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
+        keys = [("products", pid), ("glass", line.get("glass") or "")]
+        keys.extend(("hardware", item_id) for item_id in linked_window_hardware_ids(shared_product))
+        tenant_catalogue.prefetch_calculation_reads(keys)
         saved = tenant_catalogue.read("products", pid) is not None
         if saved:
             source = load_product(pid, strict=True)

@@ -76,6 +76,34 @@ def get_json(key: str, *, strict: bool = False) -> dict[str, Any] | list[Any] | 
         return None
 
 
+def get_json_many(keys: list[str]) -> dict[str, Any] | None:
+    """Load a bounded set of exact keys using one checkout and query.
+
+    None means storage was unavailable; {} means the query succeeded but no
+    matching record exists. Callers must not treat those cases as equivalent.
+    """
+    clean = list(dict.fromkeys(key for key in keys if key and key.strip()))
+    if not clean:
+        return {}
+    if len(clean) > 32:
+        raise ValueError("Too many durable keys for a bounded read")
+    if not init_db().get("ok"):
+        return None
+
+    from sqlalchemy import select
+    from WEOS.db.models import DurableRecord
+
+    try:
+        with session_scope() as session:
+            rows = session.execute(
+                select(DurableRecord.key, DurableRecord.payload).where(DurableRecord.key.in_(clean))
+            ).all()
+            return {key: payload for key, payload in rows}
+    except Exception:
+        _log.exception("durable get_json_many failed")
+        return None
+
+
 def put_blob(
     key: str,
     *,

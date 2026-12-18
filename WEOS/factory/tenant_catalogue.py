@@ -9,7 +9,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
-from WEOS.db.durable_store import get_json, list_payloads, put_json
+from WEOS.db.durable_store import get_json, get_json_many, list_payloads, put_json
 from WEOS.paths import data_dir
 
 vendor_gst: ContextVar[str | None] = ContextVar("vendor_gst", default=None)
@@ -127,6 +127,25 @@ def batch_product_reads():
 
 def _prefix(kind: str) -> str:
     return f"vendor-catalogue:{vendor_gst.get()}:{kind}:"
+
+
+def prefetch_calculation_reads(items: list[tuple[str, str]]) -> None:
+    """Prime selected exact reads within this calculation for its current tenant only."""
+    gst = vendor_gst.get()
+    memo = _export_reads.get()
+    if not gst or memo is None:
+        return
+    requested = {
+        _prefix(kind) + item_id: (gst, kind, item_id)
+        for kind, item_id in items
+        if item_id and (gst, kind, item_id) not in memo
+    }
+    if not requested:
+        return
+    rows = get_json_many(list(requested))
+    if rows is not None:
+        for key, scoped in requested.items():
+            memo[scoped] = rows.get(key)
 
 
 def read(kind: str, item_id: str) -> dict[str, Any] | None:
