@@ -362,5 +362,5 @@ def summary_rows(lines: list[Mapping[str, Any]]) -> list[tuple[str, str]]:
         label = window_category(line)
         qty, area, amount = buckets.get(label, (0, 0.0, 0.0))
         buckets[label] = (qty + _qty(line), area + _area_sqft(line), amount + _product_amount(line))
-    return [(label, f"{qty} Nos · {round(area, 4):g} sft · {money_text(amount)}")
+    return [(label, f"{qty} Nos · {area:.2f} sft · {money_text(amount)}")
             for label, (qty, area, amount) in buckets.items()]

@@ -1640,6 +1640,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
     from WEOS.factory.line_kind import is_gate_cart_line, is_louver_cart_line, is_pergola_cart_line, is_shower_cart_line
 
+    from WEOS.factory.pdf_sale_basis import UNIT_LABELS, pdf_billable, pdf_unit
+
+    pdf_line_units = payload.get("pdfLineUnits") or {}
     previous_full_page = False
     previous_partition_page = False
     for idx, line in enumerate(lines):
@@ -1726,7 +1729,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         protected = detailed_special and line.get("commercialPricing") is True
         protected_unpriced = protected and not selling
         if protected:
-            amount = commercial.get("sellingAmount") or 0
+            amount = float(commercial.get("sellingAmount") or 0) + (
+                sum(float(row.get("amount") or 0) for row in line_addon_rows) if not line_cancelled else 0
+            )
             rate = commercial.get("sellingRate")
         if not line_cancelled:
             grand += float(amount or 0)
@@ -1746,17 +1751,20 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             spec_rows = [(label, value) for label, value in spec_rows if label != "AREA"]
             spec_rows.insert(3 if any(label == "PROFILE COLOUR" for label, _ in spec_rows) else 2, ("AREA", f"{_area_sqft(w, h):.2f} sq ft per unit · {area:.2f} sq ft total"))
         if line_addon_rows:
-            from WEOS.factory.line_addons import addon_label
-
             for addon in line_addon_rows:
-                details = []
-                if addon.get("qty") is not None:
-                    details.append(f"qty {addon['qty']}")
-                if addon.get("rate"):
-                    details.append(f"rate {format_amount(money_text(addon['rate']))}")
-                if addon.get("amount"):
-                    details.append(format_amount(money_text(addon["amount"])))
-                spec_rows.append(("+ " + addon_label(addon), " · ".join(details)))
+                qty_addon = float(addon.get("qty") or 0)
+                rate_addon = addon.get("rate") or 0
+                amount_addon = addon.get("amount") or 0
+                label = "+ " + str(addon.get("name") or "Add-on")
+                note = addon.get("note")
+                rated = qty_addon != 1 or note == "Rate × quantity"
+                value = format_amount(money_text(amount_addon))
+                if rated:
+                    qty_text = f"{qty_addon:.2f}".rstrip("0").rstrip(".")
+                    value = f"{qty_text} × {format_amount(money_text(rate_addon))} = {value}"
+                if note and note != "Rate × quantity":
+                    value = f"{note} · {value}"
+                spec_rows.append((label, value))
 
         if full_page and not partition_line and not is_shower_cart_line(line):
             gate = line.get("gate") or (line.get("options") or {}).get("gateQuote") or {}
@@ -1898,11 +1906,18 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         if full_page:
             y = drawing_bottom - 5
         unit = str(commercial.get("saleUnit") or selling.get("saleUnit") or line.get("saleUnit") or "sqft")
-        unit_label = {"sqft": "sq ft", "rft": "rft", "rmt": "rmt", "nos": "unit", "unit": "unit", "opening": "unit", "kg": "kg"}.get(unit, unit)
-        places = 2
+        unit_label = UNIT_LABELS.get(pdf_unit(unit), unit)
+        line_id = str(line.get("lineId") or line.get("id") or "")
+        display_unit = pdf_unit(pdf_line_units.get(line_id)) if line_id else ""
+        display_basis = (pdf_billable(line, display_unit, width=w, height=h, qty=qty)
+                         if display_unit in UNIT_LABELS else 0)
         numeric_rate = float(rate or 0)
         has_partition_charges = partition_line and any(label == "SPECIAL CHARGE" for label, _ in spec_rows)
-        if protected_unpriced or confirmed_unpriced:
+        if display_basis > 0 and not protected_unpriced and not confirmed_unpriced and not line_cancelled:
+            price_label = f"Rate / {UNIT_LABELS[display_unit]}"
+            service_amount = sum(float(row.get("amount") or 0) for row in line_addon_rows)
+            price_text = money_text(max(0, float(amount or 0) - service_amount) / display_basis)
+        elif protected_unpriced or confirmed_unpriced:
             price_label = f"Rate / {unit_label}"
             price_text = "—"
         elif has_partition_charges or (not detailed_special and payload.get("pdfPriceDisplay") == "unit"):
@@ -1910,17 +1925,17 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             # Show the quoted selling price per item, never production cost.
             price_text = money_text(float(amount or 0) / qty) if qty > 0 else "—"
         else:
-            if abs(numeric_rate - round(numeric_rate, 2)) > 1e-9:
-                places = 4
             price_label = f"Rate / {unit_label}"
-            price_text = f"{_rs} {numeric_rate:,.{places}f}"
+            price_text = f"{_rs} {numeric_rate:,.2f}"
         billable = commercial.get("billableQty") or selling.get("billableQty")
         qty_col = ("Qty", f"{qty} pc" if full_page else str(qty))
         metrics = [qty_col]
-        if detailed_special and not protected_unpriced and unit == "kg" and billable:
+        if display_basis > 0 and display_unit == "kg" and not confirmed_unpriced:
+            metrics.append(("Billable kg", f"{display_basis:,.2f}"))
+        elif not display_basis and detailed_special and not protected_unpriced and unit == "kg" and billable:
             if not gate_line:
                 metrics = []
-            metrics.append(("Billable kg", f"{float(billable):,.3f}"))
+            metrics.append(("Billable kg", f"{float(billable):,.2f}"))
         metrics += [(price_label, price_text), ("Amount", "Unpriced" if confirmed_unpriced else money_text(amount))]
         for index, (label, value) in enumerate(metrics):
             edge = item_spec_x + item_spec_width * (index + 1) / len(metrics)
@@ -2045,7 +2060,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             qty_lines = format_qty_totals_lines(quote_qty_breakdown(lines), fallback_qty=total_qty)
         except Exception:
             qty_lines = [f"Items: {total_qty} Nos"]
-        total_rows = [(f"Total Area: {round(total_area, 3)} Sq.Ft.", "")]
+        total_rows = [(f"Total Area: {total_area:.2f} Sq.Ft.", "")]
         total_rows.extend((row, "") for row in qty_lines)
         total_rows += [("Basic / Project Value:", money_text(basic_ex)), (f"GST @ {gst_pct:g}%:", money_text(gst_amt))]
 

@@ -3766,6 +3766,28 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       </div>
     </section>
 
+    <dialog id="quoteChargesDialog" aria-labelledby="quoteChargesTitle" style="width:min(480px,calc(100% - 24px));border:1px solid var(--line);border-radius:13px;color:var(--ink);max-height:88dvh">
+      <form id="quoteChargesForm">
+        <h2 id="quoteChargesTitle" style="font-size:1.1rem;margin:.2rem 0 .45rem">Packing &amp; transport</h2>
+        <p class="muted" id="quoteChargesLine" style="margin:0 0 .6rem"></p>
+        <div id="quoteChargesFields"></div>
+        <div class="row" style="justify-content:flex-end;gap:.4rem;margin-top:.75rem">
+          <button type="button" class="btn ghost sm" id="quoteChargesBack">Back</button>
+          <button type="submit" class="btn sm">Apply charges</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="pdfUnitDialog" aria-labelledby="pdfUnitTitle" style="width:min(560px,calc(100% - 22px));max-height:85dvh;border:1px solid var(--line);border-radius:13px;color:var(--ink)">
+      <h2 id="pdfUnitTitle" style="font-size:1.1rem;margin:.2rem 0 .45rem">Rate units for this PDF</h2>
+      <p class="muted" style="margin:0 0 .65rem">Change how the rate prints. Line amounts, GST and total stay the same.</p>
+      <div id="pdfUnitRows" style="max-height:49dvh;overflow:auto"></div>
+      <div class="row" style="justify-content:flex-end;gap:.4rem;margin-top:.75rem">
+        <button type="button" class="btn ghost sm" id="pdfUnitCancel">Back</button>
+        <button type="button" class="btn sm" id="pdfUnitContinue">Generate PDF</button>
+      </div>
+    </dialog>
+
     <dialog id="cartCopyDesignDialog" aria-labelledby="cartCopyHeading">
       <form id="cartCopyDesignForm">
         <h2 id="cartCopyHeading">Duplicate design</h2>
@@ -12702,6 +12724,115 @@ function quoteCanvasImgHtml(ln, svg) {
   if (src && cached?.svg !== svg) quoteCanvasImageCache.set(ln,{svg,src});
   return src ? '<img alt="'+esc(cartLineProductLabel(ln))+' drawing" loading="lazy" decoding="async" src="'+esc(src)+'">' : '';
 }
+const PDF_RATE_UNIT_LABELS = {sqft:'sq ft',sqm:'sq m',opening:'unit',kg:'kg',rft:'running ft',rmt:'running m'};
+function currentLineSaleUnit(ln) {
+  const c = ln.commercial || ln.options?.gateQuote?.commercial || ln.options?.showerQuote?.commercial;
+  const raw = String(c?.saleUnit || ln.saleUnit || ln.selling?.saleUnit || 'sqft').toLowerCase();
+  return ({unit:'opening',pc:'opening',nos:'opening',each:'opening',sft:'sqft',sqmt:'sqm'})[raw] || raw;
+}
+function pdfLineUnitChoices(ln) {
+  const c = ln.commercial || ln.options?.gateQuote?.commercial || ln.options?.showerQuote?.commercial || {};
+  const kg = Number(c.unitWeightKg || ln.windowUnitWeight?.totalKg || ln.designCost?.windowUnitWeight?.totalKg) > 0 ||
+    (currentLineSaleUnit(ln)==='kg' && Number(c.billableQty || ln.selling?.billableQty) > 0);
+  const units = ['opening'];
+  if (Number(ln.width) > 0 && Number(ln.height) > 0) units.unshift('sqft','sqm');
+  if (Number(ln.width) > 0 && (Number(ln.height) > 0 || isRailCartLine(ln))) units.push('rft','rmt');
+  if (kg) units.push('kg');
+  return units;
+}
+function quotePdfUnitMap() {
+  const scope = JSON.stringify([state.projectId || '', savedSessionToken()]);
+  if (state._pdfUnitScope !== scope) {
+    state._pdfUnitScope = scope;
+    state._pdfUnitChoices = Object.create(null);
+  }
+  return state._pdfUnitChoices;
+}
+function pdfUnitOptions(ln) {
+  const key = String(ln.lineId || ln.id || '');
+  const selected = quotePdfUnitMap()[key];
+  return '<option value="">As quoted</option>' + pdfLineUnitChoices(ln).map(unit =>
+    '<option value="'+unit+'"'+(unit===selected?' selected':'')+'>'+PDF_RATE_UNIT_LABELS[unit]+'</option>').join('');
+}
+const QUOTE_CHARGE_KINDS = [
+  {id:'svc-transport', label:'Transport', aliases:/^(transport|transport charge|freight|delivery charge)$/i},
+  {id:'svc-packing', label:'Packing', aliases:/^(packing|packaging|packing charge|packaging charge)$/i}
+];
+function openQuoteLineCharges(line) {
+  const dialog = $('quoteChargesDialog'), form = $('quoteChargesForm');
+  if (!line || !dialog || dialog.open || quoteCanvasLocked() || isLineCancelled(line)) return;
+  const context = [state.projectId,savedSessionToken(),line];
+  const idx = state.lines.indexOf(line);
+  const groups = $('quoteChargesFields');
+  $('quoteChargesLine').textContent = designSerialLabel(idx,line) + ' · Added to this item and shown separately in the PDF. Enter 0 to remove.';
+  const edits = QUOTE_CHARGE_KINDS.map(({id,label,aliases})=>{
+    const original = normalizeLineAddons(line);
+    const saved = original.find(a=>a.id===id) || original.find(a=>aliases.test(String(a.name).trim()));
+    const box = document.createElement('fieldset');
+    box.style.cssText = 'margin:.35rem 0;padding:.5rem;border:1px solid var(--line);border-radius:8px';
+    box.innerHTML = '<legend>'+label+'</legend><div class="row" style="gap:6px;align-items:end;flex-wrap:wrap">'+
+      '<label class="grow">Method<select data-charge-mode><option value="flat">Fixed amount</option><option value="rate">Rate × quantity</option></select></label>'+
+      '<label class="grow" data-charge-count-wrap>Quantity<input data-charge-count type="number" min="0.0001" max="10000000" step="any" value="1"></label>'+
+      '<label class="grow"><span data-charge-value-label>Amount</span><input data-charge-value type="number" min="0" max="1000000000" step=".01" placeholder="0.00"></label>'+
+      '</div><output data-charge-total class="muted" style="display:block;margin-top:4px"></output>';
+    const mode = box.querySelector('[data-charge-mode]'), count = box.querySelector('[data-charge-count]'),
+      value = box.querySelector('[data-charge-value]'), output = box.querySelector('[data-charge-total]');
+    mode.value = saved && (saved.qty!==1 || saved.note==='Rate × quantity') ? 'rate' : 'flat';
+    if (saved) { count.value = saved.qty; value.value = Number(saved.rate).toFixed(2); }
+    const read = () => {
+      const qty = mode.value==='rate' ? Number(count.value) : 1;
+      return {qty, rate:Number(value.value), amount:Math.round(qty*Number(value.value)*100)/100};
+    };
+    const apply = () => {
+      const rated = mode.value==='rate';
+      count.disabled = !rated;
+      count.required = rated && Number(value.value)>0;
+      count.closest('label').hidden = !rated;
+      box.querySelector('[data-charge-value-label]').textContent = rated ? 'Rate' : 'Amount';
+      output.textContent = 'Charge: ' + money(read().amount);
+    };
+    box.addEventListener('input', apply);
+    box.addEventListener('change', apply);
+    apply();
+    return {id: saved?.id || id, label, box, mode, read, saved};
+  });
+  groups.replaceChildren(...edits.map(x=>x.box));
+  $('quoteChargesBack').onclick = () => dialog.close();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (context[0]!==state.projectId || context[1]!==savedSessionToken() ||
+        !state.lines.includes(line) || quoteCanvasLocked() || isLineCancelled(line)) {
+      dialog.close(); toast('This quote changed. Reopen the item before applying charges.'); return;
+    }
+    const old = normalizeLineAddons(line);
+    const before = lineProductAmount(line);
+    if (!(Number(before)>0) && edits.some(x=>x.read().amount>0)) {
+      toast('Set the product price before adding packing or transport.'); return;
+    }
+    const replacement = new Map(edits.map(x=>[x.id, x]));
+    // Preserve all unrelated add-ons and their order.
+    const rows = old.filter(x=>!replacement.has(x.id));
+    for (const x of edits) {
+      const val = x.read();
+      if (val.amount>0) rows.push({id:x.id,name:x.label,qty:val.qty,rate:val.rate,amount:val.amount,note:x.mode.value==='rate'?'Rate × quantity':null});
+    }
+    const signature = list => JSON.stringify(list.map(x=>[x.id,x.name,x.qty,x.rate,x.note||null]).sort((a,b)=>a[0].localeCompare(b[0])));
+    const changed = signature(rows) !== signature(old);
+    if (changed) {
+      line.addons = rows;
+      if (Number(before) > 0) line.selling = {...line.selling,windowAmount:before};
+      stampLineAmount(line);
+      invalidatePdfCache();
+      persistCartSession();
+      scheduleSave();
+      updateLiveCartTotal();
+      renderCart();
+      toast('Charges updated. Save Quote before exporting with an approval QR.');
+    }
+    dialog.close();
+  };
+  dialog.showModal();
+}
 function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
   const code = designSerialLabel(i, ln).split(' · ')[0];
   const label = cartLineProductLabel(ln);
@@ -12710,7 +12841,8 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
   const area = lineAreaSqft(ln);
   const sale = lineLiveAmount(ln);
   const qty = ln.qty ?? 1;
-  const unit = String(ln.saleUnit || 'sqft');
+  const unit = currentLineSaleUnit(ln);
+  const unitLabel = PDF_RATE_UNIT_LABELS[unit] || unit;
   const rateVal = ln.sellingRate != null && ln.sellingRate !== '' ? ln.sellingRate : '';
   const amt = lineProductAmount(ln);
   const markup = ln.quoteMarkupPct == null || ln.quoteMarkupPct === '' ? '—' : esc(String(ln.quoteMarkupPct))+'%';
@@ -12731,13 +12863,15 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
     <dl class="qlc-specs">
       <div><dt>Width × Height</dt><dd>${safeDim(ln.width)} × ${safeDim(ln.height)} mm</dd></div>
       <div><dt>Qty · Total area</dt><dd>${esc(qty)} · ${area>0 ? area+' sq ft' : '—'}</dd></div>
-      <div><dt>Selling rate</dt><dd>${rateVal !== '' ? money(rateVal)+' / '+esc(unit) : '—'}</dd></div>
+      <div><dt>Selling rate</dt><dd>${rateVal !== '' ? money(rateVal)+' / '+esc(unitLabel) : '—'}</dd></div>
       <div><dt>Profit markup</dt><dd>${markup}</dd></div>
+      <div><dt>Sale unit</dt><dd>${esc(unitLabel)}</dd></div>
+      ${!status && (ln.lineId || ln.id) ? '<div><label class="l" for="canvasPdfBasis'+i+'">PDF rate unit</label><select id="canvasPdfBasis'+i+'" data-canvas-pdf-unit="'+i+'" title="Print rate only; amounts do not change" style="max-width:100%">'+pdfUnitOptions(ln)+'</select></div>' : ''}
       ${glass ? '<div class="qlc-wide"><dt>Glass</dt><dd>'+esc(String(glass).replace(/_/g,' '))+'</dd></div>' : ''}
       ${ironWeight ? '<div class="qlc-wide"><dt>Metal weight</dt><dd>'+esc(ironWeight)+'</dd></div>' : ''}
     </dl>
     ${reviewLabel ? '<p class="copy-pricing-note" title="'+esc((Array.isArray(review.issues) ? review.issues : []).join(' · '))+'">'+reviewLabel+'</p>' : ''}
-    <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
+    <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button>${disabled ? '' : '<button class="btn ghost sm" style="grid-column:1/-1" type="button" data-quote-charges="'+i+'">Packing &amp; transport</button>'}</div>
     ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary>${ln.commercialPricing ? '<p class="muted">Use Edit → Location &amp; rates to change verified rates.</p>' : `<div class="qlc-pricing">
        <div><label class="l" for="canvasRate${i}">Rate</label><input id="canvasRate${i}" data-ql-rate="${i}" type="number" min="0" step=".1" value="${rateVal === '' ? '' : esc(formatRateInput(rateVal))}"${noActions}></div>
        <div><label class="l" for="canvasAmount${i}">Line amount</label><input id="canvasAmount${i}" data-ql-amt="${i}" type="number" min="0" step=".01" value="${amt>0 ? esc(amt) : ''}"${noActions}></div>
@@ -13261,6 +13395,20 @@ function renderCart() {
         commitQuoteLinePricing(i);
       };
       inp.onclick = (ev) => ev.stopPropagation();
+    });
+    cardRoot.querySelectorAll('[data-quote-charges]').forEach(btn=>{
+      btn.onclick = () => openQuoteLineCharges(state.lines[Number(btn.dataset.quoteCharges)]);
+    });
+    cardRoot.querySelectorAll('[data-canvas-pdf-unit]').forEach(sel => {
+      sel.onchange = () => {
+        const line = state.lines[Number(sel.dataset.canvasPdfUnit)];
+        const key = line?.lineId || line?.id;
+        if (!key) return;
+        const entries = quotePdfUnitMap();
+        if (sel.value && pdfLineUnitChoices(line).includes(sel.value)) entries[key] = sel.value;
+        else delete entries[key];
+        invalidatePdfCache();
+      };
     });
     cardRoot.querySelectorAll('[data-ql-unit]').forEach(sel => {
       sel.onchange = () => {
@@ -22833,7 +22981,16 @@ function currentQuotePdfBody(kind = 'customer', explicitProjectId = null) {
   const body = _liveExportBody(brand, {persist:false, savedOnly});
   if (savedOnly) body.lines = []; // Never re-upload a saved quote cart.
   body.quoteDiscount = state.quoteDiscount || null;
-  if (kind === 'customer') body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
+  if (kind === 'customer') {
+    body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
+    if (!explicitProjectId) {
+      const selection = quotePdfUnitMap();
+      body.pdfLineUnits = Object.fromEntries((state.lines || []).filter(ln => ln && !isLineCancelled(ln)).map(ln => {
+        const id = ln.lineId || ln.id;
+        return [id, selection[id]];
+      }).filter(([id, unit]) => id && unit).slice(0,500));
+    }
+  }
   // A confirmed and unchanged saved quote can use its online acceptance link.
   // Otherwise print the current cart without creating a quote or a QR target.
   if (source?.projectId) {
@@ -22976,6 +23133,52 @@ $('btnEmailQuote')?.addEventListener('click', async () => {
     setButtonBusy(button, false);
   }
 });
+function confirmPdfPrintUnits() {
+  const dialog = $('pdfUnitDialog');
+  if (!dialog?.showModal) return Promise.resolve(true);
+  const lines = (state.lines || []).filter(ln => ln && !isLineCancelled(ln) && (ln.lineId || ln.id));
+  if (!lines.length) return Promise.resolve(true);
+  const scope = quotePdfUnitMap();
+  const container = $('pdfUnitRows');
+  container.replaceChildren(...lines.map(line => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,auto);align-items:center;gap:8px;margin:0 0 6px';
+    const title = document.createElement('span');
+    const unit = currentLineSaleUnit(line);
+    title.textContent = designSerialLabel(state.lines.indexOf(line), line) + ' · ' + (PDF_RATE_UNIT_LABELS[unit] || unit);
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'PDF rate unit for ' + title.textContent);
+    select.innerHTML = pdfUnitOptions(line);
+    select.dataset.lineKey = line.lineId || line.id;
+    row.append(title,select);
+    if (!quoteCanvasLocked()) {
+      const charges = document.createElement('button');
+      charges.type='button'; charges.className='btn ghost sm'; charges.style.gridColumn='1/-1';
+      charges.textContent='Packing & transport';
+      charges.onclick=(e)=>{e.preventDefault(); openQuoteLineCharges(line);};
+      row.append(charges);
+    }
+    return row;
+  }));
+  return new Promise(resolve => {
+    dialog.returnValue = '';
+    $('pdfUnitCancel').onclick = () => dialog.close('back');
+    $('pdfUnitContinue').onclick = () => dialog.close('export');
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue !== 'export' || quotePdfUnitMap() !== scope) { resolve(false); return; }
+      container.querySelectorAll('select').forEach(sel => {
+        if (sel.value) scope[sel.dataset.lineKey] = sel.value;
+        else delete scope[sel.dataset.lineKey];
+      });
+      $('cartLinesCards')?.querySelectorAll('[data-canvas-pdf-unit]').forEach(sel => {
+        const ln = state.lines[Number(sel.dataset.canvasPdfUnit)];
+        sel.value = scope[ln?.lineId || ln?.id] || '';
+      });
+      resolve(true);
+    }, {once:true});
+    dialog.showModal();
+  });
+}
 ['linkCust','linkCustPrint','linkFact'].forEach(id => {
   const a = $(id); if (!a) return;
   a.addEventListener('click', async (e) => {
@@ -22985,8 +23188,9 @@ $('btnEmailQuote')?.addEventListener('click', async () => {
     state._exportBusy = true;
     const kind = 'customer';
     const label = id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF';
-    setButtonBusy(a, true, 'Generating...');
     try {
+      if (!(await confirmPdfPrintUnits())) return;
+      setButtonBusy(a, true, 'Generating...');
       await openProjectPdf(kind, { label, print: id === 'linkCustPrint', retry:() => a.click() });
     } catch(err) {
       showPdfExportError(err);

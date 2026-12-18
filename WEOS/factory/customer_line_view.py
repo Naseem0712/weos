@@ -222,7 +222,10 @@ def _product_amount_from_rate(line: Mapping[str, Any], rate_n: float) -> float |
         )
         amt = _money((sell or {}).get("sellingAmount"))
         if amt is not None and amt > 0:
-            return round(amt, 2)
+            # The live helper already adds services. Keep a product-only
+            # amount here; customer_line_amount and quote totals add them once.
+            services = _money((sell or {}).get("addonsAmount")) or 0
+            return round(max(amt-services, 0), 2)
     except Exception:
         pass
     if sale_unit.lower() in ("opening", "pc", "nos", "each") or (not width and not height):

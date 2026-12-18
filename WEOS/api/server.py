@@ -446,6 +446,7 @@ class CartPdfExportBody(PdfExportBody):
     sourceProjectId: str | None = None
     sourceProjectRevision: str | None = None
     pdfPriceDisplay: str = "rate"
+    pdfLineUnits: dict[str, str] | None = Field(default=None, max_length=500)
     quoteDiscount: dict[str, Any] | None = None
     cartQuoteGroups: list[Any] | None = None
     activeQuoteGroup: str | None = None
@@ -1097,6 +1098,7 @@ def _render_project_pdf(
         "brand": brand or doc.get("brand") or ("marqt" if kind == "customer" else ""),
         "templateId": template_id,
         "pdfPriceDisplay": "unit" if kind == "customer" and doc.get("pdfPriceDisplay") == "unit" else "rate",
+        "pdfLineUnits": (doc.get("pdfLineUnits") or {}) if kind == "customer" else {},
         "createdAt": created_at,
         "updatedAt": updated_at,
         "version": version,
@@ -3813,6 +3815,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
                         and _belongs_to_company(bound, gst, include_unscoped=False))
         doc = deepcopy(existing)
         doc["pdfPriceDisplay"] = body.pdfPriceDisplay
+        doc["pdfLineUnits"] = body.pdfLineUnits or {}
         response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
                                        request=request, read_only=True, unpublished=not qr_ready)
         response.headers["Cache-Control"] = "private, no-store"
@@ -3839,6 +3842,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
     doc.update(lines=lines, companyGst=gst)
     if kind == "customer":
         doc["pdfPriceDisplay"] = body.pdfPriceDisplay
+        doc["pdfLineUnits"] = body.pdfLineUnits or {}
     response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
                                    request=request, read_only=True, unpublished=not existing)
     response.headers["Cache-Control"] = "private, no-store"

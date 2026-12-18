@@ -240,14 +240,14 @@ def format_commercial_totals_rows(breakdown: Mapping[str, Any] | None) -> list[t
         rows.append(
             (
                 lab,
-                f"{qty} Nos · {area:g} sft · {money_text(amt)}{avg_s}",
+                f"{qty} Nos · {area:.2f} sft · {money_text(amt)}{avg_s}",
             )
         )
 
     _bucket_line("Sliding windows", b.get("sliding") or {})
     _bucket_line("Casements", b.get("casement") or {})
     _bucket_line("Other", b.get("other") or {})
-    rows.append(("Total area", f"{float(b.get('totalAreaSqft') or 0):g} Sq.Ft."))
+    rows.append(("Total area", f"{float(b.get('totalAreaSqft') or 0):.2f} Sq.Ft."))
     rows.append(("Add services", money_text(b.get("addServices") or 0)))
     rows.append(("Total before GST", money_text(b.get("beforeGst") or 0)))
     disc_amt = float(b.get("discountAmount") or 0)
