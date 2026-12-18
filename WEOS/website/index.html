@@ -440,7 +440,9 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #view-cart .design-canvas-frame{position:relative;overflow-anchor:none}
 #view-cart .canvas-meta{flex:0 0 auto;border-top:1px solid var(--line);background:#fff;padding:.12rem .32rem}
 #view-cart .canvas-meta:not(:has(> :not([hidden]))){display:none}
-#view-cart .canvas-meta [hidden],#canvasLens[hidden],#gateProductPicker[hidden]{display:none!important}
+#view-cart .canvas-meta [hidden],#canvasLens[hidden],#gateProductPicker[hidden],#partitionSystemPicker[hidden]{display:none!important}
+#view-cart #lineProductPickerRow:has(> #partitionSystemPicker:not([hidden])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+#view-cart #lineProductPickerRow:has(> #partitionSystemPicker:not([hidden])) select{width:100%;min-width:0}
 #view-cart .cart-tb-stage #previewLabel{position:absolute;width:1px;height:1px;margin:-1px;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 #view-cart .cart-tb-stage{max-width:none}
 #view-cart .cart-tb-stage .stage-tools{gap:4px;min-width:0}
@@ -2207,9 +2209,21 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" id="btnAddAsNew" type="button" style="display:none">Add as new</button>
               </div>
             </div>
-            <div class="row">
+            <div class="row" id="lineProductPickerRow">
               <div><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
               <div class="grow" id="gateProductPicker"><label class="l" for="lineProduct">Product</label><select id="lineProduct"></select></div>
+              <div id="partitionSystemPicker" hidden>
+                <label class="l" for="shPartition">System</label>
+                <select id="shPartition">
+                  <option value="">Shower / hinged / fixed (existing)</option>
+                  <option value="1+1">16×45 Telescopic · 1+1</option>
+                  <option value="1+2">16×45 Telescopic · 1+2</option>
+                  <option value="1+3">16×45 Telescopic · 1+3</option>
+                  <option value="1+4">16×45 Telescopic · 1+4</option>
+                  <option value="1+5">16×45 Telescopic · 1+5</option>
+                  <option value="2+2">16×45 Centre opening · 2+2</option>
+                </select>
+              </div>
             </div>
             <details class="partition-canvas-tools" id="wmWindowGallery" hidden>
               <summary><b>Window design gallery</b></summary>
@@ -3120,19 +3134,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
             </div>
             <div class="rt-body">
-              <div class="rt-row">
-                <label class="grow">System
-                  <select id="shPartition" style="max-width:100%">
-                    <option value="">Shower / hinged / fixed (existing)</option>
-                    <option value="1+1">16×45 Telescopic · 1+1</option>
-                    <option value="1+2">16×45 Telescopic · 1+2</option>
-                    <option value="1+3">16×45 Telescopic · 1+3</option>
-                    <option value="1+4">16×45 Telescopic · 1+4</option>
-                    <option value="1+5">16×45 Telescopic · 1+5</option>
-                    <option value="2+2">16×45 Centre opening · 2+2</option>
-                  </select>
-                </label>
-              </div>
             <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
               <summary><b>WoodenMax design gallery</b></summary>
               <p class="muted">Choose a layout for your current size. Edit it in Drawing tools and price it using your workspace rates.</p>
@@ -10956,7 +10957,9 @@ function applyProductWorld(opts) {
     renderWindowUnitWeight(null);
   }
   const gatePicker = $('gateProductPicker');
-  if (gatePicker) gatePicker.hidden = world === 'gate' && $('lineProduct')?.options.length === 1;
+  if (gatePicker) gatePicker.hidden = world === 'shower' || (world === 'gate' && $('lineProduct')?.options.length === 1);
+  const partitionSystemPicker = $('partitionSystemPicker');
+  if (partitionSystemPicker) partitionSystemPicker.hidden = world !== 'shower';
   $('partitionCanvasTools').hidden = true;
   const win = $('windowCartTools');
   const addBtn = $('btnAddLine');
