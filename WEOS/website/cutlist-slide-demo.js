@@ -87,15 +87,25 @@
       const nodes=[[pivot,0]];
       bankLeaves.forEach((leaf,j)=>{
         const a=pivot+(leaf.a-pivot)*factor, b=pivot+(leaf.b-pivot)*factor;
-        poses.push({leaf,a,factor});
+        const fromDepth=depth;
         end=dir>0?b:a;
         depth+=(j%2===0?1:-1)*(leaf.b-leaf.a)*Math.sin(theta);
+        poses.push({leaf,a,factor,leftDepth:dir>0?fromDepth:depth,rightDepth:dir>0?depth:fromDepth});
         nodes.push([end,depth]);
       });
       plans.push(nodes);
       if (dir>0) leftEdge=end; else rightEdge=end;
     }
     return {poses,plans,leftEdge,rightEdge};
+  }
+
+  function foldingElevationMatrix({leaf,a,factor,leftDepth,rightDepth}, x, scale) {
+    // Same hinge coordinates as the plan view. An oblique projection of
+    // depth makes the leaves read as a zigzag rather than a sliding stack.
+    const vertical=.16;
+    const skew=-(rightDepth-leftDepth)/(leaf.b-leaf.a)*vertical;
+    const source=x+leaf.a*scale;
+    return [factor,skew,0,1,x+a*scale-source*factor,-leftDepth*scale*vertical-skew*source];
   }
 
   function pivotPose(p, theta) {
@@ -197,10 +207,10 @@
       const {x,scale,l,r,y,planY}=info;
       const {poses,plans,leftEdge,rightEdge}=foldingPose(info,progress);
       const sx = mm => x+mm*scale;
-      for (const {leaf,a,factor} of poses) {
-        const offset = sx(a) - sx(leaf.a)*factor;
-        for (const n of leaf.nodes) {
-          n.setAttribute('transform', `matrix(${factor.toFixed(6)} 0 0 1 ${offset.toFixed(5)} 0)`);
+      for (const pose of poses) {
+        const matrix=foldingElevationMatrix(pose,x,scale).map(n=>n.toFixed(6)).join(' ');
+        for (const n of pose.leaf.nodes) {
+          n.setAttribute('transform', `matrix(${matrix})`);
           n.setAttribute('data-motion-offset','1');
         }
       }
@@ -403,7 +413,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,foldingPose,pivotPose};
+  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);
