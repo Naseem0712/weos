@@ -139,6 +139,7 @@ def quote_commercial_breakdown(
     *,
     discount: Mapping[str, Any] | None = None,
     gst_percent: float = 18.0,
+    quote_charges: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structured commercial totals from currently visible non-cancelled lines."""
     sliding = _empty_bucket("Sliding windows")
@@ -169,7 +170,9 @@ def quote_commercial_breakdown(
         2,
     )
     add_services = round(add_services, 2)
-    before_gst = round(products_total + add_services, 2)
+    from WEOS.factory.quote_charges import normalize_quote_charges
+    charges = normalize_quote_charges(quote_charges) if products_total > 0 else {}
+    before_gst = round(products_total + add_services + sum(a["amount"] for a in charges.values()), 2)
     total_area = round(
         float(sliding["areaSqft"]) + float(casement["areaSqft"]) + float(other["areaSqft"]),
         4,
@@ -207,6 +210,7 @@ def quote_commercial_breakdown(
         "buckets": buckets,
         "totalAreaSqft": total_area,
         "addServices": add_services,
+        "quoteCharges": charges,
         "productsTotal": products_total,
         "beforeGst": before_gst,
         "discountMode": disc["mode"],
@@ -249,6 +253,12 @@ def format_commercial_totals_rows(breakdown: Mapping[str, Any] | None) -> list[t
     _bucket_line("Other", b.get("other") or {})
     rows.append(("Total area", f"{float(b.get('totalAreaSqft') or 0):.2f} Sq.Ft."))
     rows.append(("Add services", money_text(b.get("addServices") or 0)))
+    for kind, charge in (b.get("quoteCharges") or {}).items():
+        label = kind.title()
+        if charge["mode"] == "rate":
+            qty_text = f"{charge['qty']:.4f}".rstrip("0").rstrip(".")
+            label += f" ({qty_text} × {money_text(charge['rate'])})"
+        rows.append((label, money_text(charge["amount"])))
     rows.append(("Total before GST", money_text(b.get("beforeGst") or 0)))
     disc_amt = float(b.get("discountAmount") or 0)
     disc_pct = float(b.get("discountPercent") or 0)

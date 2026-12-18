@@ -2019,6 +2019,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             commercial = quote_commercial_breakdown(
                 lines,
                 discount=payload.get("quoteDiscount"),
+                quote_charges=payload.get("quoteCharges"),
                 gst_percent=gst_pct,
             )
     except Exception:

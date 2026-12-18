@@ -3759,6 +3759,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
               </details>
               <button class="btn sm" type="button" id="btnCanvasSave">Save Quote</button>
+              <button class="btn ghost sm" type="button" id="btnCanvasQuoteCharges">Packing &amp; transport</button>
               <button class="btn ghost sm" type="button" id="btnCanvasExport">Export PDF</button>
             </div>
           </footer>
@@ -3781,7 +3782,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
     <dialog id="pdfUnitDialog" aria-labelledby="pdfUnitTitle" style="width:min(560px,calc(100% - 22px));max-height:85dvh;border:1px solid var(--line);border-radius:13px;color:var(--ink)">
       <h2 id="pdfUnitTitle" style="font-size:1.1rem;margin:.2rem 0 .45rem">Rate units for this PDF</h2>
       <p class="muted" style="margin:0 0 .65rem">Change how the rate prints. Line amounts, GST and total stay the same.</p>
-      <div id="pdfUnitRows" style="max-height:49dvh;overflow:auto"></div>
+      <div id="pdfUnitRows" style="max-height:44dvh;overflow:auto"></div>
+      <div class="row" style="gap:8px;align-items:center;margin-top:.55rem">
+        <button type="button" class="btn ghost sm" id="btnPdfQuoteCharges">Packing &amp; transport (whole quote)</button>
+        <span id="pdfQuoteChargesSummary" class="muted" aria-live="polite"></span>
+      </div>
       <div class="row" style="justify-content:flex-end;gap:.4rem;margin-top:.75rem">
         <button type="button" class="btn ghost sm" id="pdfUnitCancel">Back</button>
         <button type="button" class="btn sm" id="pdfUnitContinue">Generate PDF</button>
@@ -4821,6 +4826,7 @@ const state = {
   packageQuoteIndex: 0,
   masterJobId: null,
   quoteDiscount: { mode: 'off', percent: 0, amount: 0, note: '' },
+  quoteCharges: {},
   cartQuoteGroups: ['Main', 'Premium', 'Budget', 'UPVC', 'Grills'],
   activeQuoteGroup: 'Main',
   quoteGroupFilter: 'All',
@@ -5423,6 +5429,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._companyMediaKey = null;
   clearDraftSellingPrice();
   state.projectId = null;
+  state.quoteCharges = {};
   state.quoteCanvasCopyAnchor = null;
   state.lines = [];
   state._lineById = {};
@@ -5913,6 +5920,7 @@ function initCartLayoutChrome() {
       button.disabled = quoteCanvasLocked() || !(state.lines || []).some(ln=>ln && !isLineCancelled(ln));
     }
   };
+  if ($('btnCanvasQuoteCharges')) $('btnCanvasQuoteCharges').onclick = () => openQuoteCharges();
   if ($('btnCanvasExport')) $('btnCanvasExport').onclick = () => $('linkCust').click();
   if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
   if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
@@ -7986,7 +7994,9 @@ function quoteCommercialBreakdown(lines) {
   });
   const productsTotal = Math.round((sliding.amount + casement.amount + other.amount) * 100) / 100;
   addServices = Math.round(addServices * 100) / 100;
-  const beforeGst = Math.round((productsTotal + addServices) * 100) / 100;
+  const quoteCharges = productsTotal > 0 && (state.quoteGroupFilter || 'All') === 'All' ? state.quoteCharges || {} : {};
+  const chargesTotal = ['packing','transport'].reduce((sum,k)=> sum + (Number(quoteCharges[k]?.amount) || 0), 0);
+  const beforeGst = Math.round((productsTotal + addServices + chargesTotal) * 100) / 100;
   const disc = state.quoteDiscount || { mode:'off', percent:0, amount:0 };
   let discountAmount = 0, discountPercent = 0;
   let afterDiscount = beforeGst;
@@ -8011,7 +8021,7 @@ function quoteCommercialBreakdown(lines) {
   return {
     sliding, casement, other,
     totalAreaSqft: Math.round((sliding.areaSqft + casement.areaSqft + other.areaSqft) * 10000) / 10000,
-    addServices, productsTotal, beforeGst,
+    addServices, quoteCharges, productsTotal, beforeGst,
     discountMode: disc.mode || 'off', discountPercent, discountAmount,
     afterDiscount, gstPercent, gstAmount, grandTotal,
   };
@@ -8037,6 +8047,8 @@ function renderCommercialTotalsPanel() {
   html += bucket('Other', b.other);
   html += row('Total area', `${b.totalAreaSqft} Sq.Ft.`);
   html += row('Add services', money(b.addServices));
+  if (b.quoteCharges.packing?.amount) html += row('Packing (whole quote)',money(b.quoteCharges.packing.amount));
+  if (b.quoteCharges.transport?.amount) html += row('Transport (whole quote)',money(b.quoteCharges.transport.amount));
   html += row('Total before GST', money(b.beforeGst));
   if (b.discountMode && b.discountMode !== 'off') {
     const pct = b.discountPercent ? ` (${b.discountPercent}% of quote)` : '';
@@ -12754,20 +12766,30 @@ function pdfUnitOptions(ln) {
   return '<option value="">As quoted</option>' + pdfLineUnitChoices(ln).map(unit =>
     '<option value="'+unit+'"'+(unit===selected?' selected':'')+'>'+PDF_RATE_UNIT_LABELS[unit]+'</option>').join('');
 }
-const QUOTE_CHARGE_KINDS = [
-  {id:'svc-transport', label:'Transport', aliases:/^(transport|transport charge|freight|delivery charge)$/i},
-  {id:'svc-packing', label:'Packing', aliases:/^(packing|packaging|packing charge|packaging charge)$/i}
-];
-function openQuoteLineCharges(line) {
+const QUOTE_CHARGE_LABELS = {packing:'Packing', transport:'Transport'};
+function oldProductDeliveryRows() {
+  return (state.lines || []).filter(ln=>ln && !isLineCancelled(ln)).flatMap(line=>
+    normalizeLineAddons(line).filter(a=>['svc-packing','svc-transport'].includes(a.id) && a.amount>0));
+}
+function refreshPdfQuoteChargesSummary() {
+  const summary = $('pdfQuoteChargesSummary');
+  if (!summary) return;
+  const charges = state.quoteCharges || {};
+  summary.textContent = ['packing','transport'].filter(k=>charges[k]?.amount)
+    .map(k=>QUOTE_CHARGE_LABELS[k]+' '+money(charges[k].amount)).join(' · ');
+}
+function openQuoteCharges() {
   const dialog = $('quoteChargesDialog'), form = $('quoteChargesForm');
-  if (!line || !dialog || dialog.open || quoteCanvasLocked() || isLineCancelled(line)) return;
-  const context = [state.projectId,savedSessionToken(),line];
-  const idx = state.lines.indexOf(line);
+  if (!dialog || dialog.open || quoteCanvasLocked() || !(state.lines || []).some(ln=>!isLineCancelled(ln) && ln)) return;
+  const context = [state.projectId,savedSessionToken(),state.lines];
+  const legacy = oldProductDeliveryRows();
   const groups = $('quoteChargesFields');
-  $('quoteChargesLine').textContent = designSerialLabel(idx,line) + ' · Added to this item and shown separately in the PDF. Enter 0 to remove.';
-  const edits = QUOTE_CHARGE_KINDS.map(({id,label,aliases})=>{
-    const original = normalizeLineAddons(line);
-    const saved = original.find(a=>a.id===id) || original.find(a=>aliases.test(String(a.name).trim()));
+  $('quoteChargesLine').textContent = legacy.length ?
+    'These charges now apply once to the whole quote. Applying removes the old per-item charges. Check both amounts first.' :
+    'Each charge applies once to this quote. Enter 0 to remove a charge.';
+  const edits = Object.entries(QUOTE_CHARGE_LABELS).map(([id,label])=>{
+    const matches = legacy.filter(a=>a.id==='svc-'+id);
+    const saved = state.quoteCharges?.[id] || (matches.length===1 ? matches[0] : null);
     const box = document.createElement('fieldset');
     box.style.cssText = 'margin:.35rem 0;padding:.5rem;border:1px solid var(--line);border-radius:8px';
     box.innerHTML = '<legend>'+label+'</legend><div class="row" style="gap:6px;align-items:end;flex-wrap:wrap">'+
@@ -12777,7 +12799,7 @@ function openQuoteLineCharges(line) {
       '</div><output data-charge-total class="muted" style="display:block;margin-top:4px"></output>';
     const mode = box.querySelector('[data-charge-mode]'), count = box.querySelector('[data-charge-count]'),
       value = box.querySelector('[data-charge-value]'), output = box.querySelector('[data-charge-total]');
-    mode.value = saved && (saved.qty!==1 || saved.note==='Rate × quantity') ? 'rate' : 'flat';
+    mode.value = saved && (saved.mode==='rate' || saved.qty!==1 || saved.note==='Rate × quantity') ? 'rate' : 'flat';
     if (saved) { count.value = saved.qty; value.value = Number(saved.rate).toFixed(2); }
     const read = () => {
       const qty = mode.value==='rate' ? Number(count.value) : 1;
@@ -12794,41 +12816,42 @@ function openQuoteLineCharges(line) {
     box.addEventListener('input', apply);
     box.addEventListener('change', apply);
     apply();
-    return {id: saved?.id || id, label, box, mode, read, saved};
+    return {id,box,mode,read};
   });
   groups.replaceChildren(...edits.map(x=>x.box));
   $('quoteChargesBack').onclick = () => dialog.close();
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (context[0]!==state.projectId || context[1]!==savedSessionToken() ||
-        !state.lines.includes(line) || quoteCanvasLocked() || isLineCancelled(line)) {
-      dialog.close(); toast('This quote changed. Reopen the item before applying charges.'); return;
+    if (context[0]!==state.projectId || context[1]!==savedSessionToken() || context[2]!==state.lines || quoteCanvasLocked()) {
+      dialog.close(); toast('This quote changed. Reopen the charges panel.'); return;
     }
-    const old = normalizeLineAddons(line);
-    const before = lineProductAmount(line);
-    if (!(Number(before)>0) && edits.some(x=>x.read().amount>0)) {
-      toast('Set the product price before adding packing or transport.'); return;
-    }
-    const replacement = new Map(edits.map(x=>[x.id, x]));
-    // Preserve all unrelated add-ons and their order.
-    const rows = old.filter(x=>!replacement.has(x.id));
+    const next = {};
     for (const x of edits) {
       const val = x.read();
-      if (val.amount>0) rows.push({id:x.id,name:x.label,qty:val.qty,rate:val.rate,amount:val.amount,note:x.mode.value==='rate'?'Rate × quantity':null});
+      if (val.amount>0) next[x.id] = {mode:x.mode.value,qty:val.qty,rate:val.rate,amount:val.amount};
     }
-    const signature = list => JSON.stringify(list.map(x=>[x.id,x.name,x.qty,x.rate,x.note||null]).sort((a,b)=>a[0].localeCompare(b[0])));
-    const changed = signature(rows) !== signature(old);
-    if (changed) {
-      line.addons = rows;
-      if (Number(before) > 0) line.selling = {...line.selling,windowAmount:before};
-      stampLineAmount(line);
-      invalidatePdfCache();
-      persistCartSession();
-      scheduleSave();
-      updateLiveCartTotal();
-      renderCart();
-      toast('Charges updated. Save Quote before exporting with an approval QR.');
+    if (Object.keys(next).length && !(state.lines || []).some(ln => ln && !isLineCancelled(ln) && Number(lineProductAmount(ln))>0)) {
+      toast('Set the product price before adding packing or transport.'); return;
     }
+    if (legacy.length) {
+      (state.lines || []).forEach(ln=>{
+        if (!ln || isLineCancelled(ln)) return;
+        const add = normalizeLineAddons(ln);
+        const filtered = add.filter(a=>!['svc-packing','svc-transport'].includes(a.id));
+        if (filtered.length===add.length) return;
+        const before = lineProductAmount(ln);
+        ln.addons = filtered;
+        if (Number(before)>0) ln.selling = {...ln.selling,windowAmount:before};
+        stampLineAmount(ln);
+      });
+    }
+    state.quoteCharges = next;
+    invalidatePdfCache();
+    persistCartSession();
+    scheduleSave();
+    updateLiveCartTotal();
+    renderCart();
+    refreshPdfQuoteChargesSummary();
     dialog.close();
   };
   dialog.showModal();
@@ -12871,7 +12894,7 @@ function quoteCanvasCardHtml(ln, i, locked = quoteCanvasLocked()) {
       ${ironWeight ? '<div class="qlc-wide"><dt>Metal weight</dt><dd>'+esc(ironWeight)+'</dd></div>' : ''}
     </dl>
     ${reviewLabel ? '<p class="copy-pricing-note" title="'+esc((Array.isArray(review.issues) ? review.issues : []).join(' · '))+'">'+reviewLabel+'</p>' : ''}
-    <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button>${disabled ? '' : '<button class="btn ghost sm" style="grid-column:1/-1" type="button" data-quote-charges="'+i+'">Packing &amp; transport</button>'}</div>
+    <div class="qlc-actions"><button class="btn sm qlc-primary" type="button" data-sel="${i}"${noWrites}>Edit</button><button class="btn ghost sm" type="button" data-dup="${i}"${noActions}>Duplicate</button></div>
     ${locked ? '' : `<details class="qlc-detail"><summary>Pricing &amp; line actions</summary>${ln.commercialPricing ? '<p class="muted">Use Edit → Location &amp; rates to change verified rates.</p>' : `<div class="qlc-pricing">
        <div><label class="l" for="canvasRate${i}">Rate</label><input id="canvasRate${i}" data-ql-rate="${i}" type="number" min="0" step=".1" value="${rateVal === '' ? '' : esc(formatRateInput(rateVal))}"${noActions}></div>
        <div><label class="l" for="canvasAmount${i}">Line amount</label><input id="canvasAmount${i}" data-ql-amt="${i}" type="number" min="0" step=".01" value="${amt>0 ? esc(amt) : ''}"${noActions}></div>
@@ -13263,6 +13286,7 @@ function renderCart() {
     const hasProducts = state.lines.some(ln=>ln && !isLineCancelled(ln));
     if ($('btnCanvasSave')) $('btnCanvasSave').disabled = locked || !hasProducts || !!state.manualQuoteSaving;
     if ($('btnCanvasExport')) $('btnCanvasExport').disabled = !hasProducts;
+    if ($('btnCanvasQuoteCharges')) $('btnCanvasQuoteCharges').disabled = locked || !hasProducts;
     let cards = locked ? '<div class="quote-line-card board-empty">Approved or closed quote. Designs are read-only.</div>' : '';
     if (!visible.length && !importedRows.length) {
       cards += '<div class="quote-line-card board-empty"><strong>No designs on this quote yet</strong><div class="qlc-meta">Choose New design to add your first product.</div></div>';
@@ -13395,9 +13419,6 @@ function renderCart() {
         commitQuoteLinePricing(i);
       };
       inp.onclick = (ev) => ev.stopPropagation();
-    });
-    cardRoot.querySelectorAll('[data-quote-charges]').forEach(btn=>{
-      btn.onclick = () => openQuoteLineCharges(state.lines[Number(btn.dataset.quoteCharges)]);
     });
     cardRoot.querySelectorAll('[data-canvas-pdf-unit]').forEach(sel => {
       sel.onchange = () => {
@@ -14312,6 +14333,7 @@ function clearSetupImportFiles(){
 }
 function emptyQuoteDiscount(){ return { mode:'off', percent:0, amount:0, note:'' }; }
 function adoptQuoteDiscount(doc){
+  state.quoteCharges = doc?.quoteCharges || {};
   const d = (doc && doc.quoteDiscount) || {};
   state.quoteDiscount = {
     mode: d.mode || 'off',
@@ -15325,6 +15347,7 @@ function persistCartSession() {
       bill: typeof projectBillTo === 'function' ? projectBillTo() : {},
       packageQuotes: state.packageQuotes || [],
       masterJobId: state.masterJobId || null,
+      quoteCharges: state.quoteCharges || {},
       cartQuoteGroups: state.cartQuoteGroups || DEFAULT_CART_QUOTE_GROUPS.slice(),
       activeQuoteGroup: state.activeQuoteGroup || 'Main',
     };
@@ -15370,6 +15393,7 @@ function restoreCartSession() {
     }
     if (d.masterJobId) state.masterJobId = d.masterJobId;
     adoptCartQuoteGroups(d);
+    state.quoteCharges = d.quoteCharges || {};
     return !!(state.projectId || hasLines);
   } catch (_) { return false; }
 }
@@ -15445,6 +15469,7 @@ async function ensureSingleProject() {
     packageQuotes: packageQuotesPayload(),
     masterJobId: state.masterJobId || undefined,
     quoteDiscount: state.quoteDiscount || emptyQuoteDiscount(),
+    quoteCharges: state.quoteCharges || {},
     cartQuoteGroups: ensureCartQuoteGroups(),
     activeQuoteGroup: state.activeQuoteGroup || 'Main',
     ...projectBillTo()
@@ -15481,6 +15506,7 @@ function quoteSavePayload() {
     masterJobId: state.masterJobId || undefined,
     quoteKind: 'package',
     quoteDiscount: state.quoteDiscount || emptyQuoteDiscount(),
+    quoteCharges: state.quoteCharges || {},
     cartQuoteGroups: ensureCartQuoteGroups(),
     activeQuoteGroup: state.activeQuoteGroup || 'Main',
     ...projectBillTo()
@@ -22091,6 +22117,7 @@ function resetSetupFormForNew() {
   state.packageQuotes = [typeof emptyPkgQuote === 'function' ? emptyPkgQuote() : { items: [] }];
   state.packageQuoteIndex = 0;
   state.masterJobId = null;
+  state.quoteCharges = {};
   state.quoteDiscount = typeof emptyQuoteDiscount === 'function' ? emptyQuoteDiscount() : { mode: 'off', percent: 0, amount: 0, note: '' };
   if ($('cartTotal')) $('cartTotal').textContent = '₹ —';
   state._previewLineId = null;
@@ -22981,6 +23008,7 @@ function currentQuotePdfBody(kind = 'customer', explicitProjectId = null) {
   const body = _liveExportBody(brand, {persist:false, savedOnly});
   if (savedOnly) body.lines = []; // Never re-upload a saved quote cart.
   body.quoteDiscount = state.quoteDiscount || null;
+  body.quoteCharges = state.quoteCharges || {};
   if (kind === 'customer') {
     body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
     if (!explicitProjectId) {
@@ -23151,19 +23179,22 @@ function confirmPdfPrintUnits() {
     select.innerHTML = pdfUnitOptions(line);
     select.dataset.lineKey = line.lineId || line.id;
     row.append(title,select);
-    if (!quoteCanvasLocked()) {
-      const charges = document.createElement('button');
-      charges.type='button'; charges.className='btn ghost sm'; charges.style.gridColumn='1/-1';
-      charges.textContent='Packing & transport';
-      charges.onclick=(e)=>{e.preventDefault(); openQuoteLineCharges(line);};
-      row.append(charges);
-    }
     return row;
   }));
+  const quoteChargesButton = $('btnPdfQuoteCharges');
+  quoteChargesButton.hidden = quoteCanvasLocked();
+  quoteChargesButton.onclick = () => openQuoteCharges();
+  refreshPdfQuoteChargesSummary();
   return new Promise(resolve => {
     dialog.returnValue = '';
     $('pdfUnitCancel').onclick = () => dialog.close('back');
-    $('pdfUnitContinue').onclick = () => dialog.close('export');
+    $('pdfUnitContinue').onclick = () => {
+      if (!quoteCanvasLocked() && oldProductDeliveryRows().length) {
+        openQuoteCharges();
+        return;
+      }
+      dialog.close('export');
+    };
     dialog.addEventListener('close', () => {
       if (dialog.returnValue !== 'export' || quotePdfUnitMap() !== scope) { resolve(false); return; }
       container.querySelectorAll('select').forEach(sel => {

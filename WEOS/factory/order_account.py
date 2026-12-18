@@ -38,6 +38,11 @@ def order_date(value: Any) -> date | None:
 def quote_values(doc: Mapping[str, Any]) -> dict[str, float]:
     from WEOS.factory.company_store import workspace_gst_percent
     gst_rate = workspace_gst_percent(doc.get("companyGst"))
+    if doc.get("quoteCharges"):
+        # Charges can change on a saved draft before the next calculation.
+        # Use the very same commercial value as the saved customer quote.
+        from WEOS.factory.project_store import live_quote_money
+        return live_quote_money(doc)
     calculation = doc.get("lastCalculation") or {}
     commercial = calculation.get("commercialBreakdown") or (calculation.get("combined") or {}).get("commercialBreakdown")
     if isinstance(commercial, Mapping) and commercial.get("grandTotal") is not None:
@@ -46,7 +51,7 @@ def quote_values(doc: Mapping[str, Any]) -> dict[str, float]:
     if total is None and doc.get("grandTotal") is None and doc.get("lines"):
         from WEOS.factory.quote_commercial import quote_commercial_breakdown
 
-        commercial = quote_commercial_breakdown(doc["lines"], discount=doc.get("quoteDiscount"), gst_percent=gst_rate)
+        commercial = quote_commercial_breakdown(doc["lines"], discount=doc.get("quoteDiscount"), quote_charges=doc.get("quoteCharges"), gst_percent=gst_rate)
         return {"totalGrand": float(commercial["grandTotal"]), "totalGst": float(commercial["gstAmount"])}
     return quote_money_parts(total if total is not None else doc.get("grandTotal"), gst_percent=gst_rate)
 

@@ -883,6 +883,9 @@ def cart_quote_money(doc: Mapping[str, Any] | None) -> dict[str, float]:
     if not any_amt and pkg_n > 0 and not (doc.get("lines") or []):
         stored_n = 0.0
     taxable = line_sum if any_amt and line_sum > 0 else stored_n
+    if any_amt:
+        from WEOS.factory.quote_charges import quote_charges_amount
+        taxable += quote_charges_amount(doc.get("quoteCharges"))
     if taxable <= 0:
         return quote_money_parts(0, gst_percent=gst_percent)
     return quote_money_parts(taxable, gst_percent=gst_percent)

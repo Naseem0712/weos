@@ -373,6 +373,7 @@ class ProjectCreate(BaseModel):
     masterJobId: str | None = None
     quoteKind: str | None = None
     quoteDiscount: dict[str, Any] | None = None
+    quoteCharges: dict[str, Any] | None = None
 
 
 class ProjectUpdate(BaseModel):
@@ -395,6 +396,7 @@ class ProjectUpdate(BaseModel):
     masterJobId: str | None = None
     quoteKind: str | None = None
     quoteDiscount: dict[str, Any] | None = None
+    quoteCharges: dict[str, Any] | None = None
     issueOfflineDraft: bool = False
 
 
@@ -448,6 +450,7 @@ class CartPdfExportBody(PdfExportBody):
     pdfPriceDisplay: str = "rate"
     pdfLineUnits: dict[str, str] | None = Field(default=None, max_length=500)
     quoteDiscount: dict[str, Any] | None = None
+    quoteCharges: dict[str, Any] | None = None
     cartQuoteGroups: list[Any] | None = None
     activeQuoteGroup: str | None = None
 
@@ -1109,6 +1112,7 @@ def _render_project_pdf(
         # Per-quote description + terms (terms override the company default).
         "description": doc.get("description"),
         "terms": doc.get("terms"),
+        "quoteCharges": doc.get("quoteCharges") or {},
         "cartQuoteGroups": doc.get("cartQuoteGroups") or [],
         "activeQuoteGroup": doc.get("activeQuoteGroup"),
         # Absolute base + stable ref so the PDF QR opens the quote from the DB.
@@ -2215,6 +2219,9 @@ def api_create_project(body: ProjectCreate, request: Request, gst: str | None = 
     apply_package_fields(doc, dumped)
     if dumped.get("quoteDiscount") is not None:
         doc["quoteDiscount"] = dumped["quoteDiscount"]
+    if body.quoteCharges is not None:
+        from WEOS.factory.quote_charges import normalize_quote_charges
+        doc["quoteCharges"] = normalize_quote_charges(body.quoteCharges)
     try:
         return save_project(doc, action="create")
     except ValueError as exc:
@@ -2395,6 +2402,9 @@ def api_update_project(
     apply_package_fields(doc, dumped)
     if "quoteDiscount" in dumped:
         doc["quoteDiscount"] = dumped.get("quoteDiscount")
+    if "quoteCharges" in dumped:
+        from WEOS.factory.quote_charges import normalize_quote_charges
+        doc["quoteCharges"] = normalize_quote_charges(body.quoteCharges)
     try:
         return save_project(doc, action="update")
     except ValueError as exc:
@@ -3839,6 +3849,9 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         value = getattr(body, key)
         if value is not None:
             doc[key] = value
+    if body.quoteCharges is not None:
+        from WEOS.factory.quote_charges import normalize_quote_charges
+        doc["quoteCharges"] = normalize_quote_charges(body.quoteCharges)
     doc.update(lines=lines, companyGst=gst)
     if kind == "customer":
         doc["pdfPriceDisplay"] = body.pdfPriceDisplay

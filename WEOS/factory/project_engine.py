@@ -1894,6 +1894,7 @@ def calculate_project(
         commercial = quote_commercial_breakdown(
             public_lines,
             discount=project.get("quoteDiscount") if isinstance(project, Mapping) else None,
+            quote_charges=project.get("quoteCharges"),
             gst_percent=workspace_gst_percent(project.get("companyGst")),
         )
         combined["commercialBreakdown"] = commercial

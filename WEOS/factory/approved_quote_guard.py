@@ -13,7 +13,7 @@ CONTENT_FIELDS = (
     "projectId", "quotationId", "quoteNumber", "quoteId", "companyGst", "masterJobId",
     "customer", "customerMobile", "customerAddress", "customerEmail", "customerGst", "architectContact",
     "name", "description", "terms", "lines", "quoteKind", "quoteDiscount", "groupDiscounts",
-    "cartQuoteGroups", "activeQuoteGroup", "currency", "gstPercent", "gstRate", "taxInclusive",
+    "cartQuoteGroups", "activeQuoteGroup", "quoteCharges", "currency", "gstPercent", "gstRate", "taxInclusive",
     "discount", "profitPercent", "totalTaxable", "totalGst", "totalGrand", "amount",
     "approvedAt", "approval", "approvalSource", "approvedBy", "approvedByMobile", "approvedVersion",
 )
@@ -56,6 +56,9 @@ def enforce_write(previous: Mapping[str, Any] | None, incoming: dict[str, Any], 
 
     for key in CONTENT_FIELDS:
         left, right = incoming.get(key), previous.get(key)
+        if key == "quoteCharges":
+            from WEOS.factory.quote_charges import normalize_quote_charges
+            left, right = normalize_quote_charges(left), normalize_quote_charges(right)
         if key == "lines":
             left, right = line_contract(left), line_contract(right)
         if left != right:
