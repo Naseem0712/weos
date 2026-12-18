@@ -1205,14 +1205,19 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
 def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
-    from WEOS.factory.powder_finishes import colour_structure, slim_shower_linework
+    from WEOS.factory.powder_finishes import colour_structure, gloss_rose_gold, is_rose_gold, slim_shower_linework
     coat = cfg.get("powderCoatId")
+
+    def finish_drawing(svg):
+        if not coat and is_rose_gold(q.get("colour") or cfg.get("colour") or cfg.get("systemColor")):
+            return gloss_rose_gold(svg, hardware_only=bool(q.get("frameless")))
+        return colour_structure(svg, coat, "shower")
     if q.get("partitionConfig"):
         from WEOS.factory.glass_partition_engine import partition_svg
 
-        return colour_structure(partition_svg(q), coat, "shower")
+        return finish_drawing(partition_svg(q, rose_gloss=not coat))
     if _s((q or {}).get("layout") or (cfg or {}).get("layout")).lower() in ("panels", "custom", "run"):
-        return colour_structure(shower_panels_svg(cfg, q), coat, "shower")
+        return finish_drawing(shower_panels_svg(cfg, q))
     panels = list(q.get("panels") or [])
     if not panels:
         return (
@@ -1712,4 +1717,4 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
             meta += f' data-motion-profiles="showdoor {depth*scale:.5f} {y:.5f} {y+h:.5f}"'
         parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
-    return colour_structure(slim_shower_linework("\n".join(parts)), coat, "shower")
+    return finish_drawing(slim_shower_linework("\n".join(parts)))

@@ -23,7 +23,7 @@ from WEOS.factory.glass_partition_engine import (
 )
 
 LAYOUTS = ("1+1", "1+2", "1+3", "1+4", "1+5", "2+2")
-FINISHES = {"matt_black": "Matt Black", "brush_gold": "Brushed Gold", "rose_gold": "Rose Gold"}
+FINISHES = {"matt_black": "Matt Black", "brush_gold": "Brushed Gold", "rose_gold": "Glossy Rose Gold"}
 CLEAR_GLASS = {
     "4mm_toughened": (4, "4 mm Clear Toughened"),
     "5mm_clear_toughened": (5, "5 mm Clear Toughened"),
@@ -81,7 +81,7 @@ GLASS_TALL_BILLING_MM = 3048
 QTY_MAX = 20
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
-SVG_TAGS = {"svg", "title", "defs", "marker", "path", "g", "rect", "circle", "line", "text", "polygon", "polyline", "ellipse", "tspan", "pattern"}
+SVG_TAGS = {"svg", "title", "defs", "marker", "path", "g", "rect", "circle", "line", "text", "polygon", "polyline", "ellipse", "tspan", "pattern", "linearGradient", "stop"}
 LOCAL_PAINT = re.compile(r"url\(#[A-Za-z][A-Za-z0-9_-]*\)")
 
 
@@ -277,6 +277,10 @@ def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
 def _finish_svg(svg, finish):
     # Update only generated structural fills and the inner divider linework;
     # never tint glazing, dimensions, the white background or quote metadata.
+    if finish == "rose_gold":
+        from WEOS.factory.powder_finishes import gloss_rose_gold
+
+        return gloss_rose_gold(svg)
     ink = FINISH_INK[finish]
     def tint(match):
         tag = match[0]

@@ -476,7 +476,7 @@ def draw_line_elevation(
                 if not (q.get("partitionSetup") and q.get("panels")):
                     q = compute_partition(cfg)
                 coat = line_powder(line)
-                svg = colour_structure(partition_svg(q), coat["id"] if coat else None, "shower")
+                svg = colour_structure(partition_svg(q, rose_gloss=not coat), coat["id"] if coat else None, "shower")
                 if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                     return True
             except (KeyError, ValueError, TypeError):

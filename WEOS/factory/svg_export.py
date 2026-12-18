@@ -1365,11 +1365,14 @@ def render_svg_string(
     # Drafting style: profile outlines only (never solid dark fills).
     # Strokes are in model-mm so they stay readable when the SVG is fit into
     # the live preview (~420px) or the quote PDF column.
-    from WEOS.factory.powder_finishes import draft_tag, frame_ink, joint_ink, powder_finish, window_grain
+    from WEOS.factory.powder_finishes import draft_tag, frame_ink, gloss_rose_gold, is_rose_gold, joint_ink, powder_finish, window_grain
 
     coat = powder_finish(colour)
     # Plain finish menu entries predate the coded swatches. Preview their
     # indicative shades without changing the finish ID, charge or PDF palette.
+    rose_gloss = not coat and is_rose_gold(colour)
+    if rose_gloss:
+        coat = dict(id=colour, baseId="rose_gold", hex="#b88575", apply=True, texture=False)
     if not coat and not pdf and str((model.metadata or {}).get("system")) == "casement":
         shade = {
             "black": "#202628", "black_texture": "#202628", "matt_black": "#202628",
@@ -1518,7 +1521,8 @@ def render_svg_string(
             label_font=26.0 * k, finish=_finish, annotations=annotations, sw=sw_profile, painted=painted,
         )
         parts.append("</svg>")
-        return draft_tag(window_grain("\n".join(parts), coat), coat)
+        svg = draft_tag(window_grain("\n".join(parts), coat), coat)
+        return gloss_rose_gold(svg) if rose_gloss else svg
 
     # Glass first (filled), then profile outlines on top
     panel_fill = None
@@ -2032,7 +2036,8 @@ def render_svg_string(
                 parts.append("</g>")
 
     parts.append("</svg>")
-    return draft_tag(window_grain("\n".join(parts), coat), coat)
+    svg = draft_tag(window_grain("\n".join(parts), coat), coat)
+    return gloss_rose_gold(svg) if rose_gloss else svg
 
 
 def preview_svgs_for_drawing(

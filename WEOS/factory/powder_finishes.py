@@ -161,6 +161,50 @@ def window_grain(svg, row):
     return _SHAPES.sub(grains, svg)
 
 
+def is_rose_gold(value):
+    return isinstance(value, str) and value.strip().casefold().replace("-", "_").replace(" ", "_") == "rose_gold"
+
+
+def gloss_rose_gold(svg, *, hardware_only=False):
+    """Gloss painted metal only, using an SVG-local paint that also prints."""
+    if not svg or 'data-metal-sheen="glossy-rose-gold"' in svg:
+        return svg
+    paint = 'url(#weosRoseGoldGloss)'
+    edge = '#75483e'
+    matches = False
+
+    def recolour(match):
+        nonlocal matches
+        tag = match[0]
+        metal_hardware = any(k in tag for k in ('data-hinge=', 'data-roller=', 'data-wheel-bracket=',
+            'data-shower-handle-', 'data-hanger=', 'data-floor-connector=', 'data-fixed-top-connector='))
+        metal_profile = not hardware_only and any(k in tag for k in ('data-profile-coat=',
+            'data-chokhat="1"', 'data-track="cover"', 'data-track="top"', 'data-collar-angle=',
+            'data-powder-face='))
+        if not (metal_hardware or metal_profile):
+            return tag
+        def fill(value):
+            nonlocal matches
+            if value[1] == "none":
+                return value[0]
+            matches = True
+            return f'fill="{paint}"'
+        tag = _FILL.sub(fill, tag, count=1)
+        return _STROKE.sub(lambda m: f'stroke="{edge}"' if m[1] != "none" else m[0], tag, count=1)
+
+    painted = _SHAPES.sub(recolour, svg)
+    if not matches:
+        return svg
+    # A narrow high-contrast specular band surrounded by warm rose-metal tones.
+    # No filters, external references, or embedded images.
+    band = ('<defs><linearGradient id="weosRoseGoldGloss" x1="0%" y1="8%" x2="100%" y2="92%">'
+            '<stop offset="0%" stop-color="#805046"/><stop offset="30%" stop-color="#bd8071"/>'
+            '<stop offset="44%" stop-color="#e5b1a0"/><stop offset="49%" stop-color="#fff4e7"/>'
+            '<stop offset="55%" stop-color="#e8b4a0"/><stop offset="68%" stop-color="#bf8070"/>'
+            '<stop offset="100%" stop-color="#875044"/></linearGradient></defs>')
+    return painted.replace("<svg ", '<svg data-metal-sheen="glossy-rose-gold" ', 1).replace(">", ">" + band, 1)
+
+
 def colour_structure(svg, selected, product):
     """Tint only known profile shapes. Never tint glazing, dimensions or photos."""
     row = powder_finish(selected)

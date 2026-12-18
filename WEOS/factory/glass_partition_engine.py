@@ -555,7 +555,7 @@ def compute_partition(cfg, *, geometry_only=False):
                 costPerSqft=round(total_cost / (area * qty), 2), sellingPerSqft=round(selling / (area * qty), 2) if rate is not None else None)
 
 
-def partition_svg(q):
+def partition_svg(q, *, rose_gloss=True):
     """Legacy shower CAD style, with the calculated 16×45 telescopic leaves."""
     from WEOS.factory.partition_infill import texture_strokes
     from WEOS.factory.partition_dimensions import svg_dimensions
@@ -748,5 +748,6 @@ def partition_svg(q):
             f' width="{view_w:.2f}" height="{view_h:.2f}" data-model-system="shower" font-family="sans-serif"'
             f' data-draft-frame="{x0:g} {y1:g} {s:.8f}" data-sliding-demo="telescopic {x0:g} {s:.8f} 0 {w:g} {y1:g}"'
             f' data-weos-dimension-style="cad-arrows-v1" data-elevation-box="{xview:.2f} {yview:.2f} {view_w:.2f} {view_h:.2f}">')
-    from WEOS.factory.powder_finishes import slim_shower_linework
-    return slim_shower_linework(root+"".join(out)+"</g>"+marks+"</svg>")
+    from WEOS.factory.powder_finishes import gloss_rose_gold, is_rose_gold, slim_shower_linework
+    svg = slim_shower_linework(root+"".join(out)+"</g>"+marks+"</svg>")
+    return gloss_rose_gold(svg) if rose_gloss and is_rose_gold(q.get("colour")) else svg
