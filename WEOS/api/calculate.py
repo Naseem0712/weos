@@ -318,6 +318,8 @@ def _build_products_catalog() -> list[dict[str, Any]]:
 
 def get_product_detail(product_id: str) -> dict[str, Any]:
     """Full catalogue + engineering rules summary for Product Details UI."""
+    from WEOS.factory.product_brand import product_brand_for_read
+
     p = load_product(product_id, strict=False)
     pricing = p.get("pricing") or {}
     geom = p.get("geometry") or {}
@@ -360,7 +362,7 @@ def get_product_detail(product_id: str) -> dict[str, Any]:
         "materials": p.get("materials") or [],
         "formulas": p.get("formulas") or {},
         "pdfLayout": p.get("pdfLayout") or {},
-        "brand": p.get("brand") or "woodenmax",
+        "brand": product_brand_for_read(product_id, p.get("brand")),
         "catalogue": p.get("catalogue") or {},
         "sectionSeries": p.get("sectionSeries"),
     }

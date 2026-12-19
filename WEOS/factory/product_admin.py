@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from WEOS.factory.tenant_catalogue import vendor_gst, write
 
 from WEOS.factory.formula import MATERIAL_UNITS, validate_formula
+from WEOS.factory.product_brand import product_brand_for_read, product_brand_for_write, vendor_brand_scope
 from WEOS.factory.product_loader import RULE_FILES, list_products, load_product, product_dir
 from WEOS.paths import products_dir
 
@@ -113,7 +114,7 @@ def get_admin_product(product_id: str) -> dict[str, Any]:
         "materials": materials,
         "formulas": meta.get("formulas") or {},
         "pdfLayout": meta.get("pdfLayout") or {},
-        "brand": meta.get("brand", "woodenmax"),
+        "brand": product_brand_for_read(product_id, meta.get("brand")),
         "catalogue": meta.get("catalogue") or {},
         "sectionSeries": meta.get("sectionSeries"),
         "linkedProductId": meta.get("linkedProductId"),
@@ -184,7 +185,7 @@ def _create_product_files(pid: str, target: Path, payload: Mapping[str, Any]) ->
         "materials": list(payload.get("materials") or []),
         "formulas": dict(payload.get("formulas") or {}),
         "pdfLayout": dict(payload.get("pdfLayout") or {"customer": "woodenmax_customer", "factory": "woodenmax_factory"}),
-        "brand": payload.get("brand") or "woodenmax",
+        "brand": product_brand_for_write(payload.get("brand")),
         "catalogue": dict(payload.get("catalogue") or {}),
         "setup": _normalize_setup_field(payload.get("setup")),
     }
@@ -249,6 +250,12 @@ def _update_product_files(product_id: str, pdir: Path, payload: Mapping[str, Any
     ):
         if key in payload:
             meta[key] = copy.deepcopy(payload[key])
+
+    if vendor_brand_scope():
+        # Copying a shared product into a vendor workspace must not retain the
+        # shared brand. An omitted brand on an existing vendor item stays saved.
+        previous = product_brand_for_read(product_id, meta.get("brand"))
+        meta["brand"] = product_brand_for_write(payload["brand"]) if "brand" in payload else previous
 
     if "fabricationInputs" in payload:
         from WEOS.factory.minimul import checked_fabrication_inputs

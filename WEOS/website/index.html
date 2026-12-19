@@ -3964,7 +3964,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
             <div><label class="l">Category</label><input id="adCat" style="width:140px"/></div>
             <div><label class="l">Status</label><select id="adStatus"><option>active</option><option>stub</option><option>hidden</option><option>archived</option></select></div>
-            <div><label class="l">Brand</label><select id="adBrand"><option value="woodenmax">WoodenMax</option><option value="allkraft">AllKraft</option></select></div>
+            <div><label class="l" id="adBrandLabel" for="adBrand">Brand</label><input id="adBrand" list="adBrandSuggestions" autocomplete="off" placeholder="Company or brand name" disabled/><datalist id="adBrandSuggestions"></datalist><select id="adBrandOwner" hidden aria-labelledby="adBrandLabel"></select></div>
           </div>
           <div class="row" style="margin-top:.5rem">
             <div class="grow"><label class="l">Tagline</label><input id="adTag"/></div>
@@ -3975,8 +3975,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div class="grow"><label class="l">Gallery (comma URLs)</label><input id="adGallery"/></div>
           </div>
           <div class="row" style="margin-top:.5rem">
-            <div class="grow"><label class="l">Customer PDF template</label><input id="adPdfCust" placeholder="woodenmax_customer"/></div>
-            <div class="grow"><label class="l">Factory PDF template</label><input id="adPdfFact" placeholder="woodenmax_factory"/></div>
+            <div class="grow"><label class="l">Customer PDF template</label><input id="adPdfCust" placeholder="Optional customer template ID"/></div>
+            <div class="grow"><label class="l">Factory PDF template</label><input id="adPdfFact" placeholder="Optional factory template ID"/></div>
           </div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
           <strong style="font-size:.9rem">Catalogue (editable anytime)</strong>
@@ -5491,6 +5491,9 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state._designerDeferred = false;
   state.adminProduct = null;
   state.adminProductSession = null;
+  state.adminMeta = null;
+  state.adminMetaSession = null;
+  clearAdminBrand();
   state.pendingLibraryPanel = null;
   if (typeof renderProductProfileForm === 'function') renderProductProfileForm([]);
   if ($('coStampStatus')) $('coStampStatus').textContent = '';
@@ -23573,16 +23576,63 @@ if ($('btnLibAdmin')) $('btnLibAdmin').onclick = () => setView('library');
 if ($('pdfBrand')) $('pdfBrand').onchange = updatePdfLinks;
 
 /* ── Admin Product Library ── */
+async function loadAdminMetaForSession(session) {
+  if (state.adminMeta && state.adminMetaSession === session) return state.adminMeta;
+  const meta = await api('/api/admin/meta');
+  if (session !== savedSessionToken()) return null;
+  state.adminMeta = meta;
+  state.adminMetaSession = session;
+  return meta;
+}
+function clearAdminBrand() {
+  const input = $('adBrand'), owner = $('adBrandOwner');
+  if (!input || !owner) return;
+  input.value = '';
+  input.hidden = false;
+  input.disabled = true;
+  owner.hidden = true;
+  owner.replaceChildren();
+  $('adBrandSuggestions').replaceChildren();
+  $('adBrandLabel').htmlFor = input.id;
+}
+function renderAdminBrand(product, meta) {
+  clearAdminBrand();
+  const input = $('adBrand'), owner = $('adBrandOwner');
+  const allowed = Array.isArray(meta.brands) ? meta.brands.filter(x => typeof x === 'string' && x.trim()) : [];
+  const brand = String(product.brand || meta.defaultBrand || allowed[0] || '').trim();
+  const brands = [...new Set([...allowed, brand].filter(Boolean))];
+  const custom = meta.canEnterCustomBrand === true;
+  const list = custom ? $('adBrandSuggestions') : owner;
+  for (const value of brands) {
+    const option = document.createElement('option');
+    option.value = value;
+    if (!custom) option.textContent = ({woodenmax:'WoodenMax', allkraft:'AllKraft'})[value] || value;
+    list.appendChild(option);
+  }
+  input.hidden = !custom;
+  input.disabled = !custom;
+  owner.hidden = custom;
+  $('adBrandLabel').htmlFor = custom ? input.id : owner.id;
+  (custom ? input : owner).value = brand;
+}
 async function initAdmin() {
   const session = savedSessionToken(), request = state.adminProductRequest;
-  if (!state.adminMeta) state.adminMeta = await api('/api/admin/meta');
+  if (!await loadAdminMetaForSession(session)) return;
   await loadProducts();
   if (session !== savedSessionToken() || state.view !== 'library') return;
   $('adminProdSelect').innerHTML = state.products.map(p => `<option value="${esc(p.id)}">${esc(p.displayName)}</option>`).join('');
   if (state.selectedProduct) $('adminProdSelect').value = state.selectedProduct;
   renderAdminList();
-  if (request === state.adminProductRequest)
-    await loadAdminProduct($('adminProdSelect').value || (state.products[0] && state.products[0].id) || '29mm_sliding');
+  if (request === state.adminProductRequest) {
+    const first = $('adminProdSelect').value || state.products[0]?.id;
+    if (first) await loadAdminProduct(first);
+    else {
+      state.selectedProduct = null;
+      state.adminProduct = null;
+      state.adminProductSession = null;
+      renderAdminBrand({}, state.adminMeta);
+    }
+  }
 }
 function renderAdminList() {
   const box = $('adminProdList'); if (!box) return;
@@ -23706,8 +23756,9 @@ async function loadAdminProduct(id) {
   const request = (state.adminProductRequest || 0) + 1;
   state.adminProductRequest = request;
   state.adminProductSession = null;
-  const p = await api('/api/admin/products/'+encodeURIComponent(id));
-  if (session !== savedSessionToken() || request !== state.adminProductRequest) return;
+  clearAdminBrand();
+  const [p, meta] = await Promise.all([api('/api/admin/products/'+encodeURIComponent(id)), loadAdminMetaForSession(session)]);
+  if (!meta || session !== savedSessionToken() || request !== state.adminProductRequest) return;
   state.adminProduct = p;
   state.adminProductSession = session;
   state.selectedProduct = id;
@@ -23718,7 +23769,7 @@ async function loadAdminProduct(id) {
   if ($('adProductType')) $('adProductType').value = ptMap[pt] || pt || '';
   $('adCat').value = p.category || '';
   $('adStatus').value = p.status || 'active';
-  $('adBrand').value = p.brand || 'woodenmax';
+  renderAdminBrand(p, meta);
   $('adTag').value = p.tagline || '';
   $('adHero').value = p.heroImage || '';
   $('adDesc').value = p.description || '';
@@ -24900,7 +24951,7 @@ $('btnAdminSave').onclick = async () => {
       productType,
       category: $('adCat').value || catVal,
       status: $('adStatus').value,
-      brand: $('adBrand').value,
+      brand: (state.adminMeta?.canEnterCustomBrand === true ? $('adBrand') : $('adBrandOwner')).value.trim(),
       tagline: $('adTag').value,
       heroImage: $('adHero').value,
       description: $('adDesc').value,

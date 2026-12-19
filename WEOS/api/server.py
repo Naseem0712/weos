@@ -5581,13 +5581,23 @@ async def api_projects_import_pack(
 @app.get("/api/admin/meta")
 def api_admin_meta() -> dict[str, Any]:
     from WEOS.factory.line_kind import PRODUCT_TYPE_CHOICES
+    from WEOS.factory.product_brand import default_product_brand, vendor_brand_scope
+
+    from WEOS.factory.tenant_catalogue import http_request, vendor_gst
+
+    scoped = bool(vendor_brand_scope())
+    anonymous = http_request.get() and not vendor_gst.get()
+    default_brand = "" if anonymous else default_product_brand()
+    brands = [] if anonymous else (([default_brand] if default_brand else []) if scoped else list(BRANDS))
 
     return {
         "materialUnits": list(MATERIAL_UNITS),
         "formulaVariableHelp": [dict(h) for h in FORMULA_VARIABLE_HELP],
         "defaultQtyFormulaByUnit": dict(DEFAULT_QTY_FORMULA_BY_UNIT),
         "productTypes": [{"id": k, "label": lab} for k, lab in PRODUCT_TYPE_CHOICES],
-        "brands": list(BRANDS),
+        "brands": brands,
+        "defaultBrand": default_brand,
+        "canEnterCustomBrand": scoped,
         "templateKinds": ["customer", "factory"],
         "blockTypes": [
             "logo", "title", "customer_details", "product_image", "price_table",
