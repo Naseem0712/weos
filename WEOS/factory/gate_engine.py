@@ -943,9 +943,67 @@ def _fit_repeating_pattern(
     }
 
 
+def _counted_gate_spacing(span, face, requested_count, manual_gap, target_gap=25.0):
+    """Return blade starts and clear spacing, including a balanced end reveal."""
+    if not math.isfinite(span) or face <= 0 or span < face - 1e-7:
+        raise ValueError("The selected profile does not fit the clear panel.")
+    target = target_gap if manual_gap is None else manual_gap
+    if requested_count in (None, ""):
+        count = max(1, math.floor((span + target + 1e-7) / (face + target)))
+    else:
+        count = _f(requested_count, float("nan"))
+        if not math.isfinite(count) or count != int(count) or not 1 <= count <= 120:
+            raise ValueError("Enter a whole blade count between 1 and 120.")
+        count = int(count)
+    if count > 120:
+        raise ValueError("Too many blades for one panel. Use a larger gap or a smaller count.")
+    free = span - count * face
+    gap = max(0.0, free / (count + 1)) if manual_gap is None else manual_gap
+    edge = (free - (count - 1) * gap) / 2
+    if edge < -1e-7:
+        raise ValueError("Blade count and clear gaps exceed the panel. Reduce the count or gap.")
+    edge = max(0.0, edge)
+    return [edge + i * (face + gap) for i in range(count)], gap, edge
+
+
+def _gate_manual_gap(cfg, key):
+    if cfg.get("bladeGapStyle") != "manual":
+        return None
+    gap = _f(cfg.get(key), float("nan"))
+    if not math.isfinite(gap) or gap < 0:
+        raise ValueError("Enter a valid non-negative clear gap.")
+    return gap
+
+
+def _gate_cross_members(cfg, clear_w, clear_h, orient, main_section):
+    second = get_structural_section(_s(cfg.get("crossSectionId")))
+    if not second:
+        raise ValueError("Select the cross profile.")
+    face = _section_face(main_section, 0)
+    cross_face = _section_face(second, 0)
+    span, run = (clear_w, clear_h) if orient == "vertical" else (clear_h, clear_w)
+    main, main_gap, main_edge = _counted_gate_spacing(span, face, cfg.get("bladeCount"), _gate_manual_gap(cfg, "louverGapMm"), 150)
+    cross, cross_gap, cross_edge = _counted_gate_spacing(run, cross_face, cfg.get("crossBladeCount"), _gate_manual_gap(cfg, "crossGapMm"), 150)
+    if len(main) + (len(main) + 1) * len(cross) > 400:
+        raise ValueError("Too many pieces in one panel. Reduce one blade count or increase the gap.")
+    other = "horizontal" if orient == "vertical" else "vertical"
+    def row(section, axis, offset, start, end):
+        return dict(sectionId=section["sectionId"], axis=axis, offsetMm=offset, startMm=start, endMm=end)
+    members = [row(main_section, orient, pos, 0, run) for pos in main]
+    # Full-length primary blades; cross pieces butt into their faces with no double counting.
+    starts, ends = [0.0] + [pos + face for pos in main], main + [span]
+    for pos in cross:
+        members.extend(row(second, other, pos, a, b) for a, b in zip(starts, ends) if b - a > 1e-7)
+    if len(members) == len(main):
+        raise ValueError("Leave space between the main blades for the cross pieces.")
+    return members, {"mainCount": len(main), "crossCount": len(cross),
+                     "mainGapMm": round(main_gap, 2), "crossGapMm": round(cross_gap, 2),
+                     "mainEdgeMm": round(main_edge, 2), "crossEdgeMm": round(cross_edge, 2)}
+
+
 def _custom_gate_members(
     cfg: Mapping[str, Any], *, bay_id: str, leaf_id: str, clear_w: float,
-    clear_h: float, patterned_grill: bool,
+    clear_h: float, patterned_grill: bool, generated=False, spacing=None, error=None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Explicit same-plane members. Layout coordinates are CAD top-left internally."""
     raw = cfg.get("customMembers")
@@ -953,7 +1011,9 @@ def _custom_gate_members(
     cuts: list[dict[str, Any]] = []
     usage: dict[tuple[str, float], dict[str, Any]] = {}
     warning = None
-    if not isinstance(raw, list) or not 1 <= len(raw) <= 100:
+    if error:
+        warning = error
+    elif not isinstance(raw, list) or not 1 <= len(raw) <= (400 if generated else 100):
         warning = "Enter 1 to 100 custom members for the clear panel."
     else:
         for index, row in enumerate(raw, 1):
@@ -982,7 +1042,7 @@ def _custom_gate_members(
             if face <= 0 or length <= 0 or min(x, y) < 0 or x+w > clear_w+1e-7 or y+h > clear_h+1e-7:
                 warning = f"Member {index} is outside the {clear_w:g} × {clear_h:g} mm clear panel or has no cut length."
                 break
-            for previous in blades:
+            for previous in (() if generated else blades):
                 px, py, pw, ph = (previous[k] for k in ("xMm", "yMm", "widthMm", "heightMm"))
                 if (min(x+w, px+pw) - max(x, px) > 1e-7
                         and min(y+h, py+ph) - max(y, py) > 1e-7):
@@ -1031,6 +1091,7 @@ def _custom_gate_members(
         "pack": {"mode": "custom_members", "bladeCount": len(blades), "countsBySectionId": counts},
         "countsBySectionId": counts, "profileUsage": list(usage.values()),
         "patternFit": {"fits": warning is None, "warning": warning, "mode": "custom_members"},
+        **({"gridSpacing": spacing} if spacing else {}),
     }
     return cuts, meta
 
@@ -1056,17 +1117,26 @@ def _louver_fill_cuts(
     if spacing_mode == "custom_members":
         return _custom_gate_members(cfg, bay_id=bay_id, leaf_id=leaf_id, clear_w=clear_w,
                                     clear_h=clear_h, patterned_grill=patterned_grill)
+    if spacing_mode == "cross_grid":
+        spacing, members, error = None, [], None
+        try:
+            members, spacing = _gate_cross_members(cfg, clear_w, clear_h, orient, louver_sec)
+        except ValueError as exc:
+            error = str(exc)
+        return _custom_gate_members({"customMembers": members}, bay_id=bay_id, leaf_id=leaf_id,
+                                    clear_w=clear_w, clear_h=clear_h, patterned_grill=patterned_grill,
+                                    generated=True, spacing=spacing, error=error)
     usable = clear_w if orient == "vertical" else clear_h
     blade_len = clear_h if orient == "vertical" else clear_w
 
-    pattern_slots = _parse_louver_pattern(cfg, louver_sec)
+    pattern_slots = [] if spacing_mode == "blade_count_fit" else _parse_louver_pattern(cfg, louver_sec)
     section_by_id: dict[str, Mapping[str, Any]] = {}
     cuts: list[dict[str, Any]] = []
     pack: dict[str, Any] | None = None
 
     pattern_fit = None
     profile_usage: dict[str, dict[str, Any]] = {}
-    if spacing_mode == "pattern_fit" and not pattern_slots:
+    if spacing_mode in ("pattern_fit", "blade_count_fit") and not pattern_slots:
         pattern_slots = [{
             "sectionId": _s(louver_sec.get("sectionId")),
             "section": louver_sec,
@@ -1106,6 +1176,15 @@ def _louver_fill_cuts(
         placements = None
         if spacing_mode == "pattern_fit":
             placements, pattern_fit = _fit_repeating_pattern(usable, pattern_slots)
+        elif spacing_mode == "blade_count_fit":
+            try:
+                starts, actual, edge = _counted_gate_spacing(usable, face, cfg.get("bladeCount"), _gate_manual_gap(cfg, "louverGapMm"))
+                placements = [dict(start=pos, width=face, gap=actual if i < len(starts)-1 else None)
+                              for i, pos in enumerate(starts)]
+                pattern_fit = dict(fits=True, mode=spacing_mode, edgeGapMm=round(edge, 2), actualGapMm=round(actual, 2))
+            except ValueError as exc:
+                return _custom_gate_members({}, bay_id=bay_id, leaf_id=leaf_id, clear_w=clear_w,
+                                            clear_h=clear_h, patterned_grill=patterned_grill, error=str(exc))
         elif spacing_mode == "pattern_proportional":
             from WEOS.factory.fabrication import pattern_positions
 
@@ -1113,7 +1192,7 @@ def _louver_fill_cuts(
                                            [slot["gapAfterMm"] for slot in pattern_slots], mode="proportional")
         layout = compute_louver_layout(x0=0, y0=0, x1=clear_w, y1=clear_h, fill=fill, placements=placements)
         n = int(layout.get("bladeCount") or 0)
-        if pattern_fit is not None:
+        if spacing_mode == "pattern_fit":
             for i, record in enumerate(layout.get("gaps") or []):
                 requested = pattern_slots[i % len(pattern_slots)]["gapAfterMm"]
                 record["requestedGapMm"] = requested
@@ -1121,6 +1200,8 @@ def _louver_fill_cuts(
             first_gap = next(iter(layout.get("gaps") or []), None)
             if first_gap is not None:
                 layout["gapMm"] = first_gap["gapMm"]
+        if spacing_mode == "blade_count_fit":
+            layout["gapMm"] = pattern_fit["actualGapMm"]
         counts: dict[str, int] = {}
         for i, blade in enumerate(layout.get("blades") or []):
             sid = _s(blade.get("sectionId") or pattern_slots[i % len(pattern_slots)]["sectionId"])
@@ -1158,7 +1239,7 @@ def _louver_fill_cuts(
                 usage["usedKg"] = (round(usage["usedKg"] + cut["usedKg"], 3)
                                    if usage["usedKg"] is not None and cut["usedKg"] is not None else None)
         pack = {
-            "mode": "pattern_fit" if pattern_fit is not None else "repeat_pattern",
+            "mode": spacing_mode if pattern_fit is not None else "repeat_pattern",
             "bladeCount": n,
             "marginMm": layout.get("marginMm"),
             "actualGapMm": layout.get("gapMm"),
@@ -1621,7 +1702,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     fixed = bay_type in ("fixed_grill", "fixed_louvers")
     mixed = bay_type == "sliding_swing_gate"
     folding = bay_type.startswith("folding")
-    new_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() in ("pattern_fit", "custom_members")
+    new_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() in ("pattern_fit", "custom_members", "cross_grid", "blade_count_fit")
 
     def panel_count(key: str, default: int = 0) -> int:
         value = _f(c.get(key), float(default))
@@ -1732,7 +1813,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     elif bay_type == "fixed_louvers":
         fill_type = "louvers"
 
-    fitted_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode"), "fixed_gap").lower() in ("pattern_fit", "custom_members")
+    fitted_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode"), "fixed_gap").lower() in ("pattern_fit", "custom_members", "cross_grid", "blade_count_fit")
     custom_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() == "custom_members"
     patterned_grill = (fill_type == "grill" and (custom_mode or (
         _s(c.get("grillStyle"), "straight") == "straight"
@@ -3260,7 +3341,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     footer_y = vb_h - 12
     weight = q.get("weight") or {}
     captions = [f'{q.get("bladeCountTotal") or 0} infill pieces']
-    if q.get("louverSpacingMode") == "custom_members":
+    if q.get("louverSpacingMode") == "cross_grid":
+        captions.append("Vertical + horizontal")
+    elif q.get("louverSpacingMode") == "custom_members":
         captions.append("Custom infill")
     elif _f(q.get("louverGapMm")) > 0:
         captions.append(f'Nominal gap {_f(q.get("louverGapMm")):.2f} mm')

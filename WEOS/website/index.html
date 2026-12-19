@@ -3518,7 +3518,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtInfillField"><label class="l" for="gtInfill">Inner design</label>
                   <select id="gtInfill"><option value="louvers">Louvers / profiles</option><option value="grill">Grill bars</option></select>
                 </div>
-                <div id="gtDirectionField"><label class="l" for="gtDirection">Direction</label>
+                <div id="gtDirectionField"><label class="l" id="gtDirectionLabel" for="gtDirection">Direction</label>
                   <select id="gtDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
                 </div>
               </div>
@@ -3527,7 +3527,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <select id="gtPatternType">
                     <option value="single">Same profile throughout</option>
                     <option value="mixed">Repeat mixed profiles</option>
-                    <option value="custom">Custom vertical + horizontal</option>
+                    <option value="grid">Vertical + horizontal grid</option>
+                    <option value="count">By blade count</option>
+                    <option value="custom">Custom profile positions</option>
                     <option value="legacy" hidden>Saved legacy spacing</option>
                   </select>
                 </div>
@@ -3544,6 +3546,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtPatternRows"></div>
                 <div class="muted" style="font-size:.68rem;margin-top:.2rem">Select material and profile, then set its clear gap. The sequence repeats in the chosen direction. Gaps can adjust by up to 2 mm to fit; profile faces never change.</div>
               </div>
+               <div id="gtBladeSpacing" style="display:none">
+                 <div class="rt-row">
+                   <div><label class="l" for="gtBladeGapStyle">Blade spacing</label><select id="gtBladeGapStyle"><option value="equal">Equal automatically</option><option value="manual">Set clear gaps</option></select></div>
+                   <div class="grow" id="gtCrossSectionField"><label class="l" for="gtCrossSec">Cross profile</label><select id="gtCrossSec" style="width:100%;min-width:130px"></select></div>
+                   <div id="gtCrossCountField"><label class="l" for="gtCrossCount">Cross rows / panel</label><input id="gtCrossCount" type="number" min="1" max="120" step="1" placeholder="Auto" inputmode="numeric" style="width:70px"></div>
+                   <div id="gtCrossGapField"><label class="l" for="gtCrossGap">Cross gap (mm)</label><input id="gtCrossGap" type="number" min="0" step="any" value="150" inputmode="decimal" style="width:75px"></div>
+                 </div>
+                 <small id="gtBladeSpacingHint" class="muted"></small>
+               </div>
               <section id="gtCustomBlock" style="display:none">
                 <div class="gate-custom-head"><strong>Custom profile positions</strong>
                   <button class="btn ghost sm" id="gtCustomAdd" type="button">+ Profile</button>
@@ -3599,7 +3610,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   </select>
                 </div>
                 <div id="gtSingleGap"><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
-                <div id="gtBladeCountField"><label class="l" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
+                <div id="gtBladeCountField"><label class="l" id="gtBladeCountLabel" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <div class="rt-row" id="gtLegacyPurchaseRates" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
                 <div class="gate-rate-heading" style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
@@ -18571,6 +18582,7 @@ function _mountGateSectionPickers(all) {
   mountGateSectionPicker('gtLouverSec', { preferMaterial: 'aluminium', preferShapes: ['hollow_sq', 'hollow_rect', 'louver', 'oval_louver', 'flat'], preferIds: preferLouver });
   mountGateSectionPicker('gtSupportSec', { preferMaterial: 'iron', preferShapes: ['solid_round', 'hollow_round'], preferIds: preferRound12.length ? preferRound12 : preferTrackBar });
   mountGateSectionPicker('gtGrillSec', { preferMaterial: 'iron', preferShapes: ['solid_round', 'solid_sq', 'flat', 'hollow_sq'], preferIds: preferRound12 });
+  mountGateSectionPicker('gtCrossSec', { preferMaterial: 'iron', preferShapes: ['hollow_sq','hollow_rect','solid_round','solid_sq'] });
   mountGateSectionPicker('gtTrackChSec', { preferMaterial: 'iron', preferShapes: ['c_channel','i_beam'], allowedShapes: ['c_channel','i_beam'], preferIds: preferCh });
   mountGateSectionPicker('gtTrackBarSec', { preferMaterial: 'iron', preferShapes: ['solid_round'], preferIds: preferTrackBar.filter(id => String(id).includes('20')) });
   document.querySelectorAll('#gtCustomMembers [data-custom-section], #gtPatternRows [data-pat-sec]').forEach(refreshGateSectionPicker);
@@ -18583,7 +18595,7 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
   state._gateSecsLoaded = !!all.length;
   if (remount && all.length) _mountGateSectionPickers(all);
   else if (all.length) {
-    ['gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtTrackChSec','gtTrackBarSec'].forEach(id => {
+    ['gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtTrackChSec','gtTrackBarSec'].forEach(id => {
       if ($(id) && $(id)._secPicker) refreshGateSectionPicker($(id));
     });
   }
@@ -18669,10 +18681,10 @@ function populateGateTools(cfg) {
   set('gtGap', cfg.louverGapMm ?? cfg.grillSpacingMm ?? 25);
   const hasPattern = Array.isArray(cfg.louverPattern) && cfg.louverPattern.length > 0;
   const savedMode = cfg.louverSpacingMode || cfg.spacingMode || 'fixed_gap';
-  const gapMode = ['pattern_fit','custom_members'].includes(savedMode) ? savedMode :
+  const gapMode = ['pattern_fit','custom_members','cross_grid','blade_count_fit'].includes(savedMode) ? savedMode :
     hasPattern && savedMode !== 'pattern_proportional' ? 'pattern' : savedMode;
   set('gtGapMode', gapMode);
-  set('gtPatternType', gapMode === 'custom_members' ? 'custom' : gapMode === 'pattern_fit' ? (hasPattern ? 'mixed' : 'single') : 'legacy');
+  set('gtPatternType', gapMode === 'cross_grid' ? 'grid' : gapMode === 'blade_count_fit' ? 'count' : gapMode === 'custom_members' ? 'custom' : gapMode === 'pattern_fit' ? (hasPattern ? 'mixed' : 'single') : 'legacy');
   $('gtCustomMembers')?.replaceChildren();
   if (gapMode === 'custom_members')
     for (const member of cfg.customMembers || []) addGateCustomMember(member);
@@ -18686,7 +18698,10 @@ function populateGateTools(cfg) {
       select.add(new Option(cfg.finishLabel || paletteRecord(savedFinish)?.label || savedFinish.replaceAll('_',' '), savedFinish));
     select.value = savedFinish;
   }
-  if (cfg.bladeCount != null) set('gtBladeCount', cfg.bladeCount);
+  $('gtBladeCount').value = cfg.bladeCount ?? '';
+  $('gtCrossCount').value = cfg.crossBladeCount ?? '';
+  set('gtCrossGap', cfg.crossGapMm ?? 150);
+  set('gtBladeGapStyle', cfg.bladeGapStyle === 'manual' ? 'manual' : 'equal');
   set('gtQty', cfg.qty != null ? cfg.qty : 1);
   set('gtGrillStyle', cfg.grillStyle);
   set('gtHandleSide', cfg.handleSide);
@@ -18721,6 +18736,7 @@ function populateGateTools(cfg) {
   setSec('gtLouverSec', cfg.louverSectionId || cfg.alSectionId);
   setSec('gtSupportSec', cfg.supportSectionId);
   setSec('gtGrillSec', cfg.grillSectionId || cfg.grillBarSectionId);
+  setSec('gtCrossSec', cfg.crossSectionId);
   setSec('gtTrackChSec', cfg.trackChannelSectionId || cfg.trackCChannelSectionId);
   setSec('gtTrackBarSec', cfg.trackBarSectionId || cfg.trackRoundSectionId);
   const host = $('gtPatternRows');
@@ -18950,6 +18966,10 @@ function syncGateUiRows() {
   const chokhat = !fixed && $('gtChokhat').value === '1';
   const gapMode = $('gtGapMode').value;
   const equal = gapMode === 'equal_spacing';
+  const grid = !diagonal && gapMode === 'cross_grid';
+  const counted = !diagonal && gapMode === 'blade_count_fit';
+  const editableBlade = grid || counted;
+  const manualBlades = $('gtBladeGapStyle').value === 'manual';
   const oldSplit = $('gtPatternType').value === 'legacy' &&
     [Number($('gtFoldLeft').value),Number($('gtFoldRight').value)].every(n=>Number.isInteger(n) && n>=0 && n<=12) &&
     Number($('gtFoldLeft').value)+Number($('gtFoldRight').value)>1;
@@ -18959,8 +18979,18 @@ function syncGateUiRows() {
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtPatternChoice', !diagonal);
-  show('gtLegacyGapField', !['pattern_fit','custom_members'].includes(gapMode) && !diagonal);
-  show('gtSingleGap', !pattern && !custom);
+  show('gtLegacyGapField', $('gtPatternType').value === 'legacy' && !diagonal);
+  show('gtSingleGap', !pattern && !custom && (!editableBlade || manualBlades));
+  show('gtBladeSpacing', editableBlade);
+  show('gtCrossSectionField', grid);
+  show('gtCrossCountField', grid);
+  show('gtCrossGapField', grid && manualBlades);
+  $('gtDirectionLabel').textContent = grid ? 'Full-length direction' : 'Direction';
+  $('gtBladeCountLabel').textContent = grid ? 'Main blades / panel' : 'Blades per panel';
+  $('gtBladeCount').placeholder = editableBlade ? 'Auto' : '';
+  $('gtBladeSpacingHint').textContent = grid
+    ? 'Cross pieces fit between full-length blades. Leave counts blank for auto.'
+    : 'Enter a count or leave it blank for auto. Equal spacing includes both edges.';
   show('gtBladeCountField', !diagonal && !custom);
   show('gtLouverSingle', !pattern && !custom);
   show('gtGrillSingle', !pattern && !custom);
@@ -19007,9 +19037,9 @@ function syncGateUiRows() {
   delete position.dataset.saved;
   position.disabled = !pillarOn;
   $('gtGapMode').disabled = diagonal;
-  $('gtGap').disabled = (equal || pattern) && !diagonal;
-  $('gtBladeCount').readOnly = !equal || diagonal;
-  $('gtBladeCount').style.background = equal && !diagonal ? '#fff' : '#f1f5f9';
+  $('gtGap').disabled = equal || pattern || (editableBlade && !manualBlades);
+  $('gtBladeCount').readOnly = diagonal || !(equal || editableBlade);
+  $('gtBladeCount').style.background = $('gtBladeCount').readOnly ? '#f1f5f9' : '#fff';
   if (pattern && state._gateSecsLoaded) ensureGatePatternRow();
   syncGateUnitLabels();
 }
@@ -19032,7 +19062,7 @@ function gateCfgFromUi() {
   const heightMm = gateToMm(n('gtHeight', unit === 'ft' ? 8 : (unit === 'mm' ? 2438 : 96)), unit);
   const gapMm = Math.max(0, n('gtGap', 25));
   const bladeEl = $('gtBladeCount');
-  const bladeN = bladeEl && bladeEl.value !== '' ? parseInt(bladeEl.value, 10) : NaN;
+  const bladeN = bladeEl && bladeEl.value !== '' ? Number(bladeEl.value) : NaN;
   const slideMainEl = $('gtSlideMain');
   const slideMainMm = (slideMainEl && slideMainEl.value !== '') ? gateToMm(slideMainEl.value, unit) : undefined;
   const leftEl = $('gtLeftGate');
@@ -19042,6 +19072,18 @@ function gateCfgFromUi() {
   const fillType = bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
   const grillStyle = s('gtGrillStyle') || 'straight';
   const diagonal = fillType === 'grill' && grillStyle !== 'straight';
+  const grid = !diagonal && gapModeRaw === 'cross_grid';
+  const counted = !diagonal && gapModeRaw === 'blade_count_fit';
+  const bladeGapStyle = (grid || counted) ? s('gtBladeGapStyle') : undefined;
+  if (grid && !s('gtCrossSec')) throw new Error('Select a cross profile.');
+  if ((grid || counted) && (bladeEl.value !== '' && (!Number.isInteger(bladeN) || bladeN < 1 || bladeN > 120)))
+    throw new Error('Enter 1–120 whole blades, or leave blank for auto.');
+  const crossEl = $('gtCrossCount'), crossN = grid && crossEl.value !== '' ? Number(crossEl.value) : undefined;
+  if (grid && crossN !== undefined && (!Number.isInteger(crossN) || crossN < 1 || crossN > 120))
+    throw new Error('Enter 1–120 cross rows, or leave blank for auto.');
+  if (bladeGapStyle === 'manual' && (!s('gtGap') || !$('gtGap').validity.valid ||
+      (grid && (!s('gtCrossGap') || !$('gtCrossGap').validity.valid))))
+    throw new Error('Enter valid clear gaps in mm.');
   const patternRequired = !diagonal && (['pattern', 'pattern_proportional'].includes(gapModeRaw) ||
     (gapModeRaw === 'pattern_fit' && s('gtPatternType') === 'mixed'));
   const pattern = patternRequired ? gatePatternRows() : [];
@@ -19077,6 +19119,10 @@ function gateCfgFromUi() {
     louverSpacingMode: diagonal ? 'fixed_gap' : gapMode,
     spacingMode: diagonal ? 'fixed_gap' : gapMode,
     bladeCount: Number.isFinite(bladeN) && bladeN > 0 ? bladeN : undefined,
+    bladeGapStyle,
+    crossSectionId: grid ? s('gtCrossSec') : undefined,
+    crossBladeCount: crossN,
+    crossGapMm: grid ? n('gtCrossGap', 150) : undefined,
     ...fabricatedRateInputs(),
     finish: s('lineColour') || 'wood_finish',
     coatingMode: s('lineColour') === 'none' ? 'none' : 'coated',
@@ -19149,8 +19195,12 @@ function renderGateDraftDetails(q) {
   const fills = q.fillMetas || [];
   const gaps = [...new Set(fills.flatMap(f=>f.layout?.gaps || []).map(g=>Number(g.gapMm))
     .filter(Number.isFinite).map(v=>Math.round(v*100)/100))].sort((a,b)=>a-b);
+  const gridGaps = [...new Set(fills.filter(f=>f.gridSpacing).map(f=>
+    'Main '+f.gridSpacing.mainGapMm+' mm · Cross '+f.gridSpacing.crossGapMm+' mm'))];
+  const countGaps = [...new Set(fills.filter(f=>f.patternFit?.mode === 'blade_count_fit')
+    .map(f=>f.patternFit.actualGapMm+' mm'))];
   const gapText = q.patternFits === false ? 'Pattern does not fit' : q.louverSpacingMode === 'custom_members'
-    ? 'Custom profile positions' : gaps.length
+    ? 'Custom profile positions' : gridGaps.length ? gridGaps.join(' / ') : countGaps.length ? countGaps.join(' / ') : gaps.length
     ? (gaps.length === 1 ? gaps[0] : gaps[0]+'–'+gaps.at(-1)) + ' mm' : (q.louverGapMm != null ? q.louverGapMm+' mm' : '—');
   const specs = [['Clear opening', q.widthMm+' × '+q.heightMm+' mm'],
     ...(!currentPowder() ? [['Finish', q.coating?.enabled === false ? 'Uncoated' :
@@ -19228,7 +19278,7 @@ async function gateCalc() {
     } else if (state._gateLastSvg) {
       setGatePreviewSvg(state._gateLastSvg);
     }
-    if ($('gtBladeCount')) $('gtBladeCount').value = String(q.bladeCountPerLeaf != null ? q.bladeCountPerLeaf : (q.grill && q.grill.bladeCount) || 0);
+    if ($('gtBladeCount')?.readOnly) $('gtBladeCount').value = String(q.bladeCountPerLeaf != null ? q.bladeCountPerLeaf : (q.grill && q.grill.bladeCount) || 0);
     renderGateDraftDetails(q);
     renderFabricatedPricing(q, {gate:true});
     const issues = [...(q.warnings || []), ...(q.commercial?.errors || [])];
@@ -21072,8 +21122,17 @@ $('gtBayType').addEventListener('change', () => {
 if ($('gtFabricationView')) $('gtFabricationView').onchange = () => gateCalc();
 if ($('gtGapMode')) $('gtGapMode').addEventListener('change', () => { syncGateUiRows(); });
 $('gtPatternType').addEventListener('change', () => {
-  if ($('gtPatternType').value !== 'legacy')
-    $('gtGapMode').value = $('gtPatternType').value === 'custom' ? 'custom_members' : 'pattern_fit';
+  const choice = $('gtPatternType').value;
+  if (choice !== 'legacy') {
+    const previous = $('gtGapMode').value;
+    const modes = {custom:'custom_members',grid:'cross_grid',count:'blade_count_fit'};
+    $('gtGapMode').value = modes[choice] || 'pattern_fit';
+    if (['grid','count'].includes(choice) && !['cross_grid','blade_count_fit','equal_spacing'].includes(previous)) {
+      $('gtBladeCount').value = '';
+      $('gtCrossCount').value = '';
+      $('gtBladeGapStyle').value = 'equal';
+    }
+  }
   syncGateUiRows();
   queueFabricatedQuote('gate');
 });
@@ -21101,11 +21160,11 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
-    if (id === 'gtBayType' || id === 'gtGapMode' || id === 'gtMidPillarEn') syncGateUiRows();
+    if (['gtBayType','gtGapMode','gtMidPillarEn','gtInfill','gtGrillStyle','gtBladeGapStyle'].includes(id)) syncGateUiRows();
     if (!(state.gateMode || isGateMode())) return;
     queueFabricatedQuote('gate', 65);
   });

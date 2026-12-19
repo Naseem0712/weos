@@ -618,13 +618,21 @@ def _gate_customer_pdf_rows(q, line, cfg):
     rows = [(k, v) for k, v in gate_customer_spec_rows(q, line=line, cfg=cfg)
             if k in {"", "SIZE", "PANELS", "INFILL"}]
     style = q.get("grillStyle") if q.get("fillType") == "grill" else None
-    pattern = ("Custom spacing" if custom else str(style).replace("_", " ").title()
+    pattern = ("Vertical + horizontal grid" if mode == "cross_grid" else
+               "By blade count" if mode == "blade_count_fit" else "Custom spacing" if custom else str(style).replace("_", " ").title()
                if style and style != "straight" else "Mixed profile repeat" if mixed
                else "Even-fit repeat" if mode == "pattern_fit" else "Uniform repeat")
     rows = [(k, " · ".join(bit for bit in v.split(" · ") if not bit.endswith("Sq.Ft."))
              if k == "SIZE" else v) for k, v in rows]
     rows.append(("PATTERN", pattern))
-    if not custom:
+    if mode == "cross_grid":
+        grid_gaps = list(dict.fromkeys(
+            f"Main {g['mainGapMm']:.2f} mm / Cross {g['crossGapMm']:.2f} mm"
+            for fill in fills if (g := fill.get("gridSpacing"))
+        ))
+        if grid_gaps:
+            rows.append(("CLEAR GAP", " · ".join(grid_gaps)))
+    elif not custom:
         gaps = [float(gap["gapMm"]) for fill in fills for gap in (fill.get("layout") or {}).get("gaps") or []
                 if gap.get("gapMm") is not None]
         if gaps:
