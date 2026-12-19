@@ -1598,24 +1598,71 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                        else "Windows and Doors Quotation")
     c.drawString(text_x, H - 62, (branding.get("tagline") or default_tagline)[:90])
     header_extra = H - 74
-    if address:
-        set_font(c, 8)
-        c.setFillColorRGB(0.35, 0.35, 0.35)
-        for al in _wrap_text(c, address, name_avail, 8):
-            c.drawString(text_x, header_extra, al)
-            header_extra -= 10
-    contact_bits = " · ".join(x for x in (phone, email, website) if x)
-    if contact_bits:
-        set_font(c, 8)
-        c.setFillColorRGB(0.35, 0.35, 0.35)
-        for cl in _wrap_text(c, contact_bits, name_avail, 8):
-            c.drawString(text_x, header_extra, cl)
-            header_extra -= 10
-    if gst or tax_id:
-        set_font(c, 8)
-        c.setFillColorRGB(0.35, 0.35, 0.35)
-        c.drawString(text_x, header_extra, f"GSTIN: {gst}" if gst else f"Tax ID: {tax_id}")
-        header_extra -= 11
+    contact_size = 8
+    label_font = set_font(c, contact_size, bold=True)
+    value_font = set_font(c, contact_size)
+    contact_gap = 14
+
+    def draw_contact_icon(label: str, x: float, y: float) -> None:
+        """Small print-safe line icons, independent of the PDF font."""
+        c.saveState()
+        c.translate(x, y)
+        c.setStrokeColorRGB(*primary)
+        c.setLineWidth(0.65)
+        c.setLineCap(1)
+        c.setLineJoin(1)
+        if label == "Address":
+            pin = c.beginPath()
+            pin.moveTo(3.5, 0)
+            pin.curveTo(2, 1.5, 0.6, 3.5, 0.6, 4.6)
+            pin.curveTo(0.6, 8.3, 6.4, 8.3, 6.4, 4.6)
+            pin.curveTo(6.4, 3.5, 5, 1.5, 3.5, 0)
+            c.drawPath(pin)
+            c.circle(3.5, 4.8, 0.8)
+        elif label == "Phone":
+            c.roundRect(1.3, 0, 4.4, 7, 0.7)
+            c.line(3, 1.2, 4, 1.2)
+        elif label == "Email":
+            c.roundRect(0, 0.7, 7, 5.5, 0.5)
+            c.lines([(0.4, 5.8, 3.5, 3.3), (3.5, 3.3, 6.6, 5.8)])
+        elif label == "Website":
+            c.circle(3.5, 3.5, 3.45)
+            c.ellipse(2.0, 0.05, 5.0, 6.95)
+            c.line(0.3, 3.5, 6.7, 3.5)
+        else:
+            c.roundRect(0.5, 0.1, 6, 6.8, 0.65)
+            c.lines([(2, 2.3, 5, 2.3), (2, 4.5, 5, 4.5)])
+        c.restoreState()
+
+    def draw_contact_row(fields) -> None:
+        nonlocal header_extra
+        x = text_x
+        for label, raw in fields:
+            value = " ".join(str(raw or "").split())
+            if not value:
+                continue
+            prefix = label + ":"
+            offset = 11 + c.stringWidth(prefix + " ", label_font, contact_size)
+            right = text_x + name_avail
+            if x != text_x and x + offset + c.stringWidth(value, value_font, contact_size) > right:
+                header_extra -= 11
+                x = text_x
+            draw_contact_icon(label, x, header_extra - 0.5)
+            c.setFillColorRGB(*primary)
+            set_font(c, contact_size, bold=True)
+            c.drawString(x + 11, header_extra, prefix)
+            c.setFillColorRGB(0.25, 0.25, 0.25)
+            rows = _wrap_text(c, value, right - x - offset, contact_size)
+            for idx, part in enumerate(rows):
+                c.drawString(x + offset, header_extra - idx * 11, part)
+            header_extra -= (len(rows) - 1) * 11
+            x += offset + c.stringWidth(rows[-1], value_font, contact_size) + contact_gap
+        if x != text_x:
+            header_extra -= 11
+
+    draw_contact_row([("Address", address)])
+    draw_contact_row([("Phone", phone), ("Email", email), ("Website", website)])
+    draw_contact_row([("GSTIN", gst)] if gst else [("Tax ID", tax_id)])
     # Divider under the company header so the cover never reads as "blank".
     header_bottom = min(H - 96, header_extra - 6, (H - M - logo_h - 8) if logo_h else H - 96)
     c.setStrokeColorRGB(*primary)
