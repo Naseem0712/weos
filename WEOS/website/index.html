@@ -141,6 +141,9 @@ a{color:inherit}
 .usage-history th{position:sticky;top:0;z-index:1;background:var(--card,#fffdf8)}
 .usage-history tr[hidden]{display:none!important}
 .usage-history table{min-width:0;white-space:normal}
+#view-dashboard .dashboard-workspace-usage{max-height:340px;max-height:min(340px,48dvh);overflow:auto;overscroll-behavior:contain}
+#view-dashboard .dashboard-workspace-usage th{position:sticky;top:0;z-index:1;background:var(--card,#fffdf8)}
+#view-dashboard .dashboard-workspace-usage:focus-visible{outline:2px solid #16634f;outline-offset:2px}
 .usage-history-toggle{display:flex;align-items:center;gap:.55rem;padding:.55rem .1rem;margin-top:.35rem;max-width:max-content;font-size:.83rem;color:#214039;cursor:pointer}
 .usage-history-toggle input{appearance:auto;-webkit-appearance:auto;width:auto;height:auto;min-height:0;padding:0;margin:0;flex:none;accent-color:#16634f}
 .usage-history-toggle input:focus-visible{outline:2px solid #16634f;outline-offset:3px}
@@ -6474,11 +6477,19 @@ async function loadPlatformUsage() {
     return o;
   };
   const number = (n) => n == null ? 'Not tracked' : Number(n).toLocaleString('en-IN');
-  function table(title, headings, rows, {compact = false, overview = false} = {}) {
-    body.append(el('h3', title));
+  function table(title, headings, rows, {compact = false, overview = false, workspaceScroll = false} = {}) {
+    const heading = el('h3', title);
+    body.append(heading);
     const wrap = el('div');
     wrap.className = 'dashboard-table-wrap';
     wrap.style.overflowX = 'auto';
+    if (workspaceScroll) {
+      heading.id = 'activeWorkspaceUsageHeading';
+      wrap.classList.add('dashboard-workspace-usage');
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-labelledby', heading.id);
+      wrap.tabIndex = 0;
+    }
     const t = el('table');
     t.setAttribute('aria-label', title);
     if (overview) {
@@ -6552,7 +6563,7 @@ async function loadPlatformUsage() {
       engagement.workspaces.map(w => [w.name + ' ' + w.ref, number(w.usedDays),
         w.lastUsedAt && Number.isFinite(Date.parse(w.lastUsedAt)) ? useTime.format(new Date(w.lastUsedAt)) : w.lastUsedDate,
         [w.minutesToday ? '~' + number(w.minutesToday) + ' min' : null, w.outputsToday ? 'Saved/exported' : null]
-          .filter(Boolean).join(' · ') || '—']));
+          .filter(Boolean).join(' · ') || '—']), {workspaceScroll:true});
   }
   $('platformUsageRefresh').onclick = loadPlatformUsage;
   $('platformUsage').hidden = false;
