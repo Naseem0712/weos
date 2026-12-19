@@ -62,13 +62,20 @@ class CartExportsNoSaveTest(TestCase):
             self.assertEqual(payload["customer"], "Saved buyer")
             self.assertEqual(payload["lines"][0]["qty"], 1)
             self.assertFalse(payload["unpublishedQuote"])
+            lookup.reset_mock()
+            omitted = client.post("/api/quote/cart-pdf/customer", json={**body, "includeQuoteQr": False},
+                                  headers=self.headers)
+            self.assertEqual(omitted.headers["X-Quote-Scan-Status"], "omitted")
+            self.assertTrue(pdf.call_args.args[0]["unpublishedQuote"])
+            self.assertEqual(pdf.call_args.args[0]["quotationId"], "FIX-201")
+            lookup.assert_not_called()
             save.assert_not_called()
             mint.assert_not_called()
             self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=dict(body, sourceProjectRevision="old"),
                                          headers=self.headers).status_code, 409)
             lookup.return_value = None
             reply = client.post("/api/quote/cart-pdf/customer", json={**body, "lines": []}, headers=self.headers)
-            self.assertEqual(reply.headers["X-Quote-Scan-Status"], "save-required")
+            self.assertEqual(reply.headers["X-Quote-Scan-Status"], "qr-unavailable")
             self.assertTrue(pdf.call_args.args[0]["unpublishedQuote"])
             project["companyGst"] = "27ABCDE1234F1Z9"
             self.assertEqual(client.post("/api/quote/cart-pdf/customer", json=body,

@@ -150,6 +150,7 @@ a{color:inherit}
 .pdf-machine-action{width:44px;height:44px;display:inline-grid;place-items:center;border:0;background:transparent;color:#214039;border-radius:8px;cursor:pointer}
 .pdf-machine-action.primary{background:#0a5a48;color:#fff}
 .pdf-machine-action[hidden]{display:none}
+#btnPdfSaveQuote[hidden],#pdfQuoteSaveNote[hidden]{display:none!important}
 .pdf-machine-action:disabled,.pdf-machine-action[aria-disabled=true]{opacity:.32;cursor:default}
 .pdf-machine-action:not(:disabled):focus-visible{outline:2px solid #16634f;outline-offset:-2px}
 .pdf-machine-action svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -3889,6 +3890,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
         <button type="button" class="btn ghost sm" id="btnPdfQuoteCharges">Packing &amp; transport (whole quote)</button>
         <span id="pdfQuoteChargesSummary" class="muted" aria-live="polite"></span>
       </div>
+      <label class="row" style="align-items:center;gap:.45rem;margin-top:.65rem" for="pdfIncludeQuoteQr">
+        <input type="checkbox" id="pdfIncludeQuoteQr" checked aria-describedby="pdfQuoteSaveNote"> Print quote QR
+      </label>
       <div class="row" style="justify-content:flex-end;gap:.4rem;margin-top:.75rem">
         <p id="pdfQuoteSaveNote" class="muted" role="status" style="flex:1 0 100%;margin:0"></p>
         <button type="button" class="btn ghost sm" id="pdfUnitCancel">Back</button>
@@ -14423,8 +14427,10 @@ function cartContextDraftKey(payload = quoteSavePayload()) {
   // key order avoids false edits after the server reserializes the quote.
   const metadata = new Set(['created_at','updated_at','createdAt','updatedAt',
     'preview','preview_snapshot','changeFlag']);
-  return JSON.stringify(payload, (key, value) => {
-    if (metadata.has(key)) return undefined;
+  return JSON.stringify(payload, function (key, value) {
+    // The currently selected design can switch the active group without
+    // editing a line, the groups themselves, or any printed quote data.
+    if (metadata.has(key) || (key === 'activeQuoteGroup' && this === payload)) return undefined;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const keys = Object.keys(value), sorted = keys.slice().sort();
       if (keys.some((k,i) => k !== sorted[i])) return Object.fromEntries(sorted.map(k => [k,value[k]]));
@@ -14444,8 +14450,21 @@ function quoteDraftDigest(key) {
   return [key.length,a>>>0,b>>>0].join(':');
 }
 function quoteBaselineMatches(baseline, key) {
-  return baseline.payload != null ? baseline.payload === key
-    : Boolean(baseline.payloadKey && baseline.payloadKey === quoteDraftDigest(key));
+  if (baseline.payload != null) return baseline.payload === key;
+  if (!baseline.payloadKey) return false;
+  if (baseline.payloadKey === quoteDraftDigest(key)) return true;
+  // Older device baselines included the selected group. Test only group
+  // names already on this quote, without ignoring any actual content edits.
+  const payload = JSON.parse(key);
+  const groups = Array.isArray(payload.cartQuoteGroups) ? payload.cartQuoteGroups : [];
+  const legacy = Object.assign({}, payload);
+  const order = Object.keys({...legacy, activeQuoteGroup:null}).sort();
+  return groups.some(group => {
+    legacy.activeQuoteGroup = group;
+    return baseline.payloadKey === quoteDraftDigest(JSON.stringify(legacy, function(k, v) {
+      return k === '' ? Object.fromEntries(order.map(name => [name, v[name]])) : v;
+    }));
+  });
 }
 function quoteSaveState() {
   if (state.manualQuoteSaving || state._saving) return 'saving';
@@ -14453,7 +14472,6 @@ function quoteSaveState() {
   if (quoteCanvasLocked() || (state.loadedQuoteVersion || 'current') !== 'current') return 'locked';
   const base = state._cartContextBaseline;
   if (state.projectId) {
-    if (state._quoteSaveReissue === state.projectId) return 'reissue';
     if (base?.projectId === state.projectId && base.session === savedSessionToken() &&
         quoteBaselineMatches(base, cartContextDraftKey())) return 'saved';
     return 'changed';
@@ -14465,7 +14483,6 @@ function syncQuoteSaveControls() {
   const [label, hint] = {
     new: ['Save Quote','Not saved yet. Save to include the quote QR.'],
     changed: ['Save changes','Changes not saved. Save before exporting the updated quote with its QR.'],
-    reissue: ['Save for QR','Save again to issue this quote’s scan link.'],
     saved: ['Saved','Quote saved. No pending changes.'],
     saving: ['Saving…','Saving the quote…'],
     loading: ['Loading…','Loading the quote…'],
@@ -14477,7 +14494,8 @@ function syncQuoteSaveControls() {
     if (!button) continue;
     const caption = button.querySelector('[data-quote-save-label]') || button;
     if (caption.textContent !== label) caption.textContent = label;
-    button.disabled = !['new','changed','reissue'].includes(phase);
+    button.disabled = !['new','changed'].includes(phase);
+    if (id === 'btnPdfSaveQuote') button.hidden = !['new','changed','saving'].includes(phase);
     button.dataset.quoteSaveState = phase;
     button.title = hint;
     if (phase === 'saving') button.setAttribute('aria-busy', 'true');
@@ -14486,7 +14504,14 @@ function syncQuoteSaveControls() {
   const generate = $('pdfUnitContinue');
   if (generate) generate.disabled = ['saving','loading'].includes(phase);
   const note = $('pdfQuoteSaveNote');
-  if (note && note.textContent !== hint) note.textContent = hint;
+  const qr = $('pdfIncludeQuoteQr');
+  const qrAvailable = ['saved','locked'].includes(phase) && !!confirmedQuoteSaveForExport();
+  if (qr) qr.disabled = !qrAvailable;
+  const pdfHint = qrAvailable ? '' : hint;
+  if (note) {
+    note.hidden = !pdfHint;
+    if (note.textContent !== pdfHint) note.textContent = pdfHint;
+  }
 }
 function cartContextHasChanges() {
   if (state.projectId && state._cartContextBaseline?.projectId === state.projectId)
@@ -15898,7 +15923,6 @@ async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) 
               masterJobId: doc.masterJobId || state.masterJobId || body.masterJobId,
               quotationId: doc.quotationId || body.quotationId}),
             version: doc.version, updatedAt: doc.updatedAt, session};
-        state._quoteSaveReissue = null;
         persistCartSession();
       } while (state._saveAgain);
       return doc;
@@ -16692,7 +16716,7 @@ $('btnSaveRate').onclick = async () => {
 };
 $('btnCalc').onclick = calculate;
 async function saveQuoteManual() {
-  if (!['new','changed','reissue'].includes(quoteSaveState())) return null;
+  if (!['new','changed'].includes(quoteSaveState())) return null;
   if (!requireNamedQuoteSave()) return null;
   if ($('projCustEmail')?.reportValidity?.() === false) return null;
   state.manualQuoteSaving = true;
@@ -23500,13 +23524,8 @@ function showQuoteProfileWarnings(count, scanStatus) {
   if (!$('pdfMachineNote')) return;
   const notes = [];
   if (scanStatus === 'unsaved-cart') notes.push('No QR on this draft. Save Quote before exporting a scannable copy.');
-  else if (scanStatus === 'save-required') {
-    notes.push('No QR on this saved copy. Use Save for QR to issue its scan link.');
-    if (state.projectId) {
-      state._quoteSaveReissue = state.projectId;
-      syncQuoteSaveControls();
-    }
-  }
+  else if (scanStatus === 'qr-unavailable' || scanStatus === 'save-required')
+    notes.push('This saved quote has no active scan link. Use the QR action in Saved Quotes to restore the link.');
   if (count) notes.push(`${count} design(s) have incomplete profile specifications.`);
   if (notes.length) $('pdfMachineNote').textContent = 'PDF ready · ' + notes.join(' ');
   if (scanStatus === 'unsaved-cart' && state.projectId && (state.loadedQuoteVersion || 'current') === 'current') {
@@ -23581,7 +23600,7 @@ function showPdfExportError(error, revision, retry) {
     retry();
   }));
 }
-function currentQuotePdfBody(kind = 'customer', explicitProjectId = null) {
+function currentQuotePdfBody(kind = 'customer', explicitProjectId = null, includeQuoteQr) {
   if (typeof syncPrintCopyTwins === 'function') {
     syncPrintCopyTwins(state._quoteCopySource === 'print' ? 'print' : 'proj');
   }
@@ -23593,6 +23612,7 @@ function currentQuotePdfBody(kind = 'customer', explicitProjectId = null) {
   body.quoteDiscount = state.quoteDiscount || null;
   body.quoteCharges = state.quoteCharges || {};
   if (kind === 'customer') {
+    if (typeof includeQuoteQr === 'boolean') body.includeQuoteQr = includeQuoteQr;
     body.pdfPriceDisplay = $('quotePdfRateDisplay')?.value === 'unit' ? 'unit' : 'rate';
     if (!explicitProjectId) {
       const selection = quotePdfUnitMap();
@@ -23679,7 +23699,7 @@ async function openProjectPdf(kind, opts = {}) {
     return;
   }
   const explicit = kind === 'customer' && opts.savedProjectId === state.projectId && opts.savedProjectId;
-  const body = currentQuotePdfBody(kind, explicit || null);
+  const body = currentQuotePdfBody(kind, explicit || null, opts.includeQuoteQr);
   if (explicit) {
     // Explicit saved-only action: server reads the committed quote, never saves the cart.
     body.sourceProjectId = opts.savedProjectId;
@@ -23746,10 +23766,10 @@ $('btnEmailQuote')?.addEventListener('click', async () => {
 });
 function confirmPdfPrintUnits() {
   const dialog = $('pdfUnitDialog');
-  if (!dialog?.showModal) return Promise.resolve(true);
+  if (!dialog?.showModal) return Promise.resolve({});
   const lines = (state.lines || []).filter(ln => ln && !isLineCancelled(ln) && (ln.lineId || ln.id));
-  if (!lines.length && !state.projectId && !packageQuotesPayload().length) return Promise.resolve(true);
-  const scope = quotePdfUnitMap();
+  if (!lines.length && !state.projectId && !packageQuotesPayload().length) return Promise.resolve({});
+  let scope = quotePdfUnitMap();
   const container = $('pdfUnitRows');
   container.replaceChildren(...lines.map(line => {
     const row = document.createElement('div');
@@ -23768,8 +23788,10 @@ function confirmPdfPrintUnits() {
   quoteChargesButton.hidden = quoteCanvasLocked();
   quoteChargesButton.onclick = () => openQuoteCharges();
   refreshPdfQuoteChargesSummary();
+  const qr = $('pdfIncludeQuoteQr');
+  qr.checked = true;
   syncQuoteSaveControls();
-  $('btnPdfSaveQuote').onclick = () => {
+  $('btnPdfSaveQuote').onclick = async () => {
     if (!projectNameForPayload() || $('projCustEmail')?.validity?.valid === false) {
       // Open the existing customer/project editor instead of hiding validation
       // behind the modal. Export can be reopened after the details are applied.
@@ -23779,7 +23801,8 @@ function confirmPdfPrintUnits() {
       toast(projectNameForPayload() ? 'Check the customer email before saving.' : 'Enter a project title before saving.');
       return;
     }
-    void saveQuoteManual();
+    const savedId = await saveQuoteManual();
+    if (savedId && dialog.open && savedId === state.projectId) scope = quotePdfUnitMap();
   };
   return new Promise(resolve => {
     dialog.returnValue = '';
@@ -23801,7 +23824,7 @@ function confirmPdfPrintUnits() {
         const ln = state.lines[Number(sel.dataset.canvasPdfUnit)];
         sel.value = scope[ln?.lineId || ln?.id] || '';
       });
-      resolve(true);
+      resolve({includeQuoteQr: qr.disabled ? undefined : qr.checked});
     }, {once:true});
     dialog.showModal();
   });
@@ -23816,9 +23839,10 @@ function confirmPdfPrintUnits() {
     const kind = 'customer';
     const label = id === 'linkCustPrint' ? 'Print quote' : 'Quote PDF';
     try {
-      if (!(await confirmPdfPrintUnits())) return;
+      const choices = await confirmPdfPrintUnits();
+      if (!choices) return;
       setButtonBusy(a, true, 'Generating...');
-      await openProjectPdf(kind, { label, print: id === 'linkCustPrint', retry:() => a.click() });
+      await openProjectPdf(kind, { ...choices, label, print: id === 'linkCustPrint', retry:() => a.click() });
     } catch(err) {
       showPdfExportError(err);
     } finally {

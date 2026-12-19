@@ -18,6 +18,7 @@ const context = vm.createContext({
   quoteSavePayload:()=>payload, packageQuotesPayload:()=>[],
 });
 vm.runInContext(code.slice(code.indexOf('function cartContextDraftKey('),code.indexOf('async function applyCartProjectPick(')),context);
+vm.runInContext(code.slice(code.indexOf('function confirmedQuoteSaveForExport('),code.indexOf('async function saveProject(')),context);
 function check(phase, enabled) {
   context.syncQuoteSaveControls();
   for (const id of ['btnSaveQuote','btnAutosave','btnCanvasSave','btnPdfSaveQuote']) {
@@ -46,14 +47,24 @@ payload={...payload,quoteCharges:{transport:{mode:'flat',amount:500}}};
 check('changed',true);
 payload={name:'Quote',lines:[{width:1085,qty:1}]};
 check('saved',false);
-state._quoteSaveReissue='Q';
-check('reissue',true);
-state._quoteSaveReissue=null;
+assert.equal($('btnPdfSaveQuote').hidden,true);
+assert.equal($('pdfIncludeQuoteQr').disabled,false);
+$('pdfIncludeQuoteQr').checked=false;
+check('saved',false); // print preference never dirties a quote
+assert.equal($('pdfIncludeQuoteQr').checked,false);
+payload={...payload,cartQuoteGroups:['Main','Budget'],activeQuoteGroup:'Main'};
+const legacy=JSON.stringify({activeQuoteGroup:'Main',cartQuoteGroups:['Main','Budget'],lines:[{qty:1,width:1085}],name:'Quote'});
+baseline.payloadKey=context.quoteDraftDigest(legacy);
+check('saved',false);
+payload.activeQuoteGroup='Budget'; // selecting another saved design doesn't change the quote
+check('saved',false);
 payload={...payload,terms:'new terms'};
 check('changed',true);
+assert.equal($('btnPdfSaveQuote').hidden,false);
+assert.equal($('pdfIncludeQuoteQr').disabled,true);
 state.loadedQuoteVersion='older';
 check('locked',false);
 state.loadedQuoteVersion='current';
 locked = true;
 check('locked',false);
-console.log('Save buttons agree for new, changed, saved, restored, reissue, busy and locked quotes.');
+console.log('Save buttons agree for new, changed, saved, restored, legacy baseline, busy and locked quotes.');

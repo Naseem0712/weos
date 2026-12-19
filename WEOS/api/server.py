@@ -447,6 +447,7 @@ class CartPdfExportBody(PdfExportBody):
 
     sourceProjectId: str | None = None
     sourceProjectRevision: str | None = None
+    includeQuoteQr: bool | None = None
     pdfPriceDisplay: str = "rate"
     pdfLineUnits: dict[str, str] | None = Field(default=None, max_length=500)
     quoteDiscount: dict[str, Any] | None = None
@@ -994,6 +995,7 @@ def _render_project_pdf(
     scanner: bool = False,
     read_only: bool = False,
     unpublished: bool = False,
+    include_quote_qr: bool = True,
 ) -> Response:
     if scanner:
         from WEOS.factory.quote_line_versions import presentation_doc
@@ -1118,7 +1120,7 @@ def _render_project_pdf(
         # Absolute base + stable ref so the PDF QR opens the quote from the DB.
         "publicBaseUrl": _public_base_url(request),
         "quoteRef": doc.get("quotationId") or doc.get("quoteNumber") or doc.get("quoteId") or project_id,
-        "unpublishedQuote": unpublished,
+        "unpublishedQuote": unpublished or not include_quote_qr,
         "removedLines": list(doc.get("removedLines") or []),
     }
     try:
@@ -1174,7 +1176,7 @@ def _render_project_pdf(
     if read_only:
         # Never mint or index tokens on download. Saved quotes keep their
         # existing reference; unsaved carts have no public acceptance page.
-        if unpublished:
+        if unpublished or not include_quote_qr:
             payload["quoteRef"] = None
         else:
             from WEOS.factory.pdf_qr import quote_ref
@@ -3818,18 +3820,26 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         # cart lines, a changed bill-to, or terms sent by the caller.
         if body.sourceProjectRevision and str(existing.get("updatedAt") or "") != body.sourceProjectRevision:
             raise HTTPException(409, detail="The saved quote changed. Reopen it before exporting with its QR.")
-        from WEOS.factory.quote_share import find_project_by_share_token, is_opaque_share_token
+        from WEOS.factory.quote_share import _index_share_token, find_project_by_share_token, is_opaque_share_token
+        wants_qr = body.includeQuoteQr is not False
         token = str(existing.get("shareToken") or existing.get("quoteShareToken") or "")
-        bound = find_project_by_share_token(token) if is_opaque_share_token(token) else None
+        bound = find_project_by_share_token(token) if wants_qr and is_opaque_share_token(token) else None
+        if not bound and body.includeQuoteQr is True and body.sourceProjectRevision and is_opaque_share_token(token):
+            # Repair a missing index for the existing saved token, without
+            # resaving the quote or replacing any previously issued URL.
+            _index_share_token(token, existing)
+            bound = find_project_by_share_token(token)
         qr_ready = bool(bound and bound.get("projectId") == existing.get("projectId")
                         and _belongs_to_company(bound, gst, include_unscoped=False))
         doc = deepcopy(existing)
         doc["pdfPriceDisplay"] = body.pdfPriceDisplay
         doc["pdfLineUnits"] = body.pdfLineUnits or {}
         response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
-                                       request=request, read_only=True, unpublished=not qr_ready)
+                                       request=request, read_only=True, include_quote_qr=qr_ready)
         response.headers["Cache-Control"] = "private, no-store"
-        response.headers["X-Quote-Scan-Status"] = "ready" if qr_ready else "save-required"
+        response.headers["X-Quote-Scan-Status"] = (
+            "ready" if qr_ready else "omitted" if not wants_qr else "qr-unavailable"
+        )
         return response
 
     if not has_products(lines):
@@ -3857,7 +3867,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         doc["pdfPriceDisplay"] = body.pdfPriceDisplay
         doc["pdfLineUnits"] = body.pdfLineUnits or {}
     response = _render_project_pdf(doc, doc["projectId"], kind, body.brand, None,
-                                   request=request, read_only=True, unpublished=not existing)
+                                   request=request, read_only=True, unpublished=True)
     response.headers["Cache-Control"] = "private, no-store"
     if kind == "customer":
         response.headers["X-Quote-Scan-Status"] = "unsaved-cart"

@@ -47,6 +47,13 @@ class StableQuoteQR(TestCase):
             self.assertTrue(scan_link(first.content))
             self.assertTrue(scan_link(first.content).endswith("/q/" + old["shareToken"]))
             self.assertEqual(owner.get(path).json()["updatedAt"], old["updatedAt"])
+            omitted = owner.post(export, json={**body, "includeQuoteQr": False})
+            self.assertEqual(omitted.status_code, 200)
+            self.assertEqual(omitted.headers["X-Quote-Scan-Status"], "omitted")
+            self.assertIsNone(scan_link(omitted.content))
+            restored = owner.post(export, json={**body, "includeQuoteQr": True})
+            self.assertEqual(scan_link(restored.content), scan_link(first.content))
+            self.assertEqual(owner.get(path).json()["updatedAt"], old["updatedAt"])
             edited = owner.put(path, json={"lines":[dict(line, qty=2)]},
                               headers={"X-WEOS-Project-Revision":old["updatedAt"]})
             self.assertEqual(edited.status_code, 200, edited.text)
