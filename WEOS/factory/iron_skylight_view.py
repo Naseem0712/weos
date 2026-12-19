@@ -31,7 +31,8 @@ def roof_sketch(q):
         parts.append(f'<line x1="{x1:.3f}" y1="{y1:.3f}" x2="{x2:.3f}" y2="{y2:.3f}" {style}/>')
 
     def label(px, py, content, style=""):
-        parts.append(f'<text x="{px:.3f}" y="{py:.3f}" {style or 'font-size="11"'}>{escape(content)}</text>')
+        style = style or 'font-size="11"'
+        parts.append(f'<text x="{px:.3f}" y="{py:.3f}" {style}>{escape(content)}</text>')
 
     for p in k["panes"]:
         px, py = x(p["xMm"]), y(p["yMm"])
