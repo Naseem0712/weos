@@ -617,6 +617,12 @@ def _gate_customer_pdf_rows(q, line, cfg):
                      if isinstance(slot, Mapping) and slot.get("sectionId")}) > 1 for fill in fills)
     rows = [(k, v) for k, v in gate_customer_spec_rows(q, line=line, cfg=cfg)
             if k in {"", "SIZE", "PANELS", "INFILL"}]
+    roof = q.get("skylight")
+    if roof:
+        from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_pane_rows
+        rows = [(k, v) for k, v in rows if k == "SIZE"]
+        rows[0:0] = [("", "Pergola / skylight glazing")]
+        rows.extend(skylight_spec_rows(q))
     style = q.get("grillStyle") if q.get("fillType") == "grill" else None
     pattern = ("Vertical + horizontal grid" if mode == "cross_grid" else
                "By blade count" if mode == "blade_count_fit" else "Custom spacing" if custom else str(style).replace("_", " ").title()
@@ -624,15 +630,16 @@ def _gate_customer_pdf_rows(q, line, cfg):
                else "Even-fit repeat" if mode == "pattern_fit" else "Uniform repeat")
     rows = [(k, " · ".join(bit for bit in v.split(" · ") if not bit.endswith("Sq.Ft."))
              if k == "SIZE" else v) for k, v in rows]
-    rows.append(("PATTERN", pattern))
-    if mode == "cross_grid":
+    if not roof:
+        rows.append(("PATTERN", pattern))
+    if mode == "cross_grid" and not roof:
         grid_gaps = list(dict.fromkeys(
             f"Main {g['mainGapMm']:.2f} mm / Cross {g['crossGapMm']:.2f} mm"
             for fill in fills if (g := fill.get("gridSpacing"))
         ))
         if grid_gaps:
             rows.append(("CLEAR GAP", " · ".join(grid_gaps)))
-    elif not custom:
+    elif not custom and not roof:
         gaps = [float(gap["gapMm"]) for fill in fills for gap in (fill.get("layout") or {}).get("gaps") or []
                 if gap.get("gapMm") is not None]
         if gaps:
@@ -659,6 +666,8 @@ def _gate_customer_pdf_rows(q, line, cfg):
         location = ("OUTER FRAME" if role.startswith("outer_") else "INNER LEAF FRAME"
                     if role.startswith("moving_leaf_") else "INNER INFILL"
                     if role.startswith(("louver_", "grill_")) else _role_location_label(role).upper())
+        if roof and location == "INNER INFILL":
+            location = "INNER " + str(part.get("axis") or "GRID").upper() + " PROFILE"
         profiles.setdefault(location, {})[sid] = name
         if "steel" in material.lower():
             brand = sec.get("brand") or part.get("brand")
@@ -680,6 +689,10 @@ def _gate_customer_pdf_rows(q, line, cfg):
                 (("ironKg", "MS"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
     if material:
         rows.append(("MATERIAL WEIGHT", " · ".join(material)))
+
+    if roof:
+        rows.extend(skylight_pane_rows(q))
+        rows.append(("DESIGN NOTE", "Verify overhead glass, support, overhang, drainage and hardware before fabrication."))
 
     from WEOS.factory.gate_engine import gate_coating_disabled
     from WEOS.factory.powder_finishes import powder_finish

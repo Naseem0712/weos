@@ -3456,12 +3456,12 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div id="gtWaveDrawing"></div>
             </dialog>
             <div class="rt-head">
-              <strong style="font-size:.82rem">Gate / grill / louvers</strong>
+              <strong style="font-size:.82rem">Iron fabrication</strong>
               <span class="muted">Live preview</span>
             </div>
             <div class="rt-body">
               <div class="rt-row">
-                <div><label class="l" for="gtBayType">Gate / grill type</label>
+                <div><label class="l" for="gtBayType">Fabrication type</label>
                   <select id="gtBayType" style="width:140px">
                     <option value="folding_privacy" selected>Folding privacy</option>
                     <option value="folding_door">Folding door</option>
@@ -3470,6 +3470,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <option value="sliding_swing_gate">Swing + sliding</option>
                     <option value="fixed_louvers">Fixed louvers</option>
                     <option value="fixed_grill">Fixed grill</option>
+                    <option value="iron_skylight">Pergola / skylight glass</option>
                   </select>
                 </div>
                 <div id="gtSwingSideField"><label class="l" for="gtMixedSwingSide">Swing panel side</label>
@@ -3564,7 +3565,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </section>
               <div class="rt-row" id="gtGrillRow" style="display:none">
                 <div class="grow" id="gtGrillSingle"><label class="l" for="gtGrillSec">Grill bar</label><select id="gtGrillSec" style="width:100%;min-width:140px"></select></div>
-                <div><label class="l">Grill style</label>
+                <div id="gtGrillStyleField"><label class="l">Grill style</label>
                   <select id="gtGrillStyle" style="width:100px">
                     <option value="straight" selected>Straight</option>
                     <option value="diagonal">Diagonal</option>
@@ -3585,7 +3586,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   </select>
                 </div>
               </div>
-              <div class="rt-row">
+              <div class="rt-row" id="gtGateWalls">
                 <div><label class="l" id="gtSideWallLbl">Side wall</label><input id="gtSideWall" type="number" step="any" min="0" value="230" style="width:64px" title="Brick/concrete side wall width (both sides). Walls drawn H+100. Default ~230 mm."/></div>
                 <div data-gate-pillar><label class="l">Mid pillar</label>
                   <select id="gtMidPillarEn" style="width:64px">
@@ -3614,6 +3615,34 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtSingleGap"><label class="l" for="gtGap">Clear gap (mm)</label><input id="gtGap" type="number" min="0" step="any" value="25" style="width:72px"/></div>
                 <div id="gtBladeCountField"><label class="l" id="gtBladeCountLabel" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
+              <section id="gtSkylight" style="display:none">
+                <div class="rt-row">
+                  <label class="grow">Glass type
+                    <select id="gtSkyGlass"><option value="12T">12 mm toughened</option><option value="11.52L" selected>11.52 mm laminated (5T + 1.52 + 5T)</option><option value="13.52L">13.52 mm laminated (6T + 1.52 + 6T)</option></select>
+                  </label>
+                  <label>Glass cost ₹/sq ft <input id="gtSkyRate" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Buy rate" style="width:84px"></label>
+                  <label>Glass groove mm <input id="gtSkyGroove" type="number" min="1" max="100" step="any" inputmode="decimal" value="6" style="width:74px"></label>
+                </div>
+                <small id="gtSkyBenchmark" class="muted"></small>
+                <div class="rt-row">
+                  <label>Top overhang mm <input id="gtSkyTop" type="number" min="0" max="500" step="any" inputmode="decimal" value="0" style="width:74px"></label>
+                  <label>Right overhang mm <input id="gtSkyRight" type="number" min="0" max="500" step="any" inputmode="decimal" value="0" style="width:74px"></label>
+                  <label>Bottom overhang mm <input id="gtSkyBottom" type="number" min="0" max="500" step="any" inputmode="decimal" value="0" style="width:74px"></label>
+                  <label>Left overhang mm <input id="gtSkyLeft" type="number" min="0" max="500" step="any" inputmode="decimal" value="0" style="width:74px"></label>
+                </div>
+                <small class="muted">0 = flush. Enter 100–500 mm for any projecting side. Offsets are measured from the outside face of the frame.</small>
+                <div class="rt-row">
+                  <label class="grow">Glass fixing <select id="gtSkyFixing"><option value="adhesive">Silicone / tape</option><option value="mechanical">Mechanical fitting</option><option value="pressure_plate">Pressure plate + cover + EPDM</option></select></label>
+                  <label>Other fixing cost / opening ₹ <input id="gtSkyFixingCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter 0 if none" style="width:94px"></label>
+                </div>
+                <label>Fixing / glass supplier notes <input id="gtSkyNotes" type="text" maxlength="240" placeholder="Sealant, tape, fitting, glass brand" style="width:100%"></label>
+                <div class="rt-row">
+                  <label>Saint-Gobain glass required <input id="gtSkyBrand" type="checkbox" checked></label>
+                  <button id="gtSkyAddAccess" type="button" class="btn ghost sm">+ Mark access / door cell</button>
+                </div>
+                <div id="gtSkyAccess"></div>
+                <small class="muted">Use row / column (R1C1 starts top-left), or tap a pane in the plan. Confirm overhead glazing, overhang, support and opening hardware with your engineer before fabrication.</small>
+              </section>
               <div class="rt-row" id="gtLegacyPurchaseRates" style="background:#f8fafc;padding:.25rem .35rem;border-radius:6px;border:1px solid #e2e8f0">
                 <div class="gate-rate-heading" style="flex:1 1 100%;font-size:.7rem;font-weight:650;color:#334155;margin:0 0 .15rem">Purchase rates (material cost)</div>
                 <div><label class="l">MS ₹/kg</label><input id="gtMsRate" type="number" step="1" value="150" style="width:64px" title="Iron purchase rate — used kg × ₹/kg"/></div>
@@ -12317,6 +12346,7 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   $('lineRateMode').textContent = markupInput?.value !== '' ? '· auto from profit %' : available(rate) ? '· manual' : '· not set';
   const weight = available(c.unitWeightKg) ? Number(c.unitWeightKg) : null;
   const metrics = [q.widthMm + ' × ' + q.heightMm + ' mm', 'Qty ' + qty];
+  if (q.skylight && weight > 0) metrics.push('Metal + glass: '+weight.toFixed(2)+' kg / opening');
   if (gate) {
     metrics.push(drawingWeightText(gateMetalSnapshot(q), qty, 'metal weight') || 'Metal weight not available');
   }
@@ -12329,9 +12359,12 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   setSellDisplay(hasSell ? money(sell) : '₹ —');
   updateStickyProfit(hasCost ? Number(cost) : NaN, hasSell ? Number(sell) : 0, !provisional && hasCost && hasSell);
   const costs = gate ? [
-    ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.coating?.enabled === false ? null : q.cost?.coating],
-    ['Fabrication / installation', q.cost?.fabricationInstall], ['Hardware', q.cost?.hardware],
-  ].filter(([,v])=>available(v)).map(([label,amount])=>({label,amount,totalAmount:amount})) : (q.items || []);
+    ...[
+      ['Iron / MS', q.cost?.iron], ['Aluminium', q.cost?.aluminium], ['Coating', q.coating?.enabled === false ? null : q.cost?.coating],
+      ['Fabrication / installation', q.cost?.fabricationInstall], ['Hardware', q.cost?.hardware],
+    ].filter(([,v])=>available(v)).map(([label,amount])=>({label,amount,totalAmount:amount})),
+    ...(q.skylight?.costLines || []).map(row=>({...row,qty:Number(row.qty.toFixed(2)),totalAmount:row.amount == null ? null : row.amount * qty})),
+  ] : (q.items || []);
   $('liveCostRows').innerHTML = costs.map(row=>`<tr><th scope="row">${esc(row.label || row.key)}${row.qty != null ?
     '<small>'+esc(row.chargeBasis==='package' ? 'One-time package' : row.qty+' '+(row.unit||'')+' / opening')+'</small>' : ''}</th>
     <td>${available(row.totalAmount) ? money(row.totalAmount) : available(row.amount) ? money(Number(row.amount)*qty) : 'Add rate'}</td></tr>`).join('');
@@ -18659,7 +18692,8 @@ function populateGateTools(cfg) {
   const u = gateSizeUnit();
   const toDisp = (mm) => (mm != null && Number.isFinite(Number(mm))) ? gateFromMm(Number(mm), u) : '';
   state._gateSizeUnit = u;
-  set('gtBayType', cfg.bayType);
+  set('gtBayType', cfg.skylight ? 'iron_skylight' : cfg.bayType);
+  if (cfg.skylight) restoreSkyGlass(cfg.skylight);
   set('gtInfill', cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill' ? 'grill' : 'louvers');
   set('gtDirection', (cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill'
     ? cfg.grillOrientation : cfg.louverOrientation) || 'vertical');
@@ -18954,17 +18988,80 @@ function gateCustomMembers() {
   });
 }
 // Toggle whole field wrappers so the mobile Gate field pairs reflow without gaps.
+const ROOF_BENCHMARK = {
+  '12T':['₹195–200','https://chandralakshmiglass.com/toughened-glass-12mm-price/'],
+  '11.52L':['₹330–345','https://chandralakshmiglass.com/laminated-glass-price/'],
+  '13.52L':['₹360–365','https://chandralakshmiglass.com/laminated-glass-price/'],
+};
+const ROOF_SIDES = ['Top','Right','Bottom','Left'];
+function syncRoofGlassBenchmark() {
+  const [range,url] = ROOF_BENCHMARK[$('gtSkyGlass').value] || ROOF_BENCHMARK['11.52L'];
+  $('gtSkyBenchmark').innerHTML = '<a href="'+url+'" target="_blank" rel="noopener">Published supplier benchmark:</a> '
+    + range + '/sq ft, ex-works Sonepat, before GST/freight. Enter your actual buy rate.';
+}
+function addSkyAccess(p = {}) {
+  const host = $('gtSkyAccess');
+  if (host.children.length >= 60) return;
+  const row = document.createElement('div');
+  row.className='rt-row';
+  row.innerHTML = '<label>Row <input aria-label="Access row" data-sky-row type="number" min="1" step="1" inputmode="numeric" style="width:54px"></label>'
+    + '<label>Column <input aria-label="Access column" data-sky-col type="number" min="1" step="1" inputmode="numeric" style="width:54px"></label>'
+    + '<label class="grow">Hardware <input data-sky-label maxlength="80" placeholder="Hinge, latch, stay…"></label>'
+    + '<label>Cost ₹ <input data-sky-cost type="number" min="0" step="any" inputmode="decimal" placeholder="Per cell" style="width:76px"></label>'
+    + '<button type="button" class="btn ghost sm" data-sky-remove>Remove</button>';
+  host.appendChild(row);
+  for (const [name, value] of Object.entries({row:p.row,col:p.col,label:p.hardwareLabel,cost:p.hardwareCost}))
+    row.querySelector('[data-sky-'+name+']').value = value ?? '';
+  row.querySelector('[data-sky-remove]').onclick=()=>{row.remove();queueFabricatedQuote('gate');};
+  row.addEventListener('input',()=>queueFabricatedQuote('gate'));
+  return row;
+}
+function readSkyGlass() {
+  const number = id => {
+    const el=$(id);
+    if (el.value === '') return undefined;
+    if (!el.validity.valid) throw new Error('Check the skylight glass sizes and rates.');
+    return Number(el.value);
+  };
+  const ov=Object.fromEntries(ROOF_SIDES.map(k=>[k.toLowerCase(),number('gtSky'+k) ?? 0]));
+  if (Object.values(ov).some(v=>v!==0 && (v<100 || v>500)))
+    throw new Error('Overhang must be 0 (flush) or 100–500 mm on each side.');
+  const panels=[...$('gtSkyAccess').children].map(node=>{
+    const field = k => node.querySelector('[data-sky-'+k+']');
+    const row = Number(field('row').value), col=Number(field('col').value), cost=field('cost');
+    if (!Number.isInteger(row) || !Number.isInteger(col) || row<1 || col<1 || !cost.validity.valid)
+      throw new Error('Enter a valid row, column and hardware cost for each access cell.');
+    return {row,col,kind:'access',hardwareLabel:field('label').value.trim(),hardwareCost:cost.value===''?undefined:Number(cost.value)};
+  });
+  return {glassType:$('gtSkyGlass').value, glassRatePerSft:number('gtSkyRate'), grooveMm:number('gtSkyGroove') ?? 6,
+          overhangMm:ov, fixing:$('gtSkyFixing').value, fixingNotes:$('gtSkyNotes').value.trim(),
+          fixingExtraCost:number('gtSkyFixingCost'), glassBrand:$('gtSkyBrand').checked?'Saint-Gobain':'',panels};
+}
+function restoreSkyGlass(k={}) {
+  $('gtSkyGlass').value=k.glassType || '11.52L';
+  $('gtSkyRate').value=k.glassRatePerSft ?? '';
+  $('gtSkyGroove').value=k.grooveMm ?? 6;
+  ROOF_SIDES.forEach(side=>{$('gtSky'+side).value=k.overhangMm?.[side.toLowerCase()] ?? 0;});
+  $('gtSkyFixing').value=k.fixing || 'adhesive';
+  $('gtSkyNotes').value=k.fixingNotes || '';
+  $('gtSkyFixingCost').value=k.fixingExtraCost ?? '';
+  $('gtSkyBrand').checked = k.glassBrand === undefined || k.glassBrand === 'Saint-Gobain';
+  $('gtSkyAccess').replaceChildren();
+  (k.panels || []).forEach(addSkyAccess);
+  syncRoofGlassBenchmark();
+}
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
   const uncoated = $('lineColour')?.value === 'none';
   if ($('gtWoodenMaxCoatRow')) $('gtWoodenMaxCoatRow').hidden = uncoated || state._woodenmaxPreset === 'woodenmax-collapsible-3-plus-1';
   if ($('gtCoatRateField')) $('gtCoatRateField').hidden = uncoated;
   if ($('gtCoat')) $('gtCoat').disabled = uncoated;
-  const fixed = bay.startsWith('fixed_');
+  const roof = bay === 'iron_skylight';
+  const fixed = roof || bay.startsWith('fixed_');
   const mixed = bay === 'sliding_swing_gate';
   const sliding = bay.startsWith('sliding');
-  const grill = bay === 'fixed_grill' || (!fixed && $('gtInfill').value === 'grill');
-  const diagonal = grill && $('gtGrillStyle').value !== 'straight';
+  const grill = roof || bay === 'fixed_grill' || (!fixed && $('gtInfill').value === 'grill');
+  const diagonal = !roof && grill && $('gtGrillStyle').value !== 'straight';
   const chokhat = !fixed && $('gtChokhat').value === '1';
   const gapMode = $('gtGapMode').value;
   const equal = gapMode === 'equal_spacing';
@@ -18981,6 +19078,9 @@ function syncGateUiRows() {
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtPatternChoice', !diagonal);
+  show('gtSkylight', roof);
+  show('gtGrillStyleField', !roof);
+  show('gtGateWalls', !roof);
   show('gtLegacyGapField', $('gtPatternType').value === 'legacy' && !diagonal);
   show('gtSingleGap', !pattern && !custom && (!editableBlade || manualBlades));
   show('gtBladeSpacing', editableBlade);
@@ -19053,6 +19153,7 @@ function gateCfgFromUi() {
   };
   const s = (id) => (($(id) && $(id).value) || '').trim();
   const bay = s('gtBayType') || 'folding_privacy';
+  const roof = bay === 'iron_skylight';
   const trackBarId = s('gtTrackBarSec');
   let trackDia = 20;
   const m = /round[_ ]?(\d+)/i.exec(trackBarId) || /Ø(\d+)/i.exec(($('gtTrackBarSec') && $('gtTrackBarSec').selectedOptions[0] && $('gtTrackBarSec').selectedOptions[0].text) || '');
@@ -19071,8 +19172,8 @@ function gateCfgFromUi() {
   const rightEl = $('gtRightGate');
   const leftGateMm = (leftEl && leftEl.value !== '') ? gateToMm(leftEl.value, unit) : undefined;
   const rightGateMm = (rightEl && rightEl.value !== '') ? gateToMm(rightEl.value, unit) : undefined;
-  const fillType = bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
-  const grillStyle = s('gtGrillStyle') || 'straight';
+  const fillType = roof || bay === 'fixed_grill' ? 'grill' : (bay === 'fixed_louvers' ? 'louvers' : s('gtInfill'));
+  const grillStyle = roof ? 'straight' : (s('gtGrillStyle') || 'straight');
   const diagonal = fillType === 'grill' && grillStyle !== 'straight';
   const grid = !diagonal && gapModeRaw === 'cross_grid';
   const counted = !diagonal && gapModeRaw === 'blade_count_fit';
@@ -19107,6 +19208,7 @@ function gateCfgFromUi() {
   const handleSide = s('gtHandleSideAll') || s('gtHandleSide') || 'R';
   return {
     bayType: bay,
+    skylight: roof ? readSkyGlass() : undefined,
     foldLeft: leftCount,
     foldRight: rightCount,
     sizeUnit: unit,
@@ -19209,6 +19311,15 @@ function renderGateDraftDetails(q) {
       (q.coating?.label || String(q.coating?.finish || '').replaceAll('_',' '))]] : []),
     [q.louverSpacingMode === 'custom_members' ? 'Pattern' : 'Clear gaps', gapText], ['Fill pieces', q.bladeCountTotal || 0]];
   $('lineSpecs').innerHTML = specs.map(([k,v])=>`<div><span class="muted">${esc(k)}</span><div>${esc(v)}</div></div>`).join('');
+  if (q.skylight) {
+    const k=q.skylight;
+    $('lineSpecs').innerHTML = [
+      ['Frame',q.widthMm+' × '+q.heightMm+' mm'], ['Grid',k.rows+' × '+k.cols+' cells'],
+      ['Glass',k.glassAreaSft.toFixed(2)+' sq ft · '+k.glassWeightKg.toFixed(2)+' kg'],
+      ['Groove',k.grooveMm+' mm · '+(k.grooveLengthMm/1000).toFixed(2)+' m internal'],
+      ['Overhang',Object.entries(k.overhangMm).filter(([,v])=>v>0).map(([side,v])=>side+' '+v+' mm').join(' · ') || 'Flush'],
+    ].map(([key,v])=>'<div><span class="muted">'+esc(key)+'</span><div>'+esc(v)+'</div></div>').join('');
+  }
   const cuts = new Map();
   for (const cut of q.cuts || []) {
     if (!(cut.pieces > 0)) continue;
@@ -19228,7 +19339,11 @@ function renderGateDraftDetails(q) {
   });
   for (const hw of q.hardware || []) rows.push(`<tr><th scope="row">${esc(hw.name)}<small>${esc(hw.qty)} ${esc(hw.isPackage?'set':'pc')} / unit${hw.includedInPackage?' · in package':''}</small></th><td>${hw.includedInPackage?'Included':hw.amount != null?money(hw.amount*Math.max(1,q.qty||1)):'—'}</td></tr>`);
   const known = q.weight || {};
-  host.innerHTML = `<details><summary>Material and hardware details</summary>
+  const skyRows = q.skylight?.panes?.map(p=>'<tr><th scope="row">R'+p.row+'C'+p.col
+    +(p.kind==='access'?' · Access (verify sash)':'')+'</th><td>'+esc(p.widthMm+' × '+p.heightMm+' mm')
+    +(p.kind==='access' && p.openingWidthMm != null ? '<small>'+esc('Opening '+p.openingWidthMm+' × '+p.openingHeightMm+' mm')+'</small>':'')
+    +'</td><td>'+esc(p.areaSft.toFixed(2)+' sq ft')+'</td></tr>').join('');
+  host.innerHTML = (skyRows ? '<details><summary>Glass sizes by grid cell</summary><table class="fabricated-detail-table"><tbody>'+skyRows+'</tbody></table></details>' : '') + `<details><summary>Material and hardware details</summary>
     <p>Metal used across this line: MS ${esc(known.ironKg ?? '—')} kg · Aluminium ${esc(known.aluminiumKg ?? '—')} kg.</p>
     <table class="fabricated-detail-table"><tbody>${rows.join('')}</tbody></table></details>` +
     ((q.incomplete || []).length && q.patternFits !== false ? '<p class="err">'+esc(q.incomplete[0])+'</p>' : '');
@@ -19283,7 +19398,7 @@ async function gateCalc() {
     if ($('gtBladeCount')?.readOnly) $('gtBladeCount').value = String(q.bladeCountPerLeaf != null ? q.bladeCountPerLeaf : (q.grill && q.grill.bladeCount) || 0);
     renderGateDraftDetails(q);
     renderFabricatedPricing(q, {gate:true});
-    const issues = [...(q.warnings || []), ...(q.commercial?.errors || [])];
+    const issues = [...(q.skylight?.missingRates || []), ...(q.warnings || []), ...(q.commercial?.errors || [])];
     if (err) err.textContent = q.patternFits === false ? '' : (issues[0] || '');
     if ($('lineW')) $('lineW').value = Math.round(q.widthMm || cfg.widthFt * 304.8);
     if ($('lineH')) $('lineH').value = Math.round(q.heightMm || cfg.heightFt * 304.8);
@@ -19330,8 +19445,8 @@ async function gateAdd(opts) {
     product: 'gates_privacy',
     productId: 'gates_privacy',
     productType: 'gate',
-    category: 'Gates',
-    displayName: 'Gate / Privacy screen',
+    category: q.skylight ? 'Iron fabrication' : 'Gates',
+    displayName: q.skylight ? 'Pergola / skylight glazing' : 'Gate / Privacy screen',
     width: q.widthMm,
     height: q.heightMm,
     qty: cfg.qty || 1,
@@ -19361,7 +19476,7 @@ async function gateAdd(opts) {
   renderCart();
   scheduleSave();
   syncAddButton();
-  toast('Gate line added');
+  toast(q.skylight ? 'Skylight line added' : 'Gate line added');
 }
 let partitionGlassRules = null, partitionGlassRuleRequest = null;
 function loadPartitionGlassRules() {
@@ -21114,6 +21229,23 @@ if ($('gtWavePrint')) $('gtWavePrint').onclick = () => {
 };
 
 $('gtBayType').addEventListener('change', () => {
+  const isRoof = $('gtBayType').value === 'iron_skylight';
+  if (isRoof && !state.gate?.skylight) {
+    $('gtPatternType').value='grid';
+    $('gtGapMode').value='cross_grid';
+    $('gtBladeCount').value='2';
+    $('gtCrossCount').value='1';
+    $('gtBladeGapStyle').value='equal';
+    $('gtGrillStyle').value='straight';
+    for (const id of ['gtGrillSec','gtCrossSec']) {
+      const sel=$(id), def='ms_shs_50x50_2_0';
+      if (![...sel.options].some(o=>o.value===def)) sel.add(new Option('MS 50×50×2 mm',def));
+      sel.value=def;
+      if (sel._secPicker) refreshGateSectionPicker(sel);
+    }
+    $('gtMidPillarEn').value='0';
+    restoreSkyGlass();
+  }
   const simple = ['swing_gate', 'sliding_gate'].includes($('gtBayType').value);
   if (simple) {
     $('gtFoldLeft').value = '1';
@@ -21139,6 +21271,22 @@ $('gtPatternType').addEventListener('change', () => {
   queueFabricatedQuote('gate');
 });
 $('gtCustomAdd').onclick = () => addGateCustomMember();
+$('gtSkyAddAccess').onclick = () => addSkyAccess()?.querySelector('[data-sky-row]')?.focus();
+for (const field of $('gtSkylight').querySelectorAll('select,input')) {
+  field.addEventListener('input',()=>queueFabricatedQuote('gate'));
+  field.addEventListener('change',()=>{syncRoofGlassBenchmark();queueFabricatedQuote('gate');});
+}
+$('livePreview').addEventListener('click',e=>{
+  if ($('gtBayType').value !== 'iron_skylight' || e.defaultPrevented || !state.gateMode) return;
+  const pane=e.target.closest?.('[data-skylight-pane]');
+  const m=pane?.getAttribute('data-skylight-pane')?.match(/^R(\d+)C(\d+)$/);
+  if (!m) return;
+  const [,r,c]=m;
+  const found=[...$('gtSkyAccess').children].find(x=>x.querySelector('[data-sky-row]').value===r && x.querySelector('[data-sky-col]').value===c);
+  const target=found || addSkyAccess({row:r,col:c});
+  target?.querySelector('[data-sky-label]')?.focus({preventScroll:true});
+  if (!found) queueFabricatedQuote('gate');
+});
 if ($('gtPatternAdd')) $('gtPatternAdd').onclick = () => { addGatePatternRow(); if (state.gateMode) gateCalc(); };
 if ($('gtSizeUnit')) $('gtSizeUnit').addEventListener('change', () => {
   // Convert currently displayed values from previous unit → mm → new unit

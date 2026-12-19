@@ -1630,6 +1630,13 @@ def gate_coating_disabled(cfg: Mapping[str, Any]) -> bool:
 def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Full factory + commercial quote for one gate/grill/privacy design."""
     c = ensure_gate_dims(cfg)
+    roof = c.get("bayType") == "iron_skylight" or isinstance(c.get("skylight"), Mapping)
+    if roof:
+        if not isinstance(c.get("skylight"), Mapping):
+            raise ValueError("Enter the skylight glass settings.")
+        c.update(bayType="fixed_grill", grillStyle="straight", midPillarEnabled=False,
+                 hardwareUsePackage=False, sideWallWidthMm=0)
+        c.pop("woodenmaxPreset", None)
     preset = c.get("woodenmaxPreset")
     incomplete: list[str] = []
     if preset:
@@ -2529,6 +2536,27 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         },
     }
 
+    if roof:
+        from WEOS.factory.iron_skylight import compute_iron_skylight
+
+        quote["description"] = f"Pergola / skylight glazing · {mm_n(W)}×{mm_n(H)} mm"
+        if not pattern_warnings:
+            sky = compute_iron_skylight(quote, c)
+            sky["glassBrand"] = "Saint-Gobain" if c["skylight"].get("glassBrand") == "Saint-Gobain" else ""
+            quote["skylight"] = sky
+            quote["weight"]["glassKg"] = round(sky["glassWeightKg"] * qty, 3)
+            quote["weight"]["frameAndGlassKg"] = round(iron_kg + al_kg + sky["glassWeightKg"] * qty, 3)
+            for row in sky["costLines"]:
+                if row.get("amount") is not None:
+                    cost_parts["skylight_" + row["key"]] = money_n(row["amount"] * qty)
+            total = money_n(sum(cost_parts.values()))
+            per = money_n(total / (area_sft * qty)) if area_sft * qty > 0 else None
+            incomplete.extend(sky.get("missingRates") or [])
+            ready = not incomplete and bool(sky.get("costReady"))
+            quote["ok"] = ready
+            quote["cost"].update(total=total, perSft=per, factoryReady=ready, incomplete=list(incomplete))
+            quote.update(costPerSft=per, sellingTotal=total, sellingPerSft=per,
+                         selling=dict(cost_parts))
     if preset:
         from WEOS.factory.woodenmax_gate_presets import hide_unverified_preset_prices
         return hide_unverified_preset_prices(quote, preset, incomplete)
@@ -2940,6 +2968,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION
 
     q = quote or compute_gate(cfg)
+    if q.get("skylight"):
+        from WEOS.factory.iron_skylight_view import roof_sketch
+        return roof_sketch(q)
     W = _f(q.get("widthMm") or cfg.get("widthMm"), 3962)
     H = _f(q.get("heightMm") or cfg.get("heightMm"), 2438)
     face = _f(q.get("frameFaceMm"), 75)

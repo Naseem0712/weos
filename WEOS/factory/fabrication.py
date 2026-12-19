@@ -202,11 +202,11 @@ def gate_geometry(quote):
     for name, x, y, w, h, face, fill in _gate_compartments(quote):
         layout = fill.get("layout") or {}
         rows = []
-        for blade in layout.get("blades") or ():
-            horizontal = blade["orientation"] == "horizontal"
+        for index, blade in enumerate(layout.get("blades") or (), 1):
+            horizontal = (blade.get("orientation") or blade.get("axis")) == "horizontal"
             a, b = (blade["y0"], blade["y1"]) if horizontal else (blade["x0"], blade["x1"])
             rows.append({
-                "member": f"{name}/{blade['index']}", "compartment": name,
+                "member": f"{name}/{blade.get('index') or blade.get('memberIndex') or index}", "compartment": name,
                 "profile": blade.get("sectionId") or quote.get("louverSectionId"),
                 "direction": "horizontal" if horizontal else "vertical",
                 "bounds": [blade["x0"] + x + face, blade["y0"] + y + face,
@@ -214,8 +214,9 @@ def gate_geometry(quote):
                 "axisOrigin": (y if horizontal else x) + face,
                 "localStart": a, "localEnd": b, "faceMm": b - a,
             })
-        for member, following in zip(rows, rows[1:]):
-            member["gapMm"] = following["localStart"] - member["localEnd"]
+        if layout.get("mode") != "custom_members":
+            for member, following in zip(rows, rows[1:]):
+                member["gapMm"] = following["localStart"] - member["localEnd"]
         compartments.append({"id": name, "frame": [x, y, w, h], "faceMm": face,
                              "clearMm": [w - 2 * face, h - 2 * face], "members": rows,
                              "hasUnmarkedFill": bool(fill and not rows),

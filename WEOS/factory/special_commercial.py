@@ -65,6 +65,9 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
         metal = _num((quote.get("weight") or {}).get("totalKg"))
         if cuts and metal and all((_num(row.get("usedKg")) or 0) > 0 for row in cuts):
             unit_weight, scope = metal / qty, "metal"
+            if quote.get("skylight"):
+                unit_weight += _num(quote["skylight"].get("glassWeightKg")) or 0
+                scope = "estimated_assembly"
         cost = quote.get("cost") or {}
         total_cost = _num(cost.get("total"))
         complete = bool(cost.get("factoryReady", quote.get("ok", False)))
@@ -90,6 +93,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
                 area = w * h / (304.8 ** 2)
 
     pending_preset = gate and isinstance(quote.get("woodenmaxPreset"), Mapping) and quote["woodenmaxPreset"].get("ready") is not True
+    pending_skylight = gate and bool(quote.get("skylight")) and not complete
     pattern_blocked = gate and quote.get("patternFits") is False
     errors = (list(quote.get("warnings") or []) or ["The fill pattern does not fit the clear opening."]) if pattern_blocked else []
     if unit == "kg":
@@ -115,7 +119,9 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
     rate = amount = margin = None
     if pending_preset:
         errors.extend(quote.get("incomplete") or ["Complete the WoodenMax preset material cost first."])
-    if billed and not pattern_blocked and not pending_preset:
+    if pending_skylight:
+        errors.extend(quote.get("incomplete") or ["Complete the skylight material and hardware costs first."])
+    if billed and not pattern_blocked and not pending_preset and not pending_skylight:
         if raw_rate not in (None, ""):
             rate = _num(raw_rate)
             if rate is None:
