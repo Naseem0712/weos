@@ -133,6 +133,23 @@ def _section_face(section: Mapping[str, Any] | None, fallback: float = 75.0) -> 
     return w if w > 0 else fallback
 
 
+def _roof_section(section, choice):
+    """Rotate a member in this roof only; never change catalogue dimensions or stock."""
+    if choice in (None, "", "default"):
+        return section
+    if choice != "turned":
+        raise ValueError("Choose catalogue face or swap face and depth.")
+    # Catalogue override dimensions have already been oriented by the resolver.
+    w = _f(section.get("faceWidthMm") or section.get("widthMm"))
+    d = _f(section.get("depthMm") or section.get("heightMm"), w)
+    return {**section, "faceWidthMm": d, "depthMm": w, "orientationDeg": 0}
+
+
+def _roof_choices(cfg):
+    sky = cfg.get("skylight")
+    return sky.get("sectionOrientation", {}) if isinstance(sky, Mapping) else {}
+
+
 def _resolve_frame_section(cfg: Mapping[str, Any]) -> dict[str, Any]:
     sid = _s(cfg.get("frameSectionId") or cfg.get("msSectionId"))
     if sid:
@@ -853,6 +870,8 @@ def _parse_louver_pattern(cfg: Mapping[str, Any], default_sec: Mapping[str, Any]
                 sec["purchaseRateUnit"] = "full_length"
             if cfg.get("msRatePerKg") is not None and not str(sec.get("material") or "").lower().startswith("al"):
                 sec = _apply_ms_rates(sec, cfg)
+        if isinstance(cfg.get("skylight"), Mapping) and row.get("sectionId"):
+            sec = _roof_section(sec, _roof_choices(cfg).get("main"))
         face = _section_face(sec, _f(row.get("sizeMm") or row.get("faceMm"), 25))
         depth = _f(sec.get("depthMm") or sec.get("heightMm") or row.get("depthMm"), face)
         gap_value = next((row[key] for key in ("gapAfterMm", "gapMm", "gap")
@@ -979,6 +998,8 @@ def _gate_cross_members(cfg, clear_w, clear_h, orient, main_section):
     second = get_structural_section(_s(cfg.get("crossSectionId")))
     if not second:
         raise ValueError("Select the cross profile.")
+    cross_turn = _roof_choices(cfg).get("cross")
+    second = _roof_section(second, cross_turn)
     face = _section_face(main_section, 0)
     cross_face = _section_face(second, 0)
     span, run = (clear_w, clear_h) if orient == "vertical" else (clear_h, clear_w)
@@ -987,13 +1008,14 @@ def _gate_cross_members(cfg, clear_w, clear_h, orient, main_section):
     if len(main) + (len(main) + 1) * len(cross) > 400:
         raise ValueError("Too many pieces in one panel. Reduce one blade count or increase the gap.")
     other = "horizontal" if orient == "vertical" else "vertical"
-    def row(section, axis, offset, start, end):
-        return dict(sectionId=section["sectionId"], axis=axis, offsetMm=offset, startMm=start, endMm=end)
-    members = [row(main_section, orient, pos, 0, run) for pos in main]
+    def row(section, axis, offset, start, end, turn):
+        return dict(sectionId=section["sectionId"], axis=axis, offsetMm=offset, startMm=start, endMm=end, sectionOrientation=turn)
+    main_turn = _roof_choices(cfg).get("main")
+    members = [row(main_section, orient, pos, 0, run, main_turn) for pos in main]
     # Full-length primary blades; cross pieces butt into their faces with no double counting.
     starts, ends = [0.0] + [pos + face for pos in main], main + [span]
     for pos in cross:
-        members.extend(row(second, other, pos, a, b) for a, b in zip(starts, ends) if b - a > 1e-7)
+        members.extend(row(second, other, pos, a, b, cross_turn) for a, b in zip(starts, ends) if b - a > 1e-7)
     if len(members) == len(main):
         raise ValueError("Leave space between the main blades for the cross pieces.")
     return members, {"mainCount": len(main), "crossCount": len(cross),
@@ -1035,6 +1057,8 @@ def _custom_gate_members(
             except (ValueError, TypeError, OverflowError):
                 warning = f"Member {index}: enter valid distances in mm."
                 break
+            if generated or isinstance(cfg.get("skylight"), Mapping):
+                sec = _roof_section(sec, row.get("sectionOrientation"))
             face = _section_face(sec, 0.0)
             length = round(end - start, 8)
             x, y, w, h = ((offset, start, face, length) if axis == "vertical"
@@ -1664,6 +1688,11 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     # Weight/cost must follow exactly the sectionIds the user selected in the UI.
     # Resolve each role from its cfg id first; only fall back when the id is absent.
     frame = _apply_ms_rates(_resolve_frame_section(c), c)
+    if roof:
+        choices = _roof_choices(c)
+        if not isinstance(choices, Mapping) or any(value not in (None, "", "default", "turned") for value in choices.values()):
+            raise ValueError("Choose catalogue face or swap face and depth.")
+        frame = _roof_section(frame, choices.get("frame"))
     wall_post_sec = _resolve_wall_post_section(c, frame)
     leaf_frame_sec = _resolve_leaf_frame_section(c, frame)
     louver_sec = dict(_resolve_louver_section(c))
@@ -1677,6 +1706,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         louver_sec["purchaseRateUnit"] = "kg"
     support_sec = _apply_ms_rates(_resolve_support_section(c), c)
     grill_sec = _resolve_grill_section(c, support_sec)
+    if roof:
+        grill_sec = _roof_section(grill_sec, choices.get("main"))
     track_ch_sec = _resolve_track_channel_section(c)
     track_bar_sec = _resolve_track_bar_section(c)
     handle_sec = _resolve_handle_section(c)
@@ -2542,6 +2573,10 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         quote["description"] = f"Pergola / skylight glazing · {mm_n(W)}×{mm_n(H)} mm"
         if not pattern_warnings:
             sky = compute_iron_skylight(quote, c)
+            sky["frameSection"] = {"faceMm": face,
+                                   "depthMm": _f(frame.get("depthMm") or frame.get("heightMm"), face),
+                                   "wallMm": _f(frame.get("thicknessMm")),
+                                   "name": frame.get("name") or frame.get("sectionId")}
             sky["glassBrand"] = "Saint-Gobain" if c["skylight"].get("glassBrand") == "Saint-Gobain" else ""
             quote["skylight"] = sky
             quote["weight"]["glassKg"] = round(sky["glassWeightKg"] * qty, 3)

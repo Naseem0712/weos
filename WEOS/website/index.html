@@ -1410,6 +1410,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .gate-custom-head{display:flex;justify-content:space-between;align-items:center;gap:.35rem}
 .gate-custom-member{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;align-items:end;border-top:1px solid var(--line);margin-top:.4rem;padding-top:.4rem}
 .gate-custom-member > :is(div,label){min-width:0}
+#gtSkylight .rt-row[aria-label] label{min-width:0;flex:1 1 140px}
+#gtSkylight select[id$="Turn"]{display:block;width:100%;min-height:40px}
 .gate-custom-member :is(input,select){width:100%;box-sizing:border-box;font-size:16px;min-height:39px}
 .gate-custom-member .sec-picker > select[data-custom-section]{width:1px;min-height:0}
 #sharedMaterialRow.hidden,#windowFrameMaterialField[hidden],#shLegacySaleUnit[hidden],#shLegacySell[hidden]{display:none!important}
@@ -3616,6 +3618,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtBladeCountField"><label class="l" id="gtBladeCountLabel" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <section id="gtSkylight" style="display:none">
+                <div class="rt-row" aria-label="Skylight profile face and depth">
+                  <label class="grow">Outer frame face × depth<select id="gtSkyFrameTurn"><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
+                  <label class="grow" id="gtSkyMainTurnField">Main grid face × depth<select id="gtSkyMainTurn"><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
+                  <label class="grow" id="gtSkyCrossTurnField">Cross grid face × depth<select id="gtSkyCrossTurn"><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
+                </div>
                 <div class="rt-row">
                   <label class="grow">Glass type
                     <select id="gtSkyGlass"><option value="12T">12 mm toughened</option><option value="11.52L" selected>11.52 mm laminated (5T + 1.52 + 5T)</option><option value="13.52L">13.52 mm laminated (6T + 1.52 + 6T)</option></select>
@@ -18635,6 +18642,7 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
     });
   }
   syncWoodenMaxSetup(all);
+  syncSkyProfileTurns();
   return all;
 }
 async function ensureGateSectionOptions() {
@@ -18958,20 +18966,26 @@ function addGateCustomMember(member = {}) {
   row.innerHTML = `
     <div><span class="l">Material / profile</span><select data-custom-section aria-label="Material and profile"></select></div>
     <label><span class="l">Direction</span><select data-custom-axis><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
+    <label data-custom-turn-wrap><span class="l">Face × depth</span><select data-custom-turn><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
     <label><span class="l">Offset (mm)</span><input data-custom-offset type="number" inputmode="decimal" min="0" step="any" aria-label="Offset from the inside edge in millimetres"></label>
     <label><span class="l">Start (mm)</span><input data-custom-start type="number" inputmode="decimal" min="0" step="any"></label>
     <label><span class="l">End (mm)</span><input data-custom-end type="number" inputmode="decimal" min="0" step="any"></label>
     <button class="btn ghost sm" type="button" data-custom-remove>Remove profile</button>`;
   host.appendChild(row);
   row.querySelector('[data-custom-axis]').value = member.axis || 'vertical';
+  row.querySelector('[data-custom-turn]').value = member.sectionOrientation === 'turned' ? 'turned' : 'default';
   row.querySelector('[data-custom-offset]').value = member.offsetMm ?? '';
   row.querySelector('[data-custom-start]').value = member.startMm ?? 0;
   row.querySelector('[data-custom-end]').value = member.endMm ?? '';
   const pick = row.querySelector('[data-custom-section]');
   if (member.sectionId) pick.add(new Option(member.sectionId,member.sectionId,true,true));
   mountGateSectionPicker(pick,{preferIds:member.sectionId ? [member.sectionId] : [],requireSelection:true});
+  syncSkyProfileTurns();
   row.addEventListener('input', event => { if (event.target.matches('input[type="number"]')) queueFabricatedQuote('gate'); });
-  row.addEventListener('change', event => { if (event.target.matches('[data-custom-section],[data-custom-axis],input[type="number"]')) queueFabricatedQuote('gate'); });
+  row.addEventListener('change', event => {
+    if (event.target.matches('[data-custom-section]')) syncSkyProfileTurns();
+    if (event.target.matches('[data-custom-section],[data-custom-axis],[data-custom-turn],input[type="number"]')) queueFabricatedQuote('gate');
+  });
   row.querySelector('[data-custom-remove]').onclick = () => { row.remove(); queueFabricatedQuote('gate'); };
 }
 function gateCustomMembers() {
@@ -18984,7 +18998,8 @@ function gateCustomMembers() {
     const [offsetMm,startMm,endMm] = dimensions.map(el=>Number(el.value));
     if (!sectionId || dimensions.some(el=>el.value === '' || !el.validity.valid) || !(endMm > startMm))
       throw new Error('Profile '+(index+1)+': select a section and enter offset, start and end. End must be after start.');
-    return {sectionId,axis,offsetMm,startMm,endMm};
+    return {sectionId,axis,offsetMm,startMm,endMm,
+      sectionOrientation: $('gtBayType').value === 'iron_skylight' ? get('turn').value : undefined};
   });
 }
 // Toggle whole field wrappers so the mobile Gate field pairs reflow without gaps.
@@ -18994,6 +19009,22 @@ const ROOF_BENCHMARK = {
   '13.52L':['₹360–365','https://chandralakshmiglass.com/laminated-glass-price/'],
 };
 const ROOF_SIDES = ['Top','Right','Bottom','Left'];
+function syncSkyProfileTurns() {
+  const roof = $('gtBayType').value === 'iron_skylight';
+  function options(select, id) {
+    const p = (state._gateSecs || []).find(s=>String(s.sectionId || s.id) === id);
+    const a = Number(p?.faceWidthMm || p?.widthMm), b = Number(p?.depthMm || p?.heightMm || a);
+    select.options[0].textContent = a && b ? a+' face × '+b+' depth mm' : 'Catalogue face';
+    select.options[1].textContent = a && b ? b+' face × '+a+' depth mm' : 'Swap face and depth';
+  }
+  if (roof)
+    for (const [name,source] of [['Frame','Frame'],['Main','Grill'],['Cross','Cross']])
+      options($('gtSky'+name+'Turn'),$('gt'+source+'Sec').value);
+  document.querySelectorAll('#gtCustomMembers [data-custom-turn-wrap]').forEach(wrap=>{
+    wrap.hidden = !roof;
+    if (roof) options(wrap.querySelector('select'),wrap.parentElement.querySelector('[data-custom-section]').value);
+  });
+}
 function syncRoofGlassBenchmark() {
   const [range,url] = ROOF_BENCHMARK[$('gtSkyGlass').value] || ROOF_BENCHMARK['11.52L'];
   $('gtSkyBenchmark').innerHTML = '<a href="'+url+'" target="_blank" rel="noopener">Published supplier benchmark:</a> '
@@ -19034,12 +19065,14 @@ function readSkyGlass() {
     return {row,col,kind:'access',hardwareLabel:field('label').value.trim(),hardwareCost:cost.value===''?undefined:Number(cost.value)};
   });
   return {glassType:$('gtSkyGlass').value, glassRatePerSft:number('gtSkyRate'), grooveMm:number('gtSkyGroove') ?? 6,
+          sectionOrientation:Object.fromEntries(['Frame','Main','Cross'].map(k=>[k.toLowerCase(),$('gtSky'+k+'Turn').value])),
           overhangMm:ov, fixing:$('gtSkyFixing').value, fixingNotes:$('gtSkyNotes').value.trim(),
           fixingExtraCost:number('gtSkyFixingCost'), glassBrand:$('gtSkyBrand').checked?'Saint-Gobain':'',panels};
 }
 function restoreSkyGlass(k={}) {
   $('gtSkyGlass').value=k.glassType || '11.52L';
   $('gtSkyRate').value=k.glassRatePerSft ?? '';
+  for (const name of ['Frame','Main','Cross']) $('gtSky'+name+'Turn').value = k.sectionOrientation?.[name.toLowerCase()] === 'turned' ? 'turned' : 'default';
   $('gtSkyGroove').value=k.grooveMm ?? 6;
   ROOF_SIDES.forEach(side=>{$('gtSky'+side).value=k.overhangMm?.[side.toLowerCase()] ?? 0;});
   $('gtSkyFixing').value=k.fixing || 'adhesive';
@@ -19079,6 +19112,9 @@ function syncGateUiRows() {
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtPatternChoice', !diagonal);
   show('gtSkylight', roof);
+  show('gtSkyMainTurnField', !custom);
+  show('gtSkyCrossTurnField', grid);
+  syncSkyProfileTurns();
   show('gtGrillStyleField', !roof);
   show('gtGateWalls', !roof);
   show('gtLegacyGapField', $('gtPatternType').value === 'legacy' && !diagonal);
@@ -19340,8 +19376,8 @@ function renderGateDraftDetails(q) {
   for (const hw of q.hardware || []) rows.push(`<tr><th scope="row">${esc(hw.name)}<small>${esc(hw.qty)} ${esc(hw.isPackage?'set':'pc')} / unit${hw.includedInPackage?' · in package':''}</small></th><td>${hw.includedInPackage?'Included':hw.amount != null?money(hw.amount*Math.max(1,q.qty||1)):'—'}</td></tr>`);
   const known = q.weight || {};
   const skyRows = q.skylight?.panes?.map(p=>'<tr><th scope="row">R'+p.row+'C'+p.col
-    +(p.kind==='access'?' · Access (verify sash)':'')+'</th><td>'+esc(p.widthMm+' × '+p.heightMm+' mm')
-    +(p.kind==='access' && p.openingWidthMm != null ? '<small>'+esc('Opening '+p.openingWidthMm+' × '+p.openingHeightMm+' mm')+'</small>':'')
+    +(p.kind==='access'?' · Access (verify sash)':'')+'</th><td>'+esc(Math.round(p.widthMm)+' × '+Math.round(p.heightMm)+' mm glass')
+    +(p.openingWidthMm != null ? '<small>Clear grid '+Math.round(p.openingWidthMm)+' × '+Math.round(p.openingHeightMm)+' mm</small>':'')
     +'</td><td>'+esc(p.areaSft.toFixed(2)+' sq ft')+'</td></tr>').join('');
   host.innerHTML = (skyRows ? '<details><summary>Glass sizes by grid cell</summary><table class="fabricated-detail-table"><tbody>'+skyRows+'</tbody></table></details>' : '') + `<details><summary>Material and hardware details</summary>
     <p>Metal used across this line: MS ${esc(known.ironKg ?? '—')} kg · Aluminium ${esc(known.aluminiumKg ?? '—')} kg.</p>
@@ -21315,6 +21351,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
   if (!el) return;
   el.addEventListener('change', () => {
     if (['gtBayType','gtGapMode','gtMidPillarEn','gtInfill','gtGrillStyle','gtBladeGapStyle'].includes(id)) syncGateUiRows();
+    if (['gtFrameSec','gtGrillSec','gtCrossSec'].includes(id)) syncSkyProfileTurns();
     if (!(state.gateMode || isGateMode())) return;
     queueFabricatedQuote('gate', 65);
   });

@@ -51,3 +51,38 @@ class SkylightReleaseTest(unittest.TestCase):
         self.assertNotIn('skylight',q)
         self.assertNotIn('glassKg',q['weight'])
 
+
+    def test_rotate_rectangular_sections_and_dimension_a_three_by_three_plan(self):
+        rect = 'ms_rhs_50x25_1_6'
+        cfg = {**CFG, 'widthMm':4075, 'heightMm':3022, 'frameSectionId':rect,
+               'grillSectionId':rect, 'crossSectionId':rect, 'bladeCount':2, 'crossBladeCount':2,
+               'skylight':{**CFG['skylight'],'overhangMm':dict(left=100,top=100,right=100),
+                           'panels':[], 'sectionOrientation':dict(frame='turned',main='turned')}}
+        r=api_gate_quote(cfg)
+        q,k=r['quote'],r['quote']['skylight']
+        self.assertEqual((k['frameSection']['faceMm'],k['frameSection']['depthMm']),(25,50))
+        self.assertEqual(k['panelCount'],9)
+        for p in k['panes']:
+            self.assertAlmostEqual(p['openingWidthMm'], (4075-2*25-2*25)/3, places=5)
+            self.assertAlmostEqual(p['openingHeightMm'], (3022-2*25-2*50)/3, places=5)
+        self.assertAlmostEqual(k['panes'][0]['widthMm'], 1459.5)
+        self.assertIn('1460 × 1104 mm',r['svg'])
+        self.assertEqual(set(re.findall('data-clear-grid="(.*?)"',r['svg'])),
+                         {'column-1','column-2','column-3','row-1','row-2','row-3'})
+        self.assertEqual(set(re.findall('data-glass-overhang-side="(.*?)"',r['svg'])),{'left','right','top'})
+        specs=dict(_gate_customer_pdf_rows(q,{},cfg))
+        self.assertIn('25 face × 50 depth mm',specs['VERTICAL GRID SECTIONS'])
+        self.assertIn('50 face × 25 depth mm',specs['HORIZONTAL GRID SECTIONS'])
+        p=api_gate_drawing_pdf(cfg)
+        pdf_text=' '.join(' '.join((page.extract_text() or '').split()) for page in PdfReader(BytesIO(p.body)).pages)
+        self.assertIn('clear grid 1325 × 957 mm',pdf_text)
+        self.assertIn('1460 × 1104 mm',pdf_text)
+
+    def test_manual_horizontal_divider_measured_from_top(self):
+        cfg = {**CFG,'louverSpacingMode':'custom_members','customMembers':[
+            dict(sectionId='ms_rhs_50x25_1_6',axis='horizontal',offsetMm=350,startMm=0,endMm=2898,sectionOrientation='turned')
+        ]}
+        k=api_gate_quote(cfg)['quote']['skylight']
+        self.assertEqual(k['clearRowSpansMm'],[(75,425),(450,2973)])
+        self.assertEqual(k['panes'][0]['openingHeightMm'],350)
+        self.assertEqual(k['panes'][0]['heightMm'],434.5)

@@ -76,6 +76,9 @@ def _grid(gate, w, h, frame_face, groove, unbroken=False):
             x0, y0, x1, y1 = (float(b[k]) for k in ("x0", "y0", "x1", "y1"))
         except (ValueError, TypeError, KeyError):
             raise ValueError("A fabrication grid profile has no usable geometry.") from None
+        if b.get("yMm") is not None and b.get("heightMm") is not None:
+            y0 = float(b["yMm"])
+            y1 = y0 + float(b["heightMm"])
         if not all(isfinite(n) for n in (x0,y0,x1,y1)) or x1 <= x0 or y1 <= y0:
             raise ValueError("A fabrication grid profile has invalid dimensions.")
         if direction == "vertical":
@@ -118,10 +121,10 @@ def _grid(gate, w, h, frame_face, groove, unbroken=False):
     return tuple(result)
 
 
-def _opening(index, span, dividers, frame_face):
+def _opening_edges(index, span, dividers, frame_face):
     lo = frame_face if index == 0 else dividers[index-1][0] + dividers[index-1][1]/2
     hi = span-frame_face if index == len(dividers) else dividers[index][0] - dividers[index][1]/2
-    return max(0.0, hi-lo)
+    return lo, max(lo, hi)
 
 
 def compute_iron_skylight(gate_quote, cfg):
@@ -163,6 +166,8 @@ def compute_iron_skylight(gate_quote, cfg):
     nx, ny = len(dx)+1, len(dy)+1
     if nx*ny > 1024:
         raise ValueError("Use fewer than 1025 panes per opening.")
+    clear_columns = [_opening_edges(c,w,dx,f) for c in range(nx)]
+    clear_rows = [_opening_edges(r,h,dy,f) for r in range(ny)]
     xb = [-over["left"], *[n for n,_ in dx], w+over["right"]]
     yb = [-over["top"], *[n for n,_ in dy], h+over["bottom"]]
 
@@ -199,7 +204,9 @@ def compute_iron_skylight(gate_quote, cfg):
                 raise ValueError("The selected groove leaves a zero-sized glass panel.")
             area = (x1-x0)*(y1-y0)
             total_mm2 += area
-            ow, oh = _opening(c,w,dx,f), _opening(r,h,dy,f)
+            ax, bx = clear_columns[c]
+            ay, by = clear_rows[r]
+            ow, oh = bx-ax, by-ay
             p = access.get((r+1,c+1))
             item = {"row":r+1, "col":c+1, "kind":"access" if p is not None else "fixed",
                     "xMm":round(x0,6), "yMm":round(y0,6), "widthMm":round(x1-x0,6),
@@ -253,6 +260,7 @@ def compute_iron_skylight(gate_quote, cfg):
             "rows":ny, "cols":nx, "panes":panes, "panelCount":len(panes),
             "glassAreaSft":round(sa,6), "glassAreaSqm":round(total_mm2/1e6,6),
             "glassWeightKg":round(total_mm2/1e6*kg_m2,4),
+            "clearColumnSpansMm":clear_columns, "clearRowSpansMm":clear_rows,
             "xDividersMm":[round(n,6) for n,_ in dx], "yDividersMm":[round(n,6) for n,_ in dy],
             "grooveLengthMm":round(groove_len,6), "pressurePlate":plate, "costLines":lines,
             "pricedCost":_money(sum(i["amount"] for i in lines if i["amount"] is not None)),
