@@ -8134,6 +8134,31 @@ function quoteCommercialBreakdown(lines) {
     afterDiscount, gstPercent, gstAmount, grandTotal,
   };
 }
+// Live vendor estimates stay in memory, and are never part of quote exports.
+const vendorQuoteLineCost = new WeakMap();
+function vendorCostSignature(ln) {
+  return JSON.stringify([lineIdentityKey(ln), Number(ln.width ?? ln.widthMm), Number(ln.height ?? ln.heightMm),
+    Number(ln.qty ?? ln.quantity ?? 1), ln.windowServiceRates ?? null,
+    ln.supplyOnly ?? null, ln.mesh ?? null, ln.meshShutters ?? null, ln.fixShutters ?? null,
+    ln.features ?? null, ln.hardware ?? null, ln.partitions ?? null, ln.casementPanels ?? null]);
+}
+function vendorQuoteProfitSnapshot(lines, totals) {
+  const active = (lines || []).filter(ln => ln && !isLineCancelled(ln));
+  const session = savedSessionToken();
+  let cost = 0, missing = 0;
+  for (const ln of active) {
+    const c = vendorQuoteLineCost.get(ln);
+    if (!c || c.session !== session || c.signature !== vendorCostSignature(ln)) missing++;
+    else cost += c.amount;
+  }
+  const missingExtras = totals.addServices > 0 ||
+    ['packing','transport'].some(k => Number(totals.quoteCharges?.[k]?.amount) > 0);
+  const revenue = totals.afterDiscount;
+  const missingSale = active.some(ln => ln.sellingRate == null || ln.sellingRate === '');
+  const pending = !active.length || missing > 0 || missingExtras || missingSale;
+  const profit = pending ? null : Math.round((revenue - cost) * 100) / 100;
+  return { cost:pending ? null : cost, profit, missing, missingExtras, missingSale, margin:profit !== null && revenue > 0 ? 100 * profit / revenue : null };
+}
 function renderCommercialTotalsPanel() {
   const host = $('cartCommercialTotals');
   if (!host) return;
@@ -8165,6 +8190,21 @@ function renderCommercialTotalsPanel() {
   }
   html += row(`GST ${b.gstPercent}%`, money(b.gstAmount));
   html += row('Grand total', money(b.grandTotal), { strong: true });
+  if (filt === 'All' && isCompanyLoggedIn() && lines.some(ln => ln && !isLineCancelled(ln))) {
+    const p = vendorQuoteProfitSnapshot(lines, b);
+    html += '<div class="ct-title" style="margin-top:.65rem">Internal vendor estimate · before GST</div>';
+    if (p.profit === null) {
+      html += row('Estimated profit / margin', 'Pending cost or selling price');
+      const missing = [p.missing ? p.missing + ' item line(s) need a current window cost. Recalculate and update window designs to capture it.' : '',
+        p.missingExtras ? 'services, packing or transport costs not confirmed' : '',
+        p.missingSale ? 'one or more selling prices are missing' : ''].filter(Boolean);
+      if (missing.length) html += '<div class="muted" style="font-size:.75rem">' + missing.join(' · ') + '</div>';
+    } else {
+      html += row('Estimated cost', money(p.cost));
+      html += p.profit < 0 ? '<div class="ct-row ct-strong" style="color:#ef4444"><span>Estimated loss</span><span>' + money(-p.profit) + '</span></div>' : row('Estimated profit', money(p.profit), {strong:true});
+      html += row('Gross margin', p.margin === null ? '—' : p.margin.toFixed(2) + '% of sale');
+    }
+  }
   host.innerHTML = html;
 }
 function windowWeightSnapshot(line) {
@@ -16479,11 +16519,17 @@ function addDraftLineToCart(overrides, opts) {
   }
   stampQuoteGroup(draft, opts.quoteGroup || targetQuoteGroupForAdd());
   // Snapshot live design-cost breakdown (Al / coat / glass / HW / labour / waste)
+  let internalVendorCost = null;
   try {
     const matches = state.livePriceResolved === (state.livePriceRequestId || 0) &&
       state.livePriceDraft && lineIdentityKey(state.livePriceDraft) === lineIdentityKey(draft) &&
       JSON.stringify(state.livePriceDraft.windowServiceRates ?? null) === JSON.stringify(draft.windowServiceRates ?? null);
     const live = matches ? state.livePrice : null;
+    if (live && world === 'window' && isCompanyLoggedIn() &&
+        vendorCostSignature(state.livePriceDraft) === vendorCostSignature(draft)) {
+      const check = resizedCopyPricingChecks(live, draft);
+      if (!check.blocked && !check.pricingMissing && live.cost?.costEngine === 'live' && live.designCost?.costComplete === true && Number(live.designCost.qty) === Number(draft.qty ?? draft.quantity ?? 1)) internalVendorCost = check.cost;
+    }
     if (world === 'window') {
       const weight = live?.windowUnitWeight || live?.designCost?.windowUnitWeight;
       if (weight) draft.windowUnitWeight = weight;
@@ -16512,6 +16558,9 @@ function addDraftLineToCart(overrides, opts) {
     }
   }
   const placed = placeCartLine(added, opts);
+  if (internalVendorCost !== null) vendorQuoteLineCost.set(placed.line, {
+    amount: internalVendorCost, signature: vendorCostSignature(placed.line), session: savedSessionToken(),
+  });
   if (!opts.silentSeries) {
     try { saveCurrentSeriesDesign({ silent: true, name: ($('lineSavedDesignName') && $('lineSavedDesignName').value) || 'default' }); } catch (_) {}
   }
