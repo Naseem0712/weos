@@ -19322,7 +19322,7 @@ function gateCfgFromUi() {
     crossBladeCount: crossN,
     crossGapMm: grid ? n('gtCrossGap', 150) : undefined,
     ...fabricatedRateInputs(),
-    finish: s('lineColour') || 'wood_finish',
+    finish: s('lineColour') || (roof ? 'black_texture' : 'wood_finish'),
     coatingMode: s('lineColour') === 'none' ? 'none' : 'coated',
     finishLabel: s('lineColour') === 'none' ? '' : colourLabel(),
     louverPattern: pattern.length ? pattern : undefined,
@@ -19547,7 +19547,7 @@ async function gateAdd(opts) {
     width: q.widthMm,
     height: q.heightMm,
     qty: cfg.qty || 1,
-    colour: cfg.finish || 'wood_finish',
+    colour: cfg.finish || (q.skylight ? 'black_texture' : 'wood_finish'),
     description: descBits.join(' · '),
     notes: cfg.notes,
     options: { gate: cfg, gateQuote: q, productType: 'gate' },
@@ -21328,6 +21328,7 @@ if ($('gtWavePrint')) $('gtWavePrint').onclick = () => {
 $('gtBayType').addEventListener('change', () => {
   const isRoof = $('gtBayType').value === 'iron_skylight';
   if (isRoof && !state.gate?.skylight) {
+    fillColourSelect('black_texture');
     $('gtPatternType').value='grid';
     $('gtGapMode').value='cross_grid';
     $('gtBladeCount').value='2';

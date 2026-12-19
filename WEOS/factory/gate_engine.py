@@ -2352,7 +2352,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if raw_coat_rate in (None, ""):
         raw_coat_rate = c.get("powderRate")
     coat_rate = _f(raw_coat_rate, 25.0) if coat_enabled else 0.0
-    coat_finish = _s(c.get("coatingFinish") or c.get("finish"), "wood_finish") if coat_enabled else "none"
+    coat_finish = (_s(c.get("coatingFinish") or c.get("finish")).strip()
+                   or ("black_texture" if roof else "wood_finish")) if coat_enabled else "none"
     coat_unit = _s(c.get("coatingRateUnit") or c.get("powderRateUnit"), "rft").lower()
     # Coat MS framing used length as rft by default (wood-finish)
     ms_used_m = sum(_f(n.get("usedM")) for n in nests.values() if not str(n.get("material") or "").startswith("al"))
@@ -2519,7 +2520,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "amount": coat_total,
             "enabled": coat_enabled,
             "finish": coat_finish,
-            "label": _s(c.get("finishLabel")) if coat_enabled else "",
+            "label": (_s(c.get("finishLabel")) or ("Black Texture" if roof and coat_finish == "black_texture" else "")) if coat_enabled else "",
         },
         "rates": {
             "msPurchaseRate": frame.get("purchaseRate"),

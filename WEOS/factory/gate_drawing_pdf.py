@@ -46,6 +46,10 @@ def gate_drawing_pdf(quote, svg):
         story = header_lines + [Spacer(1, 7)]
     if quote.get("patternFits") is False:
         story += [text("DESIGN PREVIEW ONLY. Adjust the infill gap or profile before fabrication."), Spacer(1, 6)]
+    if roof and roof.get("panes"):
+        from WEOS.factory.iron_skylight_view import roof_sketch
+
+        svg = roof_sketch(quote, pdf_layout=True)
     drawing = svg_to_rl_drawing(gate_svg_without_fixing_section(svg))
     if not drawing or not drawing.width or not drawing.height:
         raise ValueError("No printable design for this opening.")

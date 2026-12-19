@@ -120,3 +120,26 @@ class SkylightWallMountTest(unittest.TestCase):
         self.assertIn('Low: Left',s)
         self.assertIn('High: Right',s)
         self.assertNotIn('data-slope-section=',api_gate_quote(CFG)['svg'])
+
+    def test_three_fixing_and_slope_sections_share_a_row_in_pdfs_only(self):
+        cfg=self._cfg(wallSupport={'top':'below','left':'side','right':'side','bottom':'side'},
+                      roofSlope={'depth':{'highSide':'bottom','fallMm':100}})
+        r=api_gate_quote(cfg)
+        def sections(svg):
+            return re.findall(r'data-(?:wall|slope)-section="[^"]+" transform="translate\(([\d.]+) ([\d.]+)\)',svg)
+        for print_svg in (roof_sketch(r['quote'],customer_quote=True),roof_sketch(r['quote'],pdf_layout=True)):
+            cards=sections(print_svg)
+            self.assertEqual(len(cards),3)
+            self.assertEqual(len({y for _,y in cards}),1)
+            self.assertEqual(sorted({float(x) for x,_ in cards}),[20.0,307.0,594.0])
+        self.assertEqual(len({y for _,y in sections(r['svg'])}),2)
+        self.assertIn('Glass only:',roof_sketch(r['quote'],customer_quote=True))
+
+    def test_skylight_finish_defaults_to_black_without_changing_explicit_selection(self):
+        q = api_gate_quote(CFG)['quote']
+        self.assertEqual(q['coating']['finish'],'black_texture')
+        self.assertEqual(q['coating']['label'],'Black Texture')
+        q = api_gate_quote({**CFG,'finish':'wood_finish'})['quote']
+        self.assertEqual(q['coating']['finish'],'wood_finish')
+        q = api_gate_quote({**CFG,'finish':'none'})['quote']
+        self.assertFalse(q['coating']['enabled'])

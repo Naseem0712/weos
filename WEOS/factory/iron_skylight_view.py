@@ -57,7 +57,7 @@ def _wall_section(mode, sides, w, bracket_mm, bracket_profile_mm):
             f'<text x="169" y="81" font-size="9">{bracket_mm} × {bracket_mm} mm L-bracket</text>',
             '<text x="165" y="105" font-size="9">Wall anchor head</text>',
             '<text x="17" y="130" font-size="8" fill="#5d5249">Wall below</text>',
-            '<text x="165" y="125" font-size="8.5">' + " × ".join(str(v) for v in bracket_profile_mm) + ' mm GI steel</text>',
+            '<text x="165" y="125" font-size="8.5">GI ' + "×".join(str(v) for v in bracket_profile_mm) + ' mm</text>',
         ])
     else:
         out.extend([
@@ -75,7 +75,7 @@ def _wall_section(mode, sides, w, bracket_mm, bracket_profile_mm):
     return "".join(out)
 
 
-def _slope_card(section,w):
+def _slope_card(section,w,height=126):
     ref = section["ref"]
     hi, lo = section["highSide"].title(), section["lowSide"].title()
     fall, run = section["fallMm"], section["runMm"]
@@ -87,7 +87,7 @@ def _slope_card(section,w):
     fall_x = xa-9 if reversed_axis else xb+9
     grade = _num(section["percent"])
     return (
-        f'<rect width="{w:.1f}" height="126" rx="5" fill="#f8fafc" stroke="#cbd5df"/>'
+        f'<rect width="{w:.1f}" height="{height}" rx="5" fill="#f8fafc" stroke="#cbd5df"/>'
         f'<text x="10" y="16" font-size="11" font-weight="bold">Section {ref} · {hi} high → {lo} low</text>'
         f'<text x="{xa}" y="41" font-size="9">{left_label}</text>'
         f'<text x="{xb}" y="41" font-size="9" text-anchor="end">{right_label}</text>'
@@ -100,13 +100,14 @@ def _slope_card(section,w):
     )
 
 
-def roof_sketch(q, customer_quote=False):
+def roof_sketch(q, customer_quote=False, *, pdf_layout=False):
     k = q["skylight"]
     w, h = k["frameWidthMm"], k["frameHeightMm"]
     o = k["overhangMm"]
     l, r, t, b = (o.get(side, 0) for side in ("left", "right", "top", "bottom"))
     scale = min(600 / (w + l + r), 435 / (h + t + b))
-    x = lambda n: 97 + (n + l) * scale
+    plan_shift = 0
+    x = lambda n: 97 + plan_shift + (n + l) * scale
     y = lambda n: 86 + (n + t) * scale
     a, z, m, n = x(-l), x(w+r), y(-t), y(h+b)
     wall_support = k.get("wallSupport") or {}
@@ -115,12 +116,21 @@ def roof_sketch(q, customer_quote=False):
     modes = [(mode,sides) for mode,sides in modes if sides]
     slopes = k.get("slopeSections") or []
     svg_w, svg_h = z+100, n+112
-    if modes or slopes:
-        svg_w = max(svg_w, 675 if max(len(modes),len(slopes)) == 2 else 355)
-    if modes:
-        svg_h += 171
-    if slopes:
-        svg_h += 153
+    card_count = len(modes) + len(slopes)
+    shared_row = bool((customer_quote or pdf_layout) and modes and slopes and card_count <= 3)
+    if shared_row:
+        # Use the full print width without clipping the notes on the third card.
+        svg_w = max(svg_w, 40 + card_count * 275 + (card_count - 1) * 12)
+        plan_shift = (svg_w - (z + 100)) / 2
+        a, z = x(-l), x(w+r)
+        svg_h += 173
+    else:
+        if modes or slopes:
+            svg_w = max(svg_w, 675 if max(len(modes),len(slopes)) == 2 else 355)
+        if modes:
+            svg_h += 171
+        if slopes:
+            svg_h += 153
     title = "Plan" if customer_quote else (k.get("designName") or "Skylight / pergola · glass plan")
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w:.2f} {svg_h:.2f}" '
@@ -269,16 +279,17 @@ def roof_sketch(q, customer_quote=False):
                              f'<circle cx="{px:.2f}" cy="{py:.2f}" r="8" fill="#fff" stroke="#285f57"/>')
                 label(px,py+3.1,letter,'text-anchor="middle" font-size="9" font-weight="bold"')
                 parts.append('</g>')
-        panel_w = min(365,(svg_w-40-14*(len(modes)-1))/len(modes))
-        start = (svg_w-(panel_w*len(modes)+14*(len(modes)-1)))/2
-        for i,(mode,sides) in enumerate(modes):
-            parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+14):.2f} {n+113:.2f})">')
-            parts.append(_wall_section(mode,sides,panel_w,k.get("wallBracketMm",75),k.get("wallBracketProfileMm",(100,75,75,10))))
-            parts.append('</g>')
-        label(svg_w/2,n+260,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
-              'text-anchor="middle" font-size="10"')
+        if not shared_row:
+            panel_w = min(365,(svg_w-40-14*(len(modes)-1))/len(modes))
+            start = (svg_w-(panel_w*len(modes)+14*(len(modes)-1)))/2
+            for i,(mode,sides) in enumerate(modes):
+                parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+14):.2f} {n+113:.2f})">')
+                parts.append(_wall_section(mode,sides,panel_w,k.get("wallBracketMm",75),k.get("wallBracketProfileMm",(100,75,75,10))))
+                parts.append('</g>')
+            label(svg_w/2,n+260,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
+                  'text-anchor="middle" font-size="10"')
 
-    if slopes:
+    if slopes and not shared_row:
         slope_y = n+113 + (171 if modes else 0)
         panel_w = min(365,(svg_w-40-14*(len(slopes)-1))/len(slopes))
         start=(svg_w-(panel_w*len(slopes)+14*(len(slopes)-1)))/2
@@ -287,6 +298,23 @@ def roof_sketch(q, customer_quote=False):
             parts.append(_slope_card(sec,panel_w))
             parts.append('</g>')
         label(svg_w/2,slope_y+143,"Slope reference only · Takeoff and pricing use horizontal plan dimensions.",
+              'text-anchor="middle" font-size="9"')
+    if shared_row:
+        gap = 12
+        panel_w = min(365, (svg_w-40-gap*(card_count-1))/card_count)
+        start = (svg_w-(panel_w*card_count+gap*(card_count-1)))/2
+        row_y = n+113
+        for i,(mode,sides) in enumerate(modes):
+            parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+gap):.2f} {row_y:.2f})">')
+            parts.append(_wall_section(mode,sides,panel_w,k.get("wallBracketMm",75),k.get("wallBracketProfileMm",(100,75,75,10))))
+            parts.append('</g>')
+        for i,sec in enumerate(slopes,len(modes)):
+            parts.append(f'<g data-slope-section="{sec["axis"]}" transform="translate({start+i*(panel_w+gap):.2f} {row_y:.2f})">')
+            parts.append(_slope_card(sec,panel_w,height=134))
+            parts.append('</g>')
+        label(svg_w/2,row_y+148,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
+              'text-anchor="middle" font-size="10"')
+        label(svg_w/2,row_y+160,"Slope reference only · Takeoff and pricing use horizontal plan dimensions.",
               'text-anchor="middle" font-size="9"')
     parts.append('</g></svg>')
     return "".join(parts)
