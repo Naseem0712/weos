@@ -11,7 +11,71 @@ def _mm(value):
     return str(int(float(value) + 0.5000001))
 
 
-def roof_sketch(q):
+def skylight_mount_quote_row(q):
+    """Keep the quote scope distinct from the position markers on the plan."""
+    k = q["skylight"]
+    if not any(v in ("below", "side") for v in (k.get("wallSupport") or {}).values()):
+        return None
+    note = ("Wall fixing hardware not priced in this quote." if k.get("wallMountCost") is None
+            else "Wall fixing hardware allowance included.")
+    return ("FRAME FIXING", f"Bracket and anchor detail shown in the drawing. {note}")
+
+
+def _wall_section(mode, sides, w, bracket_mm, bracket_profile_mm):
+    frame = "fill='#e2e8f0' stroke='#294255'"
+    def masonry(x,y,w,h):
+        strokes = []
+        for row, yy in enumerate(range(y+7,y+h,7)):
+            strokes.append(f"M{x} {yy}h{w}")
+            for xx in range(x+(6 if row%2 else 12),x+w,13):
+                strokes.append(f"M{xx} {yy-7}v7")
+        paths = " ".join(strokes)
+        return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#e9dfd6" stroke="#8c7f73"/>'
+                f'<path d="{paths}" stroke="#c3b3a6" stroke-width=".55" fill="none"/>')
+    pin = "stroke='#233848' stroke-width='1.7'"
+    leader = "fill='none' stroke='#64748b' stroke-width='.8'"
+    below = mode == "below"
+    title = "A · Wall below frame" if below else "B · Wall beside frame"
+    out = [
+        f'<rect width="{w:.1f}" height="134" rx="5" fill="#f8fafc" stroke="#cbd5df"/>',
+        f'<text x="10" y="16" font-size="11" font-weight="bold">{title}</text>',
+        f'<text x="10" y="30" font-size="9">{escape(", ".join(s.title() for s in sides))} edge{"s" if len(sides)>1 else ""} · section, not to scale</text>',
+    ]
+    if below:
+        out.extend([
+            masonry(16,90,134,29),
+            f'<rect x="33" y="53" width="68" height="37" {frame}/>',
+            '<rect x="26" y="47" width="89" height="6" fill="#c6e4f2" stroke="#476577"/>',
+            '<rect x="40" y="59" width="54" height="24" fill="#f8fafc" stroke="#9aaab8"/>',
+            '<path data-skylight-bracket="below" d="M101 60 H106 V85 H140 V90 H101 Z" fill="#729a90" stroke="#294b45"/>',
+            f'<path d="M91 71 H112 M124 78 V108" {pin}/>',
+            '<rect x="108" y="67" width="5" height="8" fill="#324d61"/>',
+            '<rect x="90" y="67" width="4" height="8" fill="#324d61"/>',
+            '<rect x="119" y="78" width="10" height="5" fill="#324d61"/>',
+            f'<path d="M112 70 H145 L154 55 H162 M140 88 H154 L160 79 H166 M129 80 L149 102 H162" {leader}/>',
+            '<text x="165" y="57" font-size="9">Frame nut &amp; bolt</text>',
+            f'<text x="169" y="81" font-size="9">{bracket_mm} × {bracket_mm} mm L-bracket</text>',
+            '<text x="165" y="105" font-size="9">Wall anchor head</text>',
+            '<text x="17" y="130" font-size="8" fill="#5d5249">Wall below</text>',
+            '<text x="165" y="125" font-size="8.5">' + " × ".join(str(v) for v in bracket_profile_mm) + ' mm GI steel</text>',
+        ])
+    else:
+        out.extend([
+            masonry(16,53,66,65),
+            f'<rect x="82" y="58" width="67" height="38" {frame}/>',
+            '<rect x="76" y="52" width="84" height="6" fill="#c6e4f2" stroke="#476577"/>',
+            '<rect x="89" y="65" width="53" height="24" fill="#f8fafc" stroke="#9aaab8"/>',
+            f'<path data-skylight-anchor="side" d="M46 76 H88 M46 76 l6 -3 M46 76 l6 3" {pin}/>',
+            '<rect x="86" y="72" width="4" height="8" fill="#324d61"/>',
+            f'<path d="M91 76 H151 L157 65 H165" {leader}/>',
+            '<text x="168" y="67" font-size="9">Anchor into wall</text>',
+            '<text x="168" y="86" font-size="9">Bracket concealed</text>',
+            '<text x="17" y="130" font-size="8" fill="#5d5249">Wall beside frame</text>',
+        ])
+    return "".join(out)
+
+
+def roof_sketch(q, customer_quote=False):
     k = q["skylight"]
     w, h = k["frameWidthMm"], k["frameHeightMm"]
     o = k["overhangMm"]
@@ -20,8 +84,16 @@ def roof_sketch(q):
     x = lambda n: 97 + (n + l) * scale
     y = lambda n: 86 + (n + t) * scale
     a, z, m, n = x(-l), x(w+r), y(-t), y(h+b)
+    wall_support = k.get("wallSupport") or {}
+    modes = [(mode, [s for s in ("top","right","bottom","left") if wall_support.get(s) == mode])
+             for mode in ("below","side")]
+    modes = [(mode,sides) for mode,sides in modes if sides]
+    svg_w, svg_h = z+100, n+95
+    if modes:
+        svg_w = max(svg_w, 675 if len(modes) == 2 else 350)
+        svg_h += 171
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {z + 100:.2f} {n + 95:.2f}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w:.2f} {svg_h:.2f}" '
         'data-model-system="gate" data-iron-skylight="1" role="img" aria-label="Skylight glass plan in millimetres">',
         '<g font-family="Arial, sans-serif" fill="#152838">',
         '<text x="19" y="21" font-size="15" font-weight="bold">Skylight / pergola · glass plan</text>',
@@ -41,7 +113,8 @@ def roof_sketch(q):
         access = p["kind"] == "access"
         glass_size = f'{_mm(p["widthMm"])} × {_mm(p["heightMm"])} mm'
         clear_size = f'{_mm(p["openingWidthMm"])} × {_mm(p["openingHeightMm"])} mm'
-        title = f'{ident} {"provisional access glass" if access else "glass"}: {glass_size}; clear grid: {clear_size}'
+        title = ident + (" access" if access else " glass") if customer_quote else (
+            f'{ident} {"provisional access glass" if access else "glass"}: {glass_size}; clear grid: {clear_size}')
         parts.append(f'<g data-skylight-pane="{ident}"><title>{escape(title)}</title>'
                      f'<rect x="{px:.3f}" y="{py:.3f}" width="{pw:.3f}" height="{ph:.3f}" '
                      f'fill="{"#e6c987" if access else "#d8eef8"}" stroke="#476577" stroke-width="0.7"/>')
@@ -50,7 +123,8 @@ def roof_sketch(q):
             if fs >= 5.5:
                 style = f'text-anchor="middle" font-size="{fs:.2f}"'
                 label(px+pw/2, py+ph/2-2, ident + (" Access" if access and pw >= 85 else ""), style)
-                label(px+pw/2, py+ph/2+fs, glass_size, style)
+                if not customer_quote:
+                    label(px+pw/2, py+ph/2+fs, glass_size, style)
             else:
                 label(px+pw/2, py+ph/2, ident, 'text-anchor="middle" font-size="7"')
         parts.append('</g>')
@@ -112,15 +186,44 @@ def roof_sketch(q):
           f'text-anchor="middle" font-size="10" transform="rotate(-90 {a-75:.3f} {(y(0)+y(h))/2:.3f})"')
     dim(x(0),x(w),n+43,True,f'Frame W {_mm(w)} mm')
     dim(y(0),y(h),z+76,False,f'Frame D {_mm(h)} mm')
-    if l:
-        dim(x(-l),x(0),n+20,True,f'L {_mm(l)} mm','left')
-    if r:
-        dim(x(w),x(w+r),n+20,True,f'R {_mm(r)} mm','right')
-    if t:
-        dim(y(-t),y(0),a-23,False,f'Top {_mm(t)} mm','top')
-    if b:
-        dim(y(h),y(h+b),a-23,False,f'Bottom {_mm(b)} mm','bottom')
-    label(19,n+78,f'{k["rows"]} × {k["cols"]} grid · {_num(k["grooveMm"])} mm internal groove · Pane labels = glass sizes', 'font-size="11"')
+    if not customer_quote:
+        if l:
+            dim(x(-l),x(0),n+20,True,f'L {_mm(l)} mm','left')
+        if r:
+            dim(x(w),x(w+r),n+20,True,f'R {_mm(r)} mm','right')
+        if t:
+            dim(y(-t),y(0),a-23,False,f'Top {_mm(t)} mm','top')
+        if b:
+            dim(y(h),y(h+b),a-23,False,f'Bottom {_mm(b)} mm','bottom')
+    weight = k.get("designWeight")
+    if not customer_quote:
+        if weight:
+            lead = "Estimated" if weight["complete"] else "Known"
+            label(19,n+89,f'{lead} design weight: {weight["unitKg"]:.2f} kg/opening',
+                  'font-size="9"')
+        label(19,n+74,f'{k["rows"]} × {k["cols"]} grid · {_num(k["grooveMm"])} mm internal groove · Pane labels = glass sizes', 'font-size="11"')
+    if modes:
+        mark_xy = {
+            "top":(x(w*.68), y(0)+8), "bottom":(x(w*.68), y(h)-8),
+            "left":(x(0)+8, y(h*.68)), "right":(x(w)-8, y(h*.68)),
+        }
+        for mode,sides in modes:
+            for side in sides:
+                px,py=mark_xy[side]
+                letter = "A" if mode == "below" else "B"
+                parts.append(f'<g data-wall-support-side="{side}" data-wall-support-mode="{mode}"><title>{side.title()} wall · Detail {letter}</title>'
+                             f'<circle cx="{px:.2f}" cy="{py:.2f}" r="8" fill="#fff" stroke="#285f57"/>')
+                label(px,py+3.1,letter,'text-anchor="middle" font-size="9" font-weight="bold"')
+                parts.append('</g>')
+        panel_w = min(365,(svg_w-40-14*(len(modes)-1))/len(modes))
+        start = (svg_w-(panel_w*len(modes)+14*(len(modes)-1)))/2
+        for i,(mode,sides) in enumerate(modes):
+            parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+14):.2f} {n+97:.2f})">')
+            parts.append(_wall_section(mode,sides,panel_w,k.get("wallBracketMm",75),k.get("wallBracketProfileMm",(100,75,75,10))))
+            parts.append('</g>')
+        label(svg_w/2,n+245,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
+              'text-anchor="middle" font-size="10"')
+
     parts.append('</g></svg>')
     return "".join(parts)
 
@@ -155,6 +258,8 @@ def skylight_spec_rows(q):
         *([("OUTER SECTION", f'{frame["name"]} · {_num(frame["faceMm"])} mm face × {_num(frame["depthMm"])} mm depth')]
            if frame else []),
         *grid_sections,
+        ("MS HOLLOW PIPE BRAND", k.get("msBrand") or "APL Apollo / Tata"),
+        *([skylight_mount_quote_row(q)] if skylight_mount_quote_row(q) else []),
         ("GLASS", (k["glassBrand"] + " specified · " if k.get("glassBrand") else "") + str(spec)),
         ("GLASS ENVELOPE", f'{_mm(k["glassWidthMm"])} × {_mm(k["glassHeightMm"])} mm'),
         ("GLASS OVERHANG", overhang or "None; flush with the frame"),
@@ -164,6 +269,27 @@ def skylight_spec_rows(q):
         *([("PRESSURE PLATE", f'{_num(k["grooveLengthMm"]/304.8)} rft pressure plate + same cover length · {_num(2*k["grooveLengthMm"]/1000)} m EPDM')]
            if k["fixing"] == "pressure_plate" else []),
     ]
+
+
+def skylight_design_weight_rows(q):
+    k = q["skylight"]
+    w = k.get("designWeight")
+    if not w:
+        return []
+    qty = q.get("qty") or 1
+    rows = [
+        ("METAL / GLASS WEIGHT", f'{w["metalKg"]:.2f} kg frame and grid + {w["glassKg"]:.2f} kg glass per opening'),
+        ("SILICONE WEIGHT", f'{w["siliconeLengthRft"]:.2f} rft × 0.020 kg/rft = {w["siliconeKg"]:.2f} kg per opening'),
+    ]
+    if any(v in ("below","side") for v in (k.get("wallSupport") or {}).values()):
+        qty_b = w["bracketQty"]
+        rows += [("GI BRACKETS + ANCHORS", f'{qty_b} pc × 0.700 kg = {w["bracketKg"]:.2f} kg per opening'
+                  if qty_b is not None else "Enter bracket quantity to include this weight.")]
+    if w["extraKg"]:
+        rows.append(("OTHER WEIGHT", f'{w["extraKg"]:.2f} kg per opening'))
+    tag = "ESTIMATED DESIGN WEIGHT" if w["complete"] else "KNOWN DESIGN WEIGHT"
+    rows.append((tag, f'{w["unitKg"]:.2f} kg per opening · {qty:g} opening(s): {w["unitKg"]*qty:.2f} kg total'))
+    return rows
 
 
 def skylight_pane_rows(q):

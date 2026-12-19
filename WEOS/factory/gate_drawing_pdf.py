@@ -68,9 +68,21 @@ def gate_drawing_pdf(quote, svg):
     cuts = [c for c in quote["cuts"] if c.get("pieces", 0) > 0]
     total = float(quote["weight"]["totalKg"])
     if roof:
-        from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_pane_rows
+        from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_pane_rows, skylight_design_weight_rows
         story.extend(text(f"{key}: {value}", small) for key, value in skylight_spec_rows(quote))
-        story.append(text(f"Calculated metal weight: {total/qty:.2f} kg per opening", small))
+        weight_rows = skylight_design_weight_rows(quote)
+        if weight_rows:
+            story.extend(text(f"{key}: {value}",small) for key,value in weight_rows)
+        else:
+            story.append(text(f"Calculated metal weight: {total/qty:.2f} kg per opening", small))
+        profile_counts = Counter()
+        for c in cuts:
+            role = ("outer frame" if str(c.get("memberRole") or "").startswith("outer")
+                    else str(c.get("axis") or "grid").lower()+" inner")
+            profile_counts[role] += c["pieces"]
+        if profile_counts:
+            summary = " · ".join(f"{role} {pieces:g} pc" for role,pieces in profile_counts.items())
+            story.append(text("Frame and grid per opening: " + summary,small))
         dims = [[text("Grid cell",small),text("Glass / access dimensions per opening",small)]]
         dims.extend([text(key,small),text(value,small)] for key, value in skylight_pane_rows(quote))
         panes = Table(dims,colWidths=[width*.19,width*.81],repeatRows=1,hAlign="LEFT")
@@ -87,41 +99,37 @@ def gate_drawing_pdf(quote, svg):
             story.append(text("Some material weights are missing; the planning figure also excludes them.", small))
     else:
         story.append(text("Metal weight unavailable for this design.", small))
-    story.append(Spacer(1, 12))
-    story.append(text("Materials and hardware", title))
-    story.append(Spacer(1, 6))
+    if not roof:
+        story.append(Spacer(1, 12))
+        story.append(text("Materials and hardware", title))
+        story.append(Spacer(1, 6))
 
-    materials = Counter()
-    for c in cuts:
-        if roof:
-            role = "Outer frame" if str(c.get("memberRole") or "").startswith("outer") else (
-                str(c.get("axis") or "Grid").title() + " inner")
-            materials[(str(c.get("sectionName") or c.get("sectionId")), role, 0, "")] += c["pieces"] * qty
-            continue
-        a, b = c.get("startAngle"), c.get("endAngle")
-        if a is None:
-            a = b = 45 if c.get("endCut") == "mitre" else 90 if c.get("endCut") in ("butt", "square") else None
-        angles = f"{a}° / {b}°" if a is not None else "—"
-        profile = str(c.get("sectionName") or c.get("sectionId") or "Profile")
-        materials[(profile, str(c.get("material") or "").upper(), float(c["cutLengthMm"]), angles)] += c["pieces"] * qty
-    data = [[text(c, small) for c in ("Profile / hardware", "Position" if roof else "Material", "Cut / ends" if not roof else "Use", "Total qty")]]
-    for (profile, material, length, angles), count in materials.items():
-        data.append([text(profile, small), text(material or "—", small),
-                     text("Frame / grid" if roof else f"{length:g} mm · {angles}", small), text(f"{count:g} pc", small)])
-    for hw in quote.get("hardware") or ():
-        if hw.get("qty", 0) > 0:
-            item_unit = hw.get("unit") or ("set" if hw.get("isPackage") else "pc")
-            data.append([text(hw.get("name") or "Hardware", small), text("Hardware", small), text("—", small),
-                         text(f'{hw["qty"] * qty:g} {item_unit}', small)])
-    if len(data) > 1:
-        table = Table(data, colWidths=[width*.43, width*.14, width*.29, width*.14], repeatRows=1, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#e4eeea")),
-            ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f4f7f6")]),
-            ("VALIGN", (0,0), (-1,-1), "TOP"),
-            ("BOTTOMPADDING", (0,0), (-1,-1), 4),
-        ]))
-        story.append(table)
+        materials = Counter()
+        for c in cuts:
+            a, b = c.get("startAngle"), c.get("endAngle")
+            if a is None:
+                a = b = 45 if c.get("endCut") == "mitre" else 90 if c.get("endCut") in ("butt", "square") else None
+            angles = f"{a}° / {b}°" if a is not None else "—"
+            profile = str(c.get("sectionName") or c.get("sectionId") or "Profile")
+            materials[(profile, str(c.get("material") or "").upper(), float(c["cutLengthMm"]), angles)] += c["pieces"] * qty
+        data = [[text(c, small) for c in ("Profile / hardware", "Material", "Cut / ends", "Total qty")]]
+        for (profile, material, length, angles), count in materials.items():
+            data.append([text(profile, small), text(material or "—", small),
+                         text(f"{length:g} mm · {angles}", small), text(f"{count:g} pc", small)])
+        for hw in quote.get("hardware") or ():
+            if hw.get("qty", 0) > 0:
+                item_unit = hw.get("unit") or ("set" if hw.get("isPackage") else "pc")
+                data.append([text(hw.get("name") or "Hardware", small), text("Hardware", small), text("—", small),
+                             text(f'{hw["qty"] * qty:g} {item_unit}', small)])
+        if len(data) > 1:
+            table = Table(data, colWidths=[width*.43, width*.14, width*.29, width*.14], repeatRows=1, hAlign="LEFT")
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#e4eeea")),
+                ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f4f7f6")]),
+                ("VALIGN", (0,0), (-1,-1), "TOP"),
+                ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+            ]))
+            story.append(table)
 
     def page_number(canvas, doc):
         canvas.setFont("Helvetica", 8)

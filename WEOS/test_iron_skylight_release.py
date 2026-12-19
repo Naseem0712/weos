@@ -31,10 +31,10 @@ class SkylightReleaseTest(unittest.TestCase):
         self.assertEqual(set(re.findall('data-glass-overhang-side="(.*?)"',r['svg'])),{'left','right','bottom'})
         self.assertNotIn('fabricationSvg',r)
         specs=dict(_gate_customer_pdf_rows(q,{},CFG))
-        for label in ('Left 100 mm','Right 250 mm','Bottom 375 mm'):
-            self.assertIn(label,specs['GLASS OVERHANG'])
+        for label in ('GLASS OVERHANG','GLASS ENVELOPE','GRID / GROOVE','R1C1 ACCESS'):
+            self.assertNotIn(label,specs)
         self.assertIn('Saint-Gobain',specs['GLASS'])
-        self.assertIn('confirm sash deduction',specs['R1C1 ACCESS'])
+        self.assertIn('124.76 sq ft',specs['GLASS AREA'])
         p=api_gate_drawing_pdf(CFG)
         text=' '.join(' '.join((p.extract_text() or '').split()) for p in PdfReader(BytesIO(p.body)).pages)
         for snippet in ('Pergola / Skylight','Left 100 mm','Right 250 mm','Bottom 375 mm','R1C1 ACCESS','Hinges + latch','Saint-Gobain'):

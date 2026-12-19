@@ -156,6 +156,18 @@ def compute_iron_skylight(gate_quote, cfg):
         raise ValueError("Select adhesive, mechanical fixing, or pressure plate.")
     notes = _label(opts.get("fixingNotes"), "Fixing notes", 1000)
     fixing_extra = _number(opts.get("fixingExtraCost"), "Additional fixing cost", 0, 1e8, True)
+    supports = opts.get("wallSupport", {})
+    if not isinstance(supports, Mapping) or any(key not in SIDES or value not in ("none", "below", "side") for key,value in supports.items()):
+        raise ValueError("Choose no wall, wall below or wall alongside for each edge.")
+    wall_support = {side: supports.get(side, "none") for side in SIDES}
+    has_wall = any(value != "none" for value in wall_support.values())
+    support_qty = _number(opts.get("wallBracketQty"), "Bracket and anchor quantity per opening", 0, 10000, True) if has_wall else None
+    if support_qty is not None and int(support_qty) != support_qty:
+        raise ValueError("Bracket and anchor quantity must be a whole number.")
+    silicone_run = _number(opts.get("siliconeLengthRft"), "Silicone length per opening (rft)", 0, 1e6, True)
+    extra_kg = _number(opts.get("extraWeightKg"), "Other weight per opening (kg)", 0, 1e6, True) or 0
+    wall_mount_cost = _number(opts.get("wallMountCost"), "Wall fixing allowance per opening", 0, 1e8, True) if has_wall else None
+    ms_brand = _label(cfg.get("msBrand"), "MS hollow section brand", 60) or "APL Apollo / Tata"
     raw = opts.get("overhangMm", {})
     if not isinstance(raw, Mapping):
         raise ValueError("Overhang must specify independent frame sides.")
@@ -252,10 +264,28 @@ def compute_iron_skylight(gate_quote, cfg):
     if fixing != "pressure_plate" and fixing_extra is None:
         missing.append("Enter fixing cost, or explicitly enter zero if not charged.")
 
+    if wall_mount_cost is not None:
+        line("wall_mount", "Wall brackets, bolts and anchors allowance", 1, "opening", wall_mount_cost)
+    silicone_auto = silicone_run is None
+    if silicone_run is None:
+        silicone_run = groove_len/MM_PER_FT if fixing == "adhesive" else 0
+    weight = gate_quote.get("weight") or {}
+    metal_kg = float(weight.get("unitKg") or 0)
+    glass_kg = total_mm2/1e6*kg_m2
+    silicone_kg, bracket_kg = silicone_run*.020, (support_qty or 0)*.700
+    design_weight = {"metalKg":round(metal_kg,5), "glassKg":round(glass_kg,5),
+                     "siliconeLengthRft":round(silicone_run,5), "siliconeKg":round(silicone_kg,5),
+                     "siliconeAuto":silicone_auto, "bracketQty":None if support_qty is None else int(support_qty),
+                     "bracketKg":round(bracket_kg,5), "extraKg":round(extra_kg,5),
+                     "unitKg":round(metal_kg+glass_kg+silicone_kg+bracket_kg+extra_kg,5),
+                     "complete":bool(weight.get("complete")) and (not has_wall or support_qty is not None)}
     gross_w, gross_h = xb[-1]-xb[0], yb[-1]-yb[0]
     return {"glassType":glass, "glassSpec":spec, "glassThicknessMm":thickness,
             "glassRatePerSft":rate, "grooveMm":groove, "overhangMm":over,
             "fixing":fixing, "fixingNotes":notes, "frameWidthMm":w, "frameHeightMm":h,
+            "wallSupport":wall_support, "wallBracketMm":75, "wallMountCost":wall_mount_cost,
+            "wallBracketProfileMm":[100,75,75,10], "wallBracketMaterial":"GI steel",
+            "msBrand":ms_brand, "designWeight":design_weight,
             "glassWidthMm":round(gross_w,6), "glassHeightMm":round(gross_h,6),
             "rows":ny, "cols":nx, "panes":panes, "panelCount":len(panes),
             "glassAreaSft":round(sa,6), "glassAreaSqm":round(total_mm2/1e6,6),

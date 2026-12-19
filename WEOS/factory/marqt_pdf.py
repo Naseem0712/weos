@@ -274,10 +274,37 @@ def line_elevation_png_bytes(line: Mapping[str, Any], *, scale: float = 0.55, ma
 _PDF_ELEV_MAX_PX = 720
 
 
-def _line_canvas_svg(line: Mapping[str, Any]) -> str:
+def _is_skylight_quote(line):
+    opts = line.get("options") or {}
+    for data in (line.get("gate"), opts.get("gateQuote"), opts.get("gate")):
+        if isinstance(data, Mapping) and (data.get("skylight") or data.get("bayType") == "iron_skylight"):
+            return True
+    preview = line.get("preview")
+    return isinstance(preview, Mapping) and any(
+        "data-iron-skylight" in str(preview.get(key) or "") for key in ("svg", "pdfSvg")
+    )
+
+
+def _line_canvas_svg(line: Mapping[str, Any], *, customer_quote: bool = False) -> str:
     """Live canvas SVG: keep ``preview.svg`` or regenerate from the designer engine."""
     prev = line.get("preview") if isinstance(line.get("preview"), Mapping) else {}
     live = str((prev or {}).get("svg") or (prev or {}).get("pdfSvg") or "").strip()
+    if customer_quote and _is_skylight_quote(line):
+        from WEOS.factory.iron_skylight_view import roof_sketch
+
+        options = line.get("options") or {}
+        latest = line.get("gate") or {}
+        quote = latest if latest.get("cuts") else options.get("gateQuote") or {}
+        cfg = options.get("gate") or latest
+        roof = quote.get("skylight") or {}
+        if not roof.get("panes") and (cfg.get("bayType") == "iron_skylight" or cfg.get("skylight")):
+            from WEOS.factory.gate_engine import ensure_gate_dims, compute_gate
+
+            quote = compute_gate(ensure_gate_dims(cfg, width=float(line.get("width") or 0) or None,
+                                                 height=float(line.get("height") or 0) or None))
+        if (quote.get("skylight") or {}).get("panes"):
+            return roof_sketch(quote, customer_quote=True)
+        return ""  # Never reuse a fabrication sketch in a customer quote.
     from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg, is_stale_window_joinery_svg, strip_window_motion_art
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
 
@@ -483,7 +510,7 @@ def draw_line_elevation(
                 _log.warning("Telescopic quote plan could not be rebuilt", exc_info=True)
 
     photo_raw, _photo_ct = _line_design_photo_bytes(line, project_id=project_id)
-    if photo_raw:
+    if photo_raw and not (gate_quote_page and _is_skylight_quote(line)):
         try:
             from WEOS.factory.elevation_cache import _resize_png
 
@@ -530,7 +557,7 @@ def draw_line_elevation(
                     return True
             except Exception:
                 _log.debug("gate quote vector embed skipped", exc_info=True)
-        svg = gate_quote_svg or _line_canvas_svg(line)
+        svg = gate_quote_svg or _line_canvas_svg(line, customer_quote=gate_quote_page)
         if svg:
             if is_gate_cart_line(line) and not gate_quote_svg:
                 # The legacy caption can contradict actual adjusted gaps.
@@ -552,7 +579,7 @@ def draw_line_elevation(
                 return True
             _log.warning("canvas SVG present but PDF embed failed")
             return False
-        if _draw_special_reportlab(c, line, x, y, box_w, box_h):
+        if not (gate_quote_page and _is_skylight_quote(line)) and _draw_special_reportlab(c, line, x, y, box_w, box_h):
             return True
         return False
 
@@ -619,10 +646,31 @@ def _gate_customer_pdf_rows(q, line, cfg):
             if k in {"", "SIZE", "PANELS", "INFILL"}]
     roof = q.get("skylight")
     if roof:
-        from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_pane_rows
+        from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_mount_quote_row
+
         rows = [(k, v) for k, v in rows if k == "SIZE"]
         rows[0:0] = [("", "Pergola / skylight glazing")]
-        rows.extend(skylight_spec_rows(q))
+        frame = roof.get("frameSection") or {}
+        if frame.get("faceMm") and frame.get("depthMm"):
+            size = f'{frame["faceMm"]:g} face × {frame["depthMm"]:g} depth mm'
+            if frame.get("wallMm"):
+                size += f', {frame["wallMm"]:g} mm wall'
+            rows.append(("OUTER SECTION", f"MS hollow section · {size}"))
+        roof_rows = dict(skylight_spec_rows(q))
+        for label in ("VERTICAL GRID SECTIONS", "HORIZONTAL GRID SECTIONS", "GLASS"):
+            if label in roof_rows:
+                rows.append((label, roof_rows[label]))
+        if roof.get("glassThicknessMm"):
+            rows.append(("GLASS THICKNESS", f'{roof["glassThicknessMm"]:g} mm'))
+        qty = max(float(q.get("qty") or line.get("qty") or 1), 1.)
+        glass_area = roof.get("glassAreaSft") or 0
+        rows.append(("GLASS AREA", f"{glass_area:.2f} sq ft / opening · {glass_area * qty:.2f} sq ft total"))
+        fixing = {"adhesive": "Silicone / tape / adhesive", "mechanical": "Mechanical fitting",
+                  "pressure_plate": "Aluminium pressure plate + cover + EPDM"}
+        if roof.get("fixing") in fixing:
+            rows.append(("GLASS FIXING", fixing[roof["fixing"]]))
+        if (row := skylight_mount_quote_row(q)):
+            rows.append(row)
     style = q.get("grillStyle") if q.get("fillType") == "grill" else None
     pattern = ("Vertical + horizontal grid" if mode == "cross_grid" else
                "By blade count" if mode == "blade_count_fit" else "Custom spacing" if custom else str(style).replace("_", " ").title()
@@ -691,8 +739,7 @@ def _gate_customer_pdf_rows(q, line, cfg):
         rows.append(("MATERIAL WEIGHT", " · ".join(material)))
 
     if roof:
-        rows.extend(skylight_pane_rows(q))
-        rows.append(("DESIGN NOTE", "Verify overhead glass, support, overhang, drainage and hardware before fabrication."))
+        rows.append(("DESIGN NOTE", "Verify overhead glazing, support, drainage and hardware before fabrication."))
 
     from WEOS.factory.gate_engine import gate_coating_disabled
     from WEOS.factory.powder_finishes import powder_finish
@@ -706,7 +753,8 @@ def _gate_customer_pdf_rows(q, line, cfg):
         description = (f"{swatch['shadeLabel']} · {swatch['finish']}" if swatch else
                        coating.get("label") or cfg.get("finishLabel") or str(finish).replace("_", " "))
         rows.append(("COATING INCLUDED", description))
-    brand = cfg.get("msBrand") or q.get("msBrand") or line.get("msBrand") or ", ".join(brands)
+    brand = (cfg.get("msBrand") or (roof or {}).get("msBrand") or q.get("msBrand") or line.get("msBrand")
+             or ("APL Apollo / Tata" if roof else ", ".join(brands)))
     if brand:
         rows.append(("MS BRAND", str(brand)))
     hardware = {}
@@ -1880,7 +1928,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             from WEOS.factory.gate_fixing_detail import gate_quote_elevation_assets
             from WEOS.factory.image_engine import _svg_wh
 
-            gate_quote_svg, gate_quote_vector = gate_quote_elevation_assets(_line_canvas_svg(line))
+            gate_quote_svg, gate_quote_vector = gate_quote_elevation_assets(_line_canvas_svg(line, customer_quote=True))
             svg_w, svg_h = _svg_wh(gate_quote_svg)
             ideal_h = max(100, item_spec_width * svg_h / svg_w + 8) if gate_quote_svg else 315
             item_draw_h = min(ideal_h, 420, max(165, page_top-bottom_limit-len(heading)*13-specs_height-30))

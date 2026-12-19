@@ -3642,6 +3642,23 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <label class="grow">Glass fixing <select id="gtSkyFixing"><option value="adhesive">Silicone / tape</option><option value="mechanical">Mechanical fitting</option><option value="pressure_plate">Pressure plate + cover + EPDM</option></select></label>
                   <label>Other fixing cost / opening ₹ <input id="gtSkyFixingCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter 0 if none" style="width:94px"></label>
                 </div>
+                <details id="gtSkyWallSettings">
+                  <summary>Frame-to-wall fixing (optional)</summary>
+                  <div class="rt-row" aria-label="Wall supports by skylight edge">
+                    <label>Top wall<select id="gtSkyWallTop"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Right wall<select id="gtSkyWallRight"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Bottom wall<select id="gtSkyWallBottom"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Left wall<select id="gtSkyWallLeft"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                  </div>
+                  <label id="gtSkyWallCostField" hidden>Wall fixing allowance ₹ / opening <input id="gtSkyWallCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Blank = not priced" style="width:130px"></label>
+                  <label id="gtSkyWallQtyField" hidden>GI brackets + anchors / opening <input id="gtSkyWallQty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Enter confirmed count" style="width:136px"></label>
+                  <p class="muted">100 × 75 × 75 × 10 mm GI angle and anchor shown for reference. Confirm wall suitability, fasteners and spacing before fabrication.</p>
+                </details>
+                <div class="rt-row">
+                  <label>Silicone length / opening (rft) <input id="gtSkySiliconeRft" type="number" min="0" step="any" inputmode="decimal" placeholder="Auto if blank" style="width:110px"></label>
+                  <label>Other weight / opening (kg) <input id="gtSkyExtraKg" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional" style="width:95px"></label>
+                </div>
+                <small class="muted">Silicone: 0.020 kg/rft. Auto uses internal joints in Silicone / tape mode; enter actual length if different, including any perimeter run.</small>
                 <label>Fixing / glass supplier notes <input id="gtSkyNotes" type="text" maxlength="240" placeholder="Sealant, tape, fitting, glass brand" style="width:100%"></label>
                 <div class="rt-row">
                   <label>Saint-Gobain glass required <input id="gtSkyBrand" type="checkbox" checked></label>
@@ -19057,6 +19074,10 @@ function readSkyGlass() {
   const ov=Object.fromEntries(ROOF_SIDES.map(k=>[k.toLowerCase(),number('gtSky'+k) ?? 0]));
   if (Object.values(ov).some(v=>v!==0 && (v<100 || v>500)))
     throw new Error('Overhang must be 0 (flush) or 100–500 mm on each side.');
+  const wallSupport=Object.fromEntries(ROOF_SIDES.map(k=>[k.toLowerCase(),$('gtSkyWall'+k).value]));
+  const hasWall=Object.values(wallSupport).some(wall=>wall!=='none');
+  const wallMountCost=hasWall ? number('gtSkyWallCost') : undefined;
+  const wallBracketQty=hasWall ? number('gtSkyWallQty') : undefined;
   const panels=[...$('gtSkyAccess').children].map(node=>{
     const field = k => node.querySelector('[data-sky-'+k+']');
     const row = Number(field('row').value), col=Number(field('col').value), cost=field('cost');
@@ -19066,8 +19087,12 @@ function readSkyGlass() {
   });
   return {glassType:$('gtSkyGlass').value, glassRatePerSft:number('gtSkyRate'), grooveMm:number('gtSkyGroove') ?? 6,
           sectionOrientation:Object.fromEntries(['Frame','Main','Cross'].map(k=>[k.toLowerCase(),$('gtSky'+k+'Turn').value])),
-          overhangMm:ov, fixing:$('gtSkyFixing').value, fixingNotes:$('gtSkyNotes').value.trim(),
+          overhangMm:ov, wallSupport, wallMountCost, wallBracketQty,
+          siliconeLengthRft:number('gtSkySiliconeRft'), extraWeightKg:number('gtSkyExtraKg'), fixing:$('gtSkyFixing').value, fixingNotes:$('gtSkyNotes').value.trim(),
           fixingExtraCost:number('gtSkyFixingCost'), glassBrand:$('gtSkyBrand').checked?'Saint-Gobain':'',panels};
+}
+function syncSkyWallSupport() {
+  $('gtSkyWallCostField').hidden=$('gtSkyWallQtyField').hidden=!ROOF_SIDES.some(side=>$('gtSkyWall'+side).value !== 'none');
 }
 function restoreSkyGlass(k={}) {
   $('gtSkyGlass').value=k.glassType || '11.52L';
@@ -19075,6 +19100,13 @@ function restoreSkyGlass(k={}) {
   for (const name of ['Frame','Main','Cross']) $('gtSky'+name+'Turn').value = k.sectionOrientation?.[name.toLowerCase()] === 'turned' ? 'turned' : 'default';
   $('gtSkyGroove').value=k.grooveMm ?? 6;
   ROOF_SIDES.forEach(side=>{$('gtSky'+side).value=k.overhangMm?.[side.toLowerCase()] ?? 0;});
+  ROOF_SIDES.forEach(side=>{$('gtSkyWall'+side).value=k.wallSupport?.[side.toLowerCase()] || 'none';});
+  $('gtSkyWallCost').value=k.wallMountCost ?? '';
+  $('gtSkyWallQty').value=k.wallBracketQty ?? '';
+  $('gtSkySiliconeRft').value=k.siliconeLengthRft ?? '';
+  $('gtSkyExtraKg').value=k.extraWeightKg ?? '';
+  syncSkyWallSupport();
+  $('gtSkyWallSettings').open=(!$('gtSkyWallCostField').hidden);
   $('gtSkyFixing').value=k.fixing || 'adhesive';
   $('gtSkyNotes').value=k.fixingNotes || '';
   $('gtSkyFixingCost').value=k.fixingExtraCost ?? '';
@@ -19112,6 +19144,7 @@ function syncGateUiRows() {
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtPatternChoice', !diagonal);
   show('gtSkylight', roof);
+  $('gtMsBrand').placeholder = roof ? 'APL Apollo / Tata' : 'Optional';
   show('gtSkyMainTurnField', !custom);
   show('gtSkyCrossTurnField', grid);
   syncSkyProfileTurns();
@@ -19274,7 +19307,7 @@ function gateCfgFromUi() {
     chokhatEnabled: chokhat,
     directWallMount: s('gtChokhat') === 'wall',
     notes: s('gtNotes'),
-    msBrand: s('gtMsBrand'),
+    msBrand: s('gtMsBrand').trim() || (roof ? 'APL Apollo / Tata' : ''),
     primerType: s('gtPrimerType'),
     quoteScope: s('gtQuoteScope'),
     mixedSwingSide: s('gtMixedSwingSide'),
@@ -21310,7 +21343,7 @@ $('gtCustomAdd').onclick = () => addGateCustomMember();
 $('gtSkyAddAccess').onclick = () => addSkyAccess()?.querySelector('[data-sky-row]')?.focus();
 for (const field of $('gtSkylight').querySelectorAll('select,input')) {
   field.addEventListener('input',()=>queueFabricatedQuote('gate'));
-  field.addEventListener('change',()=>{syncRoofGlassBenchmark();queueFabricatedQuote('gate');});
+  field.addEventListener('change',()=>{syncSkyWallSupport();syncRoofGlassBenchmark();queueFabricatedQuote('gate');});
 }
 $('livePreview').addEventListener('click',e=>{
   if ($('gtBayType').value !== 'iron_skylight' || e.defaultPrevented || !state.gateMode) return;
