@@ -333,7 +333,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cartContextDialog .cart-context-body{padding:0 12px 12px}
 #cartContextDialog #cartContextMessage:not(:empty){flex:1 0 100%;font-size:.82rem;margin:0}
 #cartContextDialog #cartContextMessage:empty{margin:0;width:0;height:0}
-#coResetMessage[data-state="submitted"]{background:#e8f5ed;color:#154e35;padding:.65rem .75rem;border-radius:8px}
+#coResetMessage[data-state="unconfirmed"]{background:#f2f5f6;color:#30424a;border:1px solid #dce4e8;padding:.65rem .75rem;border-radius:8px}
 #coResetMessage[data-state="error"]{background:#fff0ee;color:#87271e;padding:.65rem .75rem;border-radius:8px}
 #cartContextDialog label{display:block;margin-top:.3rem}
 .billto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem .65rem;margin:.4rem 0}
@@ -4728,14 +4728,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <div id="workspacePullStatus" role="status" aria-live="polite" hidden></div>
 <div class="toast" id="toast"></div>
 <dialog id="coPinReset" aria-labelledby="coPinResetTitle">
-  <form id="coPinResetForm">
+  <form id="coPinResetForm" novalidate>
     <div class="co-reset-brand"><img src="/static/cutlist-icon-192.png" width="28" height="28" alt=""/> CutList · Account recovery</div>
     <h3 id="coPinResetTitle">Reset company PIN</h3>
     <p class="muted">Enter your GSTIN or registered mobile, plus your registered email. The reset link expires in one hour.</p>
     <label class="l" for="coResetGst">GSTIN or registered mobile</label>
-    <input id="coResetGst" required maxlength="32" autocomplete="off"/>
+    <input id="coResetGst" required maxlength="32" autocomplete="off" aria-describedby="coResetMessage"/>
     <label class="l" for="coResetEmail">Registered email</label>
-    <input id="coResetEmail" type="email" required autocomplete="email"/>
+    <input id="coResetEmail" type="email" required maxlength="254" autocomplete="email" aria-describedby="coResetMessage"/>
     <p id="coResetMessage" role="status" aria-live="polite"></p>
     <div class="row">
       <button type="button" class="btn ghost" onclick="document.getElementById('coPinReset').close()">Close</button>
@@ -25858,26 +25858,42 @@ function openPinRecovery() {
   if (/^[0-9]{2}[a-z0-9]{13}$/i.test(login) || /^[+() .0-9-]{7,25}$/.test(login)) $('coResetGst').value = login;
   $('coResetMessage').textContent = '';
   delete $('coResetMessage').dataset.state;
+  for (const id of ['coResetGst','coResetEmail']) $(id).removeAttribute('aria-invalid');
   if (isCompanyLoggedIn() && state.company?.withoutGst) $('coResetGst').value = state.company.phone || '';
   dialog.showModal();
 }
 for (const id of ['btnCoGstForgot','btnCoChangePin']) if ($(id)) $(id).onclick = openPinRecovery;
 if ($('coPinResetForm')) $('coPinResetForm').onsubmit = async (event) => {
   event.preventDefault();
-  const button = $('coResetSend');
+  const button = $('coResetSend'), message = $('coResetMessage');
+  if (button.disabled) return;
+  const idField = $('coResetGst'), emailField = $('coResetEmail');
+  const identifier = idField.value.trim(), email = emailField.value.trim();
+  for (const field of [idField, emailField]) field.removeAttribute('aria-invalid');
+  const invalid = (field, copy) => {
+    field.setAttribute('aria-invalid', 'true');
+    message.dataset.state = 'error';
+    message.textContent = copy;
+    field.focus();
+  };
+  const digits = identifier.replace(/[^0-9]/g, '');
+  const validGst = /^[0-9]{2}[A-Za-z0-9]{13}$/.test(identifier);
+  const validMobile = /^[+() .0-9-]{7,25}$/.test(identifier) && digits.length >= 7 && digits.length <= 15;
+  if (!validGst && !validMobile) return invalid(idField, 'Enter a valid GSTIN or registered mobile number.');
+  if (!email || !emailField.validity.valid || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return invalid(emailField, 'Enter a valid email address.');
+  }
   button.disabled = true;
-  $('coResetMessage').dataset.state = 'pending';
-  $('coResetMessage').textContent = 'Requesting a reset link…';
+  message.dataset.state = 'pending';
+  message.textContent = 'Requesting a reset link…';
   try {
-    const res = await api('/api/company/workspace/pin-reset/request', { method:'POST', body: {
-      identifier: $('coResetGst').value.trim(),
-      email: $('coResetEmail').value.trim(),
-    } });
-    $('coResetMessage').dataset.state = 'submitted';
-    $('coResetMessage').textContent = res.message;
+    await api('/api/company/workspace/pin-reset/request', { method:'POST', body: { identifier, email } });
+    // The API deliberately returns the same acknowledgement whether details match or not.
+    message.dataset.state = 'unconfirmed';
+    message.textContent = 'Reset email not confirmed. A reset link is emailed only if the GSTIN or mobile number and email match the same registered CutList account. No email? Recheck both details or contact CutList support.';
   } catch (err) {
-    $('coResetMessage').dataset.state = 'error';
-    $('coResetMessage').textContent = err.message;
+    message.dataset.state = 'error';
+    message.textContent = err.message || 'Could not request a reset link. Please try again.';
   } finally {
     button.disabled = false;
   }
