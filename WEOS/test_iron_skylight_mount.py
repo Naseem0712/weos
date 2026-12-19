@@ -36,7 +36,7 @@ class SkylightWallMountTest(unittest.TestCase):
         clean=roof_sketch(q,customer_quote=True)
         self.assertNotIn('provisional access glass:',clean)
         self.assertNotIn('Pane labels = glass sizes',clean)
-        self.assertNotIn('data-glass-overhang-side=',clean)
+        self.assertIn('data-glass-overhang-side=',clean)
         self.assertIn('75 × 75 mm L-bracket',clean)
         self.assertIn('allowance included',skylight_mount_quote_row(q)[1])
 
@@ -67,7 +67,7 @@ class SkylightWallMountTest(unittest.TestCase):
         w=q['skylight']['designWeight']
         self.assertEqual((w['siliconeKg'],w['bracketKg'],w['extraKg']),(.6,4.2,2.5))
         self.assertAlmostEqual(w['unitKg'],w['metalKg']+w['glassKg']+.6+4.2+2.5,places=4)
-        self.assertIn('Estimated design weight:',r['svg'])
+        self.assertIn('Total product weight (est.):',r['svg'])
         c=self._cfg(fixing='adhesive',fixingExtraCost=0,wallSupport={'left':'below'})
         w=api_gate_quote(c)['quote']['skylight']['designWeight']
         self.assertEqual((w['siliconeLengthRft'],w['siliconeKg']),(20,.4))
@@ -91,3 +91,32 @@ class SkylightWallMountTest(unittest.TestCase):
                     self.assertIn(label,tx)
                 for label in ('GLASS OVERHANG:', 'GLASS ENVELOPE:', 'R1C1 ACCESS:', 'Unpriced'):
                     self.assertNotIn(label,tx)
+
+    def test_directed_slope_sections_and_quote_overhangs_without_repricing(self):
+        c=self._cfg(roofSlope={'width':{'highSide':'right','fallMm':152},
+                               'depth':{'highSide':'top','fallMm':76}},
+                    designName='Workshop Rooftop',wallSupport={'top':'below'})
+        r=api_gate_quote(c)
+        q=r['quote']
+        orig=api_gate_quote(self._cfg(wallSupport={'top':'below'}))['quote']
+        k=q['skylight']
+        self.assertEqual(k['slopeSections'],[
+            {'axis':'width','ref':'S1','highSide':'right','lowSide':'left','runMm':3048.0,
+             'fallMm':152.0,'slopedLengthMm':3051.787673,'percent':4.9869,'angleDeg':2.8549},
+            {'axis':'depth','ref':'S2','highSide':'top','lowSide':'bottom','runMm':3048.0,
+             'fallMm':76.0,'slopedLengthMm':3048.947359,'percent':2.4934,'angleDeg':1.4283},
+        ])
+        self.assertEqual(k['glassAreaSft'],orig['skylight']['glassAreaSft'])
+        self.assertEqual(q['commercial']['sellingAmount'],orig['commercial']['sellingAmount'])
+        s=roof_sketch(q,customer_quote=True)
+        for k in ('data-slope-section="width"', 'data-slope-section="depth"', 'Section S1',
+                  'Right high → Left low', 'Level run 3048 mm · Fall 152 mm',
+                  'data-glass-overhang-side="left"', 'data-wall-support-side="top"'):
+            self.assertIn(k,s)
+        self.assertNotIn('provisional access glass:',s)
+        self.assertIn('Workshop Rooftop',r['svg'])
+        self.assertIn('Total product weight', s)
+        self.assertIn('Glass only:',s)
+        self.assertIn('Low: Left',s)
+        self.assertIn('High: Right',s)
+        self.assertNotIn('data-slope-section=',api_gate_quote(CFG)['svg'])

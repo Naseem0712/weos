@@ -75,6 +75,31 @@ def _wall_section(mode, sides, w, bracket_mm, bracket_profile_mm):
     return "".join(out)
 
 
+def _slope_card(section,w):
+    ref = section["ref"]
+    hi, lo = section["highSide"].title(), section["lowSide"].title()
+    fall, run = section["fallMm"], section["runMm"]
+    xa, xb, level = 27, w-48, 53
+    dy = min(27, max(10, (xb-xa)*fall/run))
+    reversed_axis=section["highSide"] in ("right","bottom")
+    left_label,right_label=(f"Low: {lo}",f"High: {hi}") if reversed_axis else (f"High: {hi}",f"Low: {lo}")
+    y_left,y_right=(level+dy,level) if reversed_axis else (level,level+dy)
+    fall_x = xa-9 if reversed_axis else xb+9
+    grade = _num(section["percent"])
+    return (
+        f'<rect width="{w:.1f}" height="126" rx="5" fill="#f8fafc" stroke="#cbd5df"/>'
+        f'<text x="10" y="16" font-size="11" font-weight="bold">Section {ref} · {hi} high → {lo} low</text>'
+        f'<text x="{xa}" y="41" font-size="9">{left_label}</text>'
+        f'<text x="{xb}" y="41" font-size="9" text-anchor="end">{right_label}</text>'
+        f'<path d="M{xa} {level}H{xb}" stroke="#64748b" stroke-dasharray="4 3" fill="none"/>'
+        f'<path d="M{xa} {y_left:.2f}L{xb} {y_right:.2f}" stroke="#215f81" stroke-width="2" fill="none"/>'
+        f'<path d="M{fall_x} {level}V{level+dy:.2f} m-3 0h6 M{fall_x-3} {level}h6" stroke="#9b4d29" fill="none"/>'
+        f'<text x="{(xa+xb)/2:.2f}" y="95" text-anchor="middle" font-size="9">Level run {_mm(run)} mm · Fall {_mm(fall)} mm ({grade}%)</text>'
+        f'<text x="{(xa+xb)/2:.2f}" y="110" text-anchor="middle" font-size="9">Sloping length {_mm(section["slopedLengthMm"])} mm · schematic</text>'
+        f'<text x="11" y="122" font-size="8" fill="#526c7b">Dashed = level reference · Solid = roof line</text>'
+    )
+
+
 def roof_sketch(q, customer_quote=False):
     k = q["skylight"]
     w, h = k["frameWidthMm"], k["frameHeightMm"]
@@ -88,15 +113,20 @@ def roof_sketch(q, customer_quote=False):
     modes = [(mode, [s for s in ("top","right","bottom","left") if wall_support.get(s) == mode])
              for mode in ("below","side")]
     modes = [(mode,sides) for mode,sides in modes if sides]
-    svg_w, svg_h = z+100, n+95
+    slopes = k.get("slopeSections") or []
+    svg_w, svg_h = z+100, n+112
+    if modes or slopes:
+        svg_w = max(svg_w, 675 if max(len(modes),len(slopes)) == 2 else 355)
     if modes:
-        svg_w = max(svg_w, 675 if len(modes) == 2 else 350)
         svg_h += 171
+    if slopes:
+        svg_h += 153
+    title = "Plan" if customer_quote else (k.get("designName") or "Skylight / pergola · glass plan")
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w:.2f} {svg_h:.2f}" '
         'data-model-system="gate" data-iron-skylight="1" role="img" aria-label="Skylight glass plan in millimetres">',
         '<g font-family="Arial, sans-serif" fill="#152838">',
-        '<text x="19" y="21" font-size="15" font-weight="bold">Skylight / pergola · glass plan</text>',
+        f'<text x="19" y="21" font-size="15" font-weight="bold">{escape(title)}</text>',
     ]
 
     def line(x1, y1, x2, y2, style=""):
@@ -186,21 +216,45 @@ def roof_sketch(q, customer_quote=False):
           f'text-anchor="middle" font-size="10" transform="rotate(-90 {a-75:.3f} {(y(0)+y(h))/2:.3f})"')
     dim(x(0),x(w),n+43,True,f'Frame W {_mm(w)} mm')
     dim(y(0),y(h),z+76,False,f'Frame D {_mm(h)} mm')
-    if not customer_quote:
-        if l:
-            dim(x(-l),x(0),n+20,True,f'L {_mm(l)} mm','left')
-        if r:
-            dim(x(w),x(w+r),n+20,True,f'R {_mm(r)} mm','right')
-        if t:
-            dim(y(-t),y(0),a-23,False,f'Top {_mm(t)} mm','top')
-        if b:
-            dim(y(h),y(h+b),a-23,False,f'Bottom {_mm(b)} mm','bottom')
+    if l:
+        dim(x(-l),x(0),n+20,True,f'L {_mm(l)} mm','left')
+    if r:
+        dim(x(w),x(w+r),n+20,True,f'R {_mm(r)} mm','right')
+    if t:
+        dim(y(-t),y(0),a-23,False,f'Top {_mm(t)} mm','top')
+    if b:
+        dim(y(h),y(h+b),a-23,False,f'Bottom {_mm(b)} mm','bottom')
+    for section in slopes:
+        axis, high = section["axis"],section["highSide"]
+        ref=section["ref"]
+        style='stroke="#215f81" stroke-width="1.2"'
+        if axis == "width":
+            hx,lx = (x(0),x(w)) if high=="left" else (x(w),x(0))
+            off=n+57
+            line(hx,off,lx,off,style)
+            d=1 if lx>hx else -1
+            line(lx,off,lx-7*d,off-3,style)
+            line(lx,off,lx-7*d,off+3,style)
+            label((hx+lx)/2,off-3,f'{ref} · {high.title()} → {section["lowSide"].title()}',
+                  'text-anchor="middle" font-size="9" fill="#215f81"')
+        else:
+            hy,ly = (y(0),y(h)) if high=="top" else (y(h),y(0))
+            off=z+29
+            line(off,hy,off,ly,style)
+            d=1 if ly>hy else -1
+            line(off,ly,off-3,ly-7*d,style)
+            line(off,ly,off+3,ly-7*d,style)
+            mid=(hy+ly)/2
+            label(off-4,mid,f'{ref} · {high.title()} → {section["lowSide"].title()}',
+                  f'text-anchor="middle" font-size="9" fill="#215f81" transform="rotate(-90 {off-4:.2f} {mid:.2f})"')
     weight = k.get("designWeight")
+    if weight:
+        lead = "Total product weight (est.)" if weight["complete"] else "Total product weight (known partial)"
+        label(19,n+88,f'{lead}: {weight["unitKg"]:.2f} kg/opening', 'font-size="11" font-weight="bold"')
+        label(19,n+102,f'Glass only: {weight["glassKg"]:.2f} kg/opening', 'font-size="10"')
+    elif k.get("glassWeightKg"):
+        label(19,n+102,f'Glass only: {k["glassWeightKg"]:.2f} kg/opening', 'font-size="10"')
     if not customer_quote:
-        if weight:
-            lead = "Estimated" if weight["complete"] else "Known"
-            label(19,n+89,f'{lead} design weight: {weight["unitKg"]:.2f} kg/opening',
-                  'font-size="9"')
         label(19,n+74,f'{k["rows"]} × {k["cols"]} grid · {_num(k["grooveMm"])} mm internal groove · Pane labels = glass sizes', 'font-size="11"')
     if modes:
         mark_xy = {
@@ -218,12 +272,22 @@ def roof_sketch(q, customer_quote=False):
         panel_w = min(365,(svg_w-40-14*(len(modes)-1))/len(modes))
         start = (svg_w-(panel_w*len(modes)+14*(len(modes)-1)))/2
         for i,(mode,sides) in enumerate(modes):
-            parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+14):.2f} {n+97:.2f})">')
+            parts.append(f'<g data-wall-section="{mode}" transform="translate({start+i*(panel_w+14):.2f} {n+113:.2f})">')
             parts.append(_wall_section(mode,sides,panel_w,k.get("wallBracketMm",75),k.get("wallBracketProfileMm",(100,75,75,10))))
             parts.append('</g>')
-        label(svg_w/2,n+245,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
+        label(svg_w/2,n+260,"Schematic only. Confirm wall, anchor type, spacing and embedment before fabrication.",
               'text-anchor="middle" font-size="10"')
 
+    if slopes:
+        slope_y = n+113 + (171 if modes else 0)
+        panel_w = min(365,(svg_w-40-14*(len(slopes)-1))/len(slopes))
+        start=(svg_w-(panel_w*len(slopes)+14*(len(slopes)-1)))/2
+        for i,sec in enumerate(slopes):
+            parts.append(f'<g data-slope-section="{sec["axis"]}" transform="translate({start+i*(panel_w+14):.2f} {slope_y:.2f})">')
+            parts.append(_slope_card(sec,panel_w))
+            parts.append('</g>')
+        label(svg_w/2,slope_y+143,"Slope reference only · Takeoff and pricing use horizontal plan dimensions.",
+              'text-anchor="middle" font-size="9"')
     parts.append('</g></svg>')
     return "".join(parts)
 
@@ -259,6 +323,8 @@ def skylight_spec_rows(q):
            if frame else []),
         *grid_sections,
         ("MS HOLLOW PIPE BRAND", k.get("msBrand") or "APL Apollo / Tata"),
+        *((f'SLOPE {sec["ref"]}', f'{sec["highSide"].title()} high to {sec["lowSide"].title()} low · {_mm(sec["fallMm"])} mm fall over {_mm(sec["runMm"])} mm horizontal run · {_num(sec["percent"])}%')
+          for sec in k.get("slopeSections") or ()),
         *([skylight_mount_quote_row(q)] if skylight_mount_quote_row(q) else []),
         ("GLASS", (k["glassBrand"] + " specified · " if k.get("glassBrand") else "") + str(spec)),
         ("GLASS ENVELOPE", f'{_mm(k["glassWidthMm"])} × {_mm(k["glassHeightMm"])} mm'),

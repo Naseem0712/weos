@@ -28,7 +28,7 @@ def gate_drawing_pdf(quote, svg):
     qty = quote["qty"]
     coat = powder_finish(quote["coating"]["finish"])
     roof = quote.get("skylight")
-    header_lines = [text("Pergola / Skylight" if roof else str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
+    header_lines = [text((roof.get("designName") or "Pergola / Skylight") if roof else str(quote["bayType"]).replace("_", " ").title(), title), Spacer(1, 5),
                     text(f'Opening: {quote["widthMm"]:g} × {quote["heightMm"]:g} mm   |   Qty {qty:g}')]
     if coat:
         header_lines.append(text("Coating: " + coat["shadeLabel"] + " · " + coat["finish"], small))

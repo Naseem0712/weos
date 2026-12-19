@@ -3475,6 +3475,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <option value="iron_skylight">Pergola / skylight glass</option>
                   </select>
                 </div>
+                <div id="gtSkySettingsJump" style="display:none"><button class="btn ghost sm" id="gtSkyJump" type="button">Add wall / slope</button></div>
                 <div id="gtSwingSideField"><label class="l" for="gtMixedSwingSide">Swing panel side</label>
                   <select id="gtMixedSwingSide"><option value="L">Left</option><option value="R">Right</option></select>
                 </div>
@@ -3618,6 +3619,29 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="gtBladeCountField"><label class="l" id="gtBladeCountLabel" for="gtBladeCount">Blades per panel</label><input id="gtBladeCount" type="number" min="1" step="1" value="" style="width:52px;background:#f1f5f9" title="Computed for clear gap; editable for equal spacing"/></div>
               </div>
               <section id="gtSkylight" style="display:none">
+                <label class="l" for="gtSkyDesignName">Drawing name (optional)</label>
+                <input id="gtSkyDesignName" type="text" maxlength="100" placeholder="Use your product name" style="width:100%">
+                <fieldset id="gtSkyWallSettings" style="margin:.45rem 0;border:1px solid #cbd5e1;border-radius:8px;padding:.4rem .55rem">
+                  <legend><strong>Add wall / frame fixing</strong></legend>
+                  <div class="rt-row" aria-label="Wall supports by skylight edge">
+                    <label>Top wall<select id="gtSkyWallTop"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Right wall<select id="gtSkyWallRight"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Bottom wall<select id="gtSkyWallBottom"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                    <label>Left wall<select id="gtSkyWallLeft"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
+                  </div>
+                  <label id="gtSkyWallCostField" hidden>Wall fixing allowance ₹ / opening <input id="gtSkyWallCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Blank = not priced" style="width:130px"></label>
+                  <label id="gtSkyWallQtyField" hidden>GI brackets + anchors / opening <input id="gtSkyWallQty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Enter confirmed count" style="width:136px"></label>
+                </fieldset>
+                <fieldset style="margin:.45rem 0;border:1px solid #cbd5e1;border-radius:8px;padding:.4rem .55rem">
+                  <legend><strong>Roof slope / fall</strong></legend>
+                  <div class="rt-row">
+                    <label>Across width<select id="gtSkySlopeWidth"><option value="none">No fall</option><option value="left">Left high → Right low</option><option value="right">Right high → Left low</option></select></label>
+                    <label id="gtSkySlopeWidthField" hidden>Fall mm <input id="gtSkyFallWidth" type="number" min="0" step="any" inputmode="decimal" placeholder="mm" style="width:80px"></label>
+                    <label>Across depth<select id="gtSkySlopeDepth"><option value="none">No fall</option><option value="top">Top high → Bottom low</option><option value="bottom">Bottom high → Top low</option></select></label>
+                    <label id="gtSkySlopeDepthField" hidden>Fall mm <input id="gtSkyFallDepth" type="number" min="0" step="any" inputmode="decimal" placeholder="mm" style="width:80px"></label>
+                  </div>
+                  <small class="muted">Sections show the fall across the selected frame edges. Takeoff and prices still use horizontal plan dimensions. Verify final dimensions and drainage before fabrication.</small>
+                </fieldset>
                 <div class="rt-row" aria-label="Skylight profile face and depth">
                   <label class="grow">Outer frame face × depth<select id="gtSkyFrameTurn"><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
                   <label class="grow" id="gtSkyMainTurnField">Main grid face × depth<select id="gtSkyMainTurn"><option value="default">Catalogue face</option><option value="turned">Swap face and depth</option></select></label>
@@ -3642,18 +3666,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <label class="grow">Glass fixing <select id="gtSkyFixing"><option value="adhesive">Silicone / tape</option><option value="mechanical">Mechanical fitting</option><option value="pressure_plate">Pressure plate + cover + EPDM</option></select></label>
                   <label>Other fixing cost / opening ₹ <input id="gtSkyFixingCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter 0 if none" style="width:94px"></label>
                 </div>
-                <details id="gtSkyWallSettings">
-                  <summary>Frame-to-wall fixing (optional)</summary>
-                  <div class="rt-row" aria-label="Wall supports by skylight edge">
-                    <label>Top wall<select id="gtSkyWallTop"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
-                    <label>Right wall<select id="gtSkyWallRight"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
-                    <label>Bottom wall<select id="gtSkyWallBottom"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
-                    <label>Left wall<select id="gtSkyWallLeft"><option value="none">No wall</option><option value="below">Below frame</option><option value="side">Beside frame</option></select></label>
-                  </div>
-                  <label id="gtSkyWallCostField" hidden>Wall fixing allowance ₹ / opening <input id="gtSkyWallCost" type="number" min="0" step="any" inputmode="decimal" placeholder="Blank = not priced" style="width:130px"></label>
-                  <label id="gtSkyWallQtyField" hidden>GI brackets + anchors / opening <input id="gtSkyWallQty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Enter confirmed count" style="width:136px"></label>
-                  <p class="muted">100 × 75 × 75 × 10 mm GI angle and anchor shown for reference. Confirm wall suitability, fasteners and spacing before fabrication.</p>
-                </details>
                 <div class="rt-row">
                   <label>Silicone length / opening (rft) <input id="gtSkySiliconeRft" type="number" min="0" step="any" inputmode="decimal" placeholder="Auto if blank" style="width:110px"></label>
                   <label>Other weight / opening (kg) <input id="gtSkyExtraKg" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional" style="width:95px"></label>
@@ -19078,6 +19090,10 @@ function readSkyGlass() {
   const hasWall=Object.values(wallSupport).some(wall=>wall!=='none');
   const wallMountCost=hasWall ? number('gtSkyWallCost') : undefined;
   const wallBracketQty=hasWall ? number('gtSkyWallQty') : undefined;
+  const roofSlope=Object.fromEntries(['Width','Depth'].map(axis=>{
+    const highSide=$('gtSkySlope'+axis).value;
+    return [axis.toLowerCase(),{highSide,fallMm:highSide==='none' ? undefined : number('gtSkyFall'+axis)}];
+  }));
   const panels=[...$('gtSkyAccess').children].map(node=>{
     const field = k => node.querySelector('[data-sky-'+k+']');
     const row = Number(field('row').value), col=Number(field('col').value), cost=field('cost');
@@ -19087,15 +19103,23 @@ function readSkyGlass() {
   });
   return {glassType:$('gtSkyGlass').value, glassRatePerSft:number('gtSkyRate'), grooveMm:number('gtSkyGroove') ?? 6,
           sectionOrientation:Object.fromEntries(['Frame','Main','Cross'].map(k=>[k.toLowerCase(),$('gtSky'+k+'Turn').value])),
-          overhangMm:ov, wallSupport, wallMountCost, wallBracketQty,
+          overhangMm:ov, wallSupport, wallMountCost, wallBracketQty, roofSlope,
+          designName:$('gtSkyDesignName').value.trim(),
           siliconeLengthRft:number('gtSkySiliconeRft'), extraWeightKg:number('gtSkyExtraKg'), fixing:$('gtSkyFixing').value, fixingNotes:$('gtSkyNotes').value.trim(),
           fixingExtraCost:number('gtSkyFixingCost'), glassBrand:$('gtSkyBrand').checked?'Saint-Gobain':'',panels};
 }
 function syncSkyWallSupport() {
   $('gtSkyWallCostField').hidden=$('gtSkyWallQtyField').hidden=!ROOF_SIDES.some(side=>$('gtSkyWall'+side).value !== 'none');
+  for (const axis of ['Width','Depth']) $('gtSkySlope'+axis+'Field').hidden = $('gtSkySlope'+axis).value==='none';
 }
 function restoreSkyGlass(k={}) {
   $('gtSkyGlass').value=k.glassType || '11.52L';
+  $('gtSkyDesignName').value=k.designName || '';
+  for (const axis of ['Width','Depth']) {
+    const slope=k.roofSlope?.[axis.toLowerCase()];
+    $('gtSkySlope'+axis).value=slope?.highSide || 'none';
+    $('gtSkyFall'+axis).value=slope?.fallMm ?? '';
+  }
   $('gtSkyRate').value=k.glassRatePerSft ?? '';
   for (const name of ['Frame','Main','Cross']) $('gtSky'+name+'Turn').value = k.sectionOrientation?.[name.toLowerCase()] === 'turned' ? 'turned' : 'default';
   $('gtSkyGroove').value=k.grooveMm ?? 6;
@@ -19106,7 +19130,7 @@ function restoreSkyGlass(k={}) {
   $('gtSkySiliconeRft').value=k.siliconeLengthRft ?? '';
   $('gtSkyExtraKg').value=k.extraWeightKg ?? '';
   syncSkyWallSupport();
-  $('gtSkyWallSettings').open=(!$('gtSkyWallCostField').hidden);
+
   $('gtSkyFixing').value=k.fixing || 'adhesive';
   $('gtSkyNotes').value=k.fixingNotes || '';
   $('gtSkyFixingCost').value=k.fixingExtraCost ?? '';
@@ -19144,6 +19168,7 @@ function syncGateUiRows() {
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtPatternChoice', !diagonal);
   show('gtSkylight', roof);
+  show('gtSkySettingsJump', roof);
   $('gtMsBrand').placeholder = roof ? 'APL Apollo / Tata' : 'Optional';
   show('gtSkyMainTurnField', !custom);
   show('gtSkyCrossTurnField', grid);
@@ -19385,6 +19410,9 @@ function renderGateDraftDetails(q) {
     $('lineSpecs').innerHTML = [
       ['Frame',q.widthMm+' × '+q.heightMm+' mm'], ['Grid',k.rows+' × '+k.cols+' cells'],
       ['Glass',k.glassAreaSft.toFixed(2)+' sq ft · '+k.glassWeightKg.toFixed(2)+' kg'],
+      ...(k.designWeight ? [[k.designWeight.complete ? 'Design weight' : 'Known design weight',
+        k.designWeight.unitKg.toFixed(2)+' kg / opening · '+(k.designWeight.unitKg*(q.qty||1)).toFixed(2)+' kg total']] : []),
+      ...(k.slopeSections || []).map(s=>[s.ref+' fall',s.highSide+' → '+s.lowSide+' · '+Number(s.fallMm.toFixed(2))+' mm over '+Math.round(s.runMm)+' mm']),
       ['Groove',k.grooveMm+' mm · '+(k.grooveLengthMm/1000).toFixed(2)+' m internal'],
       ['Overhang',Object.entries(k.overhangMm).filter(([,v])=>v>0).map(([side,v])=>side+' '+v+' mm').join(' · ') || 'Flush'],
     ].map(([key,v])=>'<div><span class="muted">'+esc(key)+'</span><div>'+esc(v)+'</div></div>').join('');
@@ -19515,7 +19543,7 @@ async function gateAdd(opts) {
     productId: 'gates_privacy',
     productType: 'gate',
     category: q.skylight ? 'Iron fabrication' : 'Gates',
-    displayName: q.skylight ? 'Pergola / skylight glazing' : 'Gate / Privacy screen',
+    displayName: q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : 'Gate / Privacy screen',
     width: q.widthMm,
     height: q.heightMm,
     qty: cfg.qty || 1,
@@ -21340,6 +21368,7 @@ $('gtPatternType').addEventListener('change', () => {
   queueFabricatedQuote('gate');
 });
 $('gtCustomAdd').onclick = () => addGateCustomMember();
+$('gtSkyJump').onclick = () => $('gtSkyWallSettings').scrollIntoView({block:'nearest'});
 $('gtSkyAddAccess').onclick = () => addSkyAccess()?.querySelector('[data-sky-row]')?.focus();
 for (const field of $('gtSkylight').querySelectorAll('select,input')) {
   field.addEventListener('input',()=>queueFabricatedQuote('gate'));

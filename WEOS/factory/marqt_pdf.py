@@ -649,7 +649,6 @@ def _gate_customer_pdf_rows(q, line, cfg):
         from WEOS.factory.iron_skylight_view import skylight_spec_rows, skylight_mount_quote_row
 
         rows = [(k, v) for k, v in rows if k == "SIZE"]
-        rows[0:0] = [("", "Pergola / skylight glazing")]
         frame = roof.get("frameSection") or {}
         if frame.get("faceMm") and frame.get("depthMm"):
             size = f'{frame["faceMm"]:g} face × {frame["depthMm"]:g} depth mm'
@@ -660,7 +659,11 @@ def _gate_customer_pdf_rows(q, line, cfg):
         for label in ("VERTICAL GRID SECTIONS", "HORIZONTAL GRID SECTIONS", "GLASS"):
             if label in roof_rows:
                 rows.append((label, roof_rows[label]))
-        if roof.get("glassThicknessMm"):
+        import re
+
+        thickness = roof.get("glassThicknessMm")
+        if thickness and not re.search(
+                rf'(?<![\d.]){re.escape(f"{thickness:g}")}\s*mm\b', roof_rows.get("GLASS", ""), re.I):
             rows.append(("GLASS THICKNESS", f'{roof["glassThicknessMm"]:g} mm'))
         qty = max(float(q.get("qty") or line.get("qty") or 1), 1.)
         glass_area = roof.get("glassAreaSft") or 0
@@ -721,22 +724,32 @@ def _gate_customer_pdf_rows(q, line, cfg):
             brand = sec.get("brand") or part.get("brand")
             if brand:
                 brands[str(brand)] = None
-    rows.extend((loc, " / ".join(names.values())) for loc, names in profiles.items())
+    if not roof:
+        rows.extend((loc, " / ".join(names.values())) for loc, names in profiles.items())
     wt = q.get("weight") or {}
     qty = max(float(q.get("qty") or line.get("qty") or 1), 1.)
     from WEOS.factory.window_weight import format_weight_kg
 
     total_kg = float(wt.get("totalKg") or 0)
     partial = wt.get("complete") is False or any(p.get("usedKg") is None for p in parts if p.get("pieces"))
-    rows.append(("UNIT WEIGHT", (
-        f"{format_weight_kg(total_kg / qty, partial=partial)} metal"
-        f" · {format_weight_kg(total_kg, partial=partial)} total"
-        if total_kg > 0 else "Metal weight not available"
-    )))
-    material = [f"{label} {float(wt[key]) / qty:.2f} kg / unit" for key, label in
-                (("ironKg", "MS"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
-    if material:
-        rows.append(("MATERIAL WEIGHT", " · ".join(material)))
+    if roof:
+        design_weight = roof.get("designWeight") or {}
+        per_opening = float(design_weight.get("unitKg") or 0)
+        label = "ESTIMATED WEIGHT" if design_weight.get("complete") is True else "KNOWN WEIGHT"
+        if not per_opening:
+            per_opening = float(wt.get("frameAndGlassKg") or 0) / qty
+        if per_opening > 0:
+            rows.append((label, f"{per_opening:.2f} kg / opening · {per_opening * qty:.2f} kg total"))
+    else:
+        rows.append(("UNIT WEIGHT", (
+            f"{format_weight_kg(total_kg / qty, partial=partial)} metal"
+            f" · {format_weight_kg(total_kg, partial=partial)} total"
+            if total_kg > 0 else "Metal weight not available"
+        )))
+        material = [f"{label} {float(wt[key]) / qty:.2f} kg / unit" for key, label in
+                    (("ironKg", "MS"), ("aluminiumKg", "Aluminium")) if wt.get(key)]
+        if material:
+            rows.append(("MATERIAL WEIGHT", " · ".join(material)))
 
     if roof:
         rows.append(("DESIGN NOTE", "Verify overhead glazing, support, drainage and hardware before fabrication."))
@@ -1520,7 +1533,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     _draw_fit(c, company, text_x, H - 48, name_avail, 16, bold=True, minimum=10)
     c.setFillColorRGB(0.3, 0.3, 0.3)
     set_font(c, 8)
-    c.drawString(text_x, H - 62, (branding.get("tagline") or "Windows and Doors Quotation")[:90])
+    default_tagline = ("Project Quotation" if lines and all(_is_skylight_quote(line) for line in lines)
+                       else "Windows and Doors Quotation")
+    c.drawString(text_x, H - 62, (branding.get("tagline") or default_tagline)[:90])
     header_extra = H - 74
     if address:
         set_font(c, 8)
@@ -1620,11 +1635,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         if b.get("type") == "cover_letter":
             cover = str(b.get("text") or "")
             break
-    if not cover:
-        cover = (
-            "We thank you for your enquiry and are pleased to offer our windows and doors "
-            "as per the enclosed design, specifications and value."
-        )
+    skylight_only = bool(lines) and all(_is_skylight_quote(line) for line in lines)
+    if not cover or (skylight_only and "our windows and doors" in cover.lower()):
+        subject = "the proposed work" if any(_is_skylight_quote(line) for line in lines) else "our windows and doors"
+        cover = f"We thank you for your enquiry and are pleased to offer {subject} as per the enclosed design, specifications and value."
     text_w = W - 2 * M
     set_font(c, 10)
     y = _flow_paragraphs(
@@ -1676,7 +1690,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     page_top = H - M - 44
     page_no = cover_page + 1
 
-    def header():
+    def header(*, show_design=True):
         c.setFillColorRGB(*primary)
         _draw_fit(c, company, M, H - M, col_spec - M, 12, bold=True, minimum=8)
         set_font(c, 8)
@@ -1688,17 +1702,18 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         c.line(M, H - M - 16, W - M, H - M - 16)
         set_font(c, 8, bold=True)
         c.setFillColorRGB(*primary)
-        c.drawString(M, page_top + 12, "DESIGN")
+        if show_design:
+            c.drawString(M, page_top + 12, "DESIGN")
         return page_top
 
-    def next_items_page():
+    def next_items_page(*, show_design=True):
         nonlocal page_no
         set_font(c, 7)
         c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
         c.showPage()
         page_no += 1
-        return header()
+        return header(show_design=show_design)
 
     y = header()
     total_area = 0.0
@@ -1810,6 +1825,15 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         confirmed_unpriced = not line_cancelled and not (float(amount or 0) > 0)
         design_label = design_serial_label(idx, line)
         code = design_label.split(" · ", 1)[0]
+        if _is_skylight_quote(line):
+            opts = line.get("options") or {}
+            quote = opts.get("gateQuote") or line.get("gate") or {}
+            cfg = opts.get("gate") or {}
+            name = str((quote.get("skylight") or {}).get("designName")
+                       or (cfg.get("skylight") or {}).get("designName")
+                       or line.get("customerQuoteName") or opts.get("customerQuoteName") or "").strip()
+            if name:
+                design_label = f"{code} · {name}"
         heading = _wrap_text(c, design_label, W - 2 * M, 10, bold=True)
         if group:
             heading = _wrap_text(c, group, W - 2 * M, 10, bold=True) + heading
@@ -1852,10 +1876,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                     dims = (f"{slot['sizeMm']:g} × {slot['depthMm']:g} × {slot['thicknessMm']:g} mm"
                             f" · {slot['gapAfterMm']:g} mm gap" for slot in profiles)
                     spec_rows.append(("PROFILES", " / ".join(dims)))
-            if actual_weight and not any(label == "UNIT WEIGHT" for label, _ in spec_rows):
+            if actual_weight and not _is_skylight_quote(line) and not any(label == "UNIT WEIGHT" for label, _ in spec_rows):
                 actual_weight = float(actual_weight)
                 spec_rows.insert(1, ("WEIGHT / PC", f"{actual_weight / qty:.2f} kg {weight_label}"))
-            spec_rows.insert(1, ("AREA", f"{(area / qty if gate_line else _area_sqft(w, h)):.3f} sq ft / pc · {area:.3f} sq ft total"))
+            area_digits = 2 if _is_skylight_quote(line) else 3
+            spec_rows.insert(1, ("AREA", f"{(area / qty if gate_line else _area_sqft(w, h)):.{area_digits}f} sq ft / pc · {area:.{area_digits}f} sq ft total"))
             if (gate.get("masonry") or {}).get("midPillarEnabled") and gate.get("visualWidthMm"):
                 installed_width = float(gate["visualWidthMm"])
                 installed_area = gate.get("installedAreaSft") or _area_sqft(installed_width, h)
@@ -2137,6 +2162,35 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     from WEOS.factory.window_weight import format_weight_kg, project_known_weight
 
     load = project_known_weight(lines)
+    from WEOS.factory.line_addons import is_line_cancelled
+
+    import math
+
+    added_kg = 0.
+    for line in lines:
+        if not _is_skylight_quote(line) or is_line_cancelled(line):
+            continue
+        quote = line.get("gate") or (line.get("options") or {}).get("gateQuote") or {}
+        roof = quote.get("skylight") or {}
+        weights = quote.get("weight") or {}
+        try:
+            qty = float(line.get("qty", line.get("quantity", 1)))
+            if not math.isfinite(qty) or qty <= 0 or not qty.is_integer():
+                continue
+            design = roof.get("designWeight") or {}
+            measured_qty = float(quote.get("qty") or 0)
+            metal_total = float(weights.get("totalKg") or 0)
+            metal_unit = metal_total / measured_qty if metal_total > 0 and measured_qty > 0 else float(weights.get("unitKg") or 0)
+            known_design = float(design.get("unitKg") or 0)
+            delta = known_design - metal_unit if known_design > 0 else float(roof.get("glassWeightKg") or 0)
+            if math.isfinite(delta) and delta > 0:
+                added_kg += delta * qty
+            if design.get("complete") is True and math.isfinite(known_design) and known_design > 0:
+                load["incompleteQty"] = max(0, load["incompleteQty"] - int(qty))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    if added_kg > 0:
+        load["knownKg"] = (load["knownKg"] or 0.) + added_kg
     if load["knownKg"] is not None:
         partial = bool(load["incompleteQty"])
         value = format_weight_kg(load["knownKg"], partial=partial)
@@ -2144,7 +2198,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
 
     # All subtotal, tax, weight and final-value rows share the same page.
     if previous_partition_page or y - (42 + 12 * len(total_rows)) < bottom_limit:
-        y = next_items_page()
+        y = next_items_page(show_design=False)
     y -= 8
     c.setFillColorRGB(*primary)
     set_font(c, 9, bold=True)

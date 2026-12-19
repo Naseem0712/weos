@@ -5,7 +5,7 @@ All money and measurements returned here are per opening, before markup/tax.
 """
 from collections import defaultdict
 from collections.abc import Mapping
-from math import isfinite
+from math import atan, degrees, hypot, isfinite
 from decimal import Decimal, ROUND_HALF_UP
 
 MM_PER_FT = 304.8
@@ -127,6 +127,30 @@ def _opening_edges(index, span, dividers, frame_face):
     return lo, max(lo, hi)
 
 
+def _slope_sections(raw,w,h):
+    if not isinstance(raw, Mapping) or any(k not in ("width", "depth") for k in raw):
+        raise ValueError("Choose slope across width or depth.")
+    sections=[]
+    for axis, span, sides, ref in (("width",w,("left","right"),"S1"),("depth",h,("top","bottom"),"S2")):
+        row=raw.get(axis) or {}
+        if not isinstance(row, Mapping):
+            raise ValueError("Choose slope direction and enter the vertical fall in mm.")
+        high=row.get("highSide")
+        if high in (None,"","none"):
+            continue
+        if high not in sides:
+            raise ValueError(f"Slope across {axis}: choose one of the two opposite edges.")
+        fall=_number(row.get("fallMm"), f"{axis.title()} slope fall", 0, 1e6, True)
+        if not fall:
+            continue
+        grade=fall/span
+        low=sides[1-sides.index(high)]
+        sections.append({"axis":axis,"ref":ref,"highSide":high,"lowSide":low,
+                         "runMm":round(span,6),"fallMm":round(fall,6),"slopedLengthMm":round(hypot(span,fall),6),
+                         "percent":round(100*grade,4),"angleDeg":round(degrees(atan(grade)),4)})
+    return sections
+
+
 def compute_iron_skylight(gate_quote, cfg):
     """Use actual metal member positions for glass cut estimates and costing.
 
@@ -141,6 +165,8 @@ def compute_iron_skylight(gate_quote, cfg):
         raise ValueError("Select a fixed fabrication frame for glazing.")
     w = _number(gate_quote.get("widthMm"), "Frame width", 1)
     h = _number(gate_quote.get("heightMm"), "Frame height", 1)
+    slopes = _slope_sections(opts.get("roofSlope", {}),w,h)
+    design_name = _label(opts.get("designName"), "Skylight drawing name", 100)
     f = _number(gate_quote.get("frameFaceMm"), "Outer frame face", 1, min(w,h)/2)
     if w <= 2*f or h <= 2*f:
         raise ValueError("Outer frame leaves no clear area.")
@@ -286,6 +312,7 @@ def compute_iron_skylight(gate_quote, cfg):
             "wallSupport":wall_support, "wallBracketMm":75, "wallMountCost":wall_mount_cost,
             "wallBracketProfileMm":[100,75,75,10], "wallBracketMaterial":"GI steel",
             "msBrand":ms_brand, "designWeight":design_weight,
+            "designName":design_name, "slopeSections":slopes, "dimensionsBasis":"horizontal_plan",
             "glassWidthMm":round(gross_w,6), "glassHeightMm":round(gross_h,6),
             "rows":ny, "cols":nx, "panes":panes, "panelCount":len(panes),
             "glassAreaSft":round(sa,6), "glassAreaSqm":round(total_mm2/1e6,6),
