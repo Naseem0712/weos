@@ -1419,6 +1419,67 @@ def _bank_details_for_print(bank: str) -> str:
     return re.sub(r"(?im)^([ \t]*IFSC(?:[ \t]+code)?[ \t]*[:=-][ \t]*)([^\r\n]*)", checked, bank)
 
 
+def _owner_catalogue_icons(company_gst: object) -> bool:
+    """Use the authenticated or bound workspace, never the printed brand."""
+    from WEOS.factory.company_store import normalise_gstin
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+
+    owner = owner_gst()
+    return bool(owner and vendor_gst.get() == owner and isinstance(company_gst, str)
+                and normalise_gstin(company_gst) == owner)
+
+
+def _draw_catalogue_icon(c, kind, x, y):
+    """A tiny vector pictogram with matching weight across all six categories."""
+    def path(*points):
+        p = c.beginPath()
+        p.moveTo(*points[0])
+        for point in points[1:]:
+            p.lineTo(*point)
+        c.drawPath(p)
+
+    c.saveState()
+    try:
+        c.translate(x,y)
+        c.setLineCap(1)
+        c.setLineJoin(1)
+        c.setLineWidth(.75)
+        c.setStrokeColorRGB(.11,.31,.49)
+        if kind == "Windows":
+            c.rect(1,1,10,8.5)
+            c.line(6,1,6,9.5)
+            c.line(1,5.25,11,5.25)
+        elif kind == "Pergolas":
+            path((1,1),(1,7.5),(3.8,10),(11,10),(11,1))
+            path((.5,7.5),(8.5,7.5),(11,10))
+            for x0 in (3,5.6,8.1):
+                c.line(x0,7.5,x0+2.3,10)
+        elif kind == "Railings":
+            path((.7,9),(11.3,9))
+            path((1.5,1),(1.5,9),(10.5,9),(10.5,1))
+            for x0 in (4.5,7.5):
+                c.line(x0,1,x0,9)
+            c.line(1.5,2.2,10.5,2.2)
+        elif kind == "Grills":
+            c.rect(1,1,10,9)
+            for x0 in (3.5,6,8.5):
+                c.line(x0,1,x0,10)
+            c.line(1,4,11,4)
+            c.line(1,7,11,7)
+        elif kind == "Louvers":
+            c.rect(1,1,10,9)
+            for y0 in (2.4,4.4,6.4):
+                c.line(2.3,y0,9.7,y0+1.7)
+        elif kind == "Shower Partitions":
+            path((1.2,1),(1.2,10),(10.8,10),(10.8,1),(1.2,1))
+            c.line(5,1,5,10)
+            c.line(8.6,4.5,8.6,6)
+            c.line(6.2,2.3,9.5,2.3)
+    finally:
+        c.restoreState()
+
+
 def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
@@ -2345,12 +2406,17 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     column = (W - M - service_x) / 2
     set_font(c, 8)
     c.setFillColorRGB(0.11, 0.31, 0.49)
+    show_icons = _owner_catalogue_icons(payload.get("companyGst"))
     for i, (label, path) in enumerate(categories):
         link_x = service_x + (i % 2) * column
         link_y = service_top - 14 - (i // 2) * 13
-        c.drawString(link_x, link_y, label)
+        label_x = link_x
+        if show_icons:
+            _draw_catalogue_icon(c, label, link_x, link_y - 2)
+            label_x += 16
+        c.drawString(label_x, link_y, label)
         width = c.stringWidth(label, c._fontname, 8)
-        c.linkURL("https://woodenmax.in" + path, (link_x, link_y - 2, link_x + width, link_y + 8),
+        c.linkURL("https://woodenmax.in" + path, (link_x, link_y - 2, label_x + width, link_y + 8),
                   relative=0, thickness=0)
 
     _terms_footer()
