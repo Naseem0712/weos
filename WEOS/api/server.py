@@ -3820,6 +3820,12 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
         # cart lines, a changed bill-to, or terms sent by the caller.
         if body.sourceProjectRevision and str(existing.get("updatedAt") or "") != body.sourceProjectRevision:
             raise HTTPException(409, detail="The saved quote changed. Reopen it before exporting with its QR.")
+        for field in ("description", "terms"):
+            current_copy = getattr(body, field)
+            if (body.sourceProjectRevision and current_copy is not None
+                    and current_copy.strip() != str(existing.get(field) or "").strip()):
+                raise HTTPException(409, detail="Description or terms differ from the saved quote. "
+                                                "Keep your text and use Save changes before exporting.")
         from WEOS.factory.quote_share import _index_share_token, find_project_by_share_token, is_opaque_share_token
         wants_qr = body.includeQuoteQr is not False
         token = str(existing.get("shareToken") or existing.get("quoteShareToken") or "")

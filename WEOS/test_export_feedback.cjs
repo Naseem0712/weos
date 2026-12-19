@@ -50,12 +50,30 @@ vm.runInContext(slice('let engineHealthPending', 'const workspacePanelScrollTarg
  assert.equal(lastBody.sourceProjectId,'demo');
  assert.equal(lastBody.sourceProjectRevision,'saved-revision');
  assert.equal(lastBody.persist,false);
- receipt=null;
- assert.equal(await exp.openProjectPdf('customer',{savedProjectId:'demo'}),'blob:test');
+ assert.equal(await exp.openProjectPdf('customer',{includeQuoteQr:false}),'blob:test');
  assert.equal(attemptedPdf,4);
  assert.equal(lastBody.sourceProjectId,'demo');
+ assert.equal(lastBody.sourceProjectRevision,'saved-revision');
+ assert.equal(lastBody.includeQuoteQr,false);
+ receipt=null;
+ assert.equal(await exp.openProjectPdf('customer',{savedProjectId:'demo'}),'blob:test');
+ assert.equal(attemptedPdf,5);
+ assert.equal(lastBody.sourceProjectId,undefined); // old shortcut cannot bypass current draft
  assert.equal(lastBody.sourceProjectRevision,undefined);
  assert.equal(lastBody.persist,false);
+ assert.ok(!code.includes('Open saved PDF with QR'));
+ // Preview / persistence must agree on the active editor, including intentional blanks.
+ const copyNodes=Object.fromEntries(['printDescription','projDescription','printTerms','projTerms'].map(id=>[id,{value:''}]));
+ const copyState={_quoteCopySource:'print'};
+ const copy=vm.createContext({$:id=>copyNodes[id], state:copyState});
+ vm.runInContext(slice('function currentQuoteCopy(', 'function syncPrintCopyTwins('),copy);
+ copyNodes.printTerms.value='';
+ copyNodes.projTerms.value='Older terms';
+ assert.equal(copy.currentQuoteCopy().terms,'');
+ copy.restoreQuoteCopy({description:'Custom description',terms:'Custom terms'});
+ assert.equal(copy.currentQuoteCopy().terms,'Custom terms');
+ assert.equal(copyNodes.printDescription.value,'Custom description');
+
  let token='token-a', payload={name:'before'};
  const checkState={projectId:'demo',_cartContextBaseline:{projectId:'demo',updatedAt:'revision',session:token,payload:JSON.stringify(payload)}};
  const confirm=vm.createContext({state:checkState,savedSessionToken:()=>token,cartContextDraftKey:()=>JSON.stringify(payload),quoteBaselineMatches:(b,k)=>b.payload===k});
