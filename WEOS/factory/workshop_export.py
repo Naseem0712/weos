@@ -63,6 +63,16 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             held_stock.append([serials.get(str(cut.get("lineId"))) or "See cutting list", m.get("sectionName"),
                                n(cut.get("cutLengthMm")), n(cut.get("pieces")),
                                n(float(m.get("stdLengthM") or 0) * 1000)])
+    shower_stock = []
+    shower_bar_plan = []
+    for plan in pack.get("showerPurchasePlan") or []:
+        shower_stock.append([plan["spec"], plan["finish"], plan["origin"], plan["items"],
+                             n(plan["stock"]) if plan["stock"] else "Confirm stock",
+                             "HOLD" if plan.get("hold") else n(plan["bars"]),
+                             "—" if plan.get("hold") else n(plan["standalone"]-plan["bars"])])
+        for i, bar in enumerate(plan.get("allocations") or [], 1):
+            positions = "; ".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
+            shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], f"B{i}", positions, n(bar["left"])])
     special_bars = []
     for item in lines:
         for m in item.get("materials") or []:
@@ -86,7 +96,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                n(m.get("qty"))] for row in lines for m in row.get("materials") or [] if m.get("kind") == "floor"]
     order = (
         "<section id='order'><h1>1. Purchase estimate</h1>"
-        "<p>Buy quantities are full new bars, not cut pieces. Existing offcuts and supplier pack sizes are not applied. Confirm the cutting inputs, stock and saw allowance before ordering.</p>"
+        "<p>Buy quantities are full new bars, not cut pieces. Warehouse offcuts and supplier pack sizes are not deducted. Confirm measurements, stock and saw allowance before ordering.</p>"
         + (f"<p class='hold'>{held} of {len(lines)} items are on hold due to unverified geometry, missing data or a specification conflict. Do not place a final order from this estimate.</p>" if held else "")
         + ("<p class='hold'>Customer not identified. Do not issue this job to purchase or factory.</p>" if job_blocked else "")
         + ("<h2>Stock length blocks</h2><p class='hold'>No purchase quantity is issued for affected profiles. Confirm longer supplier stock or an approved joint plan; no splice has been assumed.</p>"
@@ -96,6 +106,10 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
            + table(["Item", "Location", "Profile set"], pending_stock, "") if pending_stock else "")
         + "<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
+        + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The nominal plan allows 3 mm per cut. Verify actual profile deductions and physical stock before ordering; warehouse remnants are not reserved.</p>"
+           + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved across items"],shower_stock,"")
+           + ("<h2>Shower bar reuse plan</h2><p>Later pieces on each bar use that bar’s remaining stock. Confirm measured dimensions and keep each bar identified.</p>"
+              + table(["Section","Finish","Items","Bar","Nominal pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"") if shower_bar_plan else "") if shower_stock else "")
         + "<h2>Hardware requirements</h2>"
         + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
         + ("<h2>Floor allowances (area only)</h2>" + table(["Item","Floor finish","Size (mm)","Total sq ft"], floors,"") if floors else "")
@@ -114,7 +128,12 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                     and not row.get("incomplete") and not row.get("procurementIssues"))
         scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
         profiles = []
+        shower_members = []
         for m in row.get("materials") or []:
+            if m.get("kind") == "profile_requirement":
+                shower_members.append([m.get("name"),m.get("origin"),m.get("position"),m.get("role"),
+                                       n(m.get("lengthMm")),n(float(m.get("pcs") or 0)*scale),m.get("ends")])
+                continue
             if m.get("kind") != "profile" or not (m.get("cutLengthM") or m.get("clearSpanMm")):
                 continue
             side = m.get("sides") or m.get("roleLabel") or m.get("role") or ""
@@ -164,7 +183,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         checks = list(row.get("costIssues") or []) + list(row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
         drawing = row.get("elevationData")
         drawing_html = (f'<figure class="elevation"><img alt="Dimensioned quote design" src="{cell(drawing)}">'
-                        '<figcaption>Quote design · panel dimensions are not glass cut dimensions.</figcaption></figure>') if (
+                        '<figcaption>Design / plan · panel dimensions are not glass cut dimensions.</figcaption></figure>') if (
                             isinstance(drawing, str) and drawing.startswith("data:image/svg+xml;base64,")) else ""
         glass_kg = g.get("glassKgPerWindow")
         glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
@@ -176,7 +195,10 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                else "<p>Confirm measurements, joint angles and hardware before cutting.</p>")
             + ("<p>" + cell(" · ".join(map(str, checks))) + "</p>" if checks else "")
             + drawing_html
-            + table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed.")
+            + ("<p>" + cell(" · ".join(row.get("showerSiteNotes") or [])) + "</p>" if row.get("showerSiteNotes") else "")
+            + (table(["Profile","Origin","Position","Member","Nominal span (mm)","Pieces","Joint"],
+                     shower_members,"No metal profiles required.") if row.get("showerWorkshop")
+               else table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed."))
             + (table(["Position","Glass / infill","Size (mm)","Pieces for this item","Sq ft / piece","Total sq ft"],panes,"") if panes else "")
             + glazing + (table(["Hardware for this item","Qty","Unit"],hw,"") if hw else "") + "</article>"
         )
@@ -200,7 +222,7 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
         identity += " · Version: " + cell(pack["quoteVersion"])
     if part in {"order", "cuts"}:
         title = order_title if part == "order" else cuts_title
-        section = order if part == "order" else ("<section id='cuts'><h1>Window-wise cutting and hardware</h1>"
+        section = order if part == "order" else ("<section id='cuts'><h1>Per-item workshop drawings and hardware</h1>"
             "<p>Verify measurements, material stock and saw allowance before cutting. This report does not authorize release of held items.</p>"
             + "".join(detail) + "</section>")
         return (html.replace("<title>WEOS Workshop Materials</title>", f"<title>{title}</title>")
@@ -210,7 +232,7 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
             """</p></header><nav><a href="#order">What to order</a><a href="#cuts">What to cut / for whom</a>
 <button type="button" onclick="printPart('order')">Print purchase estimate</button>
 <button type="button" onclick="printPart('cuts')">Print per-item cutting</button></nav>"""
-            + order + "<section id='cuts'><h1>2. Window-wise cutting and hardware</h1>"
+            + order + "<section id='cuts'><h1>2. Per-item workshop drawings and hardware</h1>"
             + "<p>Quantities are for the displayed item. This is not a numbered bar-by-bar cut plan; verify bar stock and kerf.</p>"
             + "".join(detail) + """</section><script>
 const reportTitle = document.title;

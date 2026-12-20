@@ -146,24 +146,29 @@ def test_designer_shower_marks_nominal_component_envelopes_and_compacts_labels()
                             ("left","profile","folding")):
         cfg=dict(BASE,widthMm=1600,heightMm=2100,operation=op,showerDesigner=True,
                  frameKind=frame,halfWall=True,halfWallSide=side,
-                 halfWallWidthMm=950,halfWallHeightMm=1050)
+                 halfWallWidthMm=800,halfWallHeightMm=1050,hingesPerDoor=7)
         quote=compute_shower(cfg)
         for pdf in (False, True):
             document=ElementTree.fromstring(shower_svg(cfg, quote=quote, for_pdf=pdf))
             front=document.find(
                 "./*[@data-quote-view='elevation']" if pdf else "./*[@data-shower-view='elevation']")
             values={e.text for e in front.iter(f"{SVG}text")}
-            assert {"1,600 W","2,100 H","Wall","Fixed","950","1,050 H"} <= values
+            assert {"1,600 W","2,100 H","Wall 800 × 1,050","Fixed 800 × 1,050"} <= values
             assert not any("nominal" in t or "Door bay" in t for t in values)
             assert sum("toughened" in t for t in values) == (0 if pdf else 1)
             fixed=front.find(".//*[@data-shower-component='fixed']")
-            assert [e.text for e in fixed.findall(f"{SVG}text")] == ["Fixed","950","1,050 H"]
+            assert [e.text for e in fixed.findall(f"{SVG}text")] == ["Fixed 800 × 1,050"]
             moving=(front.findall(".//*[@data-shower-component='fold']") if op=="folding"
                 else front.findall(".//*[@data-shower-component='door']"))
             assert len(moving)==(2 if op=="folding" else 1)
             for pane in moving:
                 labels=[e.text for e in pane.findall(f"{SVG}text")]
                 if op=="folding":
-                    assert labels==["325 × 2,100"]
+                    assert labels==["Leaf 400 × 2,100"]
                 else:
-                    assert labels==["Door","650","2,100 H"]
+                    assert labels==["Door 800 × 2,100"]
+            if op == "hinged":
+                assert len(front.findall(".//*[@data-part='hinge']")) == 7
+            for marks in front.findall(".//*[@data-shower-component]"):
+                assert all(float(el.get("y")) > 316 for el in marks.findall(f"{SVG}text"))
+                assert all(min(float(el.get("y1")),float(el.get("y2"))) > 316 for el in marks.findall(f"{SVG}line"))

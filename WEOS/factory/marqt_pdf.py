@@ -1309,22 +1309,66 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                     f"{'Side return' if p.get('wall') != 'front' else role.get(p.get('role'),'Panel')} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
                     for p in q["panels"]))
             add("SUPPLY SCOPE", "Supply + installation" if q.get("includeInstallation") else "Supply only")
-            items = q.get("items") or []
-            for title, subset in (
-                ("PROFILES", [i for i in items if i.get("key") in ("vertical","horizontal","horizontalSliding","chokhat","track","coverPlate")]),
-                ("HARDWARE", [i for i in items if i.get("hardware") and not str(i.get("key")).startswith("custom")]),
-                ("EXTRA WORK / HARDWARE", [i for i in items if str(i.get("key")).startswith("custom") or i.get("key")=="glassTreatment"]),
+            items = [i for i in (q.get("items") or []) if isinstance(i, Mapping)]
+            by_key = {str(i.get("key")): i for i in items}
+            def origin(value):
+                return str(value).title() if str(value or "").lower() in ("indian","imported") else None
+            sections = []
+            for key, name, value in (
+                ("vertical", "Vertical" if "horizontalSliding" in by_key else "Vertical / horizontal", q.get("verticalProfile")),
+                ("horizontalSliding","Sliding / fold horizontal",q.get("horizontalProfile")),
+                ("chokhat","Chokhat / jamb",q.get("chokhat")),
+                ("track","Top track",None), ("coverPlate","Track cover",None),
             ):
-                if subset:
-                    detail = " · ".join(
-                        f"{i['label']}: {float(i['qty']):g} {i['unit']}" + (
-                            f" ({float(i['installedRft']):.2f} rft installed)" if i.get("installedRft") is not None else "")
-                        for i in subset)
-                    add(title, detail)
-            if factory:
-                for item in items:
-                    amt = item.get("amount")
-                    add("COST", f"{item['label']} · {item['qty']:g} {item['unit']} · {_money(amt) if amt is not None else 'rate needed'}")
+                if key in by_key:
+                    sections.append(f"{name}: {value}" if value else name)
+            if sections:
+                selected = origin(q.get("profileOrigin") or cfg_s.get("profileOrigin"))
+                add("ALUMINIUM SECTIONS"," · ".join(([selected] if selected else [])+sections))
+            glass_origin=origin(q.get("glassOrigin") or cfg_s.get("glassOrigin"))
+            if glass_origin:
+                add("GLASS ORIGIN",glass_origin)
+            hardware_identity = [str(v) for v in (
+                q.get("hardwareBrand") or cfg_s.get("hardwareBrand"),
+                origin(q.get("hardwareOrigin") or cfg_s.get("hardwareOrigin"))
+            ) if v]
+            if hardware_identity:
+                add("HARDWARE SOURCE"," · ".join(hardware_identity))
+            physical_extra = ("lock","doorCloser","floorSpring","softClose")
+            def part(i):
+                unit = "pc" if i.get("unit")=="door" and i.get("key") in physical_extra else i.get("unit")
+                return f"{i.get('label') or i.get('key')}: {float(i.get('qty') or 0):g} {unit or 'pc'}"
+            hinge = by_key.get("hinge")
+            if hinge:
+                add("HINGES",part(hinge) + " per set")
+            normal = [i for i in items if i.get("hardware") and i.get("key") not in (*physical_extra,"hinge")
+                      and not str(i.get("key")).startswith("custom")]
+            if normal:
+                add("HARDWARE"," · ".join(part(i) for i in normal))
+            if q.get("operation") in ("sliding","folding"):
+                mode=q.get("softCloseMode") or cfg_s.get("softCloseMode") or "standard"
+                add("CLOSING",{"included":"Soft-close (part of selected kit)","addon":"Soft-close (separate fitting)"}.get(mode,"Normal closing"))
+            if q.get("openableCount"):
+                add("DOOR CLOSER",part(by_key["doorCloser"]) if "doorCloser" in by_key else (
+                    f"No separate closer · {part(by_key['floorSpring'])}" if "floorSpring" in by_key else "Not included"))
+            if q.get("doorCount"):
+                add("LOCK",part(by_key["lock"]) if "lock" in by_key else "Not included")
+            extensions = [i for i in items if str(i.get("key")).startswith("custom") or
+                          i.get("key") in ("glassTreatment",*physical_extra)]
+            if extensions:
+                from WEOS.factory.special_commercial import special_commercial
+                base = float(q.get("costTotal") or 0)
+                commercial = line.get("commercial") or q.get("commercial") or special_commercial(q,cfg_s,"shower")
+                sell = commercial.get("sellingAmount")
+                # Show included customer-price components only when priced by
+                # markup. A single manual sale price has no true per-part breakout.
+                factor = (float(sell)/base if sell is not None and base>0 and
+                          commercial.get("inputRate") is None and commercial.get("costComplete") else None)
+                qty = float(commercial.get("qty") or q.get("qty") or 1)
+                add("EXTRAS" if factor is None else "INCLUDED IN QUOTED AMOUNT",
+                    " · ".join(part(i) + (f" · {_money(float(i['amount'])*qty*factor)}"
+                        if factor is not None and i.get("amount") is not None else "") for i in extensions
+                        if factor is not None or i.get("key") not in ("lock","doorCloser","floorSpring")))
             return rows
         add("", format_shower_description(q, cfg_s))
         add("TYPE", f"{q.get('shape') or 'straight'} · {q.get('operation') or 'sliding'}"

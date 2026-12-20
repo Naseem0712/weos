@@ -75,6 +75,11 @@ def _n(value, default=0):
         raise ValueError("Enter a valid non-negative dimension or rate")
     return n
 
+def _origin(value):
+    key=str(value or "").strip().lower()
+    return key if key in ("indian","imported") else None
+
+
 def geometry_settings(cfg, q):
     w, h = q["widthMm"], q["heightMm"]
     door_side = q.get("doorSide") or "right"
@@ -160,7 +165,7 @@ def quote_shower_design(cfg, q):
             q["hingeSide"]="left" if door_side=="right" else "right"
     mitred_leaf = not frameless and q["operation"] in ("hinged","fixed","mixed")
     geometry.update(mitred_leaf=mitred_leaf, mitred_chokhat=outer,
-                    hinges=int(cfg.get("hingesPerDoor") or 3),glass_kind=kind,glass_colour=colour,
+                    hinges=int(cfg.get("hingesPerDoor") or cfg.get("hingeCount") or 3),glass_kind=kind,glass_colour=colour,
                     frame_face_mm=defaults["profileFaceMm"], rail_face_mm=defaults["horizontalFaceMm"],
                     rail_collar_mm=defaults["horizontalCollarMm"], track_face_mm=defaults["topTrackMm"],
                     sliding_bottom_gap_mm=defaults["slidingBottomGapMm"], fixed_bottom_gap_mm=defaults["fixedBottomGapMm"],
@@ -191,7 +196,9 @@ def quote_shower_design(cfg, q):
         vertical_members=[p["heightMm"] for p in panels for _ in range(2)]
         pivot_panels=[p for p in panels if p["role"] in ("fix","openable")] if mitred_leaf else []
         matches=[p["widthMm"] for p in pivot_panels for _ in range(2)]
-        sliding_members=[p["widthMm"] for p in panels if folding or p["role"]=="sliding" for _ in range(2)]
+        sliding_members=[p["widthMm"] for p in panels
+                         if folding or (q["operation"]=="sliding" and p["role"] in ("sliding","fix"))
+                         for _ in range(2)]
         vert=sum(vertical_members)/FT
         horiz=(sum(matches)+sum(sliding_members))/FT
         vrate=_n(rates.get("verticalPerRft"),material_rates.get("vert_16x45") if is_standard_profile(q["verticalProfile"]) else None)
@@ -246,6 +253,16 @@ def quote_shower_design(cfg, q):
         row("foldingKit",kit_name,1,"set",_n(rates.get("foldingKitPerSet"),None),hardware=True)
     if q["handle"]:
         row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",_n(rates.get("handlePerPc"),None),hardware=True)
+    close_mode=str(cfg.get("softCloseMode") or "standard").strip().lower()
+    if close_mode not in ("standard","included","addon"):
+        raise ValueError("Choose standard closing or a soft-close hardware option")
+    if q["operation"] not in ("sliding","folding"):
+        close_mode="standard"
+    if close_mode=="included" and not (folding or frameless):
+        raise ValueError("Select a separate soft-close fitting for the framed sliding track")
+    if close_mode=="addon":
+        row("softClose","Soft-close fitting",1 if folding else sum(p["role"]=="sliding" for p in moving),
+            "pc",_n(rates.get("softClosePerDoor"),None),hardware=True)
     hardware_cfg={**cfg, "rates":rates}
     items.extend(shower_hardware_rows(hardware_cfg,panels,frameless=frameless))
     rates.setdefault("labourPerSqft",defaults["labourPerSqft"])
@@ -269,7 +286,10 @@ def quote_shower_design(cfg, q):
              glassThicknessMm=thk, glassColour=colour, glassTreatment=treatment, glassLabel=label,
              glassStockAreaSqft=round(bill_glass,4), areaSqft=round(area,4), glassWeightKg=round(glass_kg,3),
              assemblyWeightKg=None if total_weight is None else round(total_weight,3),
-             panels=panels, hingeType=cfg.get("hingeType"), hingesPerDoor=(cfg.get("hingesPerDoor") or 3) if any(p["role"]=="openable" for p in moving) else None,
+             panels=panels, hingeType=cfg.get("hingeType"), hingesPerDoor=geometry["hinges"] if any(p["role"]=="openable" for p in moving) else None,
+             profileOrigin=_origin(cfg.get("profileOrigin")),
+             glassOrigin="imported" if treatment=="ready_nano" else _origin(cfg.get("glassOrigin")),
+             softCloseMode=close_mode,
              doorCount=1 if folding else len(moving), foldingLeafCount=2 if folding else 0,
              foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
              foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),

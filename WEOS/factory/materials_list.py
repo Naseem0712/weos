@@ -182,6 +182,13 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
 
     opts = line.get("options") or {}
     cfg = opts.get("shower") if isinstance(opts, Mapping) else None
+    if isinstance(cfg, Mapping) and cfg.get("showerDesigner") is True and not cfg.get("partitionConfig"):
+        from WEOS.factory.shower_workshop import shower_workshop_row
+        try:
+            return shower_workshop_row(line, cfg, include_elevations=include_elevations)
+        except ValueError as exc:
+            return {"product": "Shower", "qty": _f(line.get("qty"), 1), "showerWorkshop": True,
+                    "geometryVerified": False, "incomplete": [str(exc)], "glass": {}}
     if isinstance(cfg, Mapping) and cfg.get("partitionConfig"):
         from base64 import b64encode
         from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
@@ -567,7 +574,7 @@ def _selection_conflicts(line: Mapping[str, Any], row: Mapping[str, Any]) -> lis
             issues.append("Fixed and moving shutters share the hardware tally. Verify wheels and handles for moving shutters only.")
     parts = row.get("materials") or []
     profiles = [p for p in parts if p.get("kind") == "profile" and _f(p.get("cutLengthM")) > 0]
-    if not profiles:
+    if not profiles and not row.get("showerWorkshop"):
         issues.append("No section cuts generated. Check that the selected series has a compatible fabrication setup.")
     if glass_name not in ("", "—", "-", "None") and not glass.get("panes") and not _f(glass.get("areaSft")):
         issues.append("Glass package selected, but no usable glass takeoff was generated.")
@@ -785,7 +792,9 @@ def build_quote_materials_list(
 
     # Dominant colour from lines if not provided
     colours = sorted({_str(r.get("colour")) for r in rows if r.get("colour") and r.get("colour") != "—"})
+    from WEOS.factory.shower_workshop import shower_purchase_plan
     return {
+        "showerPurchasePlan": shower_purchase_plan(rows),
         "customer": _str(customer) or "—",
         "date": _str(quote_date) or date.today().isoformat(),
         "colour": _str(colour) or (", ".join(colours) if colours else "—"),
