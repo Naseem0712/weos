@@ -15,6 +15,8 @@ from WEOS.db import durable_store
 from WEOS.factory.ledger_store import CONFIRMED_STATUSES
 
 _KIND = "advance_costs"
+_LABOUR_KIND = "advance_labour_accounts"
+_PAYMENT_STAGES = ("advance", "running", "final")
 _CENT = Decimal("0.01")
 _ZERO = Decimal(0)
 _MAX = Decimal("999999999999.99")
@@ -50,6 +52,117 @@ def _text(value):
 
 def _worker(value):
     return unicodedata.normalize("NFKC", _text(value)).casefold()
+
+
+def _account_key(company):
+    return f"advance-labour-accounts:{company}"
+
+
+def _account_rows(company, payload):
+    if payload is None:
+        return []
+    if (not isinstance(payload, Mapping) or payload.get("company") != company
+            or not isinstance(payload.get("accounts"), list)):
+        raise RuntimeError("Stored labour accounts do not match the workspace.")
+    return payload["accounts"]
+
+
+def _public_account(row):
+    return {k: row.get(k, "") for k in ("id", "name", "phone", "email", "note", "createdAt", "updatedAt")}
+
+
+def labour_accounts(company):
+    payload = durable_store.get_json(_account_key(company), strict=True)
+    rows = _account_rows(company, payload)
+    return {"accounts": [_public_account(row) for row in sorted(rows, key=lambda row: (_worker(row["name"]), row["id"]))]}
+
+
+def get_labour_account(company, worker_id):
+    payload = durable_store.get_json(_account_key(company), strict=True)
+    return next((_public_account(row) for row in _account_rows(company, payload)
+                 if row["id"] == worker_id), None)
+
+
+def _phone_key(value):
+    digits = re.sub("[^0-9]", "", value)
+    # Match the same Indian mobile entered with or without the country code.
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[2:]
+    if len(digits) == 14 and digits.startswith("0091"):
+        return digits[4:]
+    return digits
+
+
+def _contacts(body, previous=None):
+    previous = previous or {}
+    phone = _text(body.get("phone", previous.get("phone")))
+    email = _text(body.get("email", previous.get("email"))).casefold()
+    note = _text(body.get("note", previous.get("note")))
+    if phone and (not re.fullmatch(r"\+?[0-9 ()-]+", phone) or not 7 <= len(_phone_key(phone)) <= 16):
+        raise ValueError("Enter a valid phone number or leave it blank.")
+    if email:
+        local, sep, domain = email.rpartition("@")
+        if (not sep or len(local) > 64 or len(email) > 254 or not re.fullmatch(
+             r"[a-z0-9!#$%&'*+/=?^_{}|~.-]+", local)
+             or local.startswith(".") or local.endswith(".") or ".." in local
+             or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain)):
+            raise ValueError("Enter a valid registered email or leave it blank.")
+    return {"phone":phone,"email":email,"note":note}
+
+
+def _unique_contacts(rows, details, *, exclude=None):
+    phone, email = details["phone"], details["email"]
+    others = [row for row in rows if row["id"] != exclude]
+    if phone and any(_phone_key(row["phone"]) == _phone_key(phone) for row in others if row.get("phone")):
+        raise AdvanceConflict("A labour account already uses this phone number.")
+    if email and any(row.get("email", "").casefold() == email for row in others):
+        raise AdvanceConflict("A labour account already uses this email address.")
+
+
+def create_labour_account(company, body):
+    account_id = str(UUID(str(body["requestId"])))
+    name = _text(body.get("name"))
+    if not name:
+        raise ValueError("Enter a worker or contractor name.")
+    details = {"id":account_id, "name":name, **_contacts(body)}
+
+    def append(payload, _session):
+        rows = _account_rows(company, payload)
+        existing = next((r for r in rows if r["id"] == account_id), None)
+        if existing is not None:
+            prior = existing.get("_request", existing)
+            if any(prior.get(k, "") != v for k,v in details.items()):
+                raise AdvanceConflict("That save request was already used for different account details.")
+            return payload
+        _unique_contacts(rows, details)
+        if any(_worker(row["name"]) == _worker(name) and not (row.get("phone") and details["phone"]) for row in rows):
+            raise AdvanceConflict("This name already exists. Use the existing account, or use a distinct display name for another worker.")
+        if len(rows) >= 5000:
+            raise AdvanceConflict("This workspace reached the labour account limit.")
+        now = datetime.now(timezone.utc).isoformat()
+        return {"company":company, "accounts":[*rows, dict(details, _request=details, createdAt=now, updatedAt=now)]}
+
+    result = durable_store.mutate_json(_account_key(company), _LABOUR_KIND, append, create=True)
+    account = next(r for r in _account_rows(company, result) if r["id"] == account_id)
+    return {"account":_public_account(account)}
+
+
+def update_labour_account(company, worker_id, changes):
+    def update(payload, _session):
+        rows = _account_rows(company, payload)
+        index = next((i for i,row in enumerate(rows) if row["id"] == worker_id), None)
+        if index is None:
+            raise FileNotFoundError("Labour account not found.")
+        existing = rows[index]
+        details = _contacts(changes, existing)
+        _unique_contacts(rows, details, exclude=worker_id)
+        if any(existing.get(k, "") != v for k,v in details.items()):
+            account = dict(existing, **details)
+            account["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            rows = [*rows[:index], account, *rows[index+1:]]
+        return {"company":company,"accounts":rows}
+    result = durable_store.mutate_json(_account_key(company), _LABOUR_KIND, update)
+    return {"account":_public_account(next(r for r in _account_rows(company, result) if r["id"] == worker_id))}
 
 
 def quote_id(doc):
@@ -138,35 +251,40 @@ def normalize_request(body):
             raise ValueError("Add a name or description for this entry.")
         row["amount"] = _n(amount)
     if kind in {"labour-deal", "labour-payment"}:
-        worker = _text(body.get("worker"))
-        if not worker:
-            raise ValueError("Enter the worker or contractor name.")
-        row.update(worker=worker, name=name or worker)
+        worker_id = _text(body.get("workerId"))
+        if worker_id:
+            row["workerId"] = str(UUID(worker_id))
         if kind == "labour-deal":
+            if not worker_id:
+                raise ValueError("Create or select a Labour Account before assigning the agreement.")
             scope = body.get("scope")
             if scope not in {"supply", "installation", "both"}:
                 raise ValueError("Choose supply, installation, or both.")
             row.update(scope=scope, installer=_text(body.get("installer")))
         else:
             picked = _text(body.get("dealId"))
-            if picked:
-                row["dealId"] = picked
+            if not picked:
+                raise ValueError("Select the saved labour agreement for this payment.")
+            stage = body.get("paymentStage")
+            if stage not in _PAYMENT_STAGES:
+                raise ValueError("Choose Advance, Running, or Final.")
+            row.update(dealId=str(UUID(picked)), paymentStage=stage)
     return row
 
 
 def _bound_payment(row, previous):
     if row["kind"] != "labour-payment":
         return row
-    key = _worker(row.get("worker"))
-    deals = [d for d in previous if d["kind"] == "labour-deal" and _worker(d["worker"]) == key]
-    picked = row.get("dealId")
-    if picked and not any(d["id"] == picked for d in deals):
-        raise AdvanceConflict("Choose an agreement belonging to this worker and quote.")
-    if not picked and len(deals) > 1:
-        raise AdvanceConflict("Choose which labour agreement this payment is for.")
-    if not picked and len(deals) == 1:
-        return dict(row, dealId=deals[0]["id"])
-    return row
+    deal = next((d for d in previous if d["kind"] == "labour-deal" and d["id"] == row["dealId"]), None)
+    if not deal:
+        raise AdvanceConflict("Choose a labour agreement on this quote.")
+    if row.get("workerId") and row["workerId"] != deal.get("workerId"):
+        raise AdvanceConflict("This agreement belongs to a different labour account.")
+    worker = deal["worker"]
+    result = dict(row, worker=worker, name=row["name"] or worker)
+    if deal.get("workerId"):
+        result["workerId"] = deal["workerId"]
+    return result
 
 
 def _rows(company, doc, qid, currency):
@@ -186,6 +304,11 @@ def record_entry(company, doc, body):
     if body.get("currency") and body["currency"].upper() != currency:
         raise AdvanceConflict("The quote currency changed. Refresh and enter the amount in the current currency.")
     initial = normalize_request(body)
+    account = None
+    if initial["kind"] == "labour-deal":
+        account = next((r for r in labour_accounts(company)["accounts"] if r["id"] == initial["workerId"]), None)
+        if account is None:
+            raise AdvanceConflict("Select a Labour Account from this workspace.")
     if str(doc.get("status") or "").lower() in {"archived", "cancelled", "canceled", "superseded", "rejected"}:
         raise AdvanceConflict("This quote is closed. Existing entries can still be viewed.")
     if initial["kind"] in {"extra-income", "revenue-deduction"} and str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
@@ -205,6 +328,8 @@ def record_entry(company, doc, body):
         if len(entries) >= 10000:
             raise AdvanceConflict("This quote reached the ledger entry limit.")
         row = _bound_payment(initial, entries)
+        if account is not None:
+            row = dict(initial, worker=account["name"], name=initial["name"] or account["name"])
         return dict(key, currency=currency, projectName=_text(doc.get("name")), customer=_text(doc.get("customer")),
                     entries=[*entries, dict(row, _request=initial,
                                           createdAt=datetime.now(timezone.utc).isoformat())])
@@ -212,34 +337,54 @@ def record_entry(company, doc, body):
     return result["entries"]
 
 
+def _payment_row(payment, deal_id):
+    # Older entries retain their original date and value; no invented stage.
+    return {k:payment.get(k) for k in ("id","date","paymentStage","name","note","amount")} | {"dealId":deal_id}
+
+
+def _stages(history):
+    keys = (*_PAYMENT_STAGES, "legacy")
+    sums = {stage:_ZERO for stage in keys}
+    for p in history:
+        stage = p["paymentStage"] if p["paymentStage"] in _PAYMENT_STAGES else "legacy"
+        sums[stage] += _money(p["amount"])
+    return {k:_n(v) for k,v in sums.items()}
+
+
 def labour_breakdown(entries):
     groups = {}
     for row in entries:
         if row["kind"] not in {"labour-deal", "labour-payment"}:
             continue
-        key = _worker(row["worker"])
-        g = groups.setdefault(key, {"name":row["worker"], "deals":{}, "payments":[]})
+        worker_id = row.get("workerId")
+        key = f"account:{worker_id}" if worker_id else f"legacy:{_worker(row['worker'])}"
+        g = groups.setdefault(key, {"workerId":worker_id, "name":row["worker"], "deals":{}, "payments":[]})
         if row["kind"] == "labour-deal":
             g["deals"][row["id"]] = row
         else:
             g["payments"].append(row)
     workers = []
     for worker_key, g in groups.items():
-        deal_totals = {deal_id: _ZERO for deal_id in g["deals"]}
+        deal_payments = {deal_id: [] for deal_id in g["deals"]}
         unassigned = _ZERO
+        unassigned_history = []
         for payment in g["payments"]:
             deal_id = payment.get("dealId")
-            if not deal_id and len(deal_totals) == 1:
-                deal_id = next(iter(deal_totals))
-            if deal_id in deal_totals:
-                deal_totals[deal_id] += _money(payment["amount"])
+            # Preserve the original allocation rule only for a historical
+            # name-based payment and its one legacy agreement on this quote.
+            if not deal_id and not g["workerId"] and len(deal_payments) == 1:
+                deal_id = next(iter(deal_payments))
+            if deal_id in deal_payments:
+                deal_payments[deal_id].append(_payment_row(payment, deal_id))
             else:
                 unassigned += _money(payment["amount"])
+                unassigned_history.append(_payment_row(payment, None))
         roles = []
         agreed = paid = due = credit = _ZERO
         for deal_id, deal in g["deals"].items():
             amount = _money(deal["amount"])
-            sent = deal_totals[deal_id]
+            history = sorted(deal_payments[deal_id], key=lambda p: p["date"] or "", reverse=True)
+            sent = sum((_money(p["amount"]) for p in history), _ZERO)
             delta = amount - sent
             agreed += amount
             paid += sent
@@ -248,13 +393,14 @@ def labour_breakdown(entries):
             roles.append({"id":deal_id, "scope":deal["scope"], "installer":deal.get("installer",""),
                           "name":deal["name"], "agreed":_n(amount), "paid":_n(sent),
                           "balance":_n(delta), "due":_n(max(_ZERO,delta)),
-                          "overpaid":_n(max(_ZERO,-delta))})
-        # Unallocated payments are already made; when there are agreements
-        # they are separately identified rather than netted against any deal.
-        workers.append({"key":worker_key, "name":g["name"], "agreed":_n(agreed), "paid":_n(paid+unassigned),
+                          "overpaid":_n(max(_ZERO,-delta)), "payments":history, "paidByStage":_stages(history)})
+        history = sorted([*unassigned_history, *(p for role in roles for p in role["payments"])],
+                         key=lambda p:p["date"] or "", reverse=True)
+        workers.append({"key":worker_key, "workerId":g["workerId"], "legacy":not bool(g["workerId"]),
+                        "name":g["name"], "agreed":_n(agreed), "paid":_n(paid+unassigned),
                         "balance":_n(agreed-paid-unassigned), "due":_n(due), "overpaid":_n(credit),
-                        "unassigned":_n(unassigned), "roles":roles})
-    return sorted(workers, key=lambda w: w["key"])
+                        "unassigned":_n(unassigned), "roles":roles, "paymentHistory":history, "paidByStage":_stages(history)})
+    return sorted(workers, key=lambda w:(_worker(w["name"]), w["key"]))
 
 
 def commercial_revenue(doc):
@@ -346,12 +492,18 @@ def summarize_workers(company, journals):
             continue
         for w in labour_breakdown(j.get("entries") or []):
             currency = j["currency"]
-            g = groups.setdefault((w["key"],currency), {"name":w["name"],"currency":currency,"projects":[]})
+            # Stable accounts aggregate across quotes. Legacy display names are
+            # scoped to their original quote to avoid joining unrelated people.
+            key = (w["key"],currency) if w["workerId"] else (w["key"],currency,j["projectId"],j["quoteId"])
+            g = groups.setdefault(key, {"name":w["name"],"workerId":w["workerId"],
+                                         "legacy":w["legacy"],"currency":currency,"projects":[]})
             g["projects"].append({"projectId":j["projectId"],"quoteId":j["quoteId"],
                                   "projectName":j["projectName"],"customer":j.get("customer",""),"currency":currency,
-                                  **{k:w[k] for k in columns},"roles":w["roles"]})
+                                  **{k:w[k] for k in columns},"roles":w["roles"],"paymentHistory":w["paymentHistory"],
+                                  "paidByStage":w["paidByStage"]})
     for g in groups.values():
         for c in columns:
             g[c] = _n(sum((_money(row[c], signed=True) for row in g["projects"]), _ZERO))
         g["projects"].sort(key=lambda p:(p["projectName"].casefold(), p["quoteId"]))
-    return {"workers":[groups[k] for k in sorted(groups)]}
+        g["paidByStage"] = _stages([p for project in g["projects"] for p in project["paymentHistory"]])
+    return {"workers": sorted(groups.values(), key=lambda g: (_worker(g["name"]), g["currency"], g["workerId"] or ""))}

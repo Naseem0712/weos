@@ -1,13 +1,14 @@
 """Workspace-only Advance accounting endpoints."""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StringConstraints
 
 from WEOS.factory import advance_costs as costing
 
 router = APIRouter()
 MoneyInput = Annotated[str, StringConstraints(max_length=36)] | StrictFloat | StrictInt
+UUID_TEXT = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
 class AdvanceExpenseItem(BaseModel):
@@ -28,13 +29,31 @@ class AdvanceCostEntry(BaseModel):
     name: str = Field("", max_length=200)
     amount: MoneyInput | None = None
     worker: str = Field("", max_length=160)
+    workerId: str | None = Field(default=None, pattern=UUID_TEXT)
+    paymentStage: Literal["advance", "running", "final"] | None = None
     area: MoneyInput | None = None
     rate: MoneyInput | None = None
     scope: Literal["supply","installation","both"] | None = None
     installer: str = Field("", max_length=160)
     note: str = Field("", max_length=1000)
-    dealId: str | None = Field(default=None, max_length=36)
+    dealId: str | None = Field(default=None, pattern=UUID_TEXT)
     items: list[AdvanceExpenseItem] | None = Field(default=None, max_length=50)
+
+
+class LabourAccountCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    requestId: str = Field(pattern=UUID_TEXT)
+    name: str = Field(min_length=1, max_length=160)
+    phone: str = Field("", max_length=32)
+    email: str = Field("", max_length=254)
+    note: str = Field("", max_length=500)
+
+
+class LabourAccountContacts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phone: str | None = Field(default=None, max_length=32)
+    email: str | None = Field(default=None, max_length=254)
+    note: str | None = Field(default=None, max_length=500)
 
 
 def _invoke(call):
@@ -42,6 +61,8 @@ def _invoke(call):
         return call()
     except costing.AdvanceConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Labour account not found.") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
@@ -74,3 +95,27 @@ def get_advance_worker_accounts(request: Request):
     from WEOS.factory.company_workspace import require_company_gst
     company = require_company_gst(request)
     return _invoke(lambda: costing.tenant_workers(company))
+
+
+@router.get("/api/advance-costs/labour-accounts")
+def get_labour_accounts(request: Request):
+    from WEOS.factory.company_workspace import require_company_gst
+    company = require_company_gst(request)
+    return _invoke(lambda: costing.labour_accounts(company))
+
+
+@router.post("/api/advance-costs/labour-accounts")
+def add_labour_account(request: Request, body: LabourAccountCreate):
+    from WEOS.factory.company_workspace import require_company_gst
+    company = require_company_gst(request)
+    return _invoke(lambda: costing.create_labour_account(company, body.model_dump()))
+
+
+@router.put("/api/advance-costs/labour-accounts/{worker_id}")
+def change_labour_account_contacts(request: Request, body: LabourAccountContacts,
+                                     worker_id: str = Path(..., pattern=UUID_TEXT)):
+    from uuid import UUID
+    from WEOS.factory.company_workspace import require_company_gst
+    company = require_company_gst(request)
+    return _invoke(lambda: costing.update_labour_account(company, str(UUID(worker_id)),
+                                                         body.model_dump(exclude_none=True)))

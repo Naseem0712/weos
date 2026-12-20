@@ -349,6 +349,8 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cartContextMessage{margin:.45rem 0 0}
 #cartContextDialog [hidden],#quoteDecisionApprove[hidden],#quoteDecisionReject[hidden]{display:none!important}
 #cpCostAdvance [hidden]{display:none!important}
+#weosLabourAccounts summary{margin-bottom:.4rem}
+#weosLabourAccounts .cp-cost-entry .cp-cost-entry{padding-left:.65rem}
 .cp-cost-panel{border:1px solid var(--line);border-radius:.5rem;padding:.6rem .75rem;margin-top:.7rem}
 .cp-cost-panel summary{cursor:pointer}
 .cp-cost-panel fieldset{min-width:0;padding:.55rem;border:1px solid var(--line);border-radius:.45rem;margin:.45rem 0}
@@ -4239,11 +4241,34 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 
     <!-- CUSTOMERS -->
     <section id="view-customers" class="grid hidden">
+      <details id="weosLabourAccounts" class="panel cp-cost-panel">
+        <summary><strong>Labour Accounts</strong> <span class="muted">· Private to your workspace</span></summary>
+        <p class="muted">Create a worker or contractor once. In a customer’s Advance panel, select that account when assigning work to each quote. A registered mobile and email are both required for the worker’s private QR.</p>
+        <form id="labourAccountForm">
+          <fieldset id="labourAccountFields">
+            <legend>New labour account</legend>
+            <div class="cp-cost-grid">
+              <label>Name<input name="name" maxlength="120" required placeholder="Worker or contractor name" /></label>
+              <label>Phone <small>(optional)</small><input name="phone" type="tel" maxlength="40"/></label>
+              <label>Email <small>(optional)</small><input name="email" type="email" maxlength="254"/></label>
+              <label>Private note <small>(optional)</small><input name="note" maxlength="500"/></label>
+            </div>
+          </fieldset>
+          <button class="btn sm" id="labourAccountSave" type="submit">Create labour account</button>
+        </form>
+        <p id="labourAccountStatus" aria-live="polite"></p>
+        <div class="row" style="gap:.35rem;flex-wrap:wrap">
+          <label>Find account <input id="labourAccountSearch" type="search" placeholder="Name or phone" /></label>
+          <button class="btn ghost sm" id="labourAccountRefresh" type="button">Refresh accounts</button>
+        </div>
+        <div id="labourAccountList"></div>
+      </details>
       <div class="two">
         <div class="panel">
           <div class="row" style="justify-content:space-between;margin-bottom:.6rem">
             <strong>Customers</strong>
-            <div class="row" style="gap:.35rem">
+            <div class="row" style="gap:.35rem;flex-wrap:wrap">
+              <button class="btn ghost sm" id="btnLabourAccounts" type="button">Labour Accounts</button>
               <button class="btn ghost sm" id="btnCustNewSetup" type="button">New project setup</button>
               <button class="btn sm" id="btnCustNew">New customer</button>
             </div>
@@ -4403,6 +4428,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div class="row" style="gap:.35rem;flex-wrap:wrap">
               <button class="btn ghost sm" id="cpCostReceipts" type="button">Go to customer receipts</button>
               <button class="btn ghost sm" id="cpCostsRefresh" type="button">Refresh quote costs</button>
+              <button class="btn ghost sm" id="cpCostManageLabour" type="button">Labour Accounts</button>
             </div>
             <p id="cpCostStatus" aria-live="polite"></p>
             <div id="cpCostSummary" class="cp-cost-grid"></div>
@@ -4440,7 +4466,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <button class="btn ghost sm" id="cpCostAddRow" type="button">Add another item</button>
                 </div>
                 <div class="cp-cost-grid" data-cost-kinds="labour-deal" hidden>
-                  <label>Labour / contractor name<input name="worker" maxlength="120" required /></label>
+                  <label>Saved labour account<select name="workerId" required><option value="">Choose labour account</option></select></label>
+                  <button class="btn ghost sm" id="cpCostCreateLabour" type="button">Create a labour account</button>
                   <label>Work description<input name="work" maxlength="120" required placeholder="e.g. Fabricate and weld gates" /></label>
                   <label>Labour scope<select name="scope"><option value="supply">Supply / fabrication only</option><option value="installation">Installation only</option><option value="both">Supply and installation</option></select></label>
                   <label id="cpCostInstaller">Who will install? <small class="muted">(if known)</small><input name="installer" maxlength="120" /></label>
@@ -4450,12 +4477,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <label>Rate (per sq ft)<input name="rate" min=".01" max="10000000" step=".01" type="number" inputmode="decimal" required /></label>
                   </div>
                 </div>
-                <div data-cost-kinds="labour-payment" hidden>
-                  <label>Labour agreement
-                    <select name="dealId" required><option value="">Choose agreement</option></select>
-                  </label>
-                  <label id="cpCostPayee" hidden>Labour / contractor name<input name="payee" maxlength="120" required /></label>
-                  <p class="muted">If an agreement exists, select it. If none exists, enter the worker’s name to record the payment.</p>
+                <div class="cp-cost-grid" data-cost-kinds="labour-payment" hidden>
+                  <label>Labour agreement<select name="dealId" required><option value="">Choose agreement</option></select></label>
+                  <label>Payment stage<select name="paymentStage" required>
+                    <option value="">Choose stage</option><option value="advance">Advance</option>
+                    <option value="running">Running</option><option value="final">Final</option>
+                  </select></label>
+                  <p class="muted" style="grid-column:1/-1;margin:0">Payments are tied to this quote and agreement. Selecting Final does not clear an unpaid balance.</p>
                 </div>
                 <p class="muted" data-cost-kinds="extra-income revenue-deduction" hidden>Use only for amounts not already in the order. This entry changes internal profit, not the customer bill or receipt.</p>
                 <label>Note / payment reference<input name="note" maxlength="500" /></label>
@@ -4466,11 +4494,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div id="cpCostQuoteWorkers"></div>
             <h3 style="font-size:.9rem;margin-bottom:.35rem">Entries for this quote</h3>
             <div id="cpCostEntries"></div>
-            <details id="cpCostLabour" class="cp-cost-panel">
-              <summary><strong>Labour accounts across all projects</strong></summary>
-              <button class="btn ghost sm" id="cpCostWorkersRefresh" type="button">Refresh labour accounts</button>
-              <div id="cpCostWorkerResults"></div>
-            </details>
+            <p class="muted">To see this worker’s balance across projects, open Labour Accounts above.</p>
           </details>
           <div id="cpAdvances" style="margin-bottom:.8rem"></div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
@@ -6364,6 +6388,10 @@ function setView(v, options = {}) {
     v = 'company';
   }
   state.view = v;
+  if (v !== 'customers' && $('weosLabourAccounts')) {
+    $('weosLabourAccounts').open = false;
+    $('labourAccountList')?.replaceChildren();
+  }
   document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('active', b.dataset.view===v || (v==='library' && b.dataset.view==='library')));
   ['dashboard','setup','master','projects','cart','library','product','admin','customers','company','scan','templates','engines'].forEach(id => {
     const el = $('view-'+id); if (!el) return;
@@ -27777,7 +27805,156 @@ function paintCustomerLedgerScope() {
   refreshCustomerAdvanceCosts();
   refreshOrderAccount();
 }
-function installAdvanceCosts() {
+function installLabourAccounts() {
+  const panel = $('weosLabourAccounts'), form = $('labourAccountForm');
+  const keyEl = $('labourAccountStatus'), list = $('labourAccountList');
+  const input = name => form.elements.namedItem(name);
+  const empty = {open(){}, list:()=>[], subscribe(){}, refresh:async()=>{},refreshTotals(){}, workspace:()=>''};
+  if (!panel || !form || !keyEl || !list) return empty;
+  const path = '/api/advance-costs/labour-accounts';
+  const subscribers = new Set(), requests = new Map();
+  let cache = null, round = 0, saving = false, formScope = null;
+  const workspace = () => state.companyGst || savedCompanyGst() || '';
+  const active = scope => !!scope && workspace() === scope && state.view === 'customers';
+  const say = (message, error=false) => { keyEl.textContent=message; keyEl.classList.toggle('err',error); };
+  const format = (n,c) => n == null ? '—' : money(n,c);
+  function totals(w,c) {
+    const vals = ['Agreed '+format(w.agreed,c),'Paid '+format(w.paid,c),
+      'Remaining '+format(w.due ?? Math.max(0,Number(w.balance||0)),c)];
+    if (Number(w.overpaid)>0) vals.push('Overpaid '+format(w.overpaid,c));
+    if (Number(w.unassigned)>0) vals.push('Unallocated '+format(w.unassigned,c));
+    return esc(vals.join(' · '));
+  }
+  function breakdown(w) {
+    return `<div class="cp-cost-entry"><strong>${esc(w.currency || 'Project totals')}</strong>
+      <div>${totals(w,w.currency)}</div>
+      ${(w.projects || []).map(p => `<div class="muted"><strong>${esc(p.projectName || p.projectId)}</strong> · ${esc(p.quoteId)} · ${totals(p,p.currency||w.currency)}</div>`).join('')}</div>`;
+  }
+  const selectList = () => cache?.scope === workspace() ? cache.accounts : [];
+  function paint() {
+    const accounts = selectList(), result = cache?.scope === workspace() ? cache.workers : null;
+    const workers = result || [];
+    const q = $('labourAccountSearch').value.trim().toLowerCase();
+    const shown = accounts.filter(a => !q || `${a.name} ${a.phone||''}`.toLowerCase().includes(q));
+    const older = workers.filter(w=>!w.workerId && (!q || String(w.name||'').toLowerCase().includes(q)));
+    const scope=workspace();
+    list.innerHTML = (shown.length ? shown.map(a => {
+      const rows = workers.filter(w => String(w.workerId||'') === String(a.id));
+      return `<article class="cp-cost-entry"><strong>${esc(a.name)}</strong>${a.phone ? ` · ${esc(a.phone)}` : ''}
+        ${a.email ? `<div class="muted">${esc(a.email)}</div>` : ''}
+        ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
+        <small class="muted">${a.phone && a.email ? 'Worker QR contact details saved.' : 'Worker QR unavailable: add the registered mobile and email.'}</small>
+        <details><summary>Edit contact</summary>
+          <form data-labour-contact="${esc(a.id)}"><div class="cp-cost-grid">
+            <label>Mobile<input type="tel" name="phone" maxlength="40" value="${esc(a.phone || '')}"/></label>
+            <label>Email<input type="email" name="email" maxlength="254" value="${esc(a.email || '')}"/></label>
+            <label>Private note<input name="note" maxlength="500" value="${esc(a.note || '')}"/></label>
+          </div><button class="btn ghost sm" type="submit">Save contact details</button><div role="status"></div></form>
+        </details>
+        ${result == null ? '<p class="muted">Project totals unavailable. Refresh to retry.</p>'
+          : rows.length ? rows.map(breakdown).join('') : '<p class="muted">No agreements linked to this account yet.</p>'}
+        </article>`;
+    }).join('') : `<p class="muted">${q ? 'No matching saved account.' : 'No saved labour accounts yet.'}</p>`) +
+      (older.length ? `<h3 style="font-size:.88rem">Historical records without a saved account</h3>${older.map(w =>
+        `<article class="cp-cost-entry"><strong>${esc(w.name)}</strong>${breakdown(w)}</article>`).join('')}` : '');
+    list.querySelectorAll('[data-labour-contact]').forEach(f => {
+      const save=f.querySelector('button[type="submit"]'), message=f.querySelector('[role="status"]');
+      f.onsubmit=async e=>{
+        e.preventDefault();
+        if (!active(scope) || save.disabled || !selectList().some(a=>String(a.id)===f.dataset.labourContact)) return;
+        const read = n=>f.elements.namedItem(n).value.trim();
+        const body={phone:read('phone'),email:read('email'),note:read('note')};
+        save.disabled=true; message.textContent='Saving…';
+        try {
+          await api(path+'/'+encodeURIComponent(f.dataset.labourContact),{method:'PUT',body});
+          if (active(scope)) { await refresh(true); if (active(scope)) say('Contact details updated.'); }
+        } catch(e) {
+          if (active(scope)) message.textContent=e.message||'Could not update contact details.';
+        } finally { save.disabled=false; }
+      };
+    });
+  }
+  function sync() {
+    const scope=workspace(), pending=requests.has(scope), disabled=!active(scope) || saving;
+    if (formScope!==scope) {
+      formScope=scope;
+      form.reset();
+      $('labourAccountSearch').value='';
+      list.replaceChildren();
+      say('');
+    }
+    $('labourAccountFields').disabled=disabled || pending;
+    $('labourAccountSave').disabled=disabled;
+    $('labourAccountSave').textContent=saving ? 'Saving…' : pending ? 'Retry same account save' : 'Create labour account';
+  }
+  async function refresh(rollup = panel.open) {
+    const scope=workspace();
+    sync();
+    if (!active(scope)) return;
+    if (cache?.scope !== scope) {
+      list.replaceChildren();
+      if (panel.open) say('Loading labour accounts…');
+    }
+    const token=++round;
+    const accountsRequest=api(path);
+    const workerRequest = rollup ? api('/api/advance-costs/workers').catch(()=>null) : null;
+    try {
+      const [response,results] = await Promise.all([accountsRequest,workerRequest]);
+      if (token!==round || !active(scope)) return;
+      if (!Array.isArray(response?.accounts)) throw new Error('Could not load labour accounts.');
+      const oldWorkers = cache?.scope === scope ? cache.workers : null;
+      cache={scope,accounts:response.accounts,workers:rollup ? (Array.isArray(results?.workers) ? results.workers : null) : (oldWorkers ?? null)};
+      for (const cb of subscribers) cb(cache.accounts);
+      if (panel.open) {
+        paint();
+        if (!saving) say(requests.has(scope)
+          ? 'Account save not confirmed. Retry the same save.'
+          : (rollup && results == null ? 'Account list loaded; project totals are temporarily unavailable.' : ''));
+      }
+    } catch(e) {
+      if (token===round && active(scope) && panel.open) say(e.message || 'Could not load labour accounts.',true);
+    } finally { sync(); }
+  }
+  function open() {
+    const wasOpen=panel.open;
+    panel.open=true;
+    panel.scrollIntoView({block:'start'});
+    if (wasOpen) refresh(true);
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const scope=workspace();
+    if (saving || !active(scope) || !panel.open) return;
+    let body=requests.get(scope);
+    if (!body) {
+      body={requestId:crypto.randomUUID(),name:input('name').value.trim(),phone:input('phone').value.trim(),email:input('email').value.trim(),note:input('note').value.trim()};
+      if (!body.name) { say('Enter the worker or contractor name.',true); return; }
+    }
+    requests.set(scope,body);
+    saving=true; sync(); say('Creating labour account…');
+    try {
+      const res=await api(path,{method:'POST',body});
+      if (!res?.account?.id) throw new Error('Account save not confirmed.');
+      requests.delete(scope);
+      if (!active(scope)) return;
+      form.reset();
+      await refresh(true);
+      if (active(scope)) say(`Saved ${res.account.name || body.name}. Select this account when assigning a quote.`);
+    } catch(e) {
+      const code=Number(e.httpStatus||e.status||0);
+      if (code>=400 && code<500 && ![408,429].includes(code)) requests.delete(scope);
+      if (active(scope)) say(requests.has(scope) ? 'Save not confirmed. Use “Retry same account save” to avoid creating a duplicate.' : (e.message||'Could not save account.'),true);
+    } finally { saving=false; sync(); }
+  };
+  $('btnLabourAccounts').onclick=open;
+  $('labourAccountRefresh').onclick=()=>refresh(true);
+  $('labourAccountSearch').addEventListener('input',paint);
+  panel.addEventListener('toggle',()=>{ if (panel.open) refresh(true); sync(); });
+  sync();
+  return {open,list:selectList,subscribe(cb){subscribers.add(cb);},refresh,refreshTotals(){if(panel.open)refresh(true);},workspace};
+}
+const privateLabourAccounts = installLabourAccounts();
+function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, refresh:async()=>{},refreshTotals(){}}) {
   const panel = $('cpCostAdvance'), form = $('cpCostForm'), status = $('cpCostStatus');
   if (!panel || !form || !status) return () => {};
   const labels = {
@@ -27796,9 +27973,10 @@ function installAdvanceCosts() {
   const phase = $('cpCostPhase');
   const rows = $('cpCostRows');
   const dealSelect = input('dealId');
-  const blank = '<option value="">Choose agreement</option><option value="__manual">No agreement yet · enter worker name</option>';
+  const blank = '<option value="">Choose agreement</option>';
+  const stageLabels = {advance:'Advance',running:'Running',final:'Final'};
   const options = Object.entries(categories).map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
-  let request = 0, workersRequest = 0, loaded = null, displayed = null, saving = false;
+  let request = 0, loaded = null, displayed = null, saving = false, directoryRequest = null;
   const attempts = new Map();
   const same = (a,b) => !!a && !!b && a.scope === b.scope && a.pid === b.pid && a.qid === b.qid && a.version === b.version;
   const current = () => state.view === 'customers' ? selectedCustomerLedgerQuote() : null;
@@ -27839,8 +28017,6 @@ function installAdvanceCosts() {
     ['area','rate'].forEach(k => input(k).disabled = !variable);
     $('cpCostInstaller').hidden = kind !== 'labour-deal' || input('scope').value !== 'supply';
     input('installer').disabled = $('cpCostInstaller').hidden;
-    $('cpCostPayee').hidden = kind !== 'labour-payment' || dealSelect.value !== '__manual';
-    input('payee').disabled = $('cpCostPayee').hidden;
     rows.hidden = kind !== 'expense' || !multi;
     rows.querySelectorAll('input,select,button').forEach(c => c.disabled = rows.hidden);
     $('cpCostCalculated').textContent = variable && input('area').value && input('rate').value
@@ -27848,7 +28024,8 @@ function installAdvanceCosts() {
       : (kind === 'expense' && multi ? 'Items total: ' + fmt(Array.from(rows.querySelectorAll('[data-cost-amount]')).reduce((n,e) => n + Math.round(Number(e.value||0)*100),0)/100) : '');
     const ready = same(loaded?.target,current());
     const pending = ready && attempts.has(cacheKey(loaded.target));
-    const unavailable = kind === 'labour-payment' && !dealSelect.value;
+    const unavailable = (kind === 'labour-payment' && (!dealSelect.value || !input('paymentStage').value)) ||
+      (kind === 'labour-deal' && !input('workerId').value);
     controls.disabled = !ready || saving || pending;
     $('cpCostSubmit').disabled = !ready || saving || (!pending && unavailable);
     $('cpCostSubmit').textContent = saving ? 'Saving…' : (pending ? 'Retry same save' : 'Save entry');
@@ -27863,7 +28040,19 @@ function installAdvanceCosts() {
     const wanted = dealSelect.value;
     const list = data.entries.filter(e => e.kind === 'labour-deal');
     dealSelect.innerHTML = blank + list.map(e => `<option value="${esc(e.id)}">${esc(e.worker)} · ${esc(scopeLabels[e.scope] || e.scope)} · ${esc(fmt(e.amount))} · ${esc(e.date)}</option>`).join('');
-    if (wanted && (wanted === '__manual' || list.some(e => String(e.id) === wanted))) dealSelect.value = wanted;
+    if (wanted && list.some(e => String(e.id) === wanted)) dealSelect.value = wanted;
+  }
+  function paintAccountOptions() {
+    const field = input('workerId'), accounts = labour.list();
+    const keep = field.value;
+    field.innerHTML = '<option value="">Choose labour account</option>' + accounts.map(a=>
+      `<option value="${esc(a.id)}">${esc(a.name)}${a.phone ? ' · '+esc(a.phone) : ''}</option>`).join('');
+    if (keep && accounts.some(a=>String(a.id)===keep)) field.value=keep;
+    syncForm();
+  }
+  function refreshAccountOptions() {
+    if (!directoryRequest) directoryRequest = labour.refresh(false).finally(() => { directoryRequest=null; });
+    return directoryRequest;
   }
   function printOrder(e, data, t) {
     const w = window.open('','_blank');
@@ -27919,9 +28108,10 @@ function installAdvanceCosts() {
     box.innerHTML = entries.length ? entries.map(e => {
       const detail = (e.items || []).map(i => `<li>${esc(categories[i.category] || i.category)} · ${esc(i.name)} · ${esc(fmt(i.amount))}</li>`).join('');
       return `<article class="cp-cost-entry"><strong>${esc(e.name || e.worker || labels[e.kind] || e.kind)} · ${esc(fmt(e.amount))}</strong>
-        <div class="muted">${esc([e.date, labels[e.kind],categories[e.category],e.worker && e.worker !== e.name ? e.worker : '', scopeLabels[e.scope],e.installer ? 'Installation by '+e.installer : '',e.area && e.rate ? `${e.area} sq ft × ${fmt(e.rate)}` : ''].filter(Boolean).join(' · '))}</div>
+        <div class="muted">${esc([e.date, labels[e.kind],e.kind === 'labour-payment' ? (stageLabels[e.paymentStage] || 'Historical payment') : '',categories[e.category],e.worker && e.worker !== e.name ? e.worker : '', scopeLabels[e.scope],e.installer ? 'Installation by '+e.installer : '',e.area && e.rate ? `${e.area} sq ft × ${fmt(e.rate)}` : ''].filter(Boolean).join(' · '))}</div>
         ${e.note ? `<div>${esc(e.note)}</div>` : ''}${detail ? `<ul>${detail}</ul>` : ''}
-        ${e.kind === 'labour-deal' ? `<button type="button" class="btn ghost sm" data-cost-print="${esc(e.id)}">Print labour work order</button>` : ''}</article>`;
+        ${e.kind === 'labour-deal' ? `<div class="row" style="gap:.35rem;flex-wrap:wrap"><button type="button" class="btn ghost sm" data-cost-pay="${esc(e.id)}">Record payment</button><button type="button" class="btn ghost sm" data-cost-print="${esc(e.id)}">Print labour work order</button></div>` : ''}
+        ${e.kind === 'labour-payment' && e.workerId ? `<button type="button" class="btn ghost sm" data-cost-receipt="${esc(e.id)}">Print payment receipt</button>` : ''}</article>`;
     }).join('') : '<p class="muted">No cost entries for this quote yet.</p>';
     box.querySelectorAll('[data-cost-print]').forEach(b => { b.onclick = () => {
       if (!same(t,current())) return;
@@ -27929,7 +28119,39 @@ function installAdvanceCosts() {
       if (e) printOrder(e,data,t);
     }; });
     paintDeals(data);
-    syncForm();
+    box.querySelectorAll('[data-cost-pay]').forEach(b => { b.onclick = () => {
+      if (!same(t,current()) || saving || attempts.has(cacheKey(t))) return;
+      input('kind').value='labour-payment';
+      dealSelect.value=b.dataset.costPay;
+      input('paymentStage').value='';
+      input('amount').value='';
+      input('note').value='';
+      input('date').value=today();
+      syncForm();
+      form.scrollIntoView({block:'start'});
+      input('paymentStage').focus();
+    }; });
+    box.querySelectorAll('[data-cost-receipt]').forEach(b => { b.onclick = async () => {
+      if (!same(t,current())) return;
+      const payment=entries.find(e=>e.kind==='labour-payment' && e.workerId && String(e.id)===b.dataset.costReceipt);
+      if (!payment) return;
+      const win=window.open('','_blank');
+      if (!win) { say('Allow pop-ups to open the labour payment receipt.',true); return; }
+      win.opener=null;
+      win.document.body.textContent='Preparing payment receipt…';
+      const session=savedSessionToken();
+      try {
+        const {blob}=await fetchProjectExport('/api/advance-costs/labour-receipts/'+encodeURIComponent(t.pid)+'/'+encodeURIComponent(payment.id)+'?quoteId='+encodeURIComponent(t.qid),null,'application/pdf',{method:'GET'});
+        if (win.closed) return;
+        if (session!==savedSessionToken() || !same(t,current())) { win.close(); return; }
+        const url=URL.createObjectURL(blob);
+        win.location.replace(url);
+        setTimeout(()=>URL.revokeObjectURL(url),300000);
+      } catch(e) {
+        if (!win.closed) win.document.body.textContent=e.message || 'Could not open receipt.';
+      }
+    }; });
+    paintAccountOptions();
   }
   function valid(data,t) {
     return !!data && String(data.projectId) === t.pid && String(data.quoteId) === t.qid && Array.isArray(data.entries);
@@ -27962,25 +28184,6 @@ function installAdvanceCosts() {
       if (round === request && same(t,current())) { loaded = null; say(e.message || 'Could not load costs.',true); }
     } finally { syncForm(); }
   }
-  async function loadWorkers() {
-    const custScope = state.customerView;
-    const round = ++workersRequest;
-    const list = $('cpCostWorkerResults');
-    list.textContent = 'Loading labour accounts…';
-    try {
-      const res = await api('/api/advance-costs/workers');
-      if (round !== workersRequest || !customerViewCurrent(custScope) || state.view !== 'customers' || !$('cpCostLabour').open) return;
-      const workers = res?.workers || [];
-      list.innerHTML = workers.length ? workers.map(w =>
-        `<article class="cp-cost-entry"><strong>${esc(w.name)}</strong>
-          <p>${workerAmounts(w,w.currency)}</p>
-          ${(w.projects || []).map(p => `<div class="muted">${esc(p.projectName || p.projectId)} · ${esc(p.quoteId)}:
-            ${workerAmounts(p,p.currency || w.currency)}</div>`).join('')}</article>`).join('')
-          : '<p class="muted">No labour agreements or payments yet.</p>';
-    } catch (e) {
-      if (round === workersRequest && customerViewCurrent(custScope)) list.textContent = e.message || 'Could not load labour accounts.';
-    }
-  }
   function bodyFor(t) {
     const val = k => String(input(k).value || '').trim();
     const body = {quoteId:t.qid, requestId:crypto.randomUUID(), date:val('date'), kind:val('kind'),note:val('note'),currency:loaded?.data?.currency || null};
@@ -27996,7 +28199,8 @@ function installAdvanceCosts() {
       if (body.kind === 'expense') body.category = val('category');
     }
     if (body.kind === 'labour-deal') {
-      body.worker = val('worker');
+      body.workerId = val('workerId');
+      if (!body.workerId || !labour.list().some(a => String(a.id)===body.workerId)) throw new Error('Choose a saved labour account.');
       body.name = val('work');
       body.scope = val('scope');
       if (!input('installer').disabled) body.installer = val('installer');
@@ -28005,14 +28209,12 @@ function installAdvanceCosts() {
         body.rate = val('rate');
       }
     } else if (body.kind === 'labour-payment') {
-      if (val('dealId') === '__manual') {
-        body.worker = val('payee');
-        return body;
-      }
       const deal = loaded.data.entries.find(e => e.kind === 'labour-deal' && String(e.id) === val('dealId'));
       if (!deal) throw new Error('Select the labour agreement for this payment.');
+      body.paymentStage = val('paymentStage');
+      if (!Object.hasOwn(stageLabels,body.paymentStage)) throw new Error('Choose the payment stage.');
       body.dealId = String(deal.id);
-      body.worker = deal.worker;
+      if (deal.workerId) body.workerId=String(deal.workerId);
     }
     return body;
   }
@@ -28036,7 +28238,7 @@ function installAdvanceCosts() {
         else await refresh(true);
         const next = current();
         if (same(t,next)) say(`Entry saved against ${t.qid}.`);
-        if ($('cpCostLabour').open) loadWorkers();
+        labour.refreshTotals();
       } else if (panel.open) refresh(true);
     } catch(e) {
       // A connection error may follow a successful write. Retry the same id/body only.
@@ -28047,7 +28249,10 @@ function installAdvanceCosts() {
         : e.message || 'Could not save entry.',true);
     } finally { saving = false; syncForm(); }
   };
-  form.addEventListener('change',syncForm);
+  form.addEventListener('change',e=>{
+    if (e.target===input('kind') && input('kind').value==='labour-deal') refreshAccountOptions();
+    syncForm();
+  });
   form.addEventListener('input',syncForm);
   $('cpCostAddRow').onclick = () => {
     if (rows.childElementCount >= 25) return;
@@ -28064,20 +28269,14 @@ function installAdvanceCosts() {
   $('cpCostReceipts').onclick = () => $('cpLedgerEntry').scrollIntoView({block:'start'});
   $('cpCostOpen').onclick = () => { panel.open = true; panel.scrollIntoView({block:'start'}); };
   $('cpCostsRefresh').onclick = () => refresh(true);
-  $('cpCostWorkersRefresh').onclick = loadWorkers;
-  $('cpCostLabour').addEventListener('toggle',() => { if ($('cpCostLabour').open) loadWorkers(); });
-  panel.addEventListener('toggle',() => { if (panel.open) refresh(true); else ++request; });
+  $('cpCostManageLabour').onclick = () => labour.open();
+  $('cpCostCreateLabour').onclick = () => labour.open();
+  labour.subscribe(paintAccountOptions);
+  panel.addEventListener('toggle',() => { if (panel.open) { refresh(true); if (input('kind').value==='labour-deal') refreshAccountOptions(); } else ++request; });
   resetForm();
-  return (force = false) => {
-    if (force) {
-      ++workersRequest;
-      $('cpCostWorkerResults').textContent = '';
-      $('cpCostLabour').open = false;
-    }
-    return refresh(force);
-  };
+  return refresh;
 }
-const refreshCustomerAdvanceCosts = installAdvanceCosts();
+const refreshCustomerAdvanceCosts = installAdvanceCosts(privateLabourAccounts);
 let orderAccountLoad = 0;
 function orderProject() {
   return $('cpAdvProject').value;

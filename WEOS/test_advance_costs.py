@@ -55,6 +55,34 @@ def test_advance_cost_workflow():
         assert client.post(path,headers=other,json=entry("expense",name="Glass",category="glass",amount=200)).status_code == 404
         assert client.post(path,headers=owner,json=entry("expense",name="Glass",category="glass",amount=0)).status_code == 400
         assert client.post(path,headers=owner,json=entry("expense",name="Glass",category="glass",amount=True)).status_code == 422
+        directory = "/api/advance-costs/labour-accounts"
+        assert client.get(directory).status_code == 401
+        one = {"name":"Worker One","phone":"+91 9876500001","note":"Workshop","requestId":str(uuid4())}
+        created = client.post(directory,headers=owner,json=one)
+        assert created.is_success,created.text
+        worker_id = created.json()["account"]["id"]
+        assert client.post(directory,headers=owner,json=one).json()["account"]["id"] == worker_id
+        assert client.post(directory,headers=owner,json=dict(one,note="Other notes")).status_code == 409
+        assert client.post(directory,headers=owner,json=dict(one,phone="9876500001",requestId=str(uuid4()))).status_code == 409
+        distinct = client.post(directory,headers=owner,json=dict(one,phone="9876500002",requestId=str(uuid4())))
+        assert distinct.is_success,distinct.text
+        worker_two = distinct.json()["account"]["id"]
+        assert worker_two != worker_id
+        foreign = client.post(directory,headers=other,json=dict(one,requestId=str(uuid4()))).json()["account"]["id"]
+        assert all(a["id"] != foreign for a in client.get(directory,headers=owner).json()["accounts"])
+        assert len(client.get(directory,headers=owner).json()["accounts"]) == 2
+        contact_path = directory + "/" + worker_id
+        assert client.put(contact_path,headers=other,json={"email":"remote@example.test"}).status_code == 404
+        assert client.put(contact_path,headers=owner,json={"email":"bad@\nexample.test"}).status_code == 400
+        contact = client.put(contact_path,headers=owner,json={"email":"WORKER+ONE@example.test"}).json()["account"]
+        assert contact["email"] == "worker+one@example.test" and contact["id"] == worker_id
+        assert cost.get_labour_account(G1,worker_id)["email"] == "worker+one@example.test"
+        assert cost.get_labour_account(G2,worker_id) is None
+        retry = client.post(directory,headers=owner,json=one)
+        assert retry.is_success and retry.json()["account"]["email"] == "worker+one@example.test"
+        assert client.put(directory+"/"+worker_two,headers=owner,json={"email":"worker+one@example.test"}).status_code == 409
+        assert client.post(path,headers=owner,json=entry("labour-deal",worker="Worker One",scope="both",amount=100)).status_code == 400
+        assert client.post(path,headers=owner,json=entry("labour-deal",workerId=foreign,scope="both",amount=100)).status_code == 409
         before = client.get(path,params=opts,headers=owner).json()
         assert (before["baseRevenue"],before["customerAdjustments"],before["revenue"]) == (100000,1000,101000)
         payload = entry("expense",name="Parts",items=[{"name":"Aluminium","category":"profiles","amount":"20000.10"},
@@ -71,32 +99,63 @@ def test_advance_cost_workflow():
         post("overhead",name="Workshop allocation",amount=1000)
         post("extra-income",name="Independent fitting fee",amount=500)
         post("revenue-deduction",name="Internal commission",amount=100)
-        post("labour-deal",name="Fabricate frames",worker="Worker One",scope="supply",installer="Worker Two",
-             area="100",rate="100")
-        report = post("labour-payment",worker="Worker  One",amount=4000)
+        deal = post("labour-deal",name="Fabricate frames",workerId=worker_id,scope="supply",installer="Worker Two",
+                    area="100",rate="100")
+        deal_id = deal["entries"][0]["id"]
+        report = post("labour-payment",dealId=deal_id,paymentStage="advance",amount=4000)
         assert (report["labourCommitted"],report["labourPaid"],report["totalCost"]) == (10000,4000,46000.30)
         assert (report["revenue"],report["profit"],report["margin"]) == (101400,55399.70,54.63)
-        deal_id = next(e["id"] for e in report["entries"] if e["kind"]=="labour-deal")
-        post("labour-deal",name="Install frames",worker="Worker One",scope="installation",amount=5000)
-        assert client.post(path,headers=owner,json=entry("labour-payment",worker="Worker One",amount=100)).status_code == 409
-        report = post("labour-payment",worker="Worker One",dealId=deal_id,amount=7000)
+        post("labour-deal",name="Install frames",workerId=worker_id,scope="installation",amount=5000)
+        assert client.post(path,headers=owner,json=entry("labour-payment",workerId=worker_id,paymentStage="running",amount=100)).status_code == 400
+        assert client.post(path,headers=owner,json=entry("labour-payment",dealId=deal_id,amount=100)).status_code == 400
+        assert client.post(path,headers=owner,json=entry("labour-payment",dealId=deal_id,workerId=worker_two,paymentStage="running",amount=100)).status_code == 409
+        interim = post("labour-payment",dealId=deal_id,paymentStage="final",amount=2000)
+        assert interim["workers"][0]["roles"][0]["due"] == 4000
+        report = post("labour-payment",workerId=worker_id,dealId=deal_id,paymentStage="running",amount=5000)
         assert report["labourCost"] == 16000 and report["workers"][0]["overpaid"] == 1000
+        assert report["workers"][0]["paidByStage"] == {"advance":4000,"running":5000,"final":2000,"legacy":0}
+        assert len(report["workers"][0]["roles"][0]["payments"]) == 3
         assert report["workers"][0]["roles"][1]["scope"] == "installation"
         assert all("_request" not in e for e in report["entries"])
 
         path_b = "/api/projects/B/advance-costs"
-        draft = client.post(path_b,headers=owner,json=dict(entry("labour-deal",worker="worker one",scope="both",amount=2500),quoteId="Q-B"))
+        draft = client.post(path_b,headers=owner,json=dict(entry("labour-deal",workerId=worker_id,scope="both",amount=2500),quoteId="Q-B"))
         assert draft.is_success,draft.text
         assert draft.json()["profit"] is None and draft.json()["totalCost"] == 2500
         block = client.post(path_b,headers=owner,json=dict(entry("extra-income",name="Fee",amount=300),quoteId="Q-B"))
         assert block.status_code == 409
         all_workers = client.get("/api/advance-costs/workers",headers=owner).json()["workers"]
-        assert len(all_workers) == 1
+        assert len(all_workers) == 1 and all_workers[0]["workerId"] == worker_id
         assert [all_workers[0][c] for c in ("agreed","paid","balance")] == [17500,11000,6500]
         assert [p["quoteId"] for p in all_workers[0]["projects"]] == ["Q-A","Q-B"]
         assert client.get("/api/advance-costs/workers",headers=other).json() == {"workers":[]}
         with patch.object(cost.durable_store,"get_json",side_effect=ConnectionError):
             assert client.get(path,params=opts,headers=owner).status_code == 503
+        # Simulate historical rows already in production. Same-name legacy
+        # records remain distinct from each other and newer stable accounts.
+        old_agreement_id = str(uuid4())
+        old_payment_id = str(uuid4())
+        journal_a = fake_db[cost._key(G1, jobs["A"], "Q-A")]
+        journal_a["entries"].extend([
+            {"id":old_agreement_id,"date":"2026-12-01","kind":"labour-deal","worker":"Worker One","name":"Old fabrication",
+             "amount":1000,"scope":"supply"},
+            {"id":old_payment_id,"date":"2026-12-02","kind":"labour-payment","worker":"Worker One","name":"Old payment",
+             "amount":200,"dealId":old_agreement_id},
+        ])
+        fake_db[cost._key(G1,jobs["B"],"Q-B")]["entries"].append(
+            {"id":str(uuid4()),"date":"2026-12-01","kind":"labour-deal","worker":"Worker One","name":"Other historical worker",
+             "amount":2000,"scope":"supply"})
+        assert client.post(path,headers=owner,json=entry("labour-payment",dealId=old_agreement_id,
+            workerId=worker_id,paymentStage="final",amount=300)).status_code == 409
+        legacy_report = post("labour-payment",dealId=old_agreement_id,paymentStage="final",amount=300)
+        legacy = next(w for w in legacy_report["workers"] if w["legacy"])
+        assert legacy["workerId"] is None
+        assert legacy["roles"][0]["due"] == 500
+        assert legacy["paidByStage"] == {"advance":0,"running":0,"final":300,"legacy":200}
+        assert any(p["paymentStage"] is None for p in legacy["roles"][0]["payments"])
+        worker_summary = client.get("/api/advance-costs/workers",headers=owner).json()["workers"]
+        assert len(worker_summary) == 3 and sum(w["legacy"] for w in worker_summary) == 2
+        assert next(w for w in worker_summary if w["workerId"] == worker_id)["paid"] == 11000
         jobs["A"]["orderTerms"].pop("includedGst")
         pending = client.get(path,params=opts,headers=owner).json()
         assert pending["profit"] is None and "review" in pending["revenueUnavailableReason"]
@@ -106,4 +165,4 @@ def test_advance_cost_workflow():
 
 if __name__ == "__main__":
     test_advance_cost_workflow()
-    print("PASS: private Advance route, quote binding, ex-GST revenue, worker deals/payments, idempotency and outages.")
+    print("PASS: private cost and labour accounts, contact records, stable quote assignment, staged payments, legacy and outages.")

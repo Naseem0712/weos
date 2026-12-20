@@ -8451,8 +8451,10 @@ def website_script(revision: str) -> Response:
 
 # Private quote expense and labour accounting.
 from WEOS.api.advance_costs import router as advance_costs_router
+from WEOS.api.labour_portal import router as labour_portal_router
 
 app.include_router(advance_costs_router)
+app.include_router(labour_portal_router)
 
 
 if WEBSITE_DIR.is_dir():

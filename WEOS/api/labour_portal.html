@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Labour ledger | CutList</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f4f5f7;color:#172327}
+main{max-width:650px;margin:auto;padding:24px 16px 48px}.card,article{background:#fff;border:1px solid #dfe5e6;border-radius:12px;padding:16px;margin:12px 0}
+h1,h2,h3,p{margin:0 0 10px}label{display:block;margin:10px 0;font-weight:600}
+input,button{display:block;min-height:44px;font:inherit;border-radius:7px;margin-top:4px}
+input{width:100%;padding:6px 10px;border:1px solid #687d82}button{background:#123b41;color:white;padding:7px 14px;border:0}
+button:disabled{opacity:.65}button:focus-visible,input:focus-visible{outline:3px solid #07879a;outline-offset:2px}.muted{color:#43575b}.error{color:#8c1a27}
+table{border-collapse:collapse;width:100%;font-size:.91rem}th,td{text-align:left;border-bottom:1px solid #dfe5e6;padding:5px 3px;overflow-wrap:anywhere}
+dt{font-weight:650}dd{margin:0}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:9px 0}h3,dd{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<p class="muted">CUTLIST</p><h1>My labour ledger</h1>
+<form id="login" class="card">
+<p>Enter the mobile number and email registered with your contractor. The code goes to that email.</p>
+<label>Registered mobile<input id="phone" type="tel" maxlength="32" autocomplete="tel" required></label>
+<label>Registered email<input id="email" type="email" maxlength="254" autocomplete="email" required></label>
+<button id="send" type="submit">Send email code</button>
+<div id="code-panel" hidden>
+<label>6-digit email code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></label>
+<button id="verify" type="button">View my ledger</button>
+</div>
+<p id="status" role="status" style="margin:10px 0 0"></p>
+</form>
+<section id="result" aria-live="polite"></section>
+<noscript>JavaScript is required to verify your email code and show your ledger.</noscript>
+</main><script>
+(()=> {
+const byId=id=>document.getElementById(id), form=byId('login'), result=byId('result');
+const path=location.pathname.replace(/\/$/,'');
+const show=(msg,isError=false)=>{const p=byId('status');p.textContent=msg;p.className=isError?'error':'';};
+const fields=()=>({phone:byId('phone').value,email:byId('email').value});
+const post=(name,data)=>fetch(path+'/'+name,{method:'POST',credentials:'same-origin',cache:'no-store',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+function add(parent,tag,str){const e=document.createElement(tag);if(str!=null)e.textContent=str;parent.append(e);return e;}
+function draw(data){
+ form.hidden=true;result.replaceChildren();
+ add(result,'h2',data.name);
+ if(!data.ledgers.length){add(result,'p','No labour payments or assigned jobs yet.');return;}
+ for(const ledger of data.ledgers){
+  const fmt=n=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:ledger.currency||'INR'}).format(Number(n||0));}
+               catch{return Number(n||0).toFixed(2);}};
+  function totals(parent,stats){
+    const dl=add(parent,'dl');
+    for(const [key,label] of [['agreed','Agreed'],['paid','Paid'],['due','Remaining'],['overpaid','Overpaid'],['unassigned','Unallocated payment']]){
+      if((key==='overpaid'||key==='unassigned')&&!stats[key]) continue;
+      const box=add(dl,'div');add(box,'dt',label);add(box,'dd',fmt(stats[key]));
+    }
+  }
+  const summary=add(result,'article');add(summary,'h3','All my jobs'+(ledger.currency?' · '+ledger.currency:''));totals(summary,ledger);
+  for(const job of ledger.projects){
+    const card=add(result,'article');
+    add(card,'h3',job.project||'Assigned project');add(card,'p',job.quote?'Quote: '+job.quote:'');totals(card,job);
+    if(!job.payments.length){add(card,'p','No payments recorded.');continue;}
+    const table=add(card,'table'), headings=add(add(table,'thead'),'tr'), body=add(table,'tbody');
+    for(const h of ['Date','Stage','Amount']) add(headings,'th',h).scope='col';
+    for(const pay of job.payments){
+      const line=add(body,'tr');
+      for(const v of [pay.date||'—',pay.stage,fmt(pay.amount)]) add(line,'td',v);
+    }
+  }
+ }
+}
+async function load(){const r=await fetch(path+'/data',{cache:'no-store',credentials:'same-origin'});if(!r.ok)return false;draw(await r.json());return true;}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();const b=byId('send');b.disabled=true;show('Requesting code…');
+ try{const r=await post('code',fields()), data=await r.json();
+     if(!r.ok){show(typeof data.detail==='string'?data.detail:'Check your details and try again.',true);return;}
+     show(data.message);byId('code-panel').hidden=false;byId('code').focus();
+ }catch{show('Connection unavailable. Try again.',true);}finally{b.disabled=false;}
+});
+byId('verify').onclick=async()=>{
+ const code=byId('code'), b=byId('verify');
+ if(!form.reportValidity()||!/^[0-9]{6}$/.test(code.value)){show('Enter the 6-digit code.',true);return;}
+ b.disabled=true;show('Verifying…');
+ try{const r=await post('verify',{...fields(),code:code.value}),data=await r.json();
+     if(!r.ok){show(typeof data.detail==='string'?data.detail:'Could not verify. Try again.',true);return;}
+     if(!await load()) show('Verified, but the ledger could not load. Refresh and try again.',true);
+ }catch{show('Connection unavailable. Try again.',true);}finally{b.disabled=false;}
+};
+load().catch(()=>{});
+})();
+</script></body></html>
