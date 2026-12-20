@@ -11724,6 +11724,7 @@ function syncDraftFromLine(ln) {
   if (ln.options && ln.options.shower && typeof ln.options.shower === 'object') {
     const sh = ln.options.shower;
     state.shRuns = Array.isArray(sh.showerRuns) ? structuredClone(sh.showerRuns) : null;
+    state.shRunOverlap = sh.showerOverlapV1 === true;
     if($('shRunEditor'))$('shRunEditor').dataset.renderShape='';
     state.shRunLegacy = !state.shRuns && !sh.partitionConfig;
     if (sh.shape) state.shShape = sh.shape;
@@ -20817,19 +20818,42 @@ function shEnsureRuns(){
 function shRunRoles(){return new Set(shEnsureRuns().flatMap(r=>r.panels.map(p=>p.role)));}
 function shNumField(raw){return raw===''||raw==null?undefined:Number(raw);}
 function shRunWidth(run){return run.panels.reduce((n,p)=>n+(Number(p.widthMm)||0),0);}
+function shRunWallHeight(r,h){
+ return r.topGlassHeightMm==null?(Number(r.wallHeightMm)||0):h-r.topGlassHeightMm;
+}
+function shRunSimple(r){
+ const doors=r.panels.filter(p=>p.role!=='fix'), fixed=r.panels.filter(p=>p.role==='fix');
+ return doors.length===1&&fixed.length&&fixed.length<=2?{door:doors[0],fixed}:null;
+}
+function shRunSplit(r,width,doorWidth,count){
+ const simple=shRunSimple(r);
+ if(!simple||!(width>0)||!(doorWidth>0)||!(width-doorWidth>=count)||![1,2].includes(count))return false;
+ const {door,fixed}=simple, available=width-doorWidth;
+ if(count!==fixed.length){
+   if(shRunWallHeight(r,Number($('shH').value)||2000)>0||!(r.panels[0]===door||r.panels.at(-1)===door))return false;
+   const parts=Array.from({length:count},(_,i)=>({...fixed[Math.min(i,fixed.length-1)]}));
+   r.panels=r.panels[0]===door?[door,...parts]:[...parts,door];
+ }
+ door.widthMm=doorWidth;
+ const base=Math.floor(available/count);
+ r.panels.filter(p=>p.role==='fix').forEach((p,i)=>{p.widthMm=i===count-1?available-base*i:base;});
+ r.widthOverrideMm=undefined;
+ return true;
+}
 function shSerializeRuns(height){
  return shEnsureRuns().map((r,i)=>{
    const width=shRunWidth(r);
    if(!r.panels.length||r.panels.some(p=>!Number.isFinite(Number(p.widthMm))||Number(p.widthMm)<=0))
      throw new Error('Side '+(i?'B':'A')+': enter each panel width above 0 mm.');
-   const wall=Number(r.wallHeightMm)||0, gap=Number(r.bottomGapMm)||0;
+   const wall=shRunWallHeight(r,height), gap=Number(r.bottomGapMm)||0;
+   if(r.topGlassHeightMm!=null&&(!Number.isFinite(r.topGlassHeightMm)||r.topGlassHeightMm<=0||r.topGlassHeightMm>=height))throw new Error("Side "+(i?"B":"A")+": glass above wall must be shorter than the overall top height.");
    if(wall<0||gap<0)throw new Error('Side '+(i?'B':'A')+': wall and clearance must be 0 mm or more.');
    const edge=r.wallSide==='right'?r.panels.length-1:0;
    if(wall>0&&r.panels[edge]?.role!=='fix')throw new Error('Side '+(i?'B':'A')+': the panel above the wall must be Fixed.');
    const wallWidthMm=wall>0?Number(r.panels[edge].widthMm):undefined;
    if(width<=0||wall>=height)throw new Error('Side '+(i?'B':'A')+': check the overall height and wall height.');
    const panels=r.panels.map((p,j)=>{
-      const explicitLift=shNumField(p.baseMm), explicitH=shNumField(p.heightMm);
+      const explicitLift=shNumField(p.baseMm), explicitH=wall>0&&j===edge&&r.topGlassHeightMm!=null?r.topGlassHeightMm:shNumField(p.heightMm);
       const base=wall>0&&j===edge?wall:(explicitLift??gap);
       const h=explicitH??(height-base);
       if(!Number.isFinite(base)||!Number.isFinite(h)||base<0||h<=0||base+h>height)
@@ -20843,7 +20867,7 @@ function shSerializeRuns(height){
    const loneSlide=panels.length===1&&panels[0].role==='sliding';
    const extension=loneSlide?(shNumField(r.trackExtensionMm)??panels[0].widthMm):0;
    if(loneSlide&&(!Number.isFinite(extension)||extension<panels[0].widthMm))throw new Error('Side '+(i?'B':'A')+': allow at least one door width of extra track for full opening.');
-   return {panels,wallSide:r.wallSide==='right'?'right':'left',wallHeightMm:wall,wallWidthMm,bottomGapMm:gap,
+   return {panels,...(r.topGlassHeightMm!=null?{topGlassHeightMm:r.topGlassHeightMm}:{}),wallSide:r.wallSide==='right'?'right':'left',wallHeightMm:wall,wallWidthMm,bottomGapMm:gap,
      trackExtensionMm:extension,...(r.trackCount!=null?{trackCount:Number(r.trackCount)}:{})};
  });
 }
@@ -20855,31 +20879,44 @@ function shRunChoice(label,key,items,picked){
 }
 function shRenderRuns(){
  const box=$('shRunEditor'); if(!shRunEditing()||!box)return;
- const runs=shEnsureRuns();
+ const runs=shEnsureRuns(), simpleL=state.shShape==='L', overall=Number($('shH').value)||2000;
+ state.shRunSharedHeight=overall;
  const open=new Map([...box.querySelectorAll('details[data-run]')].map(e=>[e.dataset.run,e.open]));
+ const advanced=new Map([...box.querySelectorAll('[data-sh-run-advanced]')].map(e=>[e.dataset.shRunAdvanced,e.open]));
  const sides=[['left','Left'],['right','Right']];
  const roles=[['fix','Fixed'],['sliding','Sliding'],['openable','Hinged']];
  const presets=[['','Choose layout'],['fixed','Fixed only'],['hinged','Fixed + hinged'],['hinged-only','Hinged only'],['double-open','Two hinged doors'],['1+1','1+1 · fixed + slider'],['1+2','1+2 · fixed + 2 sliders'],['all-slide','Both panels slide'],['all-three','All 3 panels slide'],['wall-slide','Single wall-slide door']];
  box.innerHTML=runs.map((r,i)=>{
    const w=shRunWidth(r),sliders=r.panels.filter(p=>p.role==='sliding').length,lone=r.panels.length===1&&sliders===1;
+   const sizing=shRunSimple(r), wall=shRunWallHeight(r,overall), hasWall=wall>0||r.topGlassHeightMm!=null;
+   const edge=r.wallSide==='right'?r.panels.at(-1):r.panels[0];
+   const wallPossible=r.panels[0]?.role==='fix'||r.panels.at(-1)?.role==='fix';
+   const evenSplit=sizing&&!hasWall&&(r.panels[0]===sizing.door||r.panels.at(-1)===sizing.door);
+   const halfWall=wallPossible?shRunChoice('Fixed glass above wall','wallMode',[['no','No half-wall'],['yes','Above half-wall']],hasWall?'yes':'no'):'';
+   const simpleFields=!simpleL?'':(sizing?shRunField('Side width · mm','simpleWidth',w,1)+shRunField('Door width · mm','simpleDoor',sizing.door.widthMm,1):r.panels.length===1?shRunField(hasWall?'Fixed glass / wall width · mm':'Side width · mm','singleWidth',w,1):'')+halfWall+(hasWall?shRunField('Glass height above wall · mm','topGlassHeightMm',r.topGlassHeightMm??edge?.heightMm??(overall-wall),1):'');
+   const simpleNotes=!simpleL?'':(sizing?`<p class="muted" style="font-size:.72rem">Fixed width: ${esc(w-sizing.door.widthMm)} mm${sizing.fixed.length===2?' total · 2 panels':''}.</p>`:'')+(hasWall?`<p class="muted" style="font-size:.72rem">Wall height: ${esc(wall)} mm.</p>`:'')+(state.shFrameKind==='frameless'&&sliders&&state.shRunOverlap!==false?'<p class="muted" style="font-size:.72rem">Enter opening width. Glass overlap adds 2 in where panels meet.</p>':'');
+   const splitTools=!evenSplit?'':`<div class="sh-run-tools"><button type="button" class="btn ghost sm" data-sh-run-action="equal">Split side 50/50</button>${shRunChoice('Fixed panels','fixedCount',[['1','One fixed panel'],['2','Two equal fixed panels']],String(sizing.fixed.length))}</div>`;
    const phtml=r.panels.map((p,j)=>`<div class="sh-pane" data-panel="${j}">
       <div class="sh-run-tools"><strong>Panel ${j+1}</strong>${r.panels.length>1?`<button type="button" class="btn ghost sm" data-sh-run-action="remove" aria-label="Remove panel ${j+1}">Remove</button>`:''}</div>
       <div class="rt-row">${shRunChoice('Panel type','role',roles,p.role)}${shRunField('Panel W · mm','widthMm',p.widthMm,1)}
-      ${shRunField('Panel H · mm','heightMm',p.heightMm,1,'Auto')}
+      ${!(simpleL&&hasWall&&p===edge)?shRunField('Panel H · mm','heightMm',p.heightMm,1,'Auto'):''}
       ${!(Number(r.wallHeightMm)>0&&j===(r.wallSide==='right'?r.panels.length-1:0))?shRunField('Panel bottom lift · mm','baseMm',p.baseMm,0,'From side') : ''}
       ${p.role==='sliding'?shRunChoice('Slides toward','direction',sides,p.direction||'right'):p.role==='openable'?shRunChoice('Hinge side','hingeSide',sides,p.hingeSide||'right'):''}</div></div>`).join('');
    return `<details class="gate-design-reference" data-run="${i}" ${open.get(String(i))??i===0?'open':''}>
       <summary>Side ${i?'B · Return':'A · Front'} <span data-sh-run-width>${w} mm</span></summary>
-      <div class="rt-row">${shRunChoice('Quick layout','preset',presets,'')}
+      <div class="rt-row">${shRunChoice('Quick layout','preset',presets,'')}${simpleFields}</div>
+      ${simpleNotes}${simpleL?splitTools:''}
+      ${simpleL?`<details data-sh-run-advanced="${i}" ${advanced.get(String(i))?'open':''}><summary>Advanced panel settings</summary>`:''}
+      <div class="rt-row">
       ${shRunField('Total width override · mm','total',r.widthOverrideMm,1,'From panels')}
       ${shRunField('Raise glass above floor · mm','bottomGapMm',r.bottomGapMm,0,'0')}
-      ${shRunField('Half-wall H · mm','wallHeightMm',r.wallHeightMm,0,'No wall')}
-      ${Number(r.wallHeightMm)>0?shRunChoice('Wall under fixed panel','wallSide',sides,r.wallSide||'left'):''}
+      ${!simpleL?shRunField('Half-wall H · mm','wallHeightMm',r.wallHeightMm,0,'No wall'):''}
+      ${hasWall?shRunChoice('Wall under fixed panel','wallSide',sides,r.wallSide||'left'):''}
       ${lone?shRunField('Extra head track · mm','trackExtensionMm',r.trackExtensionMm,1,String(r.panels[0].widthMm)):''}
       ${state.shFrameKind!=='frameless'&&sliders>1?shRunField('Head track count','trackCount',r.trackCount,1,String(sliders)):''}</div>
       <p class="muted" data-sh-track-note ${lone?'':'hidden'} style="font-size:.72rem">The extra track is outside the opening width. Leave blank to add one door width.</p>
       ${phtml}
-      ${r.panels.length<8?'<button class="btn ghost sm" type="button" data-sh-run-action="add">+ Panel</button>':''}</details>`;
+      ${r.panels.length<8?'<button class="btn ghost sm" type="button" data-sh-run-action="add">+ Panel</button>':''}${simpleL?'</details>':''}</details>`;
  }).join('');
  box.dataset.renderShape=state.shShape+'|'+state.shFrameKind;
 }
@@ -20904,21 +20941,24 @@ function shSyncRunEditor(partition){
 }
 $('shRunEditor').addEventListener('click',event=>{
  if(event.target.closest('[data-sh-run-migrate]')){
-   $('shNew').checked=true; state.shRunLegacy=false;state.shRuns=null;
+   $('shNew').checked=true; state.shRunLegacy=false;state.shRuns=null;state.shRunOverlap=true;
    if(state.shShape==='U')state.shShape='L';
    shRenderRuns();syncShowerUi();queueFabricatedQuote('shower');return;
  }
  const button=event.target.closest('[data-sh-run-action]');if(!button)return;
  const run=shEnsureRuns()[Number(button.closest('details[data-run]').dataset.run)];
- if(button.dataset.shRunAction==='add')run.panels.push({role:'fix',widthMm:300});
+ if(button.dataset.shRunAction==='equal'){
+   const w=shRunWidth(run);if(!shRunSplit(run,w,Math.floor(w/2),1))return;
+ }else if(button.dataset.shRunAction==='add')run.panels.push({role:'fix',widthMm:300});
  else run.panels.splice(Number(button.closest('[data-panel]').dataset.panel),1);
- run.widthOverrideMm=undefined;shRenderRuns();syncShowerUi();queueFabricatedQuote('shower');
+ state.shRunOverlap=true;run.widthOverrideMm=undefined;shRenderRuns();syncShowerUi();queueFabricatedQuote('shower');
 });
 $('shRunEditor').addEventListener('input',event=>{
  const el=event.target,k=el.dataset.shRunField,d=el.closest('details[data-run]');
- if(!k||!d||el.tagName==='SELECT'||['total','wallHeightMm'].includes(k))return;
+ if(!k||!d||el.tagName==='SELECT'||['total','wallHeightMm','simpleWidth','simpleDoor','singleWidth','topGlassHeightMm'].includes(k))return;
  const r=shEnsureRuns()[Number(d.dataset.run)],p=el.closest('[data-panel]');
  (p?r.panels[Number(p.dataset.panel)]:r)[k]=shNumField(el.value);
+ state.shRunOverlap=true;
  if(k==='widthMm'){r.widthOverrideMm=undefined; d.querySelector('[data-sh-run-field="total"]').value='';}
  d.querySelector('[data-sh-run-width]').textContent=shRunWidth(r)+' mm';
  queueFabricatedQuote('shower');
@@ -20927,10 +20967,35 @@ $('shRunEditor').addEventListener('change',event=>{
  const el=event.target,k=el.dataset.shRunField,d=el.closest('details[data-run]');
  if(!k||!d)return;
  const index=Number(d.dataset.run),r=shEnsureRuns()[index], p=el.closest('[data-panel]');
- if(k==='preset'){
+ if(['simpleWidth','simpleDoor','fixedCount'].includes(k)){
+   const sizing=shRunSimple(r),v=shNumField(el.value);
+   if(!sizing||!shRunSplit(r,k==='simpleWidth'?v:shRunWidth(r),k==='simpleDoor'?v:Number(sizing.door.widthMm),k==='fixedCount'?v:sizing.fixed.length)){
+     toast('Side width must leave room for the fixed glass.');shRenderRuns();return;
+   }
+ }else if(k==='singleWidth'){
+   const v=shNumField(el.value);if(!(v>0)){toast('Enter a width above 0 mm.');shRenderRuns();return;}
+   r.panels[0].widthMm=v;
+ }else if(k==='wallMode'||k==='topGlassHeightMm'){
+   const overall=Number($('shH').value)||2000;
+   if(k==='wallMode'&&el.value==='no'){
+     const p=r.wallSide==='right'?r.panels.at(-1):r.panels[0];
+     r.wallHeightMm=0;delete r.topGlassHeightMm;
+     if(p?.role==='fix'){delete p.heightMm;delete p.baseMm;}
+   }else{
+     if(k==='wallMode'&&r.panels[r.wallSide==='right'?r.panels.length-1:0]?.role!=='fix')r.wallSide=r.panels[0]?.role==='fix'?'left':'right';
+     const v=k==='wallMode'?Math.round(overall/2):shNumField(el.value);
+     if(!(v>0&&v<overall)){toast('Glass above the wall must be shorter than overall height.');shRenderRuns();return;}
+     r.topGlassHeightMm=v;r.wallHeightMm=overall-v;
+   }
+ }else if(k==='preset'){
    if(!el.value)return;
    state.shRuns[index]={...r,...shRunSeed(shRunWidth(r),el.value),widthOverrideMm:undefined,trackExtensionMm:undefined,trackCount:undefined};
-   if(el.value==='wall-slide'||el.value.startsWith('all-')||el.value.includes('only')&&el.value!=='fixed'||el.value==='double-open')state.shRuns[index].wallHeightMm=0;
+   if(el.value==='wall-slide'||el.value.startsWith('all-')||el.value.includes('only')&&el.value!=='fixed'||el.value==='double-open'){state.shRuns[index].wallHeightMm=0;delete state.shRuns[index].topGlassHeightMm;}
+   const updated=state.shRuns[index];
+   if(shRunWallHeight(updated,Number($('shH').value)||2000)>0){
+     const right=updated.wallSide==='right';
+     if(updated.panels[right?updated.panels.length-1:0]?.role!=='fix'&&updated.panels[right?0:updated.panels.length-1]?.role==='fix')updated.wallSide=right?'left':'right';
+   }
  }else if(k==='total'){
    const desired=shNumField(el.value);
    const idx=r.panels.findIndex(p=>p.role==='fix'), pane=r.panels[idx<0?r.panels.length-1:idx];
@@ -20943,10 +21008,24 @@ $('shRunEditor').addEventListener('change',event=>{
  }else{
    (p?r.panels[Number(p.dataset.panel)]:r)[k]=el.tagName==='SELECT'?el.value:shNumField(el.value);
  }
- if(['preset','role','wallSide','wallHeightMm'].includes(k)){
+ state.shRunOverlap=true;
+ if(['preset','role','wallSide','wallHeightMm','simpleWidth','simpleDoor','singleWidth','fixedCount','wallMode','topGlassHeightMm','total'].includes(k)){
    shRenderRuns();syncShowerUi();
  }else d.querySelector('[data-sh-run-width]').textContent=shRunWidth(r)+' mm';
  queueFabricatedQuote('shower');
+});
+
+$('shH').addEventListener('change',()=>{
+ if(!shRunEditing())return;
+ const entered=Number($('shH').value),previous=state.shRunSharedHeight;
+ if(!(entered>0))return;
+ if(state.shShape==='L')for(const r of shEnsureRuns()){
+   if(r.topGlassHeightMm==null&&Number(r.wallHeightMm)>0&&previous>Number(r.wallHeightMm)){
+     const p=r.wallSide==='right'?r.panels.at(-1):r.panels[0];
+     r.topGlassHeightMm=Number(p?.heightMm)||previous-Number(r.wallHeightMm);
+   }
+ }
+ state.shRunOverlap=true;shRenderRuns();queueFabricatedQuote('shower');
 });
 
 const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
@@ -21127,6 +21206,7 @@ $('shDesignCards').addEventListener('click',event=>{
  const [id, ,op,shape,half,presetFrame,w,h]=preset;
  const frame=op==='folding'||['profile-slide','frameless-hinge'].includes(id)?presetFrame:(state.shFrameKind || 'profile');
  state.shShape=shape; state.shOp=op; state.shFrameKind=frame;
+ state.shRunOverlap=true;
  $('shNew').checked=true; state.shRunLegacy=false; state.shRuns=null;
  state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
@@ -21141,7 +21221,7 @@ $('shDesignCards').addEventListener('click',event=>{
    $('shReturn').value='right';
    shEnsureRuns();
    const a=state.shRuns[0], b=state.shRuns[1];
-   if(id.startsWith('l-wall-'))b.wallHeightMm=Math.round(h/2);
+   if(id.startsWith('l-wall-')){b.wallHeightMm=Math.round(h/2);b.topGlassHeightMm=h-b.wallHeightMm;}
    if(id==='l-corner-open'){
      a.panels=[{role:'openable',widthMm:w,hingeSide:'left'}];
      b.panels=[{role:'openable',widthMm:800,hingeSide:'right'}];
@@ -21249,7 +21329,7 @@ function showerConfig() {
     const roles=shRunRoles(), hinged=roles.has('openable'), sliding=roles.has('sliding');
     const operation=hinged&&sliding?'mixed':hinged?'hinged':sliding?'sliding':'fixed';
     const handleName=$('shHandleName').value.trim() || shDefaultHandleName(true,operation,cfg.frameless);
-    return shNewCfg({...cfg,operation,handleName,showerRuns:runs,widthMm:total(0),depthMm:total(1),depthBMm:0});
+    return shNewCfg({...cfg,operation,handleName,showerRuns:runs,widthMm:total(0),depthMm:total(1),depthBMm:0,...(state.shRunOverlap!==false?{showerOverlapV1:true}:{})});
   }
   if ($('shNew').checked && $('shHalf').checked) return shNewCfg(cfg);
   if (state.shLayout === 'panels' && ((state.shPanels && state.shPanels.length) || (state.shLegs && state.shLegs.length))) {

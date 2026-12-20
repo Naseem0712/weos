@@ -4,6 +4,8 @@ from html import escape
 from math import cos, isfinite, pi, sin
 from WEOS.factory.shower_geometry import shower_hinge_top_offsets, shower_glass_legend
 
+FRAMELESS_SLIDE_OVERLAP_MM = 50.8
+
 
 def _dim(value, label, default=0, minimum=0):
     try:
@@ -108,6 +110,30 @@ def normalize_shower_runs(cfg):
     return h,runs
 
 
+def _frameless_slider_overlaps(panels):
+    """Credit a same-run moving seam once, towards the door's parking bay."""
+    used_seams=set()
+    for index, pane in enumerate(panels):
+        if pane["role"]!="sliding":
+            continue
+        step=-1 if pane["direction"]=="left" else 1
+        other_index=index+step
+        if not 0<=other_index<len(panels):
+            continue
+        other=panels[other_index]
+        seam=min(index,other_index)
+        if seam in used_seams or other["role"] not in ("fix","sliding"):
+            continue
+        if min(pane["sillMm"]+pane["heightMm"],other["sillMm"]+other["heightMm"]) <= max(pane["sillMm"],other["sillMm"]):
+            continue
+        overlap=FRAMELESS_SLIDE_OVERLAP_MM
+        if other["widthMm"]<overlap:
+            raise ValueError("The adjacent pane is too narrow for the 50.8 mm sliding glass overlap.")
+        used_seams.add(seam)
+        pane.update(glassOverlapMm=overlap, glassWidthMm=round(pane["widthMm"]+overlap,4),
+                    glassXOffsetMm=-overlap if step<0 else 0)
+
+
 def prepare_shower_run_members(cfg,q,runs,*,hinges,hinge_height):
     """One set's member spans. Excludes masonry, uses the same dimensions in the drawing and BOM."""
     framed=not q["frameless"]
@@ -115,6 +141,8 @@ def prepare_shower_run_members(cfg,q,runs,*,hinges,hinge_height):
     h=q["heightMm"]
     for i,run in enumerate(runs):
         panels=run["panels"]
+        if not framed and cfg.get("showerOverlapV1") is True:
+            _frameless_slider_overlaps(panels)
         slide=bool(run["trackLengthMm"])
         outer=allow_outer and not slide
         run["outerFrameMembers"]=[]
@@ -152,9 +180,9 @@ def prepare_shower_run_members(cfg,q,runs,*,hinges,hinge_height):
                 left_inset=right_inset=0
             floor_gap=max(0,10-p["sillMm"]) if framed and hinged else 0
             top_inset=10 if outer and framed and hinged and p["sillMm"]+p["heightMm"]==h else 0
-            p["memberWidthMm"]=p["widthMm"]-left_inset-right_inset
+            p["memberWidthMm"]=p.get("glassWidthMm",p["widthMm"])-left_inset-right_inset
             p["memberHeightMm"]=p["heightMm"]-floor_gap-top_inset
-            p["drawXMm"]=left_border+left_inset
+            p["drawXMm"]=left_border+left_inset+p.get("glassXOffsetMm",0)
             p["drawBaseMm"]=p["sillMm"]+floor_gap
             if min(p["memberWidthMm"],p["memberHeightMm"])<=0:
                 raise ValueError("A shower panel is too small for the selected frame.")
@@ -233,7 +261,7 @@ def _wall(x,y,w,h):
     return "".join(parts)
 
 
-def _elevation(q, run):
+def _elevation(q, run, *, show_glass=True):
     from WEOS.factory.geometry import casement_hinge_svg
 
     parts=[]
@@ -243,9 +271,9 @@ def _elevation(q, run):
     track_end=start+length
     low=min(start,0)
     high=max(track_end,w)
-    z=min(500/(high-low),260/h)
+    z=min(500/(high-low),310/h)
     origin=320-(high+low)*z/2
-    floor=330
+    floor=365
     top=floor-h*z
     glass=_GLASS.get(q.get("glassColour"),_GLASS["clear"])
     frosted=q.get("glassTreatment") in ("frosting","nr")
@@ -253,8 +281,9 @@ def _elevation(q, run):
         glass="#d8e7eb"
     face=max(16*z,2)
     parts.append(_text(20,25,run["name"]+" elevation",anchor="start",size=21,bold=True))
-    parts.append(_text(620,24,shower_glass_legend(q["glassKind"],q["glassColour"],q["glassTreatment"],q["glassThicknessMm"]),
-                       anchor="end",size=14,ink=_AUX))
+    if show_glass:
+        parts.append(_text(620,24,shower_glass_legend(q["glassKind"],q["glassColour"],q["glassTreatment"],q["glassThicknessMm"]),
+                           anchor="end",size=16,ink=_AUX))
     parts.append(_line(origin+low*z-8,floor,origin+high*z+8,floor,ink=_AUX))
     if run["wallHeightMm"]:
         x=origin+run["wallStartMm"]*z
@@ -296,11 +325,19 @@ def _elevation(q, run):
         parts.append('</g>')
         bay_x=origin+p["xMm"]*z
         bay_w=p["widthMm"]*z
-        parts.append(_dim_h(bay_x,370 if j%2==0 else 404,bay_w,_mm(p["widthMm"])))
+        label_row=390 if j%2==0 else 432
+        parts.append(_dim_h(bay_x,label_row,bay_w,_mm(p["widthMm"])))
         mode={"fix":"Fix","openable":"Hinged","sliding":"Slide"}[role]
-        parts.append(_text(bay_x+bay_w/2,387 if j%2==0 else 421,f"{mode} · {_mm(p['heightMm'])}",size=12))
-        if p["sillMm"] and not run["wallHeightMm"]:
-            parts.append(_text(bay_x+bay_w/2,349,f"Lift {_mm(p['sillMm'])}",size=11))
+        parts.append(_text(bay_x+bay_w/2,label_row+17,f"{mode} · {_mm(p['heightMm'])}",size=15))
+        if p.get("glassOverlapMm"):
+            note=f"Glass {p['glassWidthMm']:g} mm"
+            parts.append(_text(bay_x+bay_w/2,label_row+32,note,size=13,ink=_AUX))
+    for pane in run["panels"]:
+        if pane.get("glassOverlapMm"):
+            edge=pane["drawXMm"]+(pane["glassWidthMm"] if pane["glassXOffsetMm"]==0 else 0)
+            x=origin+edge*z
+            y=floor-pane["drawBaseMm"]*z
+            parts.append(_line(x,y-pane["memberHeightMm"]*z,x,y,ink=_ACTION,dash=True))
     if run["outerChokhat"]:
         for m in run["outerFrameMembers"]:
             if m["role"]=="Head":
@@ -319,13 +356,14 @@ def _elevation(q, run):
     right=origin+high*z+12
     parts.append(_line(right,top,right,floor,ink=_AUX)+_line(right-4,top,right+4,top,ink=_AUX)
                  +_line(right-4,floor,right+4,floor,ink=_AUX)+_text(right+5,(top+floor)/2,_mm(h),anchor="start",size=13))
-    parts.append(_dim_h(origin,475,w*z,f"{run['name']} {_mm(w)}"))
+    if len(run["panels"])>1:
+        parts.append(_dim_h(origin,480,w*z,f"Total {_mm(w)}"))
     if run["wallHeightMm"]:
         parts.append(_text(320,494,f"Existing wall {_mm(run['wallWidthMm'])} × {_mm(run['wallHeightMm'])}",size=12,ink=_AUX))
     return "".join(parts)
 
 
-def _plan(q,runs):
+def _plan(q,runs, *, compact=False):
     """Projection: for both handed layouts adjacent sides share the exact same corner."""
     parts=[_text(20,25,"Top view / plan",anchor="start",size=21,bold=True)]
     f=runs[0]
@@ -366,7 +404,12 @@ def _plan(q,runs):
             a=xy(first,s)
             b=xy(first,e)
             role=p["role"]
-            parts.append(_line(*a,*b,ink=_INK if role=="fix" else _ACTION,t=3))
+            if p.get("glassOverlapMm"):
+                start=s+p["glassXOffsetMm"]
+                glass_line=(xy(first,start,-10),xy(first,start+p["glassWidthMm"],-10))
+                parts.append(_line(*glass_line[0],*glass_line[1],ink=_ACTION,t=3))
+            else:
+                parts.append(_line(*a,*b,ink=_INK if role=="fix" else _ACTION,t=3))
             if role=="sliding":
                 middle=(s+e)/2
                 d=p["slideTravelMm"]*(1 if p["direction"]=="right" else -1)
@@ -391,25 +434,26 @@ def _plan(q,runs):
                 for pa,pb in zip(points,points[1:]):
                     parts.append(_line(*pa,*pb,ink=_ACTION,t=0.7))
                 parts.append(_line(hx,hy,*tip,ink=_ACTION,dash=True))
-    front_note="Front "+_mm(f["widthMm"])
-    if r: front_note+="  /  Return "+_mm(r["widthMm"])
-    parts.append(_text(320,458,front_note,bold=True))
-    if any(run["trackLengthMm"] for run in runs):
-        parts.append(_text(320,481,"Tracks: "+"  /  ".join(f"{run['name']} {run['trackCount']}× {_mm(run['trackLengthMm'])}" for run in runs if run["trackLengthMm"]),size=14))
+    if not compact:
+        front_note="Front "+_mm(f["widthMm"])
+        if r: front_note+="  /  Return "+_mm(r["widthMm"])
+        parts.append(_text(320,458,front_note,bold=True))
+        if any(run["trackLengthMm"] for run in runs):
+            parts.append(_text(320,481,"Tracks: "+"  /  ".join(f"{run['name']} {run['trackCount']}× {_mm(run['trackLengthMm'])}" for run in runs if run["trackLengthMm"]),size=14))
     return "".join(parts)
 
 
 def render_shower_runs_svg(q,*,for_pdf=False):
     runs=q["showerRuns"]
     if len(runs)>1:
-        side=_elevation(q,runs[1])
+        side=_elevation(q,runs[1],show_glass=False)
     else:
         side=_text(20,25,"Side view",anchor="start",size=21,bold=True)
         side+=_rect(318,69,4,261,fill=_GLASS.get(q["glassColour"],_GLASS["clear"]))
         side+=_text(339,210,_mm(q["heightMm"]),anchor="start")
         side+=_text(320,438,"Straight shower · glazing edge")
     elevation=_elevation(q,runs[0])
-    plan=_plan(q,runs)
+    plan=_plan(q,runs,compact=not for_pdf)
     if for_pdf:
         parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Shower quote elevation, plan and side view">',
                _rect(0,0,1100,520,fill="white",stroke="none"),_line(700,16,700,503,ink="#d1dee5"),
@@ -417,8 +461,11 @@ def render_shower_runs_svg(q,*,for_pdf=False):
         for kind,tx,ty,z,body in (("elevation",1,3,1,elevation),("plan",721,1,.50,plan),("side",721,265,.50,side)):
             parts.append(f'<g data-quote-view="{kind}" transform="translate({tx} {ty}) scale({z})">{body}</g>')
     else:
-        parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 710" width="1120" height="710" role="img" data-shower-board="1" aria-label="Shower front, side and top plan">']
-        for kind,x,y,w,h,body in (("elevation",0,0,630,510,elevation),("side",558,4,555,434,side),
-                                  ("plan",305,388,530,322,plan)):
+        parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 765" width="1280" height="765" role="img" data-shower-board="1" aria-label="Shower front, side and top plan">',
+               _line(640,16,640,494,ink="#d1dee5"),_line(380,509,900,509,ink="#d1dee5")]
+        # Reserve separate viewports for both elevations and the plan. Their
+        # dimension labels are part of the views; never overlay their boxes.
+        for kind,x,y,w,h,body in (("elevation",10,4,620,492,elevation),("side",650,4,620,492,side),
+                                  ("plan",425,520,430,235,plan)):
             parts.append(f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="0 0 640 508" data-shower-view="{kind}">{body}</svg>')
     return "".join(parts)+"</svg>"

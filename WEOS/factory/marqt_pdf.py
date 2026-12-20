@@ -1321,6 +1321,8 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                     detail = f"{name} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
                     if p.get("sillMm"):
                         detail += f" at {_mm(p['sillMm'])} mm above floor"
+                    if p.get("glassOverlapMm"):
+                        detail += f" (+{p['glassOverlapMm']:g} mm glass overlap)"
                     return detail
 
                 if runs:

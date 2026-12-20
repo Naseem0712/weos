@@ -105,6 +105,32 @@ class ShowerRunTests(unittest.TestCase):
         self.assertEqual(items(q)["mitreConnector"]["rate"],117)
         self.assertEqual(items(q)["giConnector"]["rate"],42)
 
+    def test_frameless_overlap_costs_actual_glass_without_expanding_the_opening(self):
+        fixed = {"panels":[panel("fix", 900)], "wallHeightMm": 1200}
+        slider = {"panels":[panel("sliding",600,direction="right"),panel("fix",700)]}
+        old = cfg(fixed,slider,frameKind="frameless",returnSide="right")
+        current = {**old,"showerOverlapV1":True}
+        a,b = compute_shower(old),compute_shower(current)
+        self.assertEqual((b["widthMm"],b["depthMm"],b["areaSqft"]),(900,1300,a["areaSqft"]))
+        self.assertEqual(b["showerRuns"][1]["trackLengthMm"],1300)
+        p = b["showerRuns"][1]["panels"][0]
+        self.assertEqual(p["widthMm"],600)
+        self.assertEqual(p["glassWidthMm"],650.8)
+        self.assertNotIn("glassOverlapMm",b["showerRuns"][0]["panels"][0])
+        self.assertGreater(b["glassStockAreaSqft"],a["glassStockAreaSqft"])
+        self.assertAlmostEqual(b["glassWeightKg"]-a["glassWeightKg"],50.8*2100*10*2.5/1000000,places=2)
+        self.assertIn("650.8 mm",shower_svg(current,quote=b,for_pdf=True))
+        self.assertNotIn("glassOverlapMm",a["showerRuns"][1]["panels"][0])
+        self.assertNotIn("glassOverlapMm",compute_shower({**current,"frameKind":"profile"})["showerRuns"][1]["panels"][0])
+
+    def test_no_wall_extension_or_perpendicular_overlap_and_one_credit_per_seam(self):
+        wall = {"panels":[panel("sliding",750,direction="right")]}
+        q = compute_shower(cfg(wall,wall,frameKind="frameless",showerOverlapV1=True))
+        self.assertTrue(all("glassOverlapMm" not in p for p in q["panels"]))
+        pair = {"panels":[panel("sliding",750,direction="right"),panel("sliding",750,direction="left")]}
+        q = compute_shower(cfg(pair,frameKind="frameless",showerOverlapV1=True))
+        self.assertEqual(sum(p.get("glassOverlapMm",0) for p in q["panels"]),50.8)
+
 
 if __name__=="__main__":
     unittest.main()

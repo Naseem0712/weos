@@ -194,7 +194,8 @@ def quote_shower_design(cfg, q):
         raise ValueError("Add at least one glass panel")
     stocks = [shower_stock_glass(p,defaults["glassWidthStockMm"]) for p in panels]
     bill_glass = sum(p["stockAreaSqft"] for p in stocks)
-    area = sum(p["areaSqft"] for p in stocks)
+    # A slider overlaps another bay without increasing the quoted opening size.
+    area = sum(p["widthMm"]*p["heightMm"]/FT**2 for p in panels) if runs else sum(p["areaSqft"] for p in stocks)
     glass_kg = sum(p["widthMm"]*p["heightMm"] for p in stocks)*thk*2.5/1_000_000
     items=[]
     def row(key,label,qty,unit,rate=None,**extra):

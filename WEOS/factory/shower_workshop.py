@@ -44,7 +44,9 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         pos = f'{wall} {prefix.get(role, role)} {i}'
         if p.get("sillMm"):
             pos += f' · sill {p["sillMm"]:g} mm'
-        panes.append(dict(position=pos, widthMm=w, heightMm=h, qty=1, templateRequired=True))
+        if p.get("glassOverlapMm"):
+            pos += f' · {p["glassOverlapMm"]:g} mm overlap'
+        panes.append(dict(position=pos, widthMm=p.get("glassWidthMm",w), heightMm=h, qty=1, templateRequired=True))
         if q["frameless"]:
             continue
         if runs:
