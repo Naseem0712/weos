@@ -20,6 +20,7 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     panes = []
     components = []
     folding = q["operation"] == "folding"
+    runs = q.get("showerRuns") or []
     prefix = {"fix": "Fixed", "openable": "Hinged door", "sliding": "Sliding door",
               "folding": "Folding leaf"}
     origins = cfg.get("materialOrigins") or {}
@@ -46,17 +47,25 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         panes.append(dict(position=pos, widthMm=w, heightMm=h, qty=1, templateRequired=True))
         if q["frameless"]:
             continue
-        if role=="openable" and wall=="Front" and (leaf:=q.get("hingedLeaf")):
+        if runs:
+            w = p.get("memberWidthMm", w)
+            h = p.get("memberHeightMm", h)
+        elif role=="openable" and wall=="Front" and (leaf:=q.get("hingedLeaf")):
             w,h=leaf["width_mm"],leaf["height_mm"]
-        mitre = q["operation"] in ("hinged", "fixed", "mixed") and role in ("fix", "openable")
+        mitre = p.get("mitred", False) if runs else q["operation"] in ("hinged", "fixed", "mixed", "sliding") and role in ("fix", "openable")
         ends = "45° mitre" if mitre else "Verify system joint"
         section("vertical", q["verticalProfile"], "Left / right stiles", h, 2, ends, pos)
         if mitre:
             section("vertical", q["verticalProfile"], "Top / bottom", w, 2, ends, pos)
-        elif q["operation"] == "sliding" or folding:
+        elif runs or q["operation"] == "sliding" or folding:
             section("horizontalSliding", q["horizontalProfile"], "Top / bottom", w, 2, ends, pos)
     if "chokhat" in sources:
-        if folding:
+        if runs:
+            for run in runs:
+                for member in run.get("outerFrameMembers", []):
+                    section("chokhat", q["chokhat"], member["role"], member["lengthMm"],
+                            1, member.get("ends") or "Verify site joint", run["name"])
+        elif folding:
             for side in q.get("foldingJambs") or []:
                 section("chokhat",q["chokhat"],f"{side.title()} optional jamb",q["heightMm"],1,"Verify site joint","Front")
         else:
@@ -72,7 +81,16 @@ def shower_workshop_row(line, cfg, *, include_elevations):
                     section("chokhat",q["chokhat"],"Return head",q[key],1,"Confirm return joint","Return")
     for key, name in (("track","Top track"),("coverPlate","Cover plate")):
         if src := sources.get(key):
-            section(key,name,name,src["qty"]*FT,1,"Verify final span","Moving bay")
+            if runs:
+                for run in runs:
+                    section(key,name,name,run.get("trackLengthMm",0),run.get("trackCount",1),"Verify final span",run["name"])
+            else:
+                section(key,name,name,src["qty"]*FT,1,"Verify final span","Moving bay")
+    for run in runs:
+        if run.get("wallHeightMm") and run.get("wallWidthMm"):
+            components.append(f'{run["name"]}: existing wall {run["wallWidthMm"]:g} × {run["wallHeightMm"]:g} mm')
+        if run.get("trackLengthMm"):
+            components.append(f'{run["name"]}: {run.get("trackCount",1)} track lane(s) × {run["trackLengthMm"]:g} mm')
     if cfg.get("halfWall"):
         geom=q["geometrySettings"]
         components.append(f'{geom["half_wall_side"].title()} existing half wall: {geom["half_wall_width_mm"]:g} × {geom["half_wall_height_mm"]:g} mm')

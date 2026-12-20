@@ -1287,18 +1287,19 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
             return rows
         if q.get("showerDesigner"):
             geometry = q.get("geometrySettings") or {}
+            runs = q.get("showerRuns") or []
             add("SYSTEM", f"{q.get('shape','straight')} · {q.get('frameKind')} · {q.get('operation')}")
             add("SIZE", f"{_mm(q.get('widthMm') or w)} × {_mm(q.get('heightMm') or h)} mm")
             if q.get("halfWall"):
                 add("HALF WALL", f"{geometry.get('half_wall_side','left').title()} · {_mm(geometry.get('half_wall_width_mm'))} × {_mm(geometry.get('half_wall_height_mm'))} mm · existing wall excluded")
-            if q.get("shape") == "L":
+            if q.get("shape") == "L" and not runs:
                 add("SIDE RETURN", f"{geometry.get('return_side','left').title()} · {_mm(q.get('depthMm'))} mm")
             if q.get("operation")=="folding":
                 jambs=q.get("foldingJambs") or []
                 add("FRAME", "Top track · "+("vertical jambs: "+", ".join(jambs) if jambs else "no vertical jambs"))
                 add("FOLD", f"{q.get('foldingLeafCount',2)} leaves · stack {q.get('foldingStackSide') or 'right'} · folds {geometry.get('swing','out')}")
                 add("SITE REQUIREMENT", "Confirm structural backing and clearance for the selected folding hardware before fabrication.")
-            else:
+            elif not runs:
                 frame_text = "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat"
                 if q.get("outerChokhat") and q.get("halfWall"):
                     frame_text += " · glazing-side jamb stops at the wall top"
@@ -1315,9 +1316,35 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
             add("AREA", f"{float(q.get('areaSqft') or 0):.2f} sq ft / set")
             if q.get("panels"):
                 role = {"fix": "Fixed", "sliding": "Sliding", "openable": "Hinged", "folding":"Folding"}
-                add("PANEL BAYS", " · ".join(
-                    f"{'Side return' if p.get('wall') != 'front' else role.get(p.get('role'),'Panel')} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
-                    for p in q["panels"]))
+                def shower_bay(p):
+                    name = role.get(p.get("role"), "Panel")
+                    detail = f"{name} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
+                    if p.get("sillMm"):
+                        detail += f" at {_mm(p['sillMm'])} mm above floor"
+                    return detail
+
+                if runs:
+                    for index, run in enumerate(runs):
+                        label = f"SIDE {'AB'[index]}"
+                        entries = [f"{_mm(run.get('widthMm'))} mm total"]
+                        panels = run.get("panels") or []
+                        entries.extend(shower_bay(p) for p in panels)
+                        if run.get("wallHeightMm") and run.get("wallWidthMm"):
+                            entries.append(f"existing wall {_mm(run['wallWidthMm'])} × {_mm(run['wallHeightMm'])} mm")
+                        if run.get("trackLengthMm"):
+                            count = run.get("trackCount", 1)
+                            entries.append(f"track {_mm(run['trackLengthMm'])} mm" if count == 1
+                                           else f"{count} track lanes × {_mm(run['trackLengthMm'])} mm")
+                        if run.get("trackExtensionMm"):
+                            entries.append(f"incl. {_mm(run['trackExtensionMm'])} mm extension")
+                        if run.get("outerChokhat"):
+                            entries.append("chokhat: " + ", ".join(
+                                str(m["role"]).lower() for m in run.get("outerFrameMembers", [])))
+                        add(label, " · ".join(entries))
+                else:
+                    add("PANEL BAYS", " · ".join(
+                        ("Return: " if p.get("wall") != "front" else "") + shower_bay(p)
+                        for p in q["panels"]))
             add("SUPPLY SCOPE", "Supply + installation" if q.get("includeInstallation") else "Supply only")
             items = [i for i in (q.get("items") or []) if isinstance(i, Mapping)]
             by_key = {str(i.get("key")): i for i in items}

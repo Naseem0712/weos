@@ -1,0 +1,421 @@
+"""Explicit shower sides: one ordered panel run per physical wall plane."""
+from collections.abc import Mapping
+from html import escape
+from math import isfinite
+from WEOS.factory.shower_geometry import shower_hinge_top_offsets, shower_glass_legend
+
+
+def _dim(value, label, default=0, minimum=0):
+    try:
+        n=float(default if value in ("",None) else value)
+    except (TypeError, ValueError):
+        raise ValueError(f"Enter {label} in mm.") from None
+    if not isfinite(n) or n<minimum or n>12000:
+        raise ValueError(f"Enter valid {label} in mm.")
+    return n
+
+
+def _side(v, default):
+    return v if v in ("left","right") else default
+
+
+def normalize_shower_runs(cfg):
+    raw=cfg.get("showerRuns")
+    if not isinstance(raw,list) or len(raw) not in (1,2):
+        raise ValueError("Set one side for a straight shower or two sides for an L shower.")
+    if str(cfg.get("shape") or "").upper()=="U":
+        raise ValueError("Use the U shower layout for three runs.")
+    h=_dim(cfg.get("heightMm") or cfg.get("height"),"overall shower height",2000,1)
+    runs=[]
+    return_side=_side(cfg.get("returnSide"),"left")
+    for i,item in enumerate(raw):
+        name,wall=("Front","front") if not i else ("Return","return_a")
+        if not isinstance(item,Mapping):
+            raise ValueError(f"Configure the {name.lower()} shower side.")
+        source=item.get("panels")
+        if not isinstance(source,list) or not 1<=len(source)<=8 or any(not isinstance(p,Mapping) for p in source):
+            raise ValueError(f"Add one to eight panels on the {name.lower()} side.")
+        wall_side=_side(item.get("wallSide"),"left")
+        wall_h=_dim(item.get("wallHeightMm"),"wall height")
+        gap=_dim(item.get("bottomGapMm"),"glass clearance")
+        if wall_h>=h or gap>=h:
+            raise ValueError(f"Wall and glass clearance must be below the {name.lower()} height.")
+        widths=[_dim(p.get("widthMm"),f"{name.lower()} panel {j+1} width",minimum=1) for j,p in enumerate(source)]
+        width=sum(widths)
+        wall_pane_i=0 if wall_side=="left" else len(source)-1
+        wall_w=_dim(item.get("wallWidthMm"),"wall width",widths[wall_pane_i]) if wall_h else 0
+        if wall_h and (not wall_w or wall_w>width):
+            raise ValueError("Half-wall width must fit within its shower side.")
+        start_wall=0 if wall_side=="left" else width-wall_w
+        panels=[]
+        x=0
+        labels={"fix":"Fixed","sliding":"Sliding door","openable":"Hinged door"}
+        for j,p in enumerate(source):
+            role=p.get("role")
+            if role not in labels:
+                raise ValueError("Choose Fixed, Sliding or Hinged for every shower panel.")
+            w=widths[j]
+            rests_on=wall_h>0 and min(x+w,start_wall+wall_w)-max(x,start_wall)>1e-8
+            if rests_on and role!="fix":
+                raise ValueError(f"Only fixed glass may occupy the half-wall bay on the {name.lower()} side.")
+            base=_dim(p.get("baseMm"),"height above floor",max(gap,wall_h if rests_on else 0))
+            if rests_on and base<wall_h:
+                raise ValueError("Raise the fixed glass to the top of the wall.")
+            ph=_dim(p.get("heightMm"),"panel height",h-base,1)
+            if ph+base>h+1e-7:
+                raise ValueError(f"{name} panel {j+1} exceeds the overall shower height.")
+            # Default door hardware anchors to the outside ends, at the corner
+            # adjacent panels can meet without an artificial post.
+            corner_right=(i==0 and return_side=="right") or (i==1 and return_side=="left")
+            default_hinge="left" if (len(source)==1 and corner_right) or (len(source)>1 and j==0) else "right"
+            default_slide=("right" if j==0 else "left") if len(source)>1 else ("left" if corner_right else "right")
+            panels.append(dict(role=role,label=labels[role],widthMm=w,heightMm=ph,sillMm=base,xMm=x,wall=wall,
+                               hingeSide=_side(p.get("hingeSide"),default_hinge) if role=="openable" else None,
+                               direction=_side(p.get("direction"),default_slide) if role=="sliding" else None,
+                               swing="in" if p.get("swing")=="in" or (not p.get("swing") and cfg.get("swingDirection")=="in") else "out"))
+            x+=w
+        sliders=[p for p in panels if p["role"]=="sliding"]
+        track_count=_dim(item.get("trackCount"),"number of track lanes",len(sliders))
+        if sliders and (track_count!=int(track_count) or not 1<=track_count<=8):
+            raise ValueError("Enter a whole track count from 1 to 8 on a sliding side.")
+        if not sliders:
+            track_count=0
+        track_p=next(iter(sliders),{})
+        slider_heads=[p["sillMm"]+p["heightMm"] for p in sliders]
+        if slider_heads and max(slider_heads)-min(slider_heads)>1e-7:
+            raise ValueError(f"Sliding leaves sharing the {name.lower()} track need the same top height.")
+        track_dir=track_p.get("direction")
+        extension=_dim(item.get("trackExtensionMm"),"track extension",track_p.get("widthMm",0) if len(panels)==1 and sliders else 0)
+        if extension and not sliders:
+            raise ValueError("Add a sliding leaf before extending its track.")
+        if len(panels)==1 and sliders and extension<=0:
+            raise ValueError("A single wall-sliding leaf needs extra track beyond the opening.")
+        if len(panels)==1 and sliders and extension < track_p["widthMm"]:
+            raise ValueError("Extend a single wall-sliding track by at least the door width.")
+        track_start=-extension if track_dir=="left" else 0
+        track_end=width+(extension if track_dir=="right" else 0)
+        for p in sliders:
+            side=p["direction"]
+            x,w=p["xMm"],p["widthMm"]
+            p["slideTravelMm"]=min(w,max(0,(x-track_start) if side=="left" else (track_end-(x+w))))
+            if p["slideTravelMm"]<=0:
+                raise ValueError(f"A {name.lower()} sliding door cannot move {side} within its track. Change its direction or extend the track.")
+        runs.append(dict(name=name,wall=wall,widthMm=width,wallWidthMm=wall_w,wallHeightMm=wall_h,
+                         wallSide=wall_side,wallStartMm=start_wall if wall_h else None,bottomGapMm=gap,
+                         trackLengthMm=width+extension if sliders else 0, trackExtensionMm=extension,trackCount=int(track_count),
+                         trackDirection=track_dir,trackStartMm=track_start,
+                         trackHeightMm=slider_heads[0] if slider_heads else None,panels=panels))
+    return h,runs
+
+
+def prepare_shower_run_members(cfg,q,runs,*,hinges,hinge_height):
+    """One set's member spans. Excludes masonry, uses the same dimensions in the drawing and BOM."""
+    framed=not q["frameless"]
+    allow_outer=cfg.get("outerChokhat",framed) is True
+    h=q["heightMm"]
+    for i,run in enumerate(runs):
+        panels=run["panels"]
+        slide=bool(run["trackLengthMm"])
+        outer=allow_outer and not slide
+        run["outerFrameMembers"]=[]
+        run["outerChokhat"]=outer
+        if outer:
+            # Each run has its own top rail, but the adjoining glass corner
+            # stays open between meeting doors (no vertical post through it).
+            corner_end= ("right" if q["geometrySettings"]["return_side"]=="right" else "left") if i==0 else ("right" if q["geometrySettings"]["return_side"]=="left" else "left")
+            sides=("left","right") if len(runs)==1 else tuple(s for s in ("left","right") if s!=corner_end)
+            def end_panel(side):
+                return panels[0 if side=="left" else -1]
+            members=[dict(role="Head",lengthMm=run["widthMm"],ends="45° at jamb")]
+            for side in sides:
+                p=end_panel(side)
+                sill=p["sillMm"] if run["wallSide"]==side and run["wallHeightMm"] else 0
+                members.append(dict(role=side.title()+" jamb",lengthMm=h-sill,ends="45° at head",side=side,sillMm=sill))
+            for j,(left,right) in enumerate(zip(panels,panels[1:])):
+                if {left["role"],right["role"]}=={"openable","fix"}:
+                    door=left if left["role"]=="openable" else right
+                    members.append(dict(role="Fixed-to-door meeting jamb",lengthMm=door["heightMm"],
+                                        ends="Verify head joint on site",xMm=right["xMm"],sillMm=door["sillMm"]))
+            run["outerFrameMembers"]=members
+        for p in panels:
+            hinged=p["role"]=="openable"
+            p["mitred"]=framed and p["role"] in ("fix","openable")
+            # A 3-sided frame overlaps the leaf only on stiles actually present.
+            # Corner meeting leaves deliberately omit the corner stile.
+            left_border,right_border=p["xMm"],p["xMm"]+p["widthMm"]
+            if outer:
+                edges={0 if m.get("side")=="left" else run["widthMm"] if m.get("side")=="right" else m.get("xMm")
+                       for m in run["outerFrameMembers"]}
+                left_inset=10 if hinged and left_border in edges else 0
+                right_inset=10 if hinged and right_border in edges else 0
+            else:
+                left_inset=right_inset=0
+            floor_gap=max(0,10-p["sillMm"]) if framed and hinged else 0
+            top_inset=10 if outer and framed and hinged and p["sillMm"]+p["heightMm"]==h else 0
+            p["memberWidthMm"]=p["widthMm"]-left_inset-right_inset
+            p["memberHeightMm"]=p["heightMm"]-floor_gap-top_inset
+            p["drawXMm"]=left_border+left_inset
+            p["drawBaseMm"]=p["sillMm"]+floor_gap
+            if min(p["memberWidthMm"],p["memberHeightMm"])<=0:
+                raise ValueError("A shower panel is too small for the selected frame.")
+            if hinged:
+                p["hingeOffsetsMm"]=(shower_hinge_top_offsets(p["memberHeightMm"],hinges,hinge_height) if framed else
+                   [p["memberHeightMm"]*(j+1)/(hinges+1)-hinge_height/2 for j in range(hinges)])
+                if min(p["hingeOffsetsMm"])<0:
+                    raise ValueError("The selected hinges do not fit the door.")
+
+
+def validate_run_hinge_mounts(cfg,q,runs):
+    if not q["frameless"] or cfg.get("hingeType")!="glass_to_glass":
+        return
+    for i,run in enumerate(runs):
+        panels=run["panels"]
+        corner=("right" if q["geometrySettings"]["return_side"]=="right" else "left") if i==0 else (
+            "left" if q["geometrySettings"]["return_side"]=="right" else "right")
+        for j,p in enumerate(panels):
+            if p["role"]!="openable":
+                continue
+            side=p["hingeSide"]
+            adjacent=j+(-1 if side=="left" else 1)
+            native=0<=adjacent<len(panels)
+            neighbor=panels[adjacent] if native else None
+            if not native and len(runs)==2 and side==corner:
+                other=runs[1-i]["panels"]
+                neighbor=other[-1 if corner=="left" else 0]
+            if not (neighbor and neighbor["role"]=="fix" and neighbor["sillMm"]<=p["sillMm"]
+                    and neighbor["sillMm"]+neighbor["heightMm"]>=p["sillMm"]+p["heightMm"]):
+                raise ValueError("Glass-to-glass hinges need a full-height fixed panel on the hinge side. Check the hinge side or choose wall-to-glass.")
+
+
+_INK="#213748"
+_AUX="#526b78"
+_ACTION="#006d78"
+_GLASS={"clear":"#e9f7fa","grey":"#c4d0d7","brown":"#e7d0b9","black":"#657583"}
+
+
+def _line(x,y,a,b,*, ink=_INK, t=1, dash=False):
+    return (f'<line x1="{x:.3f}" y1="{y:.3f}" x2="{a:.3f}" y2="{b:.3f}" stroke="{ink}" '
+            f'stroke-width="{t}"'+(' stroke-dasharray="5 3"' if dash else "")+'/>')
+
+def _rect(x,y,w,h,*, fill="none", stroke=_INK, t=1, rx=0):
+    return (f'<rect x="{x:.3f}" y="{y:.3f}" width="{w:.3f}" height="{h:.3f}" rx="{rx:g}" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="{t}"/>')
+
+def _text(x,y,s,*, size=15, anchor="middle", bold=False, ink=_INK):
+    return (f'<text x="{x:.3f}" y="{y:.3f}" font-family="Arial,sans-serif" font-size="{size}" '
+            f'text-anchor="{anchor}" font-weight="{700 if bold else 400}" fill="{ink}">{escape(str(s))}</text>')
+
+def _dim_h(x,y,w,label):
+    return (_line(x,y,x+w,y,ink=_AUX)+_line(x,y-4,x,y+4,ink=_AUX)+_line(x+w,y-4,x+w,y+4,ink=_AUX)
+            +_text(x+w/2,y-5,label,ink=_AUX))
+
+def _arrow(x,y,a,b):
+    dx,dy=a-x,b-y
+    l=max((dx*dx+dy*dy)**.5,1)
+    ux,uy=dx/l,dy/l
+    return (_line(x,y,a,b,ink=_ACTION,t=1.4)+_line(a,b,a-8*ux+4*uy,b-8*uy-4*ux,ink=_ACTION,t=1.4)
+            +_line(a,b,a-8*ux-4*uy,b-8*uy+4*ux,ink=_ACTION,t=1.4))
+
+def _mm(v):
+    return f"{v:.0f} mm"
+
+
+def _wall(x,y,w,h):
+    parts=[_rect(x,y,w,h,fill="#eee7dc",stroke="#685d51")]
+    for r in range(int(h//13)+1):
+        j=y+r*13
+        if r:
+            parts.append(_line(x,j,x+w,j,ink="#b5a99a"))
+        for c in range(int(w//24)+1):
+            k=x+((12 if r%2 else 0)+c*24)
+            if x<k<x+w:
+                parts.append(_line(k,j,k,min(j+13,y+h),ink="#b5a99a"))
+    return "".join(parts)
+
+
+def _elevation(q, run, *, compact=False):
+    parts=[]
+    w,h=run["widthMm"],q["heightMm"]
+    start=run["trackStartMm"]
+    length=run["trackLengthMm"] or w
+    track_end=start+length
+    low=min(start,0)
+    high=max(track_end,w)
+    z=min(500/(high-low),260/h)
+    origin=320-(high+low)*z/2
+    floor=330
+    top=floor-h*z
+    glass=_GLASS.get(q.get("glassColour"),_GLASS["clear"])
+    frosted=q.get("glassTreatment") in ("frosting","nr")
+    if frosted and q.get("glassColour")=="clear":
+        glass="#d8e7eb"
+    face=max(16*z,2)
+    parts.append(_text(20,25,run["name"]+" elevation",anchor="start",size=21,bold=True))
+    parts.append(_text(620,24,shower_glass_legend(q["glassKind"],q["glassColour"],q["glassTreatment"],q["glassThicknessMm"]),
+                       anchor="end",size=14,ink=_AUX))
+    parts.append(_line(origin+low*z-8,floor,origin+high*z+8,floor,ink=_AUX))
+    if run["wallHeightMm"]:
+        x=origin+run["wallStartMm"]*z
+        y=floor-run["wallHeightMm"]*z
+        parts.append(_wall(x,y,run["wallWidthMm"]*z,run["wallHeightMm"]*z))
+    for j,p in enumerate(run["panels"]):
+        role=p["role"]
+        x=origin+p["drawXMm"]*z
+        ph=p["memberHeightMm"]*z
+        pw=p["memberWidthMm"]*z
+        y=floor-p["drawBaseMm"]*z-ph
+        group=f'<g data-shower-run-pane="{j+1}" data-role="{role}">'
+        parts.append(group+_rect(x,y,pw,ph,fill=glass))
+        if q["glassKind"]=="fluted":
+            for k in range(1,int(pw//8)+1):
+                parts.append(_line(x+k*8,y+1,x+k*8,y+ph-1,ink="#9bbac4",t=0.6))
+        if not q["frameless"] and min(pw,ph)>2*face:
+            parts.append(_rect(x+face,y+face,pw-2*face,ph-2*face,t=0.8))
+        if role=="openable":
+            hx=x if p["hingeSide"]=="left" else x+pw
+            for offset in p["hingeOffsetsMm"]:
+                hy=y+offset*z
+                hh=max(7,q["hingeHeightMm"]*z)
+                parts.append(_rect(hx-4,hy,8,hh,fill="#e3e8eb",t=0.85,rx=2))
+                parts.append(_line(hx,hy+2,hx,hy+hh-2,t=0.8))
+        if q.get("handle") and role!="fix":
+            hx=(x+pw-10 if p.get("hingeSide")=="left" or p.get("direction")=="right" else x+10)
+            if pw>22:
+                if "towel" in str(q.get("handleName") or "").lower():
+                    parts.append(_rect(x+pw*.24,y+ph*.53,pw*.52,4,fill="#ffffff",rx=1))
+                else:
+                    parts.append(_rect(hx-2.5,y+ph*.47,5,max(9,min(ph*.2,32)),fill="#ffffff",rx=2))
+        if role=="sliding" and pw>30:
+            mid=x+pw/2
+            toward=1 if p["direction"]=="right" else -1
+            parts.append(_arrow(mid-toward*15,y+ph*.38,mid+toward*15,y+ph*.38))
+        parts.append('</g>')
+        bay_x=origin+p["xMm"]*z
+        bay_w=p["widthMm"]*z
+        parts.append(_dim_h(bay_x,370 if j%2==0 else 404,bay_w,_mm(p["widthMm"])))
+        mode={"fix":"Fix","openable":"Hinged","sliding":"Slide"}[role]
+        parts.append(_text(bay_x+bay_w/2,387 if j%2==0 else 421,f"{mode} · {_mm(p['heightMm'])}",size=12))
+        if p["sillMm"] and not run["wallHeightMm"]:
+            parts.append(_text(bay_x+bay_w/2,349,f"Lift {_mm(p['sillMm'])}",size=11))
+    if run["outerChokhat"]:
+        for m in run["outerFrameMembers"]:
+            if m["role"]=="Head":
+                parts.append(_rect(origin,top-face,w*z,face,fill="#ffffff"))
+            else:
+                jamb_x=origin+(m["xMm"] if "xMm" in m else (0 if m["side"]=="left" else w))*z
+                sill=m["sillMm"]
+                jy=floor-(sill+m["lengthMm"])*z
+                parts.append(_rect(jamb_x-face/2,jy,face,m["lengthMm"]*z,fill="#ffffff"))
+    if run["trackLengthMm"]:
+        tx=origin+start*z
+        track_y=floor-run["trackHeightMm"]*z
+        parts.append(_rect(tx,track_y-7,length*z,7,fill="#e3e8eb"))
+        if run["trackExtensionMm"]:
+            parts.append(_dim_h(tx,min(track_y-11,top-11),length*z,f"Track {_mm(length)}"))
+    right=origin+high*z+12
+    parts.append(_line(right,top,right,floor,ink=_AUX)+_line(right-4,top,right+4,top,ink=_AUX)
+                 +_line(right-4,floor,right+4,floor,ink=_AUX)+_text(right+5,(top+floor)/2,_mm(h),anchor="start",size=13))
+    parts.append(_dim_h(origin,475,w*z,f"{run['name']} {_mm(w)}"))
+    if run["wallHeightMm"]:
+        parts.append(_text(320,494,f"Existing wall {_mm(run['wallWidthMm'])} × {_mm(run['wallHeightMm'])}",size=12,ink=_AUX))
+    return "".join(parts)
+
+
+def _plan(q,runs):
+    """Projection: for both handed layouts adjacent sides share the exact same corner."""
+    parts=[_text(20,25,"Top view / plan",anchor="start",size=21,bold=True)]
+    f=runs[0]
+    r=runs[1] if len(runs)>1 else None
+    right=q["geometrySettings"]["return_side"]=="right"
+    x0=min(f["trackStartMm"],0)
+    x1=max(f["trackStartMm"]+f["trackLengthMm"],f["widthMm"])
+    max_front_door=max((p["widthMm"] for p in f["panels"] if p["role"]=="openable"),default=0)
+    max_return_door=max((p["widthMm"] for p in r["panels"] if p["role"]=="openable"),default=0) if r else 0
+    x0-=max_return_door
+    x1+=max_return_door
+    if r:
+        y0=min(0,r["trackStartMm"] if right else r["widthMm"]-(r["trackStartMm"]+r["trackLengthMm"]))
+        y1=max(r["widthMm"],r["trackStartMm"]+r["trackLengthMm"] if right else r["widthMm"]-r["trackStartMm"])
+    else:
+        y0=y1=0
+    y0=min(y0,-max_front_door)
+    y1=max(y1,max_front_door)
+    z=min(450/max(x1-x0,1),325/max(y1-y0,1))
+    left=320-(x0+x1)*z/2
+    baseline=248-(y0+y1)*z/2
+    corner=left+(f["widthMm"] if right else 0)*z
+    def xy(first,d,offset=0):
+        return (left+d*z,baseline+offset*z) if first else (
+            corner+offset*z,baseline+(d if right else (r["widthMm"]-d))*z)
+    for k,run in enumerate(runs):
+        first=k==0
+        if run["trackLengthMm"]:
+            a=xy(first,run["trackStartMm"])
+            b=xy(first,run["trackStartMm"]+run["trackLengthMm"])
+            parts.append(_line(*a,*b,ink="#b6c9d2",t=9))
+        if run["wallHeightMm"]:
+            a=xy(first,run["wallStartMm"])
+            b=xy(first,run["wallStartMm"]+run["wallWidthMm"])
+            parts.append(_line(*a,*b,ink="#a48e71",t=11))
+        for p in run["panels"]:
+            s=p["xMm"]; e=s+p["widthMm"]
+            a=xy(first,s)
+            b=xy(first,e)
+            role=p["role"]
+            parts.append(_line(*a,*b,ink=_INK if role=="fix" else _ACTION,t=3))
+            if role=="sliding":
+                middle=(s+e)/2
+                d=p["slideTravelMm"]*(1 if p["direction"]=="right" else -1)
+                # Arrow only; don't suggest rails cross the 90° corner.
+                parts.append(_arrow(*xy(first,middle,-24),*xy(first,middle+d,-24)))
+            if role=="openable":
+                hl=p["hingeSide"]=="left"
+                hinge=s if hl else e
+                w=p["widthMm"]
+                wet_step=1 if first else (-1 if right else 1)
+                end_offset=w*wet_step*(1 if p["swing"]=="in" else -1)
+                hx,hy=xy(first,hinge)
+                tip=xy(first,hinge,end_offset)
+                # Line-segment approximation of a quarter-circle, so SVG
+                # and the native quote-PDF renderer agree even in a return.
+                points=[b if hl else a]
+                import math
+                for n in range(1,17):
+                    angle=n*math.pi/32
+                    points.append(xy(first,hinge+(w if hl else -w)*math.cos(angle),
+                                     end_offset*math.sin(angle)))
+                points.append(tip)
+                for pa,pb in zip(points,points[1:]):
+                    parts.append(_line(*pa,*pb,ink=_ACTION,t=0.7))
+                parts.append(_line(hx,hy,*tip,ink=_ACTION,dash=True))
+    front_note="Front "+_mm(f["widthMm"])
+    if r: front_note+="  /  Return "+_mm(r["widthMm"])
+    parts.append(_text(320,458,front_note,bold=True))
+    if any(run["trackLengthMm"] for run in runs):
+        parts.append(_text(320,481,"Tracks: "+"  /  ".join(f"{run['name']} {run['trackCount']}× {_mm(run['trackLengthMm'])}" for run in runs if run["trackLengthMm"]),size=14))
+    return "".join(parts)
+
+
+def render_shower_runs_svg(q,*,for_pdf=False):
+    runs=q["showerRuns"]
+    if len(runs)>1:
+        side=_elevation(q,runs[1])
+    else:
+        side=_text(20,25,"Side view",anchor="start",size=21,bold=True)
+        side+=_rect(318,69,4,261,fill=_GLASS.get(q["glassColour"],_GLASS["clear"]))
+        side+=_text(339,210,_mm(q["heightMm"]),anchor="start")
+        side+=_text(320,438,"Straight shower · glazing edge")
+    elevation=_elevation(q,runs[0])
+    plan=_plan(q,runs)
+    if for_pdf:
+        parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Shower quote elevation, plan and side view">',
+               _rect(0,0,1100,520,fill="white",stroke="none"),_line(700,16,700,503,ink="#d1dee5"),
+               _line(711,260,1082,260,ink="#d1dee5")]
+        for kind,tx,ty,z,body in (("elevation",1,3,1,elevation),("plan",721,1,.50,plan),("side",721,265,.50,side)):
+            parts.append(f'<g data-quote-view="{kind}" transform="translate({tx} {ty}) scale({z})">{body}</g>')
+    else:
+        parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 710" width="1120" height="710" role="img" data-shower-board="1" aria-label="Shower front, side and top plan">']
+        for kind,x,y,w,h,body in (("elevation",0,0,630,510,elevation),("side",558,4,555,434,side),
+                                  ("plan",305,388,530,322,plan)):
+            parts.append(f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="0 0 640 508" data-shower-view="{kind}">{body}</svg>')
+    return "".join(parts)+"</svg>"

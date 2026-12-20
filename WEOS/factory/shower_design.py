@@ -126,7 +126,8 @@ def quote_shower_design(cfg, q):
             glass_rate = partition_library_rate(item)
             if glass_rate is None:
                 glass_rate = defaults["flutedRates"].get(str(thk),{}).get(colour) if kind=="fluted" else CLEAR_TUFF_RATE_PER_SFT.get(thk)
-    folding=q["operation"]=="folding"
+    runs=q.get("showerRuns")
+    folding=q["operation"]=="folding" and not runs
     jambs=[side for side in ("left","right") if folding and cfg.get("foldJamb"+side.title()) is True]
     outer = q["operation"] not in ("sliding","folding") and cfg.get("outerChokhat",not frameless) is True
     q["outerChokhat"] = outer
@@ -154,7 +155,7 @@ def quote_shower_design(cfg, q):
         q["slidingSide"] = geometry["half_wall_side"] if q["operation"]=="sliding" else None
     else:
         panels=[p for p in q["panels"] if p.get("role") in ("fix","sliding","openable")]
-    if cfg.get("hingeType")=="glass_to_glass" and q["operation"]=="hinged":
+    if not runs and cfg.get("hingeType")=="glass_to_glass" and q["operation"]=="hinged":
         door_side = q.get("doorSide") or "right"
         joins_return = q["shape"]=="L" and geometry["return_side"]==door_side
         joins_fixed = not half and any(p.get("role")=="fix" and p.get("wall")=="front" for p in panels)
@@ -164,7 +165,7 @@ def quote_shower_design(cfg, q):
             geometry["hinge_mount"]="meeting"
             q["hingeSide"]="left" if door_side=="right" else "right"
     mitred_leaf = not frameless and q["operation"] in ("hinged","fixed","mixed")
-    hinge_height = (shower_hinge_height(cfg) if q["operation"]=="hinged" and not frameless else 100)
+    hinge_height = (shower_hinge_height(cfg) if q["operation"] in ("hinged","mixed") and not frameless else 100)
     geometry.update(mitred_leaf=mitred_leaf, mitred_chokhat=outer, hinge_height_mm=hinge_height,
                     hinges=int(cfg.get("hingesPerDoor") or cfg.get("hingeCount") or 3),glass_kind=kind,glass_colour=colour,
                     frame_face_mm=defaults["profileFaceMm"], rail_face_mm=defaults["horizontalFaceMm"],
@@ -172,8 +173,21 @@ def quote_shower_design(cfg, q):
                     sliding_bottom_gap_mm=defaults["slidingBottomGapMm"], fixed_bottom_gap_mm=defaults["fixedBottomGapMm"],
                     glass_treatment=treatment,frame_colour=str(q.get("colour") or "matt_black"),
                     hardware_finish=str(cfg.get("hardwareFinish") or "ss_matt"), profile=not frameless)
+    if runs:
+        from WEOS.factory.shower_runs import prepare_shower_run_members, validate_run_hinge_mounts
+
+        if not 1<=geometry["hinges"]<=12:
+            raise ValueError("Enter a whole hinge count from 1 to 12")
+        q["geometrySettings"]=geometry
+        prepare_shower_run_members(cfg,q,runs,hinges=geometry["hinges"],hinge_height=hinge_height)
+        validate_run_hinge_mounts(cfg,q,runs)
+        outer = any(run["outerChokhat"] for run in runs)
+        q["outerChokhat"] = outer
+        cfg_track = any(run["trackLengthMm"] for run in runs)
+    else:
+        cfg_track = q["operation"]=="sliding"
     drawn = (shower_geometry(q["widthMm"],q["heightMm"],**geometry)
-             if q["operation"]=="hinged" and q["shape"] in ("straight","L") and not q.get("customLayout") else {})
+             if not runs and q["operation"]=="hinged" and q["shape"] in ("straight","L") and not q.get("customLayout") else {})
     hinge_leaf = drawn.get("hinged_leaf")
     meeting_jamb = drawn.get("meeting_jamb")
     if not panels:
@@ -194,6 +208,7 @@ def quote_shower_design(cfg, q):
     mitre_connectors=0
     material_rates = {m.get("id"):m.get("unitRate") for m in load_product("shower_partition").get("materials", [])}
     connector_rate = _n(rates.get("giConnectorPerPc"),material_rates.get("gi_connector"))
+    mitre_connector_rate = _n(rates.get("mitreConnectorPerPc"),_n(rates.get("giConnectorPerPc"),100) if not runs else 100)
     if not frameless:
 
         def is_standard_profile(val):
@@ -202,12 +217,18 @@ def quote_shower_design(cfg, q):
             if hinge_leaf and p["role"]=="openable" and p.get("wall")=="front":
                 return hinge_leaf[f"{axis}_mm"]
             return p[f"{axis}Mm"]
-        vertical_members=[nominal_member_span(p,"height") for p in panels for _ in range(2)]
-        pivot_panels=[p for p in panels if p["role"] in ("fix","openable")] if mitred_leaf else []
-        matches=[nominal_member_span(p,"width") for p in pivot_panels for _ in range(2)]
-        sliding_members=[p["widthMm"] for p in panels
-                         if folding or (q["operation"]=="sliding" and p["role"] in ("sliding","fix"))
-                         for _ in range(2)]
+        if runs:
+            vertical_members=[p["memberHeightMm"] for p in panels for _ in range(2)]
+            pivot_panels=[p for p in panels if p["mitred"]]
+            matches=[p["memberWidthMm"] for p in pivot_panels for _ in range(2)]
+            sliding_members=[p["memberWidthMm"] for p in panels if not p["mitred"] for _ in range(2)]
+        else:
+            vertical_members=[nominal_member_span(p,"height") for p in panels for _ in range(2)]
+            pivot_panels=[p for p in panels if p["role"] in ("fix","openable")]
+            matches=[nominal_member_span(p,"width") for p in pivot_panels for _ in range(2)]
+            sliding_members=[p["widthMm"] for p in panels
+                             if folding or p["role"]=="sliding"
+                             for _ in range(2)]
         vert=sum(vertical_members)/FT
         horiz=(sum(matches)+sum(sliding_members))/FT
         vrate=_n(rates.get("verticalPerRft"),material_rates.get("vert_16x45") if is_standard_profile(q["verticalProfile"]) else None)
@@ -234,10 +255,11 @@ def quote_shower_design(cfg, q):
         row("giConnector","Sliding leaf GI connectors",q["giConnectorsPerDoor"]*sum(p["role"]=="sliding" for p in panels),"pc",
             connector_rate,hardware=True)
     outer_jambs = outer_shower_jambs(q["heightMm"],q["widthMm"],
-        geometry["half_wall_width_mm"],geometry["half_wall_height_mm"],geometry["half_wall_side"]) if outer else {}
+        geometry["half_wall_width_mm"],geometry["half_wall_height_mm"],geometry["half_wall_side"]) if outer and not runs else {}
     if outer or jambs:
         returns = [length for length in (q.get("depthMm"),q.get("depthBMm")) if length]
-        members = [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],*outer_jambs.values(),*returns]
+        members = ([m["lengthMm"] for run in runs for m in run["outerFrameMembers"]] if runs
+                   else [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],*outer_jambs.values(),*returns])
         if meeting_jamb:
             members.append(meeting_jamb["length_mm"])
         bars = shower_chokhat_stock_count(members)
@@ -251,11 +273,21 @@ def quote_shower_design(cfg, q):
         row("chokhat",f"{jamb_label} · {name} · 10 ft stock",bars,"bar",stock_rate,
             installedRft=round(chok,3),stockLengthFt=10,wasteRft=round(max(bars*10-chok,0),3))
         if not folding:
-            mitre_connectors += 2 + len(returns)
-    row("mitreConnector","45° joint connector · 1 per corner",mitre_connectors,"pc",connector_rate,hardware=True)
+            mitre_connectors += (sum(1 for run in runs for member in run["outerFrameMembers"] if member.get("side"))
+                                 if runs else len(outer_jambs)+len(returns))
+    row("mitreConnector","45° joint connector · 1 per corner",mitre_connectors,"pc",mitre_connector_rate,hardware=True)
 
     moving=[p for p in panels if p["role"]!="fix"]
-    if folding or (not frameless and any(p["role"]=="sliding" for p in moving)):
+    if runs:
+        track_runs=[run for run in runs if run["trackLengthMm"]]
+        track=sum(run["trackLengthMm"]*run["trackCount"] for run in track_runs)/FT
+        if track_runs and not frameless:
+            row("track","Top sliding tracks",track,"rft",_n(rates.get("trackPerRft"),defaults["trackRatePerFt"]))
+            if rates.get("coverPlatePerRft") is not None:
+                row("coverPlate","Track cover plate",track,"rft",_n(rates["coverPlatePerRft"]))
+        # Frameless A1/A2 hardware includes its channel. Do not bill a
+        # second full track. Non-standard spans require an actual kit rate.
+    elif folding or (not frameless and any(p["role"]=="sliding" for p in moving)):
         track=(model["door_width_mm"] if folding else max(q["widthMm"],q.get("trackSpanMm") or 0))/FT
         row("track","Folding top track" if folding else "Top sliding track",track,"rft",_n(rates.get("trackPerRft"),defaults["trackRatePerFt"]))
         if rates.get("coverPlatePerRft") is not None:
@@ -269,14 +301,14 @@ def quote_shower_design(cfg, q):
     close_mode=str(cfg.get("softCloseMode") or "standard").strip().lower()
     if close_mode not in ("standard","included","addon"):
         raise ValueError("Choose standard closing or a soft-close hardware option")
-    if q["operation"] not in ("sliding","folding"):
+    if not cfg_track and not folding:
         close_mode="standard"
     if close_mode=="included" and not (folding or frameless):
         raise ValueError("Select a separate soft-close fitting for the framed sliding track")
     if close_mode=="addon":
         row("softClose","Soft-close fitting",1 if folding else sum(p["role"]=="sliding" for p in moving),
             "pc",_n(rates.get("softClosePerDoor"),None),hardware=True)
-    hardware_cfg={**cfg, "rates":rates}
+    hardware_cfg={**cfg, "rates":rates, **({"_showerRunKits":track_runs} if runs else {})}
     items.extend(shower_hardware_rows(hardware_cfg,panels,frameless=frameless))
     rates.setdefault("labourPerSqft",defaults["labourPerSqft"])
     rates.setdefault("installationPerSet",defaults["installationPerSet"])

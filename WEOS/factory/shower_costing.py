@@ -151,12 +151,21 @@ def shower_hardware_rows(cfg, panels, *, frameless):
         kit_rate = _lookup(rates, "slidingKitPerSet")
         # Standard kit prices supplied for one fixed pane plus one sliding leaf.
         # A manually priced custom layout can explicitly specify how many kits it needs.
-        kit_sets = _number(_lookup(cfg, "slidingKitSets", default=1), "sliding kit sets", minimum=1)
+        runs=cfg.get("_showerRunKits")
+        kit_sets = _number(_lookup(cfg, "slidingKitSets", default=len(runs) if runs else 1), "sliding kit sets", minimum=1)
         if kit_sets != int(kit_sets):
             raise ValueError("Enter a whole sliding kit count")
-        if kit_rate is None and slides == 1 and fixed >= 1 and kit_sets == 1:
+        if runs:
+            if kit_sets<len(runs):
+                raise ValueError("Allow at least one sliding kit per separate track.")
+            standard=(kit_sets==len(runs) and all(run["trackCount"]==1 and not run["trackExtensionMm"] and
+                      sorted(_role(p) for p in run["panels"])==["fix","sliding"] for run in runs))
+        else:
+            standard=slides == 1 and fixed >= 1 and kit_sets == 1
+        if kit_rate is None and standard:
             kit_rate = SLIDING_RATES[kit].get(finish)
-        add("slidingKit", f"{kit.upper()} sliding kit (includes channel) · {finish_label}", int(kit_sets), "set", kit_rate, finished=True)
+        label="sliding kit (includes channel)" if standard or not runs else "sliding kit incl. full configured channel · confirm vendor rate"
+        add("slidingKit", f"{kit.upper()} {label} · {finish_label}", int(kit_sets), "set", kit_rate, finished=True)
 
     if frameless and fixed:
         add("fixedConnector", f"SS L connector · {finish_label}", fixed*4, "pc",

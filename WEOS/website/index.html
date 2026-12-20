@@ -3295,7 +3295,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #shNewPanel label{max-width:100%;min-width:0;font-size:.75rem}
 #shNewPanel label:not(:has(input[type="checkbox"])){display:flex;flex-direction:column}
 #shNewPanel :is(input:not([type="checkbox"]),select){width:135px;max-width:100%;min-width:0}
-#shNewPanel [hidden],#shNewPanel[hidden],#shNewToggle[hidden]{display:none!important}
+#shNewPanel [hidden],#shNewPanel[hidden],#shNewToggle[hidden],#shRunEditor[hidden],#wrapShDoorSide[hidden],#wrapShHandleSide[hidden],#wrapShDoorW[hidden],#wrapShDepth[hidden],#wrapShDepthB[hidden],#shOpBtns [hidden],#shShapeBtns [hidden]{display:none!important}
+#shRunEditor{margin:.4rem 0 .65rem}
+#shRunEditor details{border:1px solid var(--line);border-radius:8px;padding:.45rem;margin:.35rem 0}
+#shRunEditor summary{font-weight:600;cursor:pointer}
+#shRunEditor .sh-pane{border-top:1px solid var(--line);padding:.35rem 0}
+#shRunEditor .sh-pane strong{font-size:.76rem}
+#shRunEditor .sh-run-tools{display:flex;flex-wrap:wrap;gap:.3rem}
 #shStockSummary{margin:.35rem 0;font-size:.75rem}
 #shRateOverrides{margin:.35rem 0}
 @media(max-width:760px){
@@ -3305,7 +3311,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
   #shNewPanel .rt-row>button{justify-self:start}
 }
 </style>
-<div class="rt-row" id="shNewToggle"><label><input id="shNew" type="checkbox" checked> Shower design &amp; costing</label></div>
+<div class="rt-row" id="shNewToggle" hidden><input id="shNew" type="checkbox" checked hidden></div>
               <div class="rt-row">
                 <span class="l" style="margin:0">Frame</span>
                 <div class="rt-shapes" id="shFrameBtns">
@@ -3313,11 +3319,27 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <button type="button" data-sh-frame="frameless">Frameless</button>
                 </div>
               </div>
+              <div class="rt-row">
+                <span class="l" style="margin:0">Design</span>
+                <div class="rt-shapes" id="shShapeBtns">
+                  <button type="button" data-sh-shape="straight" class="active">Straight</button>
+                  <button type="button" data-sh-shape="L">L</button>
+                  <button type="button" data-sh-shape="U">U</button>
+                </div>
+              </div>
+              <div class="rt-row">
+                <div><label class="l">W mm *</label><input id="shW" type="number" value="1200" style="width:80px"/></div>
+                <div><label class="l" for="shH">Overall H · mm</label><input id="shH" type="number" value="2000" style="width:80px"/></div>
+                <div id="wrapShDepth"><label class="l">Return mm</label><input id="shDepth" type="number" value="900" style="width:72px"/></div>
+                <div id="wrapShDepthB" style="display:none"><label class="l">Return R mm</label><input id="shDepthB" type="number" value="900" style="width:72px"/></div>
+                <div><label class="l">Qty</label><input id="shQty" type="number" min="1" value="1" style="width:48px"/></div>
+              </div>
 <section id="shNewPanel">
 <details id="shDesignGallery" class="gate-design-reference" open>
   <summary><b>Shower design gallery</b></summary>
   <div id="shDesignCards" class="rt-row"></div>
 </details>
+<section id="shRunEditor" aria-label="Shower side layouts"></section>
 <div class="rt-row">
 <label><input id="shHalf" type="checkbox"> Half wall + fixed glass</label>
 <label><input id="shOuter" type="checkbox"> 3-side chokhat</label>
@@ -3416,14 +3438,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
               </div>
               <div class="rt-row">
-                <span class="l" style="margin:0">Design</span>
-                <div class="rt-shapes" id="shShapeBtns">
-                  <button type="button" data-sh-shape="straight" class="active">Straight</button>
-                  <button type="button" data-sh-shape="L">L</button>
-                  <button type="button" data-sh-shape="U">U</button>
-                </div>
-              </div>
-              <div class="rt-row">
                 <span class="l" style="margin:0">Opening</span>
                 <div class="rt-shapes" id="shOpBtns">
                   <button type="button" data-sh-op="sliding" class="active">Sliding 1+1</button>
@@ -3444,13 +3458,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <label class="l">Hinges / door</label>
                   <select id="shHinges" style="width:56px"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select>
                 </div>
-              </div>
-              <div class="rt-row">
-                <div><label class="l">W mm *</label><input id="shW" type="number" value="1200" style="width:80px"/></div>
-                <div><label class="l">H mm *</label><input id="shH" type="number" value="2000" style="width:80px"/></div>
-                <div id="wrapShDepth"><label class="l">Return mm</label><input id="shDepth" type="number" value="900" style="width:72px"/></div>
-                <div id="wrapShDepthB" style="display:none"><label class="l">Return R mm</label><input id="shDepthB" type="number" value="900" style="width:72px"/></div>
-                <div><label class="l">Qty</label><input id="shQty" type="number" min="1" value="1" style="width:48px"/></div>
               </div>
               <div class="rt-row">
                 <div><label class="l">Colour</label>
@@ -11716,6 +11723,9 @@ function syncDraftFromLine(ln) {
   }
   if (ln.options && ln.options.shower && typeof ln.options.shower === 'object') {
     const sh = ln.options.shower;
+    state.shRuns = Array.isArray(sh.showerRuns) ? structuredClone(sh.showerRuns) : null;
+    if($('shRunEditor'))$('shRunEditor').dataset.renderShape='';
+    state.shRunLegacy = !state.shRuns && !sh.partitionConfig;
     if (sh.shape) state.shShape = sh.shape;
     if (sh.operation || sh.openingType) state.shOp = sh.operation || sh.openingType;
     const fk = String(sh.frameKind || (sh.frameless ? 'frameless' : 'profile')).toLowerCase();
@@ -11750,6 +11760,7 @@ function syncDraftFromLine(ln) {
       $('shPartitionGlassType').dataset.restoreGlassLabel = sh.glassLabel || '';
     } else setSh('shGlass', sh.glassId);
     setSh('shQty', ln.qty || sh.qty);
+    state.shLayout=''; state.shPanels=[]; state.shLegs=[]; state.shTrackSpan=0;
     if (sh.layout === 'panels' || (Array.isArray(sh.panels) && sh.panels.length) || (Array.isArray(sh.legs) && sh.legs.length)) {
       state.shLayout = 'panels';
       state.shPanels = (sh.panels || []).filter(p => String((p && p.wall) || 'front') !== 'leg').map(p => ({ ...p, type: normShowerPanelType(p.type || p.role) }));
@@ -20757,10 +20768,189 @@ function syncShowerUi() {
   const frameless = frameKind === 'frameless';
   if ($('wrapShHinges')) $('wrapShHinges').style.display = (op === 'hinged' && !frameless) ? '' : 'none';
   shSyncNew(partition);
+  shSyncRunEditor(partition);
   if (typeof renderShowerPanelEditor === 'function' && $('shPanelBody') && !$('shPanelBody').childElementCount) renderShowerPanelEditor();
 }
+function shRunEditing(){
+ return !$('shPartition')?.value && $('shNew').checked && !state.shRunLegacy &&
+   state.shShape!=='U' && state.shOp!=='folding';
+}
+function shRunSeed(w, mode){
+ const width=Math.max(2,Math.round(w)||1200);
+ const a=Math.round(width/2);
+ if(mode==='fixed')return {panels:[{role:'fix',widthMm:width}]};
+ if(mode==='wall-slide')return {panels:[{role:'sliding',widthMm:width,direction:'right'}]};
+ if(mode==='double-open')return {panels:[{role:'openable',widthMm:a,hingeSide:'left'},{role:'openable',widthMm:width-a,hingeSide:'right'}]};
+ const slides=mode==='1+2'||mode==='all-three'?2:1;
+ if(mode==='all-slide'||mode==='all-three'){
+   return {panels:Array.from({length:slides+1},(_,i)=>({role:'sliding',widthMm:Math.floor(width/(slides+1))+(i===0?width%(slides+1):0),direction:i?'left':'right'}))};
+ }
+ if(mode==='hinged-only')return {panels:[{role:'openable',widthMm:width,hingeSide:'right'}]};
+ const half=Math.floor(width/(slides+1));
+ return {panels:[{role:'fix',widthMm:half+width%(slides+1)},
+   ...Array.from({length:slides},()=>mode==='hinged'?{role:'openable',widthMm:half,hingeSide:'right'}:{role:'sliding',widthMm:half,direction:'left'})]};
+}
+function shEnsureRuns(){
+ if(!state.shRuns){
+   const w=Number($('shW').value)||1200, d=Number($('shDepth').value)||900, h=Number($('shH').value)||2000;
+   const run=shRunSeed(w,state.shOp==='fixed'?'fixed':state.shOp==='hinged'?'hinged':'1+1');
+   if(state.shOp==='hinged'&&run.panels.length===2){
+     const dw=Math.min(w-1,Math.max(1,Number($('shDoorW').value)||Math.round(w*.55)));
+     run.panels[0].widthMm=w-dw;run.panels[1].widthMm=dw;
+   }
+   if($('shHalf').checked){
+     run.wallSide=$('shWallSide').value||'left';
+     run.wallHeightMm=Number($('shWallH').value)||Math.round(h/2);
+     if(run.panels.length===2&&run.panels[0].role==='fix'){
+       const wallW=Math.min(w-1,Math.max(1,Number($('shWallW').value)||Math.round(w/2)));
+       run.panels[0].widthMm=wallW;run.panels[1].widthMm=w-wallW;
+       if(run.wallSide==='right')run.panels.reverse();
+     }
+   }else if($('shDoorSide').value==='left'&&run.panels.length===2)run.panels.reverse();
+   const slider=run.panels.find(p=>p.role==='sliding');
+   if(slider&&run.panels.length===2)slider.direction=run.panels.indexOf(slider)===0?'right':'left';
+   state.shRuns=[run,shRunSeed(d,'fixed')];
+ }
+ if(state.shShape==='L'&&!state.shRuns[1])state.shRuns[1]=shRunSeed(Number($('shDepth').value)||900,'fixed');
+ return state.shRuns.slice(0,state.shShape==='L'?2:1);
+}
+function shRunRoles(){return new Set(shEnsureRuns().flatMap(r=>r.panels.map(p=>p.role)));}
+function shNumField(raw){return raw===''||raw==null?undefined:Number(raw);}
+function shRunWidth(run){return run.panels.reduce((n,p)=>n+(Number(p.widthMm)||0),0);}
+function shSerializeRuns(height){
+ return shEnsureRuns().map((r,i)=>{
+   const width=shRunWidth(r);
+   if(!r.panels.length||r.panels.some(p=>!Number.isFinite(Number(p.widthMm))||Number(p.widthMm)<=0))
+     throw new Error('Side '+(i?'B':'A')+': enter each panel width above 0 mm.');
+   const wall=Number(r.wallHeightMm)||0, gap=Number(r.bottomGapMm)||0;
+   if(wall<0||gap<0)throw new Error('Side '+(i?'B':'A')+': wall and clearance must be 0 mm or more.');
+   const edge=r.wallSide==='right'?r.panels.length-1:0;
+   if(wall>0&&r.panels[edge]?.role!=='fix')throw new Error('Side '+(i?'B':'A')+': the panel above the wall must be Fixed.');
+   const wallWidthMm=wall>0?Number(r.panels[edge].widthMm):undefined;
+   if(width<=0||wall>=height)throw new Error('Side '+(i?'B':'A')+': check the overall height and wall height.');
+   const panels=r.panels.map((p,j)=>{
+      const explicitLift=shNumField(p.baseMm), explicitH=shNumField(p.heightMm);
+      const base=wall>0&&j===edge?wall:(explicitLift??gap);
+      const h=explicitH??(height-base);
+      if(!Number.isFinite(base)||!Number.isFinite(h)||base<0||h<=0||base+h>height)
+        throw new Error('Side '+(i?'B':'A')+', panel '+(j+1)+': height and lift must fit within '+height+' mm.');
+      return {role:p.role,widthMm:Number(p.widthMm),
+        ...(explicitH!=null?{heightMm:h}:{}),
+        ...(wall>0&&j===edge||explicitLift!=null?{baseMm:base}:{}),
+        ...(p.role==='sliding'?{direction:p.direction==='left'?'left':'right'}:{}),
+        ...(p.role==='openable'?{hingeSide:p.hingeSide==='left'?'left':'right'}:{})};
+   });
+   const loneSlide=panels.length===1&&panels[0].role==='sliding';
+   const extension=loneSlide?(shNumField(r.trackExtensionMm)??panels[0].widthMm):0;
+   if(loneSlide&&(!Number.isFinite(extension)||extension<panels[0].widthMm))throw new Error('Side '+(i?'B':'A')+': allow at least one door width of extra track for full opening.');
+   return {panels,wallSide:r.wallSide==='right'?'right':'left',wallHeightMm:wall,wallWidthMm,bottomGapMm:gap,
+     trackExtensionMm:extension,...(r.trackCount!=null?{trackCount:Number(r.trackCount)}:{})};
+ });
+}
+function shRunField(label,key,value,min=0,placeholder=''){
+ return `<label>${label}<input type="number" step="1" inputmode="numeric" min="${min}" value="${esc(value??'')}" data-sh-run-field="${key}" placeholder="${placeholder}"></label>`;
+}
+function shRunChoice(label,key,items,picked){
+ return `<label>${label}<select data-sh-run-field="${key}">${items.map(([v,l])=>`<option value="${v}" ${picked===v?'selected':''}>${l}</option>`).join('')}</select></label>`;
+}
+function shRenderRuns(){
+ const box=$('shRunEditor'); if(!shRunEditing()||!box)return;
+ const runs=shEnsureRuns();
+ const open=new Map([...box.querySelectorAll('details[data-run]')].map(e=>[e.dataset.run,e.open]));
+ const sides=[['left','Left'],['right','Right']];
+ const roles=[['fix','Fixed'],['sliding','Sliding'],['openable','Hinged']];
+ const presets=[['','Choose layout'],['fixed','Fixed only'],['hinged','Fixed + hinged'],['hinged-only','Hinged only'],['double-open','Two hinged doors'],['1+1','1+1 · fixed + slider'],['1+2','1+2 · fixed + 2 sliders'],['all-slide','Both panels slide'],['all-three','All 3 panels slide'],['wall-slide','Single wall-slide door']];
+ box.innerHTML=runs.map((r,i)=>{
+   const w=shRunWidth(r),sliders=r.panels.filter(p=>p.role==='sliding').length,lone=r.panels.length===1&&sliders===1;
+   const phtml=r.panels.map((p,j)=>`<div class="sh-pane" data-panel="${j}">
+      <div class="sh-run-tools"><strong>Panel ${j+1}</strong>${r.panels.length>1?`<button type="button" class="btn ghost sm" data-sh-run-action="remove" aria-label="Remove panel ${j+1}">Remove</button>`:''}</div>
+      <div class="rt-row">${shRunChoice('Panel type','role',roles,p.role)}${shRunField('Panel W · mm','widthMm',p.widthMm,1)}
+      ${shRunField('Panel H · mm','heightMm',p.heightMm,1,'Auto')}
+      ${!(Number(r.wallHeightMm)>0&&j===(r.wallSide==='right'?r.panels.length-1:0))?shRunField('Panel bottom lift · mm','baseMm',p.baseMm,0,'From side') : ''}
+      ${p.role==='sliding'?shRunChoice('Slides toward','direction',sides,p.direction||'right'):p.role==='openable'?shRunChoice('Hinge side','hingeSide',sides,p.hingeSide||'right'):''}</div></div>`).join('');
+   return `<details class="gate-design-reference" data-run="${i}" ${open.get(String(i))??i===0?'open':''}>
+      <summary>Side ${i?'B · Return':'A · Front'} <span data-sh-run-width>${w} mm</span></summary>
+      <div class="rt-row">${shRunChoice('Quick layout','preset',presets,'')}
+      ${shRunField('Total width override · mm','total',r.widthOverrideMm,1,'From panels')}
+      ${shRunField('Raise glass above floor · mm','bottomGapMm',r.bottomGapMm,0,'0')}
+      ${shRunField('Half-wall H · mm','wallHeightMm',r.wallHeightMm,0,'No wall')}
+      ${Number(r.wallHeightMm)>0?shRunChoice('Wall under fixed panel','wallSide',sides,r.wallSide||'left'):''}
+      ${lone?shRunField('Extra head track · mm','trackExtensionMm',r.trackExtensionMm,1,String(r.panels[0].widthMm)):''}
+      ${state.shFrameKind!=='frameless'&&sliders>1?shRunField('Head track count','trackCount',r.trackCount,1,String(sliders)):''}</div>
+      <p class="muted" data-sh-track-note ${lone?'':'hidden'} style="font-size:.72rem">The extra track is outside the opening width. Leave blank to add one door width.</p>
+      ${phtml}
+      ${r.panels.length<8?'<button class="btn ghost sm" type="button" data-sh-run-action="add">+ Panel</button>':''}</details>`;
+ }).join('');
+ box.dataset.renderShape=state.shShape+'|'+state.shFrameKind;
+}
+function shSyncRunEditor(partition){
+ const run=shRunEditing(), box=$('shRunEditor'), saved=!partition&&state.shRunLegacy&&state.shOp!=='folding';
+ box.hidden=partition||(!run&&!saved);
+ $('shW').parentElement.hidden=run;
+ $('shDoorSide').closest('#wrapShDoorHandle').querySelector('#wrapShDoorSide').hidden=run;
+ for(const id of ['wrapShHandleSide','wrapShDoorW','wrapShDepth','wrapShDepthB'])$(id).hidden=run;
+ $('shShapeBtns').querySelector('[data-sh-shape="U"]').hidden=run;
+ // Opening presets are edited per side. Keep the existing folding workflow available.
+ for(const b of $('shOpBtns').querySelectorAll('[data-sh-op]')){
+   b.hidden=run&&b.dataset.shOp!=='folding';
+   if(b.dataset.shOp==='sliding')b.textContent=state.shOp==='folding'?'Back to side layouts':'Sliding 1+1';
+ }
+ if(run&&box.dataset.renderShape!==state.shShape+'|'+state.shFrameKind)shRenderRuns();
+ if(!run)box.dataset.renderShape='';
+ if(saved&&!box.querySelector('[data-sh-run-migrate]')){
+   box.dataset.renderShape='';
+   box.innerHTML='<button type="button" class="btn ghost sm" data-sh-run-migrate>Switch to editable side layouts</button><p class="muted" style="font-size:.72rem">This saved layout keeps its original settings until you switch.</p>';
+ }
+}
+$('shRunEditor').addEventListener('click',event=>{
+ if(event.target.closest('[data-sh-run-migrate]')){
+   $('shNew').checked=true; state.shRunLegacy=false;state.shRuns=null;
+   if(state.shShape==='U')state.shShape='L';
+   shRenderRuns();syncShowerUi();queueFabricatedQuote('shower');return;
+ }
+ const button=event.target.closest('[data-sh-run-action]');if(!button)return;
+ const run=shEnsureRuns()[Number(button.closest('details[data-run]').dataset.run)];
+ if(button.dataset.shRunAction==='add')run.panels.push({role:'fix',widthMm:300});
+ else run.panels.splice(Number(button.closest('[data-panel]').dataset.panel),1);
+ run.widthOverrideMm=undefined;shRenderRuns();syncShowerUi();queueFabricatedQuote('shower');
+});
+$('shRunEditor').addEventListener('input',event=>{
+ const el=event.target,k=el.dataset.shRunField,d=el.closest('details[data-run]');
+ if(!k||!d||el.tagName==='SELECT'||['total','wallHeightMm'].includes(k))return;
+ const r=shEnsureRuns()[Number(d.dataset.run)],p=el.closest('[data-panel]');
+ (p?r.panels[Number(p.dataset.panel)]:r)[k]=shNumField(el.value);
+ if(k==='widthMm'){r.widthOverrideMm=undefined; d.querySelector('[data-sh-run-field="total"]').value='';}
+ d.querySelector('[data-sh-run-width]').textContent=shRunWidth(r)+' mm';
+ queueFabricatedQuote('shower');
+});
+$('shRunEditor').addEventListener('change',event=>{
+ const el=event.target,k=el.dataset.shRunField,d=el.closest('details[data-run]');
+ if(!k||!d)return;
+ const index=Number(d.dataset.run),r=shEnsureRuns()[index], p=el.closest('[data-panel]');
+ if(k==='preset'){
+   if(!el.value)return;
+   state.shRuns[index]={...r,...shRunSeed(shRunWidth(r),el.value),widthOverrideMm:undefined,trackExtensionMm:undefined,trackCount:undefined};
+   if(el.value==='wall-slide'||el.value.startsWith('all-')||el.value.includes('only')&&el.value!=='fixed'||el.value==='double-open')state.shRuns[index].wallHeightMm=0;
+ }else if(k==='total'){
+   const desired=shNumField(el.value);
+   const idx=r.panels.findIndex(p=>p.role==='fix'), pane=r.panels[idx<0?r.panels.length-1:idx];
+   if(desired!=null){
+     const revised=Number(pane.widthMm)+desired-shRunWidth(r);
+     if(!(revised>0)){el.value=r.widthOverrideMm??'';toast('Total width must leave every panel wider than 0 mm.');return;}
+     pane.widthMm=revised;
+   }
+   r.widthOverrideMm=desired;
+ }else{
+   (p?r.panels[Number(p.dataset.panel)]:r)[k]=el.tagName==='SELECT'?el.value:shNumField(el.value);
+ }
+ if(['preset','role','wallSide','wallHeightMm'].includes(k)){
+   shRenderRuns();syncShowerUi();
+ }else d.querySelector('[data-sh-run-width]').textContent=shRunWidth(r)+' mm';
+ queueFabricatedQuote('shower');
+});
+
 const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
-const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
+const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
 function shAddExtra(row={}) {
@@ -20777,40 +20967,43 @@ function shChoices(id, items, fallback) {
 }
 function shSyncNew(partition) {
  const active=!partition&&$('shNew').checked, frameless=state.shFrameKind==='frameless', op=state.shOp||'sliding', folding=op==='folding';
- $('shNewToggle').hidden=partition; $('shNewPanel').hidden=!active;
+ const roles=shRunEditing()?shRunRoles():null;
+ const hinge=roles?roles.has('openable'):op==='hinged', sliding=roles?roles.has('sliding'):op==='sliding', fixed=roles?(!hinge&&!sliding):op==='fixed';
+ $('shNewToggle').hidden=true; $('shNewPanel').hidden=!active;
  $('shLegacyGlass').classList.toggle('hidden',active||partition);
  $('shPanelBox').classList.toggle('hidden',active&&($('shHalf').checked||folding));
- if(!partition)$('shLayoutBlock').classList.toggle('hidden',active&&folding);
+ if(!partition)$('shLayoutBlock').classList.add('hidden');
  for(const id of ['shFoldLeftWrap','shFoldRightWrap','shFoldVendor','shFoldCheck']) $(id).hidden=!folding;
  if(folding)$('wrapShDoorSide').style.display=$('shHalf').checked?'none':'';
- for(const id of ['shWallSide','shWallW','shWallH','shTopGlassW','shTopGlassH']) $(id).closest('label').hidden=!$('shHalf').checked;
+ for(const id of ['shWallSide','shWallW','shWallH','shTopGlassW','shTopGlassH']) $(id).closest('label').hidden=shRunEditing()||!$('shHalf').checked;
+ $('shHalf').closest('label').hidden=shRunEditing();
  shSyncGlassBay();
- $('shReturn').closest('label').hidden=state.shShape!=='L'; $('shSwing').closest('label').hidden=op!=='hinged'&&!folding;
+ $('shReturn').closest('label').hidden=state.shShape!=='L'; $('shSwing').closest('label').hidden=!hinge&&!folding;
  $('shSwingLabel').textContent=folding?'Folds towards':'Hinged swing';
- $('shCloser').closest('label').hidden=$('shHingeStyle').closest('label').hidden=op!=='hinged';
- $('shSlideKit').closest('label').hidden=$('shKitSets').closest('label').hidden=!(frameless&&op==='sliding');
- const soft=op==='sliding'||folding;
+ $('shCloser').closest('label').hidden=$('shHingeStyle').closest('label').hidden=!hinge;
+ $('shSlideKit').closest('label').hidden=$('shKitSets').closest('label').hidden=!(frameless&&sliding);
+ const soft=sliding||folding;
  $('shSoftClose').closest('label').hidden=!soft;
  $('shSoftClose').options[1].hidden=$('shSoftClose').options[1].disabled=!folding&&!frameless;
  if(!folding&&!frameless&&$('shSoftClose').value==='included')$('shSoftClose').value='standard';
  $('shSoftRateWrap').hidden=!soft||$('shSoftClose').value!=='addon';
  $('shNewInstall').hidden=$('shNewScope').value!=='install';
- $('shUseTowel').hidden=op==='fixed';
- $('shUseConcealed').hidden=op!=='sliding'||frameless;
+ $('shUseTowel').hidden=fixed;
+ $('shUseConcealed').hidden=!sliding||frameless||hinge;
  if(active&&$('shUseConcealed').hidden&&$('shHandleName').value==='Concealed touch pull')$('shHandleName').value='D-type';
  const hingeOptions=Array.from({length:active?12:5},(_,i)=>String(i+(active?1:2)));
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
  if(!active){$('shLock').closest('label').hidden=false;return;}
- $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged',folding:'folding-sliding'}[op]||'custom')+' hardware';
+ $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+(folding?'folding-sliding':hinge&&sliding?'mixed':hinge?'hinged':sliding?'sliding':'fixed')+' hardware';
  $('shHandleName').placeholder=shDefaultHandleName(true,op,frameless);
  const accessories=$('shHandle').closest('.rt-row');
  $('shLock').closest('label').hidden=true;
- accessories.classList.toggle('hidden',op==='fixed');
+ accessories.classList.toggle('hidden',fixed);
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
  $('shVertProf').closest('label').hidden=frameless;
- $('shHorizProf').closest('label').hidden=frameless||op==='hinged'||op==='fixed';
- $('shOuter').closest('label').hidden=op==='sliding'||folding;
- $('shChokProf').closest('label').hidden=folding?!($('shFoldLeft').checked||$('shFoldRight').checked):op==='sliding'||!$('shOuter').checked;
+ $('shHorizProf').closest('label').hidden=frameless||(!sliding&&!folding);
+ $('shOuter').closest('label').hidden=(sliding&&!hinge)||folding;
+ $('shChokProf').closest('label').hidden=folding?!($('shFoldLeft').checked||$('shFoldRight').checked):(sliding&&!hinge)||!$('shOuter').checked;
  const sale=$('lineSaleUnit');
  if(sale){
    if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
@@ -20822,8 +21015,8 @@ function shSyncNew(partition) {
  $('shNewType').disabled=$('shNewColour').disabled=$('shGlassOrigin').disabled=ready;
  $('shProfileOrigin').closest('label').hidden=frameless&&!$('shOuter').checked&&!$('shFoldLeft').checked&&!$('shFoldRight').checked;
  shChoices('shHingeStyle',frameless?[['wall_to_glass','SS wall to glass'],['glass_to_glass','SS glass to glass']]:[['butterfly','Butterfly'],['flap','Flap']]);
- $('wrapShHinges').style.display=op==='hinged'?'':'none';
- const hinge=op==='hinged', butterfly=hinge&&!frameless&&$('shHingeStyle').value==='butterfly';
+ $('wrapShHinges').style.display=hinge?'':'none';
+ const butterfly=hinge&&!frameless&&$('shHingeStyle').value==='butterfly';
  const rateInput=key=>$('shNewPanel').querySelector(`[data-sh-new-rate="${key}"]`);
  const clos=$('shCloser').value, lock=$('shLockModel').value;
  $('shButterflyTier').closest('label').hidden=$('shHingeHeight').closest('label').hidden=!butterfly;
@@ -20833,10 +21026,10 @@ function shSyncNew(partition) {
  $('shCloserName').closest('label').hidden=!hinge||clos!=='doorCloser';
  rateInput('doorCloserPerDoor').closest('label').hidden=!hinge||!['slim_60','doorCloser'].includes(clos);
  rateInput('doorCloserPerDoor').placeholder=clos==='slim_60'?'₹3,500':'Enter vendor rate';
- $('shLockModel').closest('label').hidden=op==='fixed';
- $('shLockFinish').closest('label').hidden=op==='fixed'||lock!=='magnetic';
- $('shHardwareLockName').closest('label').hidden=op==='fixed'||!['custom','smart'].includes(lock);
- rateInput('lockPerDoor').closest('label').hidden=op==='fixed'||!lock;
+ $('shLockModel').closest('label').hidden=fixed;
+ $('shLockFinish').closest('label').hidden=fixed||lock!=='magnetic';
+ $('shHardwareLockName').closest('label').hidden=fixed||!['custom','smart'].includes(lock);
+ rateInput('lockPerDoor').closest('label').hidden=fixed||!lock;
  rateInput('lockPerDoor').placeholder=lock!=='magnetic'?'Enter vendor rate':($('shLockFinish').value==='black'?'₹1,550':'₹3,500');
 
 
@@ -20879,14 +21072,14 @@ function shNewCfg(cfg) {
  const id=ready?'10mm_ready_nano':kind==='fluted'?`fluted_${thk}_${colour}_tuff`:colour==='clear'?`${thk}mm_toughened`:`${thk}mm_${colour}_toughened`;
  const custom=[...$('shNewExtras').children].map(box=>Object.fromEntries([...box.querySelectorAll('[data-x]')].map(el=>[el.dataset.x,el.value]))).filter(o=>o.name.trim());
  return {...out,glassThicknessMm:thk,glassKind:kind,glassColour:colour,glassId:id,glassLabel:null,glassToughened:true,
-   halfWall:$('shHalf').checked,outerChokhat:!['sliding','folding'].includes(cfg.operation)&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
+   halfWall:!cfg.showerRuns&&$('shHalf').checked,outerChokhat:!['sliding','folding'].includes(cfg.operation)&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
    foldJambLeft:cfg.operation==='folding'&&$('shFoldLeft').checked,foldJambRight:cfg.operation==='folding'&&$('shFoldRight').checked,
    butterflyTier:$('shHingeStyle').value==='butterfly'?$('shButterflyTier').value:'',hingeHeightMm:Number($('shHingeHeight').value)||100,
-   doorCloser:cfg.operation==='hinged'&&['doorCloser','slim_60'].includes($('shCloser').value),closerModel:$('shCloser').value==='slim_60'?'slim_60':'',
+   doorCloser:['hinged','mixed'].includes(cfg.operation)&&['doorCloser','slim_60'].includes($('shCloser').value),closerModel:$('shCloser').value==='slim_60'?'slim_60':'',
    doorCloserName:$('shCloser').value==='doorCloser'?$('shCloserName').value.trim():'',
    lock:cfg.operation!=='fixed'&&!!$('shLockModel').value,lockModel:$('shLockModel').value,
    lockName:['smart','custom'].includes($('shLockModel').value)?$('shHardwareLockName').value.trim():'',
-   floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
+   floorSpring:['hinged','mixed'].includes(cfg.operation)&&$('shCloser').value==='floorSpring',
    includeInstallation:$('shNewScope').value==='install',customHardware:custom,
    rates:Object.fromEntries(shNewRates().filter(el=>el.value!=='').map(el=>[el.dataset.shNewRate,Number(el.value)]))};
 }
@@ -20914,13 +21107,17 @@ const shGallery=[
  ['half-fold','Half-wall folding','folding','straight',true,'profile',1800,2100],
  ['frameless-hinge','Frameless hinged','hinged','straight',false,'frameless',1300,2100],
  ['fixed','Fixed walk-in','fixed','straight',false,'frameless',950,2100],
- ['corner','L-corner hinged','hinged','L',false,'frameless',1450,2100],
+ ['corner','L · hinged door + fixed return','hinged','L',false,'frameless',1450,2100],
+ ['l-wall-hinge','L · half-wall fixed + hinged','hinged','L',false,'frameless',1450,2100],
+ ['l-wall-slide','L · half-wall fixed + sliding','sliding','L',false,'frameless',1500,2100],
+ ['l-corner-open','L · 2 hinged doors meet at corner','hinged','L',false,'frameless',800,2100],
+ ['l-corner-slide','L · 2 sliders meet at corner','sliding','L',false,'frameless',1450,2100],
 ];
 $('shDesignCards').innerHTML=shGallery.map(([id,title,op,shape,half,frame])=>`<button type="button" class="btn ghost sm" data-sh-layout="${id}" style="display:grid;gap:.2rem;min-width:108px;white-space:normal">
 <svg aria-hidden="true" viewBox="0 0 120 64" width="105" height="52" style="margin:auto">
 <rect x="14" y="7" width="${shape==='L'?78:92}" height="50" fill="#e5f3f8" stroke="#4f8190" stroke-width="${frame==='profile'?3:1.3}"/>
 ${shape==='L'?'<path d="M92 7l16 8v39l-16 3" fill="#edf6f8" stroke="#4f8190"/>':''}
-${half?'<path d="M14 35h46v22H14z" fill="#dcd3c7" stroke="#7d7062"/>':''}
+${half?'<path d="M14 35h46v22H14z" fill="#dcd3c7" stroke="#7d7062"/>':id.startsWith('l-wall-')?'<path d="M92 30l16 8v16l-16 3z" fill="#dcd3c7" stroke="#7d7062"/>':''}
 ${op==='fixed'?'':half&&op==='folding'?'<path d="M60 7v50 M83 7v50" stroke="#4f8190"/>':'<path d="M60 7v50" stroke="#4f8190"/>'}
 ${op==='sliding'?'<path d="M88 32H70m0 0 5-4m-5 4 5 4" fill="none" stroke="#006977" stroke-width="2"/>':op==='hinged'?'<path d="M92 32 h5m-5 10h5M66 31v10" stroke="#64615b" stroke-width="2"/>':''}
 </svg><span>${title}</span></button>`).join('');
@@ -20930,7 +21127,7 @@ $('shDesignCards').addEventListener('click',event=>{
  const [id, ,op,shape,half,presetFrame,w,h]=preset;
  const frame=op==='folding'||['profile-slide','frameless-hinge'].includes(id)?presetFrame:(state.shFrameKind || 'profile');
  state.shShape=shape; state.shOp=op; state.shFrameKind=frame;
- if(op==='folding') $('shNew').checked=true;
+ $('shNew').checked=true; state.shRunLegacy=false; state.shRuns=null;
  state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
  $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
@@ -20940,6 +21137,21 @@ $('shDesignCards').addEventListener('click',event=>{
  $('shHandleName').value='';
  if(op==='hinged'&&frame!=='frameless')$('shButterflyTier').value='normal';
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
+ if(id.startsWith('l-')){
+   $('shReturn').value='right';
+   shEnsureRuns();
+   const a=state.shRuns[0], b=state.shRuns[1];
+   if(id.startsWith('l-wall-'))b.wallHeightMm=Math.round(h/2);
+   if(id==='l-corner-open'){
+     a.panels=[{role:'openable',widthMm:w,hingeSide:'left'}];
+     b.panels=[{role:'openable',widthMm:800,hingeSide:'right'}];
+   }
+   if(id==='l-corner-slide'){
+     b.panels=shRunSeed(w,'1+1').panels.reverse();
+     b.panels[0].direction='right';
+   }
+ }
+ shRenderRuns();
  shDrawingView=0;
  markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();
  $('shNewThk').value=$('shTreatment').value==='ready_nano'||frame==='frameless'?'10':'8';
@@ -20948,7 +21160,7 @@ $('shDesignCards').addEventListener('click',event=>{
 });
 $('shOuter').onchange=()=>$('shOuter').dataset.edited='1';
 $('shNewExtra').onclick=()=>{if($('shNewExtras').children.length<12)shAddExtra();};
-for(const e of ['input','change']) $('shNewPanel').addEventListener(e,event=>{if(event.type==='change')shSyncNew(false);queueFabricatedQuote('shower');});
+for(const e of ['input','change']) $('shNewPanel').addEventListener(e,event=>{if(event.target.closest('#shRunEditor'))return;if(event.type==='change')shSyncNew(false);queueFabricatedQuote('shower');});
 $('shNew').onchange=()=>{if(!$('shNew').checked&&state.shOp==='folding')state.shOp='sliding';syncShowerUi();queueFabricatedQuote('shower');};
 function parseShowerGlass(id) {
   const s = String(id || '');
@@ -21030,6 +21242,14 @@ function showerConfig() {
       glassThicknessMm: thickness, glassId: id, glassLabel: spec, glassColour,
       glassKind: nano ? 'nano' : (/flut/i.test(id) ? 'fluted' : 'tinted'), glassToughened: registered?.toughened ?? true
     };
+  }
+  if (shRunEditing()) {
+    const runs=shSerializeRuns(cfg.heightMm);
+    const total=i=>runs[i]?.panels.reduce((sum,p)=>sum+p.widthMm,0) || 0;
+    const roles=shRunRoles(), hinged=roles.has('openable'), sliding=roles.has('sliding');
+    const operation=hinged&&sliding?'mixed':hinged?'hinged':sliding?'sliding':'fixed';
+    const handleName=$('shHandleName').value.trim() || shDefaultHandleName(true,operation,cfg.frameless);
+    return shNewCfg({...cfg,operation,handleName,showerRuns:runs,widthMm:total(0),depthMm:total(1),depthBMm:0});
   }
   if ($('shNew').checked && $('shHalf').checked) return shNewCfg(cfg);
   if (state.shLayout === 'panels' && ((state.shPanels && state.shPanels.length) || (state.shLegs && state.shLegs.length))) {
@@ -21278,7 +21498,7 @@ function renderShowerBom(q) {
     const fields={
       glassPerSqft:'glass',glassFinishPerSqft:'glassTreatment',verticalPerRft:'vertical',verticalStockFt:'vertical',
       verticalPerBar:'vertical',horizontalPerRft:'horizontalSliding',horizontalStockFt:'horizontalSliding',
-      horizontalPerBar:'horizontalSliding',chokhatPerBar:'chokhat',trackPerRft:'track',giConnectorPerPc:detail.giConnector?'giConnector':'mitreConnector',
+      horizontalPerBar:'horizontalSliding',chokhatPerBar:'chokhat',trackPerRft:'track',giConnectorPerPc:'giConnector',mitreConnectorPerPc:'mitreConnector',
       coverPlatePerRft:'coverPlate',handlePerPc:'handle',hingePerPc:'hinge',slidingKitPerSet:'slidingKit',fixedConnectorPerPc:'fixedConnector',
       lockPerDoor:'lock',doorCloserPerDoor:'doorCloser',floorSpringPerDoor:'floorSpring',foldingKitPerSet:'foldingKit',
       labourPerSqft:'supplyLabour',installationPerSet:'installation',
@@ -21317,10 +21537,12 @@ function renderShowerLineSpecs(q, cfg) {
       : q.footprint.kind === 'U'
         ? `U · front ${q.footprint.frontMm} · L ${q.footprint.leftMm} · R ${q.footprint.rightMm}`
         : `Straight · ${q.footprint.frontMm}`)) || 'Straight'],
+    ...(c.showerRuns||[]).map((r,i)=>['Side '+(i?'B':'A'),
+      r.panels.map(p=>`${p.role==='fix'?'Fixed':p.role==='sliding'?'Sliding':'Hinged'} ${p.widthMm} mm`).join(' + ')]),
     ['Glass', (q && q.glassLabel) || c.glassLabel || ''],
     ['Colour', String((q && q.colour) || c.colour || '').replace(/_/g, ' ')],
     ['Frame', (q && q.frameKind) || (c.frameless ? 'frameless' : (c.frameKind || 'profile'))],
-    ['Door', String((q && q.doorSide) || c.doorSide || c.slidingSide || 'right')],
+    ['Door', c.showerRuns?'':String((q && q.doorSide) || c.doorSide || c.slidingSide || 'right')],
     ['Handle', (q && q.handle)
       ? `${q.handleName || 'D-type'} · ${q.handleSide || c.handleSide || 'right'}`
       : 'No'],
@@ -21345,8 +21567,9 @@ async function showerCalc() {
     if (!current()) return null;
     syncShowerUi();
     const cfg = showerConfig();
+    const cfgKey=JSON.stringify(cfg);
     const res = await readCanvasEndpoint('/api/shower/quote', cfg, 15000);
-    if (!current()) return null;
+    if (!current() || (cfg.showerRuns && JSON.stringify(showerConfig())!==cfgKey)) return null;
     const q = res.quote || {};
     // Keep resolved snap metadata in the editable draft as well as the saved
     // quote. The next drag must retain the original anchor for stale checking.
@@ -21909,6 +22132,8 @@ if ($('btnVtAddGlass')) $('btnVtAddGlass').onclick = () => {
 document.querySelectorAll('#shShapeBtns [data-sh-shape]').forEach(btn => {
   btn.onclick = () => {
     state.shShape = btn.dataset.shShape;
+    $('shNew').checked=true; state.shRunLegacy=false;
+    if(state.shShape!=='U'&&state.shOp!=='folding')shRenderRuns();
     state.shLayout = '';
     state.shPanels = [];
     state.shLegs = [];
@@ -21923,6 +22148,8 @@ document.querySelectorAll('#shShapeBtns [data-sh-shape]').forEach(btn => {
 document.querySelectorAll('#shOpBtns [data-sh-op]').forEach(btn => {
   btn.onclick = () => {
     state.shOp = btn.dataset.shOp;
+    $('shNew').checked=true; state.shRunLegacy=false;
+    if(state.shOp!=='folding')shRenderRuns();
     if(state.shOp==='folding'){
       $('shNew').checked=true; state.shFrameKind='profile';
       if(state.shShape==='U')state.shShape='straight';

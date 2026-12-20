@@ -486,6 +486,26 @@ def compute_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if cfg and cfg.get("showerDesigner") is True and not cfg.get("partitionConfig"):
         from WEOS.factory.shower_design import quote_shower_design
 
+        if cfg.get("showerRuns") is not None:
+            from WEOS.factory.shower_runs import normalize_shower_runs
+
+            height,runs=normalize_shower_runs(cfg)
+            panels=[p for run in runs for p in run["panels"]]
+            op=_custom_operation(panels)
+            shape="L" if len(runs)==2 else "straight"
+            clean={**cfg,"layout":None,"customLayout":False,"panelLayout":False,"panels":[],
+                   "legs":[],"leg":None,"halfWall":False,"shape":shape,"operation":op,
+                   "widthMm":runs[0]["widthMm"],"heightMm":height,
+                   "depthMm":runs[1]["widthMm"] if len(runs)==2 else 0,"depthBMm":0}
+            if any(p["role"]=="sliding" for p in panels) and _frame_kind(cfg)!="frameless" and not (
+                    cfg.get("handleName") or cfg.get("handleType") or isinstance(cfg.get("handle"), Mapping)):
+                clean["handleName"]="Concealed touch pull"
+            quote=_compute_legacy_shower(clean)
+            quote.update(showerRuns=runs,operation=op,panels=panels,
+                         trackSpanMm=max(run["trackLengthMm"] for run in runs),
+                         footprint={"kind":shape,"frontMm":runs[0]["widthMm"],
+                                    **({"returnMm":runs[1]["widthMm"]} if len(runs)==2 else {})})
+            return quote_shower_design(clean,quote)
         folding=cfg.get("operation")=="folding"
         base_cfg = cfg
         if cfg.get("halfWall") is True or folding:
@@ -1242,6 +1262,10 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *
         from WEOS.factory.glass_partition_engine import partition_svg
 
         return finish_drawing(partition_svg(q, rose_gloss=not coat))
+    if q.get("showerRuns"):
+        from WEOS.factory.shower_runs import render_shower_runs_svg
+
+        return render_shower_runs_svg(q,for_pdf=for_pdf)
     if q.get("showerDesigner") and q.get("shape") in ("straight", "L") and not q.get("customLayout"):
         from WEOS.factory.shower_geometry import render_shower_quote_svg, render_shower_svg
 
