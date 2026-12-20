@@ -1384,6 +1384,10 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                       and not str(i.get("key")).startswith("custom")]
             if normal:
                 add("HARDWARE"," · ".join(part(i) for i in normal))
+            handle_type=str(q.get("handleType") or "").lower()
+            if "handle" in by_key and (handle_type=="towel" or
+                    (handle_type not in ("pull","concealed","integrated") and "towel" in str(q.get("handleName") or "").lower())):
+                add("HANDLE DETAIL","L-shape: 350 mm outside rail, 200 mm inside grip; junction approx. 1,000 mm above door bottom")
             if q.get("integratedHandleProfile"):
                 add("HANDLE",f"{q.get('handleName')} · Vertical profile: {q['integratedHandleProfile']}")
                 add("WHEELS",q.get("hiddenWheelName") or "Concealed wheels")

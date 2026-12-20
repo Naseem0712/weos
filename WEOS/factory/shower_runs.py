@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from html import escape
 from math import cos, isfinite, pi, sin
-from WEOS.factory.shower_geometry import shower_hinge_top_offsets, shower_glass_legend
+from WEOS.factory.shower_geometry import shower_hinge_top_offsets, shower_glass_legend, shower_towel_layout
 
 FRAMELESS_SLIDE_OVERLAP_MM = 50.8
 
@@ -331,10 +331,12 @@ def _elevation(q, run, *, show_glass=True):
             cy=y+ph*.53
             parts.append(f'<g data-part="shower-handle" data-handle-style="{kind}" data-handle-side="{side}">')
             if kind=="towel":
-                span=pw*.62
-                start=x+(pw-span)/2
-                parts.append(_rect(start,cy-2,span,4,fill="#ffffff",rx=1))
-                parts.append(_rect(hx-2,cy-14,4,28,fill="#ffffff",rx=2))
+                near,far,level,grip,t=shower_towel_layout(x,y,pw,ph,side,z)
+                parts.append('<g data-shower-towel="l" data-rail-mm="350" data-grip-mm="200" data-level-from-bottom-mm="1000">')
+                parts.append('<g data-part="towel-handle-pull" data-towel-face="inside">'
+                             +_rect(near-t/2,level-grip,t,grip+t/2,fill="#e3e8eb",rx=t/2)+'</g>')
+                parts.append('<g data-part="towel-handle-rail" data-towel-face="outside">'
+                             +_rect(min(near,far)-t/2,level-t/2,abs(far-near)+t,t,fill="#ffffff",rx=t/2)+'</g></g>')
             elif kind=="concealed":
                 parts.append(f'<g data-handle-symbol="touch" data-handle-revision="{TOUCH_HANDLE_REVISION}">')
                 px,py,w,h,rad,_=symbol_dimensions("touch")
@@ -440,6 +442,19 @@ def _plan(q,runs, *, compact=False):
                 parts.append(_line(*glass_line[0],*glass_line[1],ink=_ACTION,t=3))
             else:
                 parts.append(_line(*a,*b,ink=_INK if role=="fix" else _ACTION,t=3))
+            style=str(q.get("handleType") or "").lower()
+            towel=style=="towel" or (style not in ("pull","concealed","integrated") and "towel" in str(q.get("handleName") or "").lower())
+            if q.get("handle") and towel and role!="fix":
+                latch_right=p.get("hingeSide")=="left" if role=="openable" else p.get("direction")=="left"
+                near,far,*_=shower_towel_layout(s,0,e-s,2100,"right" if latch_right else "left",1)
+                wet=1 if first else (-1 if right else 1)
+                # Dry rail spans along the outside face; the wet grip reads as its end in plan.
+                offset=max(35,3.5/z)
+                joint=xy(first,near,-wet*offset)
+                inner=xy(first,near,wet*offset)
+                parts.append('<g data-towel-plan-face="outside">'+_line(*joint,*xy(first,far,-wet*offset),ink=_AUX,t=2)+'</g>')
+                parts.append(_line(*joint,*inner,ink=_AUX,t=1))
+                parts.append('<g data-towel-plan-face="inside">'+_rect(inner[0]-1.6,inner[1]-1.6,3.2,3.2,fill="#e3e8eb")+'</g>')
             if role=="sliding":
                 middle=(s+e)/2
                 d=p["slideTravelMm"]*(1 if p["direction"]=="right" else -1)

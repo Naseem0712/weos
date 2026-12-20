@@ -126,6 +126,19 @@ def shower_hinge_top_offsets(leaf_height, count, hinge_height):
     return [150+i*pitch for i in range(count)]
 
 
+def shower_towel_layout(x, y, width, height, side, scale):
+    """Schematic elevations: the wet-side grip rises from the dry rail level."""
+    stroke=min(max(18*scale,1.6),width*.10)
+    inset=min(max(55*scale,stroke),width*.22)
+    near=x+inset if side=="left" else x+width-inset
+    span=min(350*scale,width-2*inset)
+    far=near+span if side=="left" else near-span
+    grip=min(200*scale,height*.30)
+    rail_y=max(y+grip+stroke,y+height-1000*scale)
+    rail_y=min(rail_y,y+height-stroke)
+    return near,far,rail_y,grip,stroke
+
+
 def shower_glass_legend(kind="plain", colour="clear", treatment="none", thickness=None):
     finish = {"frosting": "frosted", "nr": "NR", "nano_coating": "nano coat",
               "ready_nano": "ready nano"}.get(treatment)
@@ -286,21 +299,14 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         grip=pad*.52
         round_hardware(cx,cy,grip,hh,grip/2,"pull-grip",hardware)
 
-    def towel_pull(x, y, pw, ph, side):
-        # Picture reference: long towel rail and short upright back pull.
-        # Drawing is schematic; use the vendor's drilling template.
-        span = min(pw*.60, 92)
-        thick = min(2.5, span*.055)
-        height = min(ph*.15, span*.36)
-        sign = 1 if side == "left" else -1
-        cx, cy = x+pw/2, y+ph*.62
-        near, far = cx-sign*span/2, cx+sign*span/2
-        for xx,yy in ((near,cy),(far,cy),(near+sign*height*.28,cy-height)):
-            round_hardware(xx,yy,thick*2.1,thick*2.1,thick,"towel-handle-mount",hardware)
-        round_hardware(cx,cy,span,thick,thick/2,"towel-handle-rail",hardware)
-        up=near+sign*height*.28
-        round_hardware(up,cy-height/2,thick,height,thick/2,"towel-handle-pull",hardware)
-        line(near,cy,up,cy,hardware,thick,'data-part="towel-handle-return"')
+    def towel_pull(x, y, pw, ph, side, scale):
+        near,far,level,grip,thick=shower_towel_layout(x,y,pw,ph,side,scale)
+        a.append('<g data-shower-towel="l" data-rail-mm="350" data-grip-mm="200" data-level-from-bottom-mm="1000">')
+        box(near-thick/2,level-grip,thick,grip+thick/2,metal_fill,profile_ink,.65,
+            f'rx="{fmt(thick/2)}" data-part="towel-handle-pull" data-towel-face="inside"')
+        box(min(near,far)-thick/2,level-thick/2,abs(far-near)+thick,thick,hardware,profile_ink,.65,
+            f'rx="{fmt(thick/2)}" data-part="towel-handle-rail" data-towel-face="outside"')
+        a.append('</g>')
 
     def brick_wall(x,y,ww,hh,part,plan_wall=False):
         if min(ww,hh)<=0: return
@@ -418,7 +424,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 near_latch=(g["hinge_side"]=="left" and x>=mx-.5) or (g["hinge_side"]=="right" and x<mx-.5)
                 if near_latch and kwargs.get("handle",True):
                     if kwargs.get("handle_style")=="towel":
-                        towel_pull(x,y,pw,ph,"left" if g["hinge_side"]=="right" else "right")
+                        towel_pull(x,y,pw,ph,"left" if g["hinge_side"]=="right" else "right",scale)
                     else:
                         pull(hand,y+ph*.60,ph,scale)
             elif door:
@@ -446,7 +452,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 hand=x+inset if pull_side=="left" else x+pw-inset
                 if kwargs.get("handle",True):
                     if kwargs.get("handle_style")=="towel":
-                        towel_pull(x,y,pw,ph,pull_side)
+                        towel_pull(x,y,pw,ph,pull_side,scale)
                     else:
                         pull(hand,y+ph*.60,ph,scale,concealed=concealed,max_w=min(pw*.20,max(face,4.8)))
         if g["outer_frame_sides"] and op!="sliding":
@@ -530,6 +536,13 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             closed_x=dx+(leaf_spec["side_inset_mm"]*scale if leaf_spec else 0)
             closed_width=leaf_spec["width_mm"]*scale if leaf_spec else dw
             line(closed_x,ym,closed_x+closed_width,ym,slate,2,'stroke-dasharray="6 4" data-position="closed"')
+            if kwargs.get("handle",True) and kwargs.get("handle_style")=="towel" and op!="folding":
+                side=kwargs.get("handle_side") or ("left" if (g["hinge_side"]=="right" if op=="hinged" else g["slide_direction"]=="right") else "right")
+                near,far,*_=shower_towel_layout(closed_x,0,closed_width,1000*scale,side,scale)
+                offset=max(3,36*scale)
+                line(near,ym+offset,far,ym+offset,hardware,1.5,'data-towel-plan-face="outside"')
+                line(near,ym-offset,near,ym+offset,profile_ink,1,'data-towel-plan-junction="1"')
+                box(near-1.6,ym-offset-1.6,3.2,3.2,metal_fill,profile_ink,.5,'data-towel-plan-face="inside"')
             if op == "sliding":
                 s=-1 if g["slide_direction"]=="left" else 1
                 new_x=dx+s*g["nominal_slide_travel_mm"]*scale

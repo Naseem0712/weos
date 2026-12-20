@@ -7,6 +7,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from WEOS.factory.marqt_pdf import _spec_rows, draw_line_elevation, render_marqt_pdf
 from WEOS.factory.shower_engine import compute_shower, shower_svg
+from WEOS.factory.shower_geometry import shower_towel_layout
 
 
 class ShowerHardwareArt(TestCase):
@@ -101,6 +102,32 @@ class ShowerHardwareArt(TestCase):
                 doc=ET.fromstring(shower_svg(cfg,quote=q,for_pdf=pdf))
                 self.assertEqual(len(doc.findall(".//*[@data-part='towel-handle-rail']")),1)
                 self.assertEqual(len(doc.findall(".//*[@data-part='towel-handle-pull']")),1)
+                group=doc.find(".//*[@data-shower-towel='l']")
+                self.assertEqual(group.get("data-level-from-bottom-mm"),"1000")
+                self.assertIsNotNone(group.find(".//*[@data-towel-face='outside']"))
+                self.assertIsNotNone(group.find(".//*[@data-towel-face='inside']"))
+
+    def test_l_towel_handle_joins_at_the_bottom_end_on_both_hands(self):
+        for side in ("left","right"):
+            near,far,y,grip,t=shower_towel_layout(0,0,750,2100,side,1)
+            self.assertEqual((abs(far-near),grip,2100-y),(350,200,1000))
+            cfg={**self.base,"frameKind":"frameless","handleType":"towel","handleName":"Custom L grip",
+                 "showerRuns":[{"panels":[{"role":"openable","widthMm":750,"hingeSide":side}]}]}
+            q=compute_shower(cfg)
+            for pdf in (False,True):
+                doc=ET.fromstring(shower_svg(cfg,quote=q,for_pdf=pdf))
+                group=doc.find(".//*[@data-shower-towel='l']")
+                inner=next(iter(group.find(".//*[@data-towel-face='inside']")))
+                outer=next(iter(group.find(".//*[@data-towel-face='outside']")))
+                center=lambda e,k,d:float(e.get(k))+float(e.get(d))/2
+                near_x=center(inner,"x","width")
+                start,end=float(outer.get("x")),float(outer.get("x"))+float(outer.get("width"))
+                stroke=float(outer.get("height"))
+                self.assertAlmostEqual(near_x,(end-stroke/2 if side=="left" else start+stroke/2),places=2)
+                self.assertAlmostEqual(float(inner.get("y"))+float(inner.get("height"))-stroke/2,
+                                       center(outer,"y","height"),places=2)
+                self.assertIsNotNone(doc.find(".//*[@data-towel-plan-face='outside']"))
+                self.assertIsNotNone(doc.find(".//*[@data-towel-plan-face='inside']"))
 
     def test_front_plan_and_side_stay_independent_when_handle_is_drawn(self):
         for operation in ("hinged", "sliding", "folding"):
