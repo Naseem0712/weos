@@ -23,6 +23,8 @@ def shower_geometry(
     return_width_mm=0, return_side="left", swing="out", fixed_width_mm=0, hinge_mount="outer",
     hinges=3, glass_kind="plain", glass_colour="clear", glass_treatment="none", frame_colour="matt_black",
     hardware_finish="ss_matt", profile=False, mitred_leaf=False, mitred_chokhat=False,
+    frame_face_mm=16, rail_face_mm=30, rail_collar_mm=14, track_face_mm=45,
+    sliding_bottom_gap_mm=12, fixed_bottom_gap_mm=12,
 ):
     """Nominal panels and motion, without fabrication deductions or hardware approval.
 
@@ -84,15 +86,27 @@ def shower_geometry(
     )
 
 
+def shower_glass_legend(kind="plain", colour="clear", treatment="none", thickness=None):
+    finish = {"frosting": "frosted", "nr": "NR", "nano_coating": "nano coat",
+              "ready_nano": "ready nano"}.get(treatment)
+    words = [f"{float(thickness):g} mm" if thickness else "", colour,
+             "fluted" if kind == "fluted" else "", finish or ""]
+    if kind != "fluted" and not finish:
+        words.append("toughened")
+    return " ".join(part for part in words if part)
+
+
 def render_shower_quote_svg(width_mm, height_mm, **kwargs):
     """Quote board: large front view and independently fitted mini views."""
-    import re
-
-    parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Shower quote elevation, plan and side view">']
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial,sans-serif" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Shower quote elevation, plan and side view">']
     parts.append('<rect width="1100" height="520" fill="white"/>')
     parts.append('<path d="M742 22V498 M756 259H1080" stroke="#d0dde4" stroke-width="1.4"/>')
     parts.append('<text x="16" y="30" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#213748">Front elevation</text>')
-    g = shower_geometry(width_mm,height_mm,**kwargs)
+    legend = shower_glass_legend(kwargs.get("glass_kind", "plain"), kwargs.get("glass_colour", "clear"),
+                                  kwargs.get("glass_treatment", "none"), kwargs.get("glass_thickness_mm"))
+    parts.append(f'<text x="725" y="30" text-anchor="end" font-family="Arial,sans-serif" '
+                 f'font-size="17" fill="#3b5967" data-glass-legend="1">Glass: {escape(legend)}</text>')
+    g = shower_geometry(width_mm,height_mm,**{k:v for k,v in kwargs.items() if k != "glass_thickness_mm"})
     notes = {"hinged": f"{g['hinge_side'].title()} hinge · opens {g['swing']}",
              "sliding": f"Slides {g['slide_direction']}", "fixed": "Fixed glazing"}
     side_note = (f"{g['return_width_mm']:,.0f} mm {g['return_side']} return" if g["return_width_mm"]
@@ -102,27 +116,31 @@ def render_shower_quote_svg(width_mm, height_mm, **kwargs):
                      f'<text x="769" y="{y+20}" font-family="Arial,sans-serif" font-size="15" fill="#506575">{escape(note)}</text>')
     front_scale = min(460/float(width_mm),248/float(height_mm))
     front_w, front_h = float(width_mm)*front_scale, float(height_mm)*front_scale
-    front_box = (320-front_w/2-24,316-front_h-37,front_w+148,front_h+48)
-    for name, x, y, width, height in (
-        ("elevation", 10, 43, 718, 463),
-        ("plan", 754, 59, 341, 193),
-        ("side", 754, 328, 341, 186),
+    front_box = (320-front_w/2-21,316-front_h-36,front_w+135,front_h+47)
+    rw, dw = g["return_width_mm"], g["door_width_mm"]
+    fs=min(420/g["width_mm"],81/max(1,rw))
+    if g["operation"]!="sliding":
+        fs=min(fs,80/max(1,dw))
+    span=g["width_mm"]*fs
+    left=108 if rw and g["return_side"]=="left" else 21
+    right=108 if rw and g["return_side"]=="right" else 21
+    plan_box=(320-span/2-left,49,span+left+right,176)
+    side_box=(47,40,552,246) if rw else (177,51,276,240)
+    for name, x, y, width, height, bounds in (
+        ("elevation", 10, 43, 718, 463, front_box),
+        ("plan", 754, 59, 341, 193, plan_box),
+        ("side", 754, 328, 341, 186, side_box),
     ):
-        svg = render_shower_svg(width_mm, height_mm, view=name, **kwargs)
-        end = svg.index(">")
-        head = re.sub(r' (width|height)="[^"]+"', "", svg[:end])
-        if name == "elevation":
-            # Tight crop around the actual opening, arrows and overall dimensions.
-            # The quote text below carries the descriptive bay captions.
-            box = " ".join(f"{n:.3f}" for n in front_box)
-        else:
-            box = "13 43 620 179" if name == "plan" else "14 43 620 244"
-        head = re.sub(r'viewBox="[^"]+"', f'viewBox="{box}"', head)
-        parts.append(f'{head} x="{x}" y="{y}" width="{width}" height="{height}" preserveAspectRatio="xMidYMid meet" data-quote-view="{name}"{svg[end:]}')
+        svg = render_shower_svg(width_mm, height_mm, view=name, transparent=True, board=True, **kwargs)
+        x0,y0,bw,bh=bounds
+        scale=min(width/bw,height/bh)
+        tx,ty=x+(width-bw*scale)/2-x0*scale,y+(height-bh*scale)/2-y0*scale
+        parts.append(f'<g data-quote-view="{name}" transform="translate({tx:.3f} {ty:.3f}) scale({scale:.5f})">'
+                     f'{svg[svg.index(">")+1:-6]}</g>')
     return "".join(parts) + "</svg>"
 
 
-def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **kwargs):
+def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, board=False, **kwargs):
     """Return self-contained responsive SVG; view is both (elevation and plan), elevation, plan, side or all."""
     if view not in ("elevation", "plan", "both", "side", "all"):
         raise ValueError("Invalid shower drawing view")
@@ -133,10 +151,15 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
             sub=render_shower_svg(width_mm,height_mm,view=name,transparent=transparent,**kwargs)
             start=sub.index(">")
             head=re.sub(r' (width|height)="[^"]+"','',sub[:start])
-            tail=sub[start:].replace("showerFlutes", f"showerFlutes-{name}")
+            tail=sub[start:]
             parts.append(f'{head} x="{x}" y="{y}" width="{w}" height="{h}" data-shower-view="{name}"{tail}')
         return "".join(parts)+"</svg>"
+    from WEOS.factory.gate_engine import _svg_brick_hatch
+    thickness=kwargs.pop("glass_thickness_mm", None)
     g = shower_geometry(width_mm, height_mm, **kwargs)
+    glass_kind, glass_colour, treatment=(kwargs.get("glass_kind", "plain"), kwargs.get("glass_colour", "clear"),
+                                        kwargs.get("glass_treatment", "none"))
+    glass_note=shower_glass_legend(glass_kind, glass_colour, treatment, thickness)
     w, h = g["width_mm"], g["height_mm"]
     hw, hh, hx = (g["half_wall"][k] for k in ("width_mm", "height_mm", "x_mm"))
     rw = g["return_width_mm"]
@@ -144,12 +167,15 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
     op = g["operation"]
     door_width = g["door_width_mm"]
     ink, slate, glass, wall, frame, action = (
-        "#213748", "#506575", "#d9f1f5", "#e7dfd2", "#364755", "#006977"
+        "#172b38", "#506575", "#e9f7fa", "#8b8378", "#364755", "#006977"
     )
     glass={"grey":"#c4d0d7","brown":"#e7d0b9","black":"#657583"}.get(kwargs.get("glass_colour"),glass)
     if kwargs.get("glass_treatment")=="frosting":
         glass={"grey":"#dbe3e8","brown":"#eee1d4","black":"#a3acb4"}.get(kwargs.get("glass_colour"),"#e9f2f3")
     frame={"matt_black":"#2e3740","brush_gold":"#997448","gold":"#a8814e","rose_gold":"#ac6c63","grey":"#6a7882"}.get(kwargs.get("frame_colour"),frame)
+    glass_edge={"grey":"#657f8e","brown":"#997243","black":"#465865"}.get(glass_colour,"#4e8694")
+    # Keep the finish as a subtle face tint rather than a solid dark beam.
+    metal_fill="#"+"".join(f"{round(int(frame[i:i+2],16)*.17+255*.83):02x}" for i in (1,3,5))
     hardware={"black":"#2e3740","gold":"#a8814e","rose_gold":"#ac6c63","chrome_gloss":"#93a2ae","chrome_matt":"#83909b","ss_matt":"#7a8b98"}.get(kwargs.get("hardware_finish"),frame)
     a = []
 
@@ -173,6 +199,44 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
         for x,y in ((x1,y1),(x2,y2)):
             line(x-3,y+3,x+3,y-3,slate,1)
 
+    def brick_wall(x,y,ww,hh,part,plan_wall=False):
+        if min(ww,hh)<=0: return
+        a.append(f'<g data-part="{part}" data-wall-bond="running">')
+        step=.10 if plan_wall else .15
+        _svg_brick_hatch(a, sx=lambda v:x+v*step, sy=lambda v:y+v*step,
+                         x_mm=0,y_mm=0,w_mm=ww/step,h_mm=hh/step,
+                         role=part,brick_l=145 if plan_wall else 180,brick_h=56 if plan_wall else 70)
+        a.append('</g>')
+
+    def glass_panel(x,y,ww,hh,part,edge_width=1.0):
+        if min(ww,hh)<=0: return
+        box(x,y,ww,hh,glass,glass_edge,edge_width,f'data-part="{part}"')
+        if glass_kind=="fluted" and ww>=8 and hh>=8:
+            gx=x+4
+            while gx<x+ww-2:
+                line(gx,y+1,gx,y+hh-1,glass_edge,.46,'stroke-opacity=".42" data-glass-flute="1"')
+                gx+=5
+        elif treatment=="frosting" and ww>=18 and hh>=16:
+            # Short alternating hatch marks, kept entirely within the pane.
+            yy=y+9
+            while yy<y+hh-3:
+                gx=x+7+(5 if int((yy-y)/10)%2 else 0)
+                while gx<x+ww-5:
+                    line(gx,yy,gx+3,yy-2,glass_edge,.45,'stroke-opacity=".48" data-frost-mark="1"')
+                    gx+=13
+                yy+=10
+
+    def frame_segment(x,y,ww,hh,part):
+        box(x,y,ww,hh,metal_fill,frame,.9,f'data-part="{part}" data-cad-profile="1"')
+
+    def plan_glass(x1,y1,x2,y2,part,profile=False):
+        off=2.2 if profile else .9
+        h_line=abs(y2-y1)<.01
+        d1,d2=(0,off) if h_line else (off,0)
+        box(min(x1,x2)-d1,min(y1,y2)-d2,abs(x2-x1)+2*d1,abs(y2-y1)+2*d2,
+            metal_fill if profile else glass,frame if profile else glass_edge,.95,f'data-part="{part}"')
+        line(x1,y1,x2,y2,glass_edge,.6)
+
     elev = view in ("elevation", "both", "all")
     plan = view in ("plan", "both", "all")
     side = view in ("side", "all")
@@ -182,21 +246,22 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
     a.append(f'<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shower design; dimensions in millimetres" viewBox="0 0 650 {full_h}" width="650" height="{full_h}" font-family="Arial, sans-serif">')
     if not transparent:
         box(0,0,650,full_h,"white")
-    a.append('<defs><pattern id="showerFlutes" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M1 0V7" stroke="#7b99a3" stroke-opacity=".35" stroke-width=".7"/></pattern></defs>')
+
 
     if elev:
-        label(20,25,"Front elevation · closed position","start",15,True)
+        if not board:
+            label(20,25,"Front elevation · closed position","start",15,True)
         scale=min(460/w,248/h)
         ow, oh = w*scale,h*scale
         x0, x1 = 320-ow/2,320+ow/2
         top, floor = 316-oh,316
         if not rw or rr:
-            box(x0-14,top,14,oh,wall,"#9a8875",1,'data-part="left-wall"')
+            brick_wall(x0-16,top,16,oh,"left-wall")
         if not rw or not rr:
-            box(x1,top,14,oh,wall,"#9a8875",1,'data-part="right-wall"')
+            brick_wall(x1,top,16,oh,"right-wall")
         if hw:
             wx=x0+hx*scale
-            box(wx,floor-hh*scale,hw*scale,hh*scale,wall,"#9a8875",1,'data-part="half-wall"')
+            brick_wall(wx,floor-hh*scale,hw*scale,hh*scale,"half-wall")
             if hw*scale >= 100 and hh*scale >= 38:
                 label(wx+hw*scale/2,floor-hh*scale/2-2,"Half wall",size=12,strong=True)
                 label(wx+hw*scale/2,floor-hh*scale/2+14,f"{mm(hw)} × {mm(hh)}",size=12)
@@ -207,18 +272,33 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
             pw,ph=p["width_mm"]*scale,p["height_mm"]*scale
             y=floor-p["sill_mm"]*scale-ph
             door=p["kind"]=="door"
-            box(x,y,pw,ph,glass,frame if kwargs.get("profile") else "#528e99",3 if kwargs.get("profile") else 1.5,
-                f'data-part="{p["kind"]}-glass"')
-            if kwargs.get("glass_kind")=="fluted":
-                box(x+2,y+2,max(pw-4,0),max(ph-4,0),"url(#showerFlutes)")
-            if kwargs.get("mitred_leaf") and op!="sliding":
-                face=min(5,pw/4,ph/4)
-                box(x+face,y+face,pw-2*face,ph-2*face,"none",frame,1.1)
+            is_profile=bool(kwargs.get("profile"))
+            sliding_profile=is_profile and op=="sliding"
+            face=min(kwargs.get("frame_face_mm",16)*scale,pw/4,ph/4) if is_profile else 0
+            rail=min(kwargs.get("rail_face_mm",30)*scale,ph/5) if sliding_profile else face
+            collar=min(kwargs.get("rail_collar_mm",14)*scale,rail*.9) if sliding_profile else 0
+            if sliding_profile:
+                bottom_gap=(kwargs.get("sliding_bottom_gap_mm",12) if door else kwargs.get("fixed_bottom_gap_mm",12))*scale
+                floor_gap=min(bottom_gap,ph/8)
+                # Do not push the bottom of an above-wall pane into the masonry.
+                ph-=floor_gap
+            if face:
+                frame_segment(x,y+collar,pw,ph-2*collar,"panel-profile")
+            glass_panel(x+face,y+rail,pw-2*face,ph-2*rail,f'{p["kind"]}-glass')
+            if sliding_profile and collar:
+                for cy,part in ((y,"sliding-top-collar"),(y+ph-collar,"sliding-bottom-collar")):
+                    frame_segment(x+face,cy,pw-2*face,collar,part)
+                mitre=min(face,rail-collar)
+                for sx,sy,cx,cy in ((1,1,x,y+collar),(-1,1,x+pw,y+collar),(1,-1,x,y+ph-collar),(-1,-1,x+pw,y+ph-collar)):
+                    line(cx,cy,cx+sx*mitre,cy+sy*mitre,frame,.7,'data-shower-mitre="45"')
+            if face and kwargs.get("mitred_leaf") and op!="sliding":
                 for sx,sy,cx,cy in ((1,1,x,y),(-1,1,x+pw,y),(1,-1,x,y+ph),(-1,-1,x+pw,y+ph)):
-                    line(cx,cy,cx+sx*face,cy+sy*face,ink,1,'data-shower-mitre="45"')
+                    line(cx,cy,cx+sx*face,cy+sy*face,frame,.8,'data-shower-mitre="45"')
             if pw >= 72 and ph >= 36:
-                label(x+pw/2,y+ph/2,("Sliding door" if op=="sliding" else "Hinged door")
-                      if door else "Fixed glass",size=12,strong=True)
+                label(x+pw/2,y+ph/2-4,("Sliding door" if op=="sliding" else "Hinged door")
+                      if door else "Fixed glass",size=11,strong=True)
+                if pw>=len(glass_note)*4.6 and ph>=65:
+                    label(x+pw/2,y+ph/2+8,glass_note,size=9,color=ink)
             if door:
                 if op == "hinged":
                     px=x0+g["hinge_x_mm"]*scale
@@ -230,52 +310,63 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
                 else:
                     hand=x+pw-min(14,pw/4) if g["slide_direction"]=="left" else x+min(14,pw/4)
                 line(hand,y+ph*.56,hand,y+ph*.65,action,3)
-        if g["outer_frame_sides"]:
-            a.append(f'<path data-part="outer-frame" d="M {fmt(x0)} {floor} V {fmt(top)} H {fmt(x1)} V {floor}" fill="none" stroke="{frame}" stroke-width="4"/>')
-        if g["outer_frame_sides"] and kwargs.get("mitred_chokhat"):
-            line(x0,top,x0+5,top+5,ink,1,'data-chokhat-mitre="45"')
-            line(x1,top,x1-5,top+5,ink,1,'data-chokhat-mitre="45"')
+        if g["outer_frame_sides"] and op!="sliding":
+            d=min(22*scale,ow/8,oh/8)
+            a.append(f'<path data-part="outer-frame" data-cad-profile="1" '
+                     f'd="M {fmt(x0)} {floor} V {fmt(top)} H {fmt(x1)} V {floor} H {fmt(x1-d)} '
+                     f'V {fmt(top+d)} H {fmt(x0+d)} V {floor} Z" fill="{metal_fill}" stroke="{frame}" stroke-width=".9"/>')
+        if g["outer_frame_sides"] and op!="sliding" and kwargs.get("mitred_chokhat"):
+            line(x0,top,x0+d,top+d,ink,.65,'data-chokhat-mitre="45"')
+            line(x1,top,x1-d,top+d,ink,.65,'data-chokhat-mitre="45"')
         if op == "sliding":
-            line(x0,top+6,x1,top+6,frame,2,'data-part="track"')
+            track_h=kwargs.get("track_face_mm",45)*scale
+            frame_segment(x0,top-track_h,ow,track_h,"track")
         line(x0-16,floor,x1+16,floor,"#9a8875",1)
         dimension(x0,top-15,x1,top-15)
         label(320,top-22,f"{mm(w)} overall",size=12,strong=True)
         dimension(x1+32,top,x1+32,floor)
         label(x1+40,(floor+top)/2,f"{mm(h)} H","start",12,True)
-        if hw:
-            label(20,339,f"{g['slide_direction'].title()} half wall: {mm(hw)} W × {mm(hh)} H mm","start",12,color=slate)
-        if door_width:
-            label(630,339,f"Door bay: {mm(door_width)} mm nominal","end",12,color=slate)
+        if not board:
+            label(320,327,glass_note,size=10,color=slate)
+            if hw:
+                label(20,339,f"{g['slide_direction'].title()} half wall: {mm(hw)} W × {mm(hh)} H mm","start",12,color=slate)
+            if door_width:
+                label(630,339,f"Door bay: {mm(door_width)} mm nominal","end",12,color=slate)
 
     if plan:
         if elev:
             line(20,yplan,630,yplan,"#d0dde4",1)
-        label(20,yplan+25,"Top view / plan","start",15,True)
+        if not board:
+            label(20,yplan+25,"Top view / plan","start",15,True)
         scale=min(420/w,81/max(1,rw),80/max(1,door_width))
         if op=="sliding":
             scale=min(420/w,81/max(1,rw))
         ow=w*scale
         x0,x1=320-ow/2,320+ow/2
         ym=yplan+137
-        label(20,ym-27,"WET SIDE","start",11,True,slate)
-        label(20,ym+43,"DRY SIDE","start",11,True,slate)
+        if board:
+            label(320,ym-53,"WET SIDE",size=10,strong=True,color=slate)
+            label(320,ym+84,"DRY SIDE",size=10,strong=True,color=slate)
+        else:
+            label(20,ym-27,"WET SIDE","start",11,True,slate)
+            label(20,ym+43,"DRY SIDE","start",11,True,slate)
         if not rw or rr:
-            box(x0-13,ym-39,13,78,wall,"#9a8875",1,'data-part="left-side-wall"')
+            brick_wall(x0-17,ym-39,17,78,"left-side-wall",True)
         if not rw or not rr:
-            box(x1,ym-39,13,78,wall,"#9a8875",1,'data-part="right-side-wall"')
+            brick_wall(x1,ym-39,17,78,"right-side-wall",True)
         if hw:
-            box(x0+hx*scale,ym-7,hw*scale,14,wall,"#9a8875",1,'data-part="half-wall-plan"')
+            brick_wall(x0+hx*scale,ym-7,hw*scale,14,"half-wall-plan",True)
         if rw:
             xr=x1 if rr else x0
             ry=ym-rw*scale
-            line(xr,ym,xr,ry,"#528e99",4,'data-part="fixed-return"')
+            plan_glass(xr,ym,xr,ry,"fixed-return",kwargs.get("profile"))
             xd=xr+18 if rr else xr-18
             dimension(xd,ry,xd,ym)
             label(xd+(8 if rr else -8),(ry+ym)/2,f"{mm(rw)} return","start" if rr else "end",11,True)
         for p in g["panels"]:
             if p["plane"] == "front" and p["kind"] == "fixed":
-                line(x0+p["x_mm"]*scale,ym,x0+(p["x_mm"]+p["width_mm"])*scale,ym,
-                     "#528e99",4,'data-part="fixed-glass-plan"')
+                plan_glass(x0+p["x_mm"]*scale,ym,x0+(p["x_mm"]+p["width_mm"])*scale,ym,
+                           "fixed-glass-plan",kwargs.get("profile"))
         if op != "fixed":
             dx=x0+g["door_x_mm"]*scale
             dw=door_width*scale
@@ -283,23 +374,29 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
             if op == "sliding":
                 s=-1 if g["slide_direction"]=="left" else 1
                 new_x=dx+s*g["nominal_slide_travel_mm"]*scale
-                line(x0,ym-14,x1,ym-14,frame,1,'data-part="track-plane"')
-                line(new_x,ym-14,new_x+dw,ym-14,action,5,'data-position="open"')
-                label(320,ym+40,f"Slides {g['slide_direction']} beside the fixed side",size=12,strong=True,color=action)
+                frame_segment(x0,ym-17,ow,6,"track-plane")
+                plan_glass(new_x,ym-14,new_x+dw,ym-14,"sliding-glass-plan",kwargs.get("profile"))
+                line(new_x,ym-14,new_x+dw,ym-14,action,1,'data-position="open"')
+                if not board:
+                    label(320,ym+40,f"Slides {g['slide_direction']} beside the fixed side",size=12,strong=True,color=action)
             else:
                 px=x0+g["hinge_x_mm"]*scale
                 sign=1 if g["swing"]=="out" else -1
                 leaf=dx if g["hinge_side"]=="right" else dx+dw
                 end_y=ym+sign*dw
                 sweep=int((g["hinge_side"]=="left") == (sign>0))
-                line(px,ym,px,end_y,action,4,'data-position="open"')
+                plan_glass(px,ym,px,end_y,"hinged-glass-plan",kwargs.get("profile"))
+                line(px,ym,px,end_y,action,1,'data-position="open"')
                 a.append(f'<path data-part="swing-arc" d="M {fmt(leaf)} {fmt(ym)} A {fmt(dw)} {fmt(dw)} 0 0 {sweep} {fmt(px)} {fmt(end_y)}" stroke="{action}" stroke-width="1.6" fill="none"/>')
-                label(630,yplan+221,f"{g['hinge_side'].title()} hinge · swings {g['swing']}","end",12,True,action)
-        label(20,yplan+246,"mm · Nominal drawing; verify clearances against selected hardware.","start",11,color=slate)
+                if not board:
+                    label(630,yplan+221,f"{g['hinge_side'].title()} hinge · swings {g['swing']}","end",12,True,action)
+        if not board:
+            label(20,yplan+246,"mm · Nominal drawing; verify clearances against selected hardware.","start",11,color=slate)
     if side:
         if yside:
             line(20,yside,630,yside,"#d0dde4",1)
-        label(20,yside+25,"Side elevation","start",15,True)
+        if not board:
+            label(20,yside+25,"Side elevation","start",15,True)
         yfloor=yside+278
         scale=min(400/max(rw,1),206/h)
         sh=h*scale
@@ -307,20 +404,24 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **
         xx=320-sw/2
         yy=yfloor-sh
         if rw:
-            box(xx,yy,sw,sh,glass,"#528e99",1.5,'data-part="side-return"')
+            f=min(kwargs.get("frame_face_mm",16)*scale,sw/8,sh/8) if kwargs.get("profile") else 0
+            if f:
+                frame_segment(xx,yy,sw,sh,"return-profile")
+            glass_panel(xx+f,yy+f,sw-2*f,sh-2*f,"side-return")
             dimension(xx,yy-14,xx+sw,yy-14)
             label(320,yy-23,f"{mm(rw)} fixed return · {g['return_side']}",size=12,strong=True)
         elif hw:
-            box(xx,yy,sw,(h-hh)*scale,glass,"#528e99",1.5,'data-part="side-fixed-glass"')
-            box(xx,yfloor-hh*scale,sw,hh*scale,wall,"#9a8875",1,'data-part="side-half-wall"')
+            glass_panel(xx,yy,sw,(h-hh)*scale,"side-fixed-glass")
+            brick_wall(xx,yfloor-hh*scale,sw,hh*scale,"side-half-wall")
             label(xx-12,yy+(h-hh)*scale/2,"Glass above wall","end",12)
             label(xx-12,yfloor-hh*scale/2,"Half wall","end",12)
         else:
-            box(xx,yy,sw,sh,glass,"#528e99",1.5,'data-part="side-glass"')
+            glass_panel(xx,yy,sw,sh,"side-glass")
             label(xx-12,(yy+yfloor)/2,"Glazing plane","end",12)
         line(xx-18,yfloor,xx+sw+18,yfloor,"#9a8875",1)
         dimension(xx+sw+25,yy,xx+sw+25,yfloor)
         label(xx+sw+32,(yy+yfloor)/2,f"{mm(h)} H","start",12,True)
-        label(20,yside+306,"Dimensions in mm. Edge view is schematic when no return is fitted.","start",11,color=slate)
+        if not board:
+            label(20,yside+306,"Dimensions in mm. Edge view is schematic when no return is fitted.","start",11,color=slate)
     a.append("</svg>")
     return "".join(a)

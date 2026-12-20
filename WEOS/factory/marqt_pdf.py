@@ -501,7 +501,13 @@ def draw_line_elevation(
 
                 if not q.get("showerDesigner"):
                     q = compute_shower(cfg)
-                if _draw_canvas_svg(c, shower_svg(cfg, quote=q, for_pdf=True), x, y, box_w, box_h):
+                svg = shower_svg(cfg, quote=q, for_pdf=True)
+                if 'aria-label="Shower quote elevation, plan and side view"' in svg:
+                    from WEOS.factory.shower_cad_pdf import draw_shower_cad_board
+
+                    if draw_shower_cad_board(c, svg, x, y, box_w, box_h):
+                        return True
+                if _draw_canvas_svg(c, svg, x, y, box_w, box_h):
                     return True
             except (KeyError, ValueError, TypeError):
                 _log.warning("Shower quote elevation/plan could not be rebuilt", exc_info=True)

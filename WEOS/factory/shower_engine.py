@@ -1234,9 +1234,10 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *
     if q.get("showerDesigner") and q.get("shape") in ("straight", "L") and not q.get("customLayout"):
         from WEOS.factory.shower_geometry import render_shower_quote_svg, render_shower_svg
 
+        geometry = {**q["geometrySettings"], "glass_thickness_mm":q.get("glassThicknessMm")}
         if for_pdf:
-            return finish_drawing(render_shower_quote_svg(q["widthMm"], q["heightMm"], **q["geometrySettings"]))
-        return finish_drawing(render_shower_svg(q["widthMm"], q["heightMm"], view="all", transparent=True, **q["geometrySettings"]))
+            return finish_drawing(render_shower_quote_svg(q["widthMm"], q["heightMm"], **geometry))
+        return finish_drawing(render_shower_svg(q["widthMm"], q["heightMm"], view="all", transparent=True, **geometry))
     if _s((q or {}).get("layout") or (cfg or {}).get("layout")).lower() in ("panels", "custom", "run"):
         return finish_drawing(shower_panels_svg(cfg, q))
     panels = list(q.get("panels") or [])

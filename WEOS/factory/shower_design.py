@@ -121,7 +121,7 @@ def quote_shower_design(cfg, q):
             glass_rate = partition_library_rate(item)
             if glass_rate is None:
                 glass_rate = defaults["flutedRates"].get(str(thk),{}).get(colour) if kind=="fluted" else CLEAR_TUFF_RATE_PER_SFT.get(thk)
-    outer = cfg.get("outerChokhat",not frameless) is True
+    outer = q["operation"] != "sliding" and cfg.get("outerChokhat",not frameless) is True
     q["outerChokhat"] = outer
     half = cfg.get("halfWall") is True
     geometry = geometry_settings(cfg,q)
@@ -153,6 +153,9 @@ def quote_shower_design(cfg, q):
     mitred_leaf = not frameless and q["operation"] in ("hinged","fixed","mixed")
     geometry.update(mitred_leaf=mitred_leaf, mitred_chokhat=outer,
                     hinges=int(cfg.get("hingesPerDoor") or 3),glass_kind=kind,glass_colour=colour,
+                    frame_face_mm=defaults["profileFaceMm"], rail_face_mm=defaults["horizontalFaceMm"],
+                    rail_collar_mm=defaults["horizontalCollarMm"], track_face_mm=defaults["topTrackMm"],
+                    sliding_bottom_gap_mm=defaults["slidingBottomGapMm"], fixed_bottom_gap_mm=defaults["fixedBottomGapMm"],
                     glass_treatment=treatment,frame_colour=str(q.get("colour") or "matt_black"),
                     hardware_finish=str(cfg.get("hardwareFinish") or "ss_matt"), profile=not frameless)
     if not panels:

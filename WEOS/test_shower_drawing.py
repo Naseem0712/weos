@@ -74,10 +74,38 @@ def test_designer_live_views_are_separable_and_transparent_but_pdf_keeps_paper()
                     assert live.get("data-shower-board") == "1"
                     assert [el.get("data-shower-view") for el in live] == ["elevation", "side", "plan"]
                     assert not live.findall(".//*[@fill='white']")
-                    patterns = live.findall(f".//{SVG}pattern")
-                    assert len({v.get("id") for v in patterns}) == 3
+                    assert live.find(".//*[@data-glass-flute='1']") is not None
+                    assert live.find(".//*[@data-role='brick_bed']") is not None
+                    assert live.find(".//*[@data-role='brick_head']") is not None
+                    assert live.find(".//*[@data-part='half-wall-plan']") is not None
+                    elevation_glass = live.find("./*[@data-shower-view='elevation']")
+                    assert any("fluted" in (mark.text or "") for mark in elevation_glass.findall(f"./{SVG}text"))
                     elevation = live.find("./*[@data-shower-view='elevation']")
-                    assert (elevation.find(".//*[@data-part='outer-frame']") is not None) == (frame == "profile")
+                    assert (elevation.find(".//*[@data-part='outer-frame']") is not None) == (frame == "profile" and operation != "sliding")
+                    assert (elevation.find(".//*[@data-part='sliding-bottom-collar']") is not None) == (frame == "profile" and operation == "sliding")
+                    assert ("chokhat" in {item["key"] for item in quote["items"]}) == (frame == "profile" and operation != "sliding")
                     pdf = ElementTree.fromstring(shower_svg(cfg, quote=quote, for_pdf=True))
                     assert pdf.find("./*[@fill='white']") is not None
                     assert len(pdf.findall("./*[@data-quote-view]")) == 3
+                    assert "fluted" in pdf.find("./*[@data-glass-legend='1']").text
+                    assert pdf.find(".//*[@data-role='brick_head']") is not None
+
+
+def test_designer_quote_prints_material_keys_without_optional_svg_dependencies():
+    from WEOS.factory.marqt_pdf import draw_line_elevation
+    import re
+
+    cfg = dict(BASE, showerDesigner=True, frameKind="profile",
+               halfWall=True, glassKind="fluted")
+    quote = compute_shower(cfg)
+    line = {"product":"shower_partition", "system":"shower", "width":1400, "height":2000,
+            "options":{"shower":cfg,"showerQuote":quote}}
+    out = io.BytesIO()
+    canvas = Canvas(out, pageCompression=0)
+    with patch("WEOS.factory.marqt_pdf._draw_canvas_svg", return_value=False) as fallback:
+        assert draw_line_elevation(canvas,line,12,12,500,300)
+        fallback.assert_not_called()
+    canvas.save()
+    data = out.getvalue()
+    for label in (b"Top view", b"Glass: 8 mm clear fluted", b"SIDE VIEW"):
+        assert re.search(re.escape(label), data, re.I)

@@ -20761,7 +20761,8 @@ function shSyncNew(partition) {
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
  $('shVertProf').closest('label').hidden=frameless;
  $('shHorizProf').closest('label').hidden=frameless||op==='hinged'||op==='fixed';
- $('shChokProf').closest('label').hidden=!$('shOuter').checked;
+ $('shOuter').closest('label').hidden=op==='sliding';
+ $('shChokProf').closest('label').hidden=op==='sliding'||!$('shOuter').checked;
  const sale=$('lineSaleUnit');
  if(sale){
    if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
@@ -20797,7 +20798,7 @@ function shNewCfg(cfg) {
  const id=ready?'10mm_ready_nano':kind==='fluted'?`fluted_${thk}_${colour}_tuff`:colour==='clear'?`${thk}mm_toughened`:`${thk}mm_${colour}_toughened`;
  const custom=[...$('shNewExtras').children].map(box=>Object.fromEntries([...box.querySelectorAll('[data-x]')].map(el=>[el.dataset.x,el.value]))).filter(o=>o.name.trim());
  return {...out,glassThicknessMm:thk,glassKind:kind,glassColour:colour,glassId:id,glassLabel:null,glassToughened:true,
-   halfWall:$('shHalf').checked,outerChokhat:$('shOuter').checked,hingeType:$('shHingeStyle').value,
+   halfWall:$('shHalf').checked,outerChokhat:cfg.operation!=='sliding'&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
    doorCloser:cfg.operation==='hinged'&&$('shCloser').value==='doorCloser',floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
    includeInstallation:$('shNewScope').value==='install',customHardware:custom,
    rates:Object.fromEntries(shNewRates().filter(el=>el.value!=='').map(el=>[el.dataset.shNewRate,Number(el.value)]))};
