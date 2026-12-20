@@ -193,6 +193,10 @@ def format_shower_description(q: Mapping[str, Any] | None = None, cfg: Mapping[s
         return " · ".join(str(x) for x in ("Glass Partition Systems", f"Telescopic {q['partitionConfig']}",
                           f"{mm_n(w)}×{mm_n(h)} mm", glass, _s(q.get("colour")).replace("_", " ")) if x)
     bits = ["Shower partition", shape, op, f"{mm_n(w)}×{mm_n(h)} mm"]
+    if q.get("halfWall"):
+        geom = q.get("geometrySettings") or {}
+        bits.append(f"{geom.get('half_wall_side','left').title()} half wall {mm_n(geom.get('half_wall_width_mm',0))}×{mm_n(geom.get('half_wall_height_mm',0))} mm")
+
     if _s(q.get("layout") or cfg.get("layout")).lower() in ("panels", "custom", "run"):
         parts = q.get("panels") if isinstance(q.get("panels"), list) else cfg.get("panels")
         if isinstance(parts, list) and parts:
@@ -479,6 +483,17 @@ def _custom_operation(panels: list[Mapping[str, Any]]) -> str:
 
 
 def compute_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    if cfg and cfg.get("showerDesigner") is True and not cfg.get("partitionConfig"):
+        from WEOS.factory.shower_design import quote_shower_design
+
+        base_cfg = cfg
+        if cfg.get("halfWall") is True:
+            base_cfg = {**cfg, "layout": None, "panels": [], "legs": []}
+        return quote_shower_design(cfg, _compute_legacy_shower(base_cfg))
+    return _compute_legacy_shower(cfg)
+
+
+def _compute_legacy_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if cfg and cfg.get("partitionConfig"):
         from WEOS.factory.glass_partition_engine import compute_partition
 
@@ -1202,7 +1217,7 @@ def shower_panels_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = 
     return slim_shower_linework("".join(parts))
 
 
-def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> str:
+def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *, for_pdf: bool = False) -> str:
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
     from WEOS.factory.powder_finishes import colour_structure, gloss_rose_gold, is_rose_gold, slim_shower_linework
@@ -1216,6 +1231,12 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -
         from WEOS.factory.glass_partition_engine import partition_svg
 
         return finish_drawing(partition_svg(q, rose_gloss=not coat))
+    if q.get("showerDesigner") and q.get("shape") in ("straight", "L") and not q.get("customLayout"):
+        from WEOS.factory.shower_geometry import render_shower_quote_svg, render_shower_svg
+
+        if for_pdf:
+            return finish_drawing(render_shower_quote_svg(q["widthMm"], q["heightMm"], **q["geometrySettings"]))
+        return finish_drawing(render_shower_svg(q["widthMm"], q["heightMm"], view="all", **q["geometrySettings"]))
     if _s((q or {}).get("layout") or (cfg or {}).get("layout")).lower() in ("panels", "custom", "run"):
         return finish_drawing(shower_panels_svg(cfg, q))
     panels = list(q.get("panels") or [])

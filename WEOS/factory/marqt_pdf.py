@@ -495,6 +495,16 @@ def draw_line_elevation(
         options = line.get("options") or {}
         q = options.get("showerQuote") or {}
         cfg = options.get("shower") or line.get("shower") or {}
+        if q.get("showerDesigner") or cfg.get("showerDesigner"):
+            try:
+                from WEOS.factory.shower_engine import compute_shower, shower_svg
+
+                if not q.get("showerDesigner"):
+                    q = compute_shower(cfg)
+                if _draw_canvas_svg(c, shower_svg(cfg, quote=q, for_pdf=True), x, y, box_w, box_h):
+                    return True
+            except (KeyError, ValueError, TypeError):
+                _log.warning("Shower quote elevation/plan could not be rebuilt", exc_info=True)
         if q.get("partitionConfig") or cfg.get("partitionConfig"):
             try:
                 from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
@@ -1269,6 +1279,41 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                     _, note = partition_fixing_requirements(q["partitionConfig"], weight)
                 add("SITE REQUIREMENT", note)
             return rows
+        if q.get("showerDesigner"):
+            geometry = q.get("geometrySettings") or {}
+            add("SYSTEM", f"{q.get('shape','straight')} · {q.get('frameKind')} · {q.get('operation')}")
+            add("SIZE", f"{_mm(q.get('widthMm') or w)} × {_mm(q.get('heightMm') or h)} mm")
+            if q.get("halfWall"):
+                add("HALF WALL", f"{geometry.get('half_wall_side','left').title()} · {_mm(geometry.get('half_wall_width_mm'))} × {_mm(geometry.get('half_wall_height_mm'))} mm · existing wall excluded")
+            if q.get("shape") == "L":
+                add("SIDE RETURN", f"{geometry.get('return_side','left').title()} · {_mm(q.get('depthMm'))} mm")
+            add("FRAME", "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat")
+            add("PROFILE FINISH", str(q.get("colour") or "").replace("_", " ").title())
+            add("GLASS", q.get("glassLabel"))
+            add("AREA", f"{float(q.get('areaSqft') or 0):.2f} sq ft / set")
+            if q.get("panels"):
+                role = {"fix": "Fixed", "sliding": "Sliding", "openable": "Hinged"}
+                add("PANEL BAYS", " · ".join(
+                    f"{'Side return' if p.get('wall') != 'front' else role.get(p.get('role'),'Panel')} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
+                    for p in q["panels"]))
+            add("SUPPLY SCOPE", "Supply + installation" if q.get("includeInstallation") else "Supply only")
+            items = q.get("items") or []
+            for title, subset in (
+                ("PROFILES", [i for i in items if i.get("key") in ("vertical","horizontal","horizontalSliding","chokhat","track","coverPlate")]),
+                ("HARDWARE", [i for i in items if i.get("hardware") and not str(i.get("key")).startswith("custom")]),
+                ("EXTRA WORK / HARDWARE", [i for i in items if str(i.get("key")).startswith("custom") or i.get("key")=="glassTreatment"]),
+            ):
+                if subset:
+                    detail = " · ".join(
+                        f"{i['label']}: {float(i['qty']):g} {i['unit']}" + (
+                            f" ({float(i['installedRft']):.2f} rft installed)" if i.get("installedRft") is not None else "")
+                        for i in subset)
+                    add(title, detail)
+            if factory:
+                for item in items:
+                    amt = item.get("amount")
+                    add("COST", f"{item['label']} · {item['qty']:g} {item['unit']} · {_money(amt) if amt is not None else 'rate needed'}")
+            return rows
         add("", format_shower_description(q, cfg_s))
         add("TYPE", f"{q.get('shape') or 'straight'} · {q.get('operation') or 'sliding'}"
             + (f" · 1+1 slide {(q.get('slidingSide') or 'right')}" if q.get("operation") == "sliding" else ""))
@@ -1877,7 +1922,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             line_cancelled = bool(line.get("cancelled") or line.get("canceled"))
             line_addon_rows = []
         area = _area_sqft(w, h) * qty
-        if gate_line:
+        if gate_line or (options.get("showerQuote") or {}).get("showerDesigner"):
             from WEOS.factory.quote_commercial import _area_sqft as commercial_area_sqft
             area = commercial_area_sqft(line)
         if not line_cancelled:
@@ -2068,6 +2113,12 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         from WEOS.factory.window_weight import window_weight_caption
 
         weight_caption = "" if gate_line else window_weight_caption(line)
+        shower_q = options.get("showerQuote") or {}
+        if shower_q.get("showerDesigner"):
+            glass_kg = float(shower_q.get("glassWeightKg") or 0)
+            assembly_kg = shower_q.get("assemblyWeightKg")
+            weight_caption = (f"Approx. assembly {float(assembly_kg):.2f} kg / set  ·  Glass {glass_kg:.2f} kg / set"
+                              if assembly_kg is not None else f"Approx. glass {glass_kg:.2f} kg / set  ·  Frame and hardware weight not entered")
         weight_height = 12 if weight_caption else 0
         item_draw_h += weight_height
         item_draw_w = item_spec_width if full_page else draw_w

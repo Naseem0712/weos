@@ -52,5 +52,9 @@ def pdf_billable(line, unit, *, width, height, qty):
         rq = opts.get("railingQuote") or {}
         length = (_positive(rq.get("lengthMm")) or width) if railing else 2 * (width+height)
         return length * qty / (304.8 if unit == "rft" else 1000) if width > 0 and (railing or height > 0) else 0
+    shower = opts.get("showerQuote") or line.get("shower") or {}
+    if isinstance(shower, Mapping) and shower.get("showerDesigner"):
+        sqft = _positive(shower.get("areaSqft")) * qty
+        return sqft if unit == "sqft" else sqft / 10.7639 if unit == "sqm" else 0
     area = width * height * qty / 1e6 if width > 0 and height > 0 else 0
     return area * 10.7639 if unit == "sqft" else area if unit == "sqm" else 0

@@ -49,6 +49,12 @@ def _area_sqft(line: Mapping[str, Any]) -> float:
         h = float(line.get("height") or 0)
     except (TypeError, ValueError):
         w = h = 0.0
+    options = line.get("options") or {}
+    shower = options.get("showerQuote") or line.get("shower") or {}
+    if isinstance(shower, Mapping) and shower.get("showerDesigner"):
+        area = float(shower.get("areaSqft") or 0)
+        if area > 0:
+            return round(area * max(_qty(line), 1), 4)
     if w > 0 and h > 0:
         return round(w * h * SQFT_PER_MM2 * max(_qty(line), 1), 4)
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}

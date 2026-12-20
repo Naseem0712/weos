@@ -81,6 +81,13 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
             total_cost = _num(quote.get("costTotal"))
             package = _num(quote.get("packageCost")) or 0
             complete = bool(quote.get("costComplete"))
+        elif quote.get("showerDesigner"):
+            total_cost = _num(quote.get("costTotal"))
+            package = 0
+            complete = not quote.get("costIncomplete") and total_cost is not None
+            unit_weight = _num(quote.get("assemblyWeightKg"))
+            if unit_weight:
+                scope = "estimated_assembly"
         else:
             total_bom = _num(quote.get("bomTotal"))
             package = _num(quote.get("extrasTotal")) or 0

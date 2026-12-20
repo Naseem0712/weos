@@ -2221,7 +2221,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <div id="partitionSystemPicker" hidden>
                 <label class="l" for="shPartition">System</label>
                 <select id="shPartition">
-                  <option value="">Shower / hinged / fixed (existing)</option>
+                  <option value="">Shower · sliding / hinged / fixed</option>
                   <option value="1+1">16×45 Telescopic · 1+1</option>
                   <option value="1+2">16×45 Telescopic · 1+2</option>
                   <option value="1+3">16×45 Telescopic · 1+3</option>
@@ -3281,6 +3281,50 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </details>
                 <button class="btn ghost sm" id="infillResetPanel" type="button">Clear this panel design</button>
               </details>
+
+<style>
+#shNewPanel .rt-row{flex-wrap:wrap;align-items:end;gap:.45rem}
+#shNewPanel label{max-width:100%;min-width:0;font-size:.75rem}
+#shNewPanel label:not(:has(input[type="checkbox"])){display:flex;flex-direction:column}
+#shNewPanel :is(input:not([type="checkbox"]),select){width:135px;max-width:100%;min-width:0}
+#shNewPanel [hidden],#shNewPanel[hidden],#shNewToggle[hidden]{display:none!important}
+</style>
+<div class="rt-row" id="shNewToggle"><label><input id="shNew" type="checkbox" checked> Shower design &amp; costing</label></div>
+<section id="shNewPanel">
+<details id="shDesignGallery" class="gate-design-reference" open>
+  <summary><b>Shower design gallery</b></summary>
+  <div id="shDesignCards" class="rt-row"></div>
+</details>
+<div class="rt-row">
+<label><input id="shHalf" type="checkbox"> Half wall + fixed glass</label>
+<label><input id="shOuter" type="checkbox"> 3-side chokhat</label>
+<label>Wall side <select id="shWallSide"><option value="left">Left</option><option value="right">Right</option></select></label>
+<label>Wall width mm <input id="shWallW" type="number" min="1" placeholder="Half width"></label>
+<label>Wall height mm <input id="shWallH" type="number" min="1" placeholder="Half height"></label>
+<label>Fixed glass above wall W mm <input id="shTopGlassW" type="number" min="1" placeholder="From wall width"></label>
+<label>Fixed glass above wall H mm <input id="shTopGlassH" type="number" min="1" placeholder="From wall height"></label>
+<label>Hinged swing <select id="shSwing"><option value="out">Out</option><option value="in">In</option></select></label>
+<label>L return side <select id="shReturn"><option value="left">Left</option><option value="right">Right</option></select></label>
+</div><div class="rt-row">
+<label>Glass mm <select id="shNewThk"></select></label>
+<label>Glass type <select id="shNewType"><option value="plain">Plain / tinted</option><option value="fluted">Fluted</option></select></label>
+<label>Glass colour <select id="shNewColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></label>
+<label>Glass finish <select id="shTreatment"><option value="none">None</option><option value="nr">NR</option><option value="frosting">Frosted</option><option value="nano_coating">Applied nano coat</option><option value="ready_nano">Imported ready nano • 10 mm</option></select></label></div>
+<details class="gate-design-reference"><summary>Profiles, glass rates and hardware</summary><div class="rt-row">
+<label>Hardware finish <select id="shHwFinish"><option value="ss_matt">SS matt</option><option value="chrome_matt">Chrome matt</option><option value="chrome_gloss">Chrome glossy</option><option value="black">Black</option><option value="gold">Gold</option><option value="rose_gold">Glossy rose gold</option></select></label>
+<label>Hinge type <select id="shHingeStyle"></select></label>
+<label>Frameless kit <select id="shSlideKit"><option value="a1">A1</option><option value="a2">A2</option></select></label>
+<label>Kit sets <input id="shKitSets" type="number" value="1" min="1" max="20"></label>
+<label>Closing hardware <select id="shCloser"><option value="">None</option><option value="doorCloser">Door closer</option><option value="floorSpring">Floor spring</option></select></label>
+<label>Vertical section <input id="shVertProf" maxlength="70" placeholder="16×45 mm slim"></label>
+<label>Horizontal section <input id="shHorizProf" maxlength="70" placeholder="16×45 mm"></label>
+<label>Chokhat section <input id="shChokProf" maxlength="70" placeholder="22×50 mm"></label></div>
+<div id="shNewRates" class="rt-row"></div><div id="shNewExtras"></div>
+<button id="shNewExtra" class="btn ghost sm" type="button">+ Custom hardware / work</button></details>
+<div class="rt-row"><label>Scope <select id="shNewScope"><option value="supply">Supply only</option><option value="install">Supply + installation</option></select></label>
+<label>Supply labour ₹/sq ft <input data-sh-new-rate="labourPerSqft" type="number" min="0" step=".01"></label>
+<label id="shNewInstall">Fitting ₹/set <input data-sh-new-rate="installationPerSet" type="number" min="0" step=".01"></label></div>
+<p class="muted" style="font-size:.76rem;margin:.2rem 0">Glass: 8 ft stock height and next width that fits. Frame and chokhat: full stock bars, with same-section offcuts reused.</p></section>
               <div id="shLayoutBlock" style="margin:0 0 .45rem;padding:.45rem .5rem;border:1px solid var(--line);border-radius:8px;background:#fff">
                 <div class="rt-row" id="shPresetRow" style="flex-wrap:wrap;margin-top:0">
                   <div class="grow" style="min-width:200px;flex:1 1 240px">
@@ -11590,6 +11634,7 @@ function syncDraftFromLine(ln) {
     }
     if (sh.lock != null && $('shLock')) $('shLock').checked = !!sh.lock;
     if (sh.handle != null && $('shHandle')) $('shHandle').checked = !!sh.handle;
+    shRestoreNew(sh);
   }
   if ($('lineLocation')) {
     $('lineLocation').value = ln.locationName || ln.positionName
@@ -20577,8 +20622,129 @@ function syncShowerUi() {
   if ($('wrapShDoorW')) $('wrapShDoorW').style.display = op === 'hinged' ? '' : 'none';
   const frameless = frameKind === 'frameless';
   if ($('wrapShHinges')) $('wrapShHinges').style.display = (op === 'hinged' && !frameless) ? '' : 'none';
+  shSyncNew(partition);
   if (typeof renderShowerPanelEditor === 'function' && $('shPanelBody') && !$('shPanelBody').childElementCount) renderShowerPanelEditor();
 }
+const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment'};
+const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',hingePerPc:'Hinge / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',lockPerDoor:'Lock / door',doorCloserPerDoor:'Closer / door',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
+$('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Default / enter"></label>`).join('');
+const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
+function shAddExtra(row={}) {
+ const box=document.createElement('div'); box.className='rt-row';
+ box.innerHTML='<label>Name <input data-x="name" maxlength="100"></label><label>Basis <select data-x="basis"><option value="pc">Per pc</option><option value="door">Per door</option><option value="set">Per set</option></select></label><label>Qty <input data-x="qty" type="number" value="1" min="0"></label><label>₹ Rate <input data-x="rate" type="number" step=".01" min="0"></label><button type="button" class="btn ghost sm">Remove</button>';
+ for(const el of box.querySelectorAll('[data-x]')) if(row[el.dataset.x]!=null)el.value=row[el.dataset.x];
+ box.querySelector('button').onclick=()=>{box.remove();queueFabricatedQuote('shower');};
+ $('shNewExtras').append(box);
+}
+function shChoices(id, items, fallback) {
+ const el=$(id), current=el.value;
+ if([...el.options].map(x=>x.value).join('|')!==items.map(x=>x[0]).join('|')) el.replaceChildren(...items.map(([v,t])=>new Option(t,v)));
+ el.value=items.some(([v])=>String(v)===current)?current:String(fallback??items[0][0]);
+}
+function shSyncNew(partition) {
+ const active=!partition&&$('shNew').checked, frameless=state.shFrameKind==='frameless', op=state.shOp||'sliding';
+ $('shNewToggle').hidden=partition; $('shNewPanel').hidden=!active;
+ $('shLegacyGlass').classList.toggle('hidden',active||partition);
+ $('shPanelBox').classList.toggle('hidden',active&&$('shHalf').checked);
+ for(const id of ['shWallSide','shWallW','shWallH','shTopGlassW','shTopGlassH']) $(id).closest('label').hidden=!$('shHalf').checked;
+ shSyncGlassBay();
+ $('shReturn').closest('label').hidden=state.shShape!=='L'; $('shSwing').closest('label').hidden=op!=='hinged';
+ $('shCloser').closest('label').hidden=$('shHingeStyle').closest('label').hidden=op!=='hinged';
+ $('shSlideKit').closest('label').hidden=$('shKitSets').closest('label').hidden=!(frameless&&op==='sliding');
+ $('shNewInstall').hidden=$('shNewScope').value!=='install';
+ if(!active)return;
+ const sale=$('lineSaleUnit');
+ if(sale){
+   if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
+   for(const option of sale.options){option.hidden=option.disabled=!['sqft','opening'].includes(option.value);}
+ }
+ if(!$('shOuter').dataset.edited)$('shOuter').checked=!frameless;
+ const ready=$('shTreatment').value==='ready_nano';
+ shChoices('shNewThk',(ready?[10]:frameless?[10,12]:[6,8,10]).map(n=>[n,n+' mm']),ready||frameless?10:8);
+ $('shNewType').disabled=$('shNewColour').disabled=ready;
+ shChoices('shHingeStyle',frameless?[['wall_to_glass','SS wall to glass'],['glass_to_glass','SS glass to glass']]:[['butterfly','Butterfly'],['flap','Flap']]);
+ $('wrapShHinges').style.display=op==='hinged'?'':'none';
+}
+function shRestoreNew(c) {
+ $('shNew').checked=!!c.showerDesigner;
+ const defs={shWallSide:'left',shSwing:'out',shReturn:'left',shHwFinish:'ss_matt',shSlideKit:'a1',shKitSets:1,shNewType:'plain',shNewColour:'clear',shTreatment:'none'};
+ for (const [id,k] of Object.entries(shDesignerFields)) $(id).value=c[k]??defs[id]??'';
+ $('shHalf').checked=!!c.halfWall; $('shOuter').checked=c.outerChokhat??state.shFrameKind!=='frameless';
+ $('shOuter').dataset.edited=c.outerChokhat==null?'':'1';
+ $('shCloser').value=c.floorSpring?'floorSpring':c.doorCloser?'doorCloser':'';
+ $('shNewScope').value=c.includeInstallation?'install':'supply';
+ for(const el of shNewRates())el.value=c.rates?.[el.dataset.shNewRate]??'';
+ $('shNewExtras').replaceChildren(); for(const row of c.customHardware||[])shAddExtra(row);
+ shSyncNew(!!c.partitionConfig);
+ for(const [id,k] of [['shNewThk','glassThicknessMm'],['shHingeStyle','hingeType']])
+   if([...$(id).options].some(o=>o.value===String(c[k])))$(id).value=c[k];
+}
+function shNewCfg(cfg) {
+ const out={...cfg,showerDesigner:true};
+ for(const [id,k] of Object.entries(shDesignerFields))out[k]=$(id).value;
+ for(const k of ['halfWallWidthMm','halfWallHeightMm','slidingKitSets']) out[k]=out[k]===''?null:Number(out[k]);
+ const ready=out.glassTreatment==='ready_nano', thk=Number($('shNewThk').value);
+ const kind=ready?'plain':out.glassKind, colour=ready?'clear':out.glassColour;
+ const id=ready?'10mm_ready_nano':kind==='fluted'?`fluted_${thk}_${colour}_tuff`:colour==='clear'?`${thk}mm_toughened`:`${thk}mm_${colour}_toughened`;
+ const custom=[...$('shNewExtras').children].map(box=>Object.fromEntries([...box.querySelectorAll('[data-x]')].map(el=>[el.dataset.x,el.value]))).filter(o=>o.name.trim());
+ return {...out,glassThicknessMm:thk,glassKind:kind,glassColour:colour,glassId:id,glassLabel:null,glassToughened:true,
+   halfWall:$('shHalf').checked,outerChokhat:$('shOuter').checked,hingeType:$('shHingeStyle').value,
+   doorCloser:cfg.operation==='hinged'&&$('shCloser').value==='doorCloser',floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
+   includeInstallation:$('shNewScope').value==='install',customHardware:custom,
+   rates:Object.fromEntries(shNewRates().filter(el=>el.value!=='').map(el=>[el.dataset.shNewRate,Number(el.value)]))};
+}
+function shSyncGlassBay() {
+ const width=Number($('shW').value)||1200, height=Number($('shH').value)||2000;
+ for(const [glass,wall,total,offset] of [['shTopGlassW','shWallW',width,false],['shTopGlassH','shWallH',height,true]]){
+   const w=Number($(wall).value)||total/2;
+   if(document.activeElement!==$(glass)){
+     $(glass).value=$(wall).value===''?'':String(Math.round(offset?total-w:w));
+     $(glass).placeholder=String(Math.round(offset?total-w:w));
+   }
+ }
+}
+for(const [glass,wall,opening,offset] of [['shTopGlassW','shWallW','shW',false],['shTopGlassH','shWallH','shH',true]]){
+ $(glass).addEventListener('input',()=>{
+   const v=$(glass).value;
+   $(wall).value=v===''?'':String(offset?Number($(opening).value)-Number(v):Number(v));
+ });
+}
+const shGallery=[
+ ['half-slide','Half-wall sliding','sliding','straight',true,'frameless',1800,2100],
+ ['half-hinge','Half-wall hinged','hinged','straight',true,'frameless',1600,2100],
+ ['profile-slide','Profile sliding','sliding','straight',false,'profile',1500,2100],
+ ['frameless-hinge','Frameless hinged','hinged','straight',false,'frameless',1300,2100],
+ ['fixed','Fixed walk-in','fixed','straight',false,'frameless',950,2100],
+ ['corner','L-corner hinged','hinged','L',false,'frameless',1450,2100],
+];
+$('shDesignCards').innerHTML=shGallery.map(([id,title,op,shape,half,frame])=>`<button type="button" class="btn ghost sm" data-sh-layout="${id}" style="display:grid;gap:.2rem;min-width:108px;white-space:normal">
+<svg aria-hidden="true" viewBox="0 0 120 64" width="105" height="52" style="margin:auto">
+<rect x="14" y="7" width="${shape==='L'?78:92}" height="50" fill="#e5f3f8" stroke="#4f8190" stroke-width="${frame==='profile'?3:1.3}"/>
+${shape==='L'?'<path d="M92 7l16 8v39l-16 3" fill="#edf6f8" stroke="#4f8190"/>':''}
+${half?'<path d="M14 35h46v22H14z" fill="#dcd3c7" stroke="#7d7062"/>':''}
+${op==='fixed'?'':'<path d="M60 7v50" stroke="#4f8190"/>'}
+${op==='sliding'?'<path d="M88 32H70m0 0 5-4m-5 4 5 4" fill="none" stroke="#006977" stroke-width="2"/>':op==='hinged'?'<path d="M92 32 h5m-5 10h5M66 31v10" stroke="#64615b" stroke-width="2"/>':''}
+</svg><span>${title}</span></button>`).join('');
+$('shDesignCards').addEventListener('click',event=>{
+ const button=event.target.closest('[data-sh-layout]'), preset=shGallery.find(p=>p[0]===button?.dataset.shLayout);
+ if(!preset)return;
+ const [, ,op,shape,half,frame,w,h]=preset;
+ state.shShape=shape; state.shOp=op; state.shFrameKind=frame;
+ state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
+ $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
+ $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
+ $('shHalf').checked=half;$('shWallW').value=$('shWallH').value='';$('shWallSide').value='left';
+ $('shHandle').checked=op!=='fixed' && !(op==='sliding' && frame==='frameless');
+ $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
+ markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();
+ $('shNewThk').value=$('shTreatment').value==='ready_nano'||frame==='frameless'?'10':'8';
+ for(const other of $('shDesignCards').querySelectorAll('button')) other.setAttribute('aria-pressed',other===button?'true':'false');
+ queueFabricatedQuote('shower',0);
+});
+$('shOuter').onchange=()=>$('shOuter').dataset.edited='1';
+$('shNewExtra').onclick=()=>{if($('shNewExtras').children.length<12)shAddExtra();};
+for(const e of ['input','change']) $('shNewPanel').addEventListener(e,event=>{if(event.type==='change')shSyncNew(false);queueFabricatedQuote('shower');});
+$('shNew').onchange=()=>{syncShowerUi();queueFabricatedQuote('shower');};
 function parseShowerGlass(id) {
   const s = String(id || '');
   const flut = /flut/i.test(s);
@@ -20660,6 +20826,7 @@ function showerConfig() {
       glassKind: nano ? 'nano' : (/flut/i.test(id) ? 'fluted' : 'tinted'), glassToughened: registered?.toughened ?? true
     };
   }
+  if ($('shNew').checked && $('shHalf').checked) return shNewCfg(cfg);
   if (state.shLayout === 'panels' && ((state.shPanels && state.shPanels.length) || (state.shLegs && state.shLegs.length))) {
     cfg.layout = 'panels';
     cfg.customLayout = true;
@@ -20686,7 +20853,7 @@ function showerConfig() {
     const maxH = Math.max.apply(null, heights.concat([0]));
     if (maxH > 0) cfg.heightMm = maxH;
   }
-  return cfg;
+  return $('shNew').checked ? shNewCfg(cfg) : cfg;
 }
 const SHOWER_PRESETS = [
   { id: 'straight', name: 'Straight (current)', clear: true, panels: [], legs: [] },
@@ -20895,13 +21062,14 @@ function renderShowerBom(q) {
   if (!$('showerBom')) return;
   const money0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = (q.items || []).map(it =>
-    `<tr><td>${it.label || it.key}</td><td style="text-align:right">${it.qty} ${it.unit}</td><td style="text-align:right">${money0(it.amount)}</td></tr>`
+    `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
   ).join('');
   $('showerBom').innerHTML = `
     <div>${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0} mm · ${q.areaSqft || 0} sft</div>
+    ${q.showerDesigner ? `<div>Glass billed: ${Number(q.glassStockAreaSqft).toFixed(2)} sq ft / set · Glass weight: ${Number(q.glassWeightKg).toFixed(2)} kg</div>${q.missingRateLabels?.length ? `<div class="err">Rates needed: ${esc(q.missingRateLabels.join(", "))}</div>` : ""}` : ""}
     <table><tbody>${rows || '<tr><td class="muted" colspan="3">Set size + selling rate</td></tr>'}</tbody></table>
-    <div style="margin-top:.25rem"><b>Amount:</b> ${money0(q.sellingTotal)}
-      <span class="muted">(${money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
+    <div style="margin-top:.25rem"><b>Amount:</b> ${q.sellingTotal == null ? "—" : money0(q.sellingTotal)}
+      <span class="muted">(${q.sellingPerUnit == null ? "—" : money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
 }
 function renderShowerLineSpecs(q, cfg) {
   if (!$('lineSpecs')) return;
@@ -20956,7 +21124,7 @@ async function showerCalc() {
       $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
       $('livePreview').dataset.partitionSvg = q.partitionConfig ? res.svg || '' : '';
     }
-    const glassWeight = Number(q.commercial?.unitWeightKg);
+    const glassWeight = Number(q.glassWeightKg ?? q.commercial?.unitWeightKg);
     const displayWeight = q.partitionConfig ? q.windowUnitWeight : (glassWeight>0 ? {totalKg:glassWeight} : null);
     const weightLabel = q.partitionConfig ? 'weight' : 'glass weight';
     renderWindowUnitWeight(displayWeight,q.qty,weightLabel);

@@ -1011,7 +1011,7 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
     if line.get("saleUnit") and not cfg.get("saleUnit"):
         cfg["saleUnit"] = line.get("saleUnit")
     partition = bool(cfg.get("partitionConfig"))
-    if partition:
+    if partition or cfg.get("showerDesigner"):
         cfg["qty"] = line.get("qty") or line.get("quantity") or cfg.get("qty") or 1
         if line.get("width") is not None:
             cfg["widthMm"] = line["width"]
@@ -1118,6 +1118,12 @@ def _shower_line_result(line: Mapping[str, Any], *, include_preview: bool = True
             weight={k: round(v * qty, 3) for k, v in q["windowUnitWeight"].items() if k.endswith("Kg")},
         )
         result["price"].update(unitTotal=round(subtotal / qty, 2), markupPercent=q["partitionSetup"]["markupPercent"])
+    if q.get("showerDesigner"):
+        unit_kg = q.get("assemblyWeightKg")
+        glass_kg = q.get("glassWeightKg") or 0
+        result["weight"] = {"glassKg": round(glass_kg * qty, 3),
+                            "totalKg": round(unit_kg * qty, 3) if unit_kg is not None else None}
+        result["price"]["unitTotal"] = round(subtotal / max(qty, 1), 2)
     if requested(cfg):
         return apply_special_commercial(result, q["commercial"])
     return result
