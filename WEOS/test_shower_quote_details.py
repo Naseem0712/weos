@@ -16,6 +16,13 @@ class ShowerQuoteDetails(unittest.TestCase):
                 showerDesigner=True, handle=False, halfWall=True, halfWallSide="left",
                 halfWallWidthMm=800, halfWallHeightMm=1050)
 
+    def test_profile_chokhat_label_only_when_applied(self):
+        cfg={**self.base,"operation":"hinged","outerChokhat":True}
+        rows=describe(cfg,compute_shower(cfg))
+        self.assertIn("Outer Door Frame (Profile Chokhat): 22×50 mm",rows["ALUMINIUM SECTIONS"])
+        no_frame={**cfg,"outerChokhat":False}
+        self.assertNotIn("Profile Chokhat",str(describe(no_frame,compute_shower(no_frame))))
+
     def test_hinges_and_optional_hardware(self):
         cfg = {**self.base, "operation":"hinged","hingeType":"flap", "hingeCount":9, "lock":True,
                "doorCloser":True, "profileOrigin":"indian", "glassOrigin":"indian",

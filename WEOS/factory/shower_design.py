@@ -270,7 +270,8 @@ def quote_shower_design(cfg, q):
         # Catalogue rate is for the standard chokhat; a custom section needs its own rate.
         standard = str(name).replace("×","x").replace(" ","").casefold() in ("22x50","22x50mm")
         stock_rate = _n(rates.get("chokhatPerBar"),CHOKHAT_STOCK_RATES.get(finish) if standard else None)
-        jamb_label=("Folding vertical jambs ("+", ".join(jambs)+")") if folding else "3-side chokhat"
+        jamb_label=("Outer Door Frame (Profile Chokhat) · vertical jambs: "+", ".join(jambs)) if folding else (
+            "Outer Frame (Profile Chokhat)" if q["operation"]=="fixed" else "Outer Door Frame (Profile Chokhat)")
         row("chokhat",f"{jamb_label} · {name} · 10 ft stock",bars,"bar",stock_rate,
             installedRft=round(chok,3),stockLengthFt=10,wasteRft=round(max(bars*10-chok,0),3))
         if not folding:

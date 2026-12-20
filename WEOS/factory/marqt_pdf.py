@@ -1300,7 +1300,7 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                 add("FOLD", f"{q.get('foldingLeafCount',2)} leaves · stack {q.get('foldingStackSide') or 'right'} · folds {geometry.get('swing','out')}")
                 add("SITE REQUIREMENT", "Confirm structural backing and clearance for the selected folding hardware before fabrication.")
             elif not runs:
-                frame_text = "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat"
+                frame_text = "Outer frame on top, left and right" if q.get("outerChokhat") else "No outer frame"
                 if q.get("outerChokhat") and q.get("halfWall"):
                     frame_text += " · glazing-side jamb stops at the wall top"
                 if q.get("meetingChokhat"):
@@ -1340,7 +1340,7 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                         if run.get("trackExtensionMm"):
                             entries.append(f"incl. {_mm(run['trackExtensionMm'])} mm extension")
                         if run.get("outerChokhat"):
-                            entries.append("chokhat: " + ", ".join(
+                            entries.append("outer frame: " + ", ".join(
                                 str(m["role"]).lower() for m in run.get("outerFrameMembers", [])))
                         add(label, " · ".join(entries))
                 else:
@@ -1356,7 +1356,8 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
             for key, name, value in (
                 ("vertical", "Vertical" if "horizontalSliding" in by_key else "Vertical / horizontal", q.get("verticalProfile")),
                 ("horizontalSliding","Sliding / fold horizontal",q.get("horizontalProfile")),
-                ("chokhat","Chokhat / jamb",q.get("chokhat")),
+                ("chokhat","Outer Door Frame (Profile Chokhat)" if q.get("operation")!="fixed" else
+                 "Outer Frame (Profile Chokhat)",q.get("chokhat")),
                 ("track","Top track",None), ("coverPlate","Track cover",None),
             ):
                 if key in by_key:
