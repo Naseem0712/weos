@@ -3495,8 +3495,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
               <div class="rt-row">
                 <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox" checked/> Show handle</label>
-                <label id="shHandleStyleWrap">Handle style <select id="shHandleStyle"><option value="">Default</option><option value="pull">Shower pull</option><option value="towel">Towel handle</option><option value="concealed">Window-style concealed pull</option></select></label>
+                <label id="shHandleStyleWrap">Handle style <select id="shHandleStyle"><option value="">Default</option><option value="pull">Shower pull</option><option value="towel">Towel handle</option><option value="concealed">Window-style concealed pull</option><option value="integrated">Vertical profile pull (hidden wheels)</option></select></label>
                 <div><label class="l" for="shHandleName">Name on quote</label><input id="shHandleName" placeholder="D-type" maxlength="120" style="width:145px"/></div>
+                <label id="shHiddenWheelWrap" hidden>Hidden wheel name <input id="shHiddenWheelName" maxlength="120" placeholder="Optional" style="width:145px"/></label>
                 <label class="chk" style="font-size:.78rem"><input id="shLock" type="checkbox"/> Mortice lock</label>
                 <div><label class="l">Origin</label>
                   <select id="shOrigin" style="width:100px"><option value="">—</option><option value="indian">Indian</option><option value="imported">Imported</option></select>
@@ -11775,7 +11776,8 @@ function syncDraftFromLine(ln) {
     if (sh.lock != null && $('shLock')) $('shLock').checked = !!sh.lock;
     if ($('shHandle')) $('shHandle').checked = sh.handle == null ? true : !!sh.handle;
     $('shHandleName').value=sh.handleName||'';
-    $('shHandleStyle').value=['pull','towel','concealed'].includes(sh.handleType)?sh.handleType:'';
+    $('shHandleStyle').value=['pull','towel','concealed','integrated'].includes(sh.handleType)?sh.handleType:'';
+    $('shHiddenWheelName').value=sh.hiddenWheelName||'';
     shRestoreNew(sh);
     setSh('shHinges', savedHinges || 3);
   }
@@ -21074,7 +21076,10 @@ function shSyncNew(partition) {
  const concealable=sliding&&!frameless;
  const concealedOption=[...$('shHandleStyle').options].find(o=>o.value==='concealed');
  concealedOption.hidden=concealedOption.disabled=!concealable;
+ const integratedOption=[...$('shHandleStyle').options].find(o=>o.value==='integrated');
+ integratedOption.hidden=integratedOption.disabled=!(concealable&&!hinge);
  if(active&&!concealable&&$('shHandleStyle').value==='concealed')$('shHandleStyle').value='';
+ if(active&&integratedOption.disabled&&$('shHandleStyle').value==='integrated')$('shHandleStyle').value='';
  const hingeOptions=Array.from({length:active?12:5},(_,i)=>String(i+(active?1:2)));
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
  if(!active){$('shLock').closest('label').hidden=false;return;}
@@ -21085,6 +21090,7 @@ function shSyncNew(partition) {
  accessories.classList.toggle('hidden',fixed);
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
  $('shHandleStyleWrap').hidden=!$('shHandle').checked;
+ $('shHiddenWheelWrap').hidden=!$('shHandle').checked||$('shHandleStyle').value!=='integrated';
  $('shVertProf').closest('label').hidden=frameless;
  $('shHorizProf').closest('label').hidden=frameless||(!sliding&&!folding);
  $('shOuter').closest('label').hidden=(sliding&&!hinge)||folding;
@@ -21146,6 +21152,7 @@ for(const [id,style] of [['shUseConcealed','concealed'],['shUseTowel','towel']])
  };
 }
 function shDefaultHandleName(designer,op,frameless,style=''){
+ if(style==='integrated')return 'Integrated vertical profile pull';
  if(style==='towel')return 'Towel Handle';
  if(style==='pull')return 'D-type';
  if(style==='concealed'&&!frameless)return 'Concealed touch pull';
@@ -21224,6 +21231,7 @@ $('shDesignCards').addEventListener('click',event=>{
  // New moving doors draw a handle even without a separate rate.
  $('shHandle').checked=true;
  $('shHandleStyle').value='';
+ $('shHiddenWheelName').value='';
  $('shHandleName').value='';
  if(op==='hinged'&&frame!=='frameless')$('shButterflyTier').value='normal';
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
@@ -21300,6 +21308,7 @@ function showerConfig() {
     frameless: (state.shFrameKind || 'profile') === 'frameless',
     handle: !!( !$('shHandle') || $('shHandle').checked ),
     handleType: $('shNew').checked ? $('shHandleStyle').value || undefined : undefined,
+    hiddenWheelName: $('shNew').checked&&$('shHandleStyle').value==='integrated' ? $('shHiddenWheelName').value.trim() || undefined : undefined,
     handleName: ($('shHandleName') && $('shHandleName').value.trim()) || shDefaultHandleName($('shNew').checked,state.shOp||'sliding',state.shFrameKind==='frameless',$('shHandleStyle').value),
     lock: !!( $('shLock') && $('shLock').checked ),
     hardwareOrigin: ($('shOrigin') && $('shOrigin').value) || '',
@@ -22357,7 +22366,7 @@ for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
   $(id).addEventListener('change', () => { $('partGlassRate').value = ''; });
 }
 
-['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shPartitionGlassPick','shPartitionGlassType','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {
+['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shPartitionGlassPick','shPartitionGlassType','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shHiddenWheelName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.showerMode || isShowerMode()) showerCalc(); };
   el.addEventListener('change', go);

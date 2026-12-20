@@ -1384,6 +1384,9 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                       and not str(i.get("key")).startswith("custom")]
             if normal:
                 add("HARDWARE"," · ".join(part(i) for i in normal))
+            if q.get("integratedHandleProfile"):
+                add("HANDLE",f"{q.get('handleName')} · Vertical profile: {q['integratedHandleProfile']}")
+                add("WHEELS",q.get("hiddenWheelName") or "Concealed wheels")
             if q.get("operation") in ("sliding","folding"):
                 mode=q.get("softCloseMode") or cfg_s.get("softCloseMode") or "standard"
                 add("CLOSING",{"included":"Soft-close (part of selected kit)","addon":"Soft-close (separate fitting)"}.get(mode,"Normal closing"))

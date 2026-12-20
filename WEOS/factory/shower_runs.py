@@ -311,7 +311,11 @@ def _elevation(q, run, *, show_glass=True):
                     q.get("geometrySettings",{}).get("hardware_finish"),"#506575")
                 parts.append(casement_hinge_svg(hx,hy+hh/2,w=min(7,hh*.52),h=hh,stroke=ink,stroke_width=.8,
                     fill="#e3e8eb",extra_attrs=f'data-part="hinge" data-hinge-from-leaf-top-mm="{offset:g}"'))
-        if q.get("handle") and role!="fix" and pw>12:
+        if q.get("integratedHandleProfile") and role=="sliding":
+            # This pull is the full-height leading stile itself, not a part on the glass.
+            edge=x+pw if p.get("direction")=="left" else x
+            parts.append(f'<g data-integrated-handle="1">{_line(edge,y,edge,y+ph,ink="#44545d",t=1.4)}</g>')
+        elif q.get("handle") and role!="fix" and pw>12:
             from WEOS.factory.window_handle_symbol import TOUCH_HANDLE_REVISION, TOUCH_POCKET, symbol_dimensions
 
             kind=str(q.get("handleType") or "").lower()

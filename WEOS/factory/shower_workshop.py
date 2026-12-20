@@ -103,6 +103,9 @@ def shower_workshop_row(line, cfg, *, include_elevations):
                           else "Butterfly placement: single hinge centred in the drawing.")
     if q.get("closerModel")=="slim_60":
         components.append("Verify the complete door weight and vendor rating before fitting the 60 kg closer.")
+    if q.get("integratedHandleProfile"):
+        components.append(f'{q["handleName"]}: formed by {q["integratedHandleProfile"]}; no separate pull.')
+        components.append(f'Hidden wheels: {q["hiddenWheelName"]}.')
     components.append("Installation included" if q.get("includeInstallation") else "Supply only")
     hardware_meta = " · ".join(filter(None,(q.get("hardwareBrand"),q.get("hardwareOrigin"))))
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])

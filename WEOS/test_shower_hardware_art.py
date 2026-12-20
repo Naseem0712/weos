@@ -47,6 +47,23 @@ class ShowerHardwareArt(TestCase):
             if style=="concealed":
                 self.assertIsNotNone(root.find(".//*[@data-handle-symbol='touch']"))
 
+    def test_integrated_profile_pull_and_hidden_wheel_are_not_separate_parts(self):
+        cfg={**self.base,"handleName":"Wardrobe grip P16","handleType":"integrated",
+             "verticalProfile":"16×45 mm slim","hiddenWheelName":"Recessed R2",
+             "rates":{"handlePerPc":900}, "showerRuns":[{"panels":[
+                 {"role":"fix","widthMm":800},{"role":"sliding","widthMm":800,"direction":"left"}]}]}
+        q=compute_shower(cfg)
+        self.assertNotIn("handle",{i["key"] for i in q["items"]})
+        self.assertIn("track",{i["key"] for i in q["items"]})
+        root=ET.fromstring(shower_svg(cfg,quote=q))
+        self.assertIsNotNone(root.find(".//*[@data-integrated-handle='1']"))
+        self.assertIsNone(root.find(".//*[@data-part='shower-handle']"))
+        line=dict(product="shower_partition",system="shower",width=1600,height=2100,
+                  options=dict(shower=cfg,showerQuote=q))
+        rows=dict(_spec_rows(line))
+        self.assertEqual(rows["HANDLE"],"Wardrobe grip P16 · Vertical profile: 16×45 mm slim")
+        self.assertEqual(rows["WHEELS"],"Recessed R2")
+
     def test_hinges_reuse_round_window_hinge_symbol(self):
         for side in ("left","right"):
             cfg={**self.base,"operation":"hinged","halfWall":True,"halfWallSide":side,
