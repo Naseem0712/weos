@@ -348,6 +348,19 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cartContextDialog .btn{min-height:40px}
 #cartContextMessage{margin:.45rem 0 0}
 #cartContextDialog [hidden],#quoteDecisionApprove[hidden],#quoteDecisionReject[hidden]{display:none!important}
+#cpCostAdvance [hidden]{display:none!important}
+.cp-cost-panel{border:1px solid var(--line);border-radius:.5rem;padding:.6rem .75rem;margin-top:.7rem}
+.cp-cost-panel summary{cursor:pointer}
+.cp-cost-panel fieldset{min-width:0;padding:.55rem;border:1px solid var(--line);border-radius:.45rem;margin:.45rem 0}
+.cp-cost-panel label{display:block;min-width:0}
+.cp-cost-panel label input,.cp-cost-panel label select{width:100%;min-width:0}
+.cp-cost-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.45rem;margin:.4rem 0}
+.cp-cost-line{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.35rem;align-items:end;margin:.35rem 0}
+#cpCostAreaRate{grid-column:1/-1}
+.cp-cost-entry{padding:.45rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.cp-cost-entry p{margin:.15rem 0}
+.cp-cost-entry button,#cpCostSubmit{margin-top:.35rem}
+
 .cart-topbar .cart-tb-export > .l{display:none}
 .cart-topbar #btnAutosave{display:none}
 .cart-topbar #printCopyPanel{
@@ -4282,6 +4295,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <button class="btn ghost sm" id="btnCpAdvanceFocus" type="button" disabled>Record advance</button>
             <button class="btn ghost sm" id="btnCpCustomerEmail" type="button" disabled>Email customer update</button>
             <button class="btn ghost sm" id="btnCpRequests" type="button" disabled>Customer requests</button>
+            <button class="btn ghost sm" id="cpCostOpen" type="button">Advance · Costs &amp; labour</button>
           </div>
           <div id="cpLedgerKpis" class="row" style="gap:.7rem;flex-wrap:wrap;margin-bottom:.6rem">
             <div class="kpi"><label class="l">Quoted taxable (ex-GST)</label><div class="big" style="font-size:1.05rem" id="cpTotTaxable">₹ —</div></div>
@@ -4382,6 +4396,81 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </form>
             <p id="cpSimpleAdjustmentStatus" role="status"></p>
             <div id="cpSimpleAdjustmentRows"></div>
+          </details>
+          <details id="cpCostAdvance" class="cp-cost-panel" style="margin:.75rem 0">
+            <summary><strong>Advance</strong> <span class="muted">· Business costs, profit &amp; labour</span></summary>
+            <p class="muted">Private to your workspace. These costs and margins do not appear on customer quotes, PDFs or QR links.</p>
+            <div class="row" style="gap:.35rem;flex-wrap:wrap">
+              <button class="btn ghost sm" id="cpCostReceipts" type="button">Go to customer receipts</button>
+              <button class="btn ghost sm" id="cpCostsRefresh" type="button">Refresh quote costs</button>
+            </div>
+            <p id="cpCostStatus" aria-live="polite"></p>
+            <div id="cpCostSummary" class="cp-cost-grid"></div>
+            <p id="cpCostPhase" class="muted"></p>
+            <p id="cpCostCurrency" class="muted"></p>
+            <form id="cpCostForm">
+              <fieldset id="cpCostFields" disabled>
+                <legend>Record a business entry</legend>
+                <div class="cp-cost-grid">
+                  <label>Entry type
+                    <select name="kind">
+                      <option value="expense">Expense / material purchase</option>
+                      <option value="labour-deal">Labour agreement</option>
+                      <option value="labour-payment">Labour payment</option>
+                      <option value="overhead">Extra cost / overhead</option>
+                      <option value="extra-income">Extra income not in order total</option>
+                      <option value="revenue-deduction">Revenue deduction not in order total</option>
+                    </select>
+                  </label>
+                  <label>Date<input name="date" type="date" required /></label>
+                  <label id="cpCostCategoryWrap">Expense category
+                    <select name="category">
+                      <option value="materials">Materials</option><option value="profiles">Profiles / aluminium</option>
+                      <option value="hardware">Hardware</option><option value="labour">Labour expense (no agreement)</option>
+                      <option value="transportation">Transportation</option><option value="powder_coating">Powder coating</option>
+                      <option value="glass">Glass</option><option value="packaging">Packaging</option>
+                      <option value="installation">Installation expense</option><option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label id="cpCostNameWrap">Item / name<input name="name" maxlength="120" required placeholder="e.g. SS304 hinges" /></label>
+                  <label id="cpCostAmountWrap">Amount<input name="amount" type="number" inputmode="decimal" min=".01" max="9999999999" step=".01" required /></label>
+                </div>
+                <div id="cpCostRows" hidden></div>
+                <div data-cost-kinds="expense">
+                  <button class="btn ghost sm" id="cpCostAddRow" type="button">Add another item</button>
+                </div>
+                <div class="cp-cost-grid" data-cost-kinds="labour-deal" hidden>
+                  <label>Labour / contractor name<input name="worker" maxlength="120" required /></label>
+                  <label>Work description<input name="work" maxlength="120" required placeholder="e.g. Fabricate and weld gates" /></label>
+                  <label>Labour scope<select name="scope"><option value="supply">Supply / fabrication only</option><option value="installation">Installation only</option><option value="both">Supply and installation</option></select></label>
+                  <label id="cpCostInstaller">Who will install? <small class="muted">(if known)</small><input name="installer" maxlength="120" /></label>
+                  <label>Agreed amount basis<select name="priceMode"><option value="fixed">Fixed amount</option><option value="area">Area × rate per sq ft</option></select></label>
+                  <div id="cpCostAreaRate" class="cp-cost-grid" hidden>
+                    <label>Area (sq ft)<input name="area" min=".01" max="10000000" step=".01" type="number" inputmode="decimal" required /></label>
+                    <label>Rate (per sq ft)<input name="rate" min=".01" max="10000000" step=".01" type="number" inputmode="decimal" required /></label>
+                  </div>
+                </div>
+                <div data-cost-kinds="labour-payment" hidden>
+                  <label>Labour agreement
+                    <select name="dealId" required><option value="">Choose agreement</option></select>
+                  </label>
+                  <label id="cpCostPayee" hidden>Labour / contractor name<input name="payee" maxlength="120" required /></label>
+                  <p class="muted">If an agreement exists, select it. If none exists, enter the worker’s name to record the payment.</p>
+                </div>
+                <p class="muted" data-cost-kinds="extra-income revenue-deduction" hidden>Use only for amounts not already in the order. This entry changes internal profit, not the customer bill or receipt.</p>
+                <label>Note / payment reference<input name="note" maxlength="500" /></label>
+                <p id="cpCostCalculated" class="muted" aria-live="polite"></p>
+              </fieldset>
+              <button class="btn sm" id="cpCostSubmit" type="submit" disabled>Save entry</button>
+            </form>
+            <div id="cpCostQuoteWorkers"></div>
+            <h3 style="font-size:.9rem;margin-bottom:.35rem">Entries for this quote</h3>
+            <div id="cpCostEntries"></div>
+            <details id="cpCostLabour" class="cp-cost-panel">
+              <summary><strong>Labour accounts across all projects</strong></summary>
+              <button class="btn ghost sm" id="cpCostWorkersRefresh" type="button">Refresh labour accounts</button>
+              <div id="cpCostWorkerResults"></div>
+            </details>
           </details>
           <div id="cpAdvances" style="margin-bottom:.8rem"></div>
           <hr style="border:none;border-top:1px solid var(--line);margin:1rem 0"/>
@@ -27470,6 +27559,7 @@ async function openCustomer(name, options = {}) {
   state.selectedCustomer = name;
   state._custLedger = null;
   state._custQuotesFallback = [];
+  refreshCustomerAdvanceCosts(true);
   ++orderAccountLoad;
   $('cpOrderFields').hidden = true;
   $('cpOrderStatus').textContent = '';
@@ -27684,8 +27774,310 @@ function paintCustomerLedgerScope() {
   }
   renderAdvances(scoped.advances || []);
   paintCustomerQuoteAccounts(led);
+  refreshCustomerAdvanceCosts();
   refreshOrderAccount();
 }
+function installAdvanceCosts() {
+  const panel = $('cpCostAdvance'), form = $('cpCostForm'), status = $('cpCostStatus');
+  if (!panel || !form || !status) return () => {};
+  const labels = {
+    expense:'Expense', overhead:'Extra cost / overhead', 'labour-deal':'Labour agreement',
+    'labour-payment':'Labour payment', 'extra-income':'Extra income', 'revenue-deduction':'Revenue deduction'
+  };
+  const categories = {
+    materials:'Materials', profiles:'Profiles / aluminium', hardware:'Hardware',
+    labour:'Labour expense (no agreement)', transportation:'Transportation', powder_coating:'Powder coating', glass:'Glass',
+    packaging:'Packaging', installation:'Installation expense', other:'Other'
+  };
+  const scopeLabels = {supply:'Supply / fabrication',installation:'Installation',both:'Supply and installation'};
+  const fmt = (n,code) => n == null || n === '' || !Number.isFinite(Number(n)) ? '—' : money(Number(n),code || loaded?.data?.currency);
+  const input = n => form.elements.namedItem(n);
+  const controls = $('cpCostFields');
+  const phase = $('cpCostPhase');
+  const rows = $('cpCostRows');
+  const dealSelect = input('dealId');
+  const blank = '<option value="">Choose agreement</option><option value="__manual">No agreement yet · enter worker name</option>';
+  const options = Object.entries(categories).map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
+  let request = 0, workersRequest = 0, loaded = null, displayed = null, saving = false;
+  const attempts = new Map();
+  const same = (a,b) => !!a && !!b && a.scope === b.scope && a.pid === b.pid && a.qid === b.qid && a.version === b.version;
+  const current = () => state.view === 'customers' ? selectedCustomerLedgerQuote() : null;
+  const cacheKey = t => JSON.stringify([t.scope.gst,t.pid,t.qid,t.version]);
+  const path = t => '/api/projects/' + encodeURIComponent(t.pid) + '/advance-costs';
+  const say = (s, error = false) => { status.textContent = s; status.classList.toggle('err',error); };
+  const today = () => {
+    const d = new Date(), pad = n => String(n).padStart(2,'0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  };
+  function addRow() {
+    const box = document.createElement('div');
+    box.className = 'cp-cost-line';
+    box.innerHTML = `<label>Category<select data-cost-category>${options}</select></label>
+      <label>Item / detail<input data-cost-name maxlength="120" required /></label>
+      <label>Cost<input data-cost-amount type="number" inputmode="decimal" min=".01" max="9999999999" step=".01" required /></label>
+      <button class="btn ghost sm" type="button" aria-label="Remove item" data-cost-remove>Remove</button>`;
+    box.querySelector('[data-cost-remove]').onclick = () => { box.remove(); syncForm(); };
+    rows.append(box);
+    syncForm();
+    return box;
+  }
+  function syncForm() {
+    const kind = input('kind').value, multi = rows.childElementCount > 0;
+    form.querySelectorAll('[data-cost-kinds]').forEach(el => {
+      el.hidden = !el.dataset.costKinds.split(' ').includes(kind);
+      el.querySelectorAll('input,select,button').forEach(c => c.disabled = el.hidden);
+    });
+    const variable = kind === 'labour-deal' && input('priceMode').value === 'area';
+    const single = kind !== 'expense' || !multi;
+    $('cpCostAmountWrap').hidden = !single || variable;
+    input('amount').disabled = !single || variable;
+    $('cpCostNameWrap').hidden = kind === 'labour-payment' || kind === 'labour-deal' || !single;
+    input('name').disabled = $('cpCostNameWrap').hidden;
+    $('cpCostCategoryWrap').hidden = kind !== 'expense' || multi;
+    input('category').disabled = $('cpCostCategoryWrap').hidden;
+    $('cpCostAreaRate').hidden = !variable;
+    ['area','rate'].forEach(k => input(k).disabled = !variable);
+    $('cpCostInstaller').hidden = kind !== 'labour-deal' || input('scope').value !== 'supply';
+    input('installer').disabled = $('cpCostInstaller').hidden;
+    $('cpCostPayee').hidden = kind !== 'labour-payment' || dealSelect.value !== '__manual';
+    input('payee').disabled = $('cpCostPayee').hidden;
+    rows.hidden = kind !== 'expense' || !multi;
+    rows.querySelectorAll('input,select,button').forEach(c => c.disabled = rows.hidden);
+    $('cpCostCalculated').textContent = variable && input('area').value && input('rate').value
+      ? 'Agreed value: ' + fmt(Number(input('area').value) * Number(input('rate').value))
+      : (kind === 'expense' && multi ? 'Items total: ' + fmt(Array.from(rows.querySelectorAll('[data-cost-amount]')).reduce((n,e) => n + Math.round(Number(e.value||0)*100),0)/100) : '');
+    const ready = same(loaded?.target,current());
+    const pending = ready && attempts.has(cacheKey(loaded.target));
+    const unavailable = kind === 'labour-payment' && !dealSelect.value;
+    controls.disabled = !ready || saving || pending;
+    $('cpCostSubmit').disabled = !ready || saving || (!pending && unavailable);
+    $('cpCostSubmit').textContent = saving ? 'Saving…' : (pending ? 'Retry same save' : 'Save entry');
+  }
+  function resetForm() {
+    form.reset();
+    rows.replaceChildren();
+    input('date').value = today();
+    syncForm();
+  }
+  function paintDeals(data) {
+    const wanted = dealSelect.value;
+    const list = data.entries.filter(e => e.kind === 'labour-deal');
+    dealSelect.innerHTML = blank + list.map(e => `<option value="${esc(e.id)}">${esc(e.worker)} · ${esc(scopeLabels[e.scope] || e.scope)} · ${esc(fmt(e.amount))} · ${esc(e.date)}</option>`).join('');
+    if (wanted && (wanted === '__manual' || list.some(e => String(e.id) === wanted))) dealSelect.value = wanted;
+  }
+  function printOrder(e, data, t) {
+    const w = window.open('','_blank');
+    if (!w) { say('Allow pop-ups to open the separate labour work order.',true); return; }
+    w.opener = null;
+    const work = [
+      ['Project',data.projectName || t.pid],['Quote reference',t.qid],['Agreement date',e.date],
+      ['Labour / contractor',e.worker],['Scope',scopeLabels[e.scope] || e.scope],
+      ['Work description',e.name],['Installation by (separate)',e.installer],
+      ['Area',e.area ? `${e.area} sq ft` : ''],
+      ['Rate',e.rate ? `${fmt(e.rate)} / sq ft` : ''],
+      ['Agreed labour amount',fmt(e.amount)]
+    ].filter(([,v]) => v != null && v !== '');
+    w.document.open();
+    w.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Labour work order</title><style>body{font:16px system-ui;max-width:720px;margin:40px auto;padding:0 15px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;text-align:left;padding:.6rem}th{width:40%}td{white-space:pre-wrap}@media print{button{display:none}}</style><h1>Labour work order</h1><table>' +
+      work.map(([k,v])=>`<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('') +
+      '</table><p><button id="print" type="button">Print / Save as PDF</button></p></html>');
+    w.document.close();
+    w.document.getElementById('print').onclick = () => w.print();
+  }
+  function workerAmounts(w, currency) {
+    const text = [
+      'Agreed ' + fmt(w.agreed,currency), 'Paid ' + fmt(w.paid,currency),
+      'Remaining ' + fmt(w.due ?? Math.max(0,Number(w.balance||0)),currency)
+    ];
+    if (Number(w.overpaid) > 0) text.push('Overpaid ' + fmt(w.overpaid,currency));
+    if (Number(w.unassigned) > 0) text.push('Unallocated ' + fmt(w.unassigned,currency));
+    return esc(text.join(' · '));
+  }
+  function workerRoles(w,currency) {
+    return (w.roles || []).map(r => `<div class="muted">${esc(r.name || scopeLabels[r.scope] || r.scope)}:
+      ${workerAmounts(r,currency)}</div>`).join('');
+  }
+  function paint(data,t) {
+    const entries = data.entries;
+    const total = [
+      ['Approved order (ex-GST)',data.baseRevenue], ['Order adjustments (ex-GST)',data.orderAdjustments],
+      ['Other revenue adjustments (ex-GST)',data.internalAdjustments ?? data.adjustments], ['Revenue used for profit',data.revenue],
+      ['Expense entries',data.expenses], ['Labour agreed',data.labourCommitted],
+      ['Labour paid',data.labourPaid], ['Total cost',data.totalCost], ['Profit / loss',data.profit]
+    ];
+    $('cpCostSummary').innerHTML = total.filter(([,value],i) => value != null || i >= 2).map(([label,value]) =>
+      `<div class="kpi"><span class="l">${label}</span><strong>${esc(fmt(value))}</strong></div>`).join('') +
+      `<div class="kpi"><span class="l">Profit margin</span><strong>${data.margin == null ? '—' : esc(Number(data.margin).toFixed(2)+'%')}</strong></div>`;
+    $('cpCostCurrency').textContent = data.currency ? 'Enter amounts in '+data.currency+' excluding recoverable GST.' : 'Enter amounts excluding recoverable GST.';
+    phase.textContent = data.revenueUnavailableReason || (data.approved ? 'Profit = ex-GST revenue less ex-GST costs. Labour payments do not repeat the agreed cost.'
+      : 'Not approved. Costs are tracked now; approved revenue and margin appear after approval.');
+    if (data.labourNeedsAllocation) phase.textContent += ' Unallocated labour payments need review; profit is not shown.';
+    const workers = Array.isArray(data.workers) ? data.workers : [];
+    $('cpCostQuoteWorkers').innerHTML = workers.length ? '<strong>Labour for this quote</strong>' + workers.map(w =>
+      `<article class="cp-cost-entry"><strong>${esc(w.name)}</strong> · ${workerAmounts(w,w.currency)}${workerRoles(w,w.currency)}</article>`).join('') : '';
+    const box = $('cpCostEntries');
+    box.innerHTML = entries.length ? entries.map(e => {
+      const detail = (e.items || []).map(i => `<li>${esc(categories[i.category] || i.category)} · ${esc(i.name)} · ${esc(fmt(i.amount))}</li>`).join('');
+      return `<article class="cp-cost-entry"><strong>${esc(e.name || e.worker || labels[e.kind] || e.kind)} · ${esc(fmt(e.amount))}</strong>
+        <div class="muted">${esc([e.date, labels[e.kind],categories[e.category],e.worker && e.worker !== e.name ? e.worker : '', scopeLabels[e.scope],e.installer ? 'Installation by '+e.installer : '',e.area && e.rate ? `${e.area} sq ft × ${fmt(e.rate)}` : ''].filter(Boolean).join(' · '))}</div>
+        ${e.note ? `<div>${esc(e.note)}</div>` : ''}${detail ? `<ul>${detail}</ul>` : ''}
+        ${e.kind === 'labour-deal' ? `<button type="button" class="btn ghost sm" data-cost-print="${esc(e.id)}">Print labour work order</button>` : ''}</article>`;
+    }).join('') : '<p class="muted">No cost entries for this quote yet.</p>';
+    box.querySelectorAll('[data-cost-print]').forEach(b => { b.onclick = () => {
+      if (!same(t,current())) return;
+      const e = entries.find(x => String(x.id) === b.dataset.costPrint && x.kind === 'labour-deal');
+      if (e) printOrder(e,data,t);
+    }; });
+    paintDeals(data);
+    syncForm();
+  }
+  function valid(data,t) {
+    return !!data && String(data.projectId) === t.pid && String(data.quoteId) === t.qid && Array.isArray(data.entries);
+  }
+  async function refresh(force = false) {
+    if (!panel.open) return;
+    const t = current();
+    if (!force && t && same(loaded?.target,t)) { syncForm(); return; }
+    const round = ++request;
+    const changed = !same(displayed,t);
+    displayed = t;
+    if (changed || !t) {
+      loaded = null;
+      for (const id of ['cpCostSummary','cpCostEntries','cpCostQuoteWorkers']) $(id).replaceChildren();
+      phase.textContent = '';
+      $('cpCostCurrency').textContent = '';
+      dealSelect.innerHTML = blank;
+      resetForm();
+    }
+    if (!t) { say('Select a project and quote above to see its costs.'); return; }
+    if (!loaded) say(`Loading costs for ${t.qid}…`);
+    try {
+      const data = await api(path(t)+'?quoteId='+encodeURIComponent(t.qid));
+      if (round !== request || !same(t,current()) || !panel.open) return;
+      if (!valid(data,t)) throw new Error('The cost account did not match the selected quote.');
+      loaded = {target:t,data};
+      paint(data,t);
+      say(attempts.has(cacheKey(t)) ? `Save not confirmed for ${t.qid}. Retry the same entry.` : `Quote ${t.qid}`);
+    } catch(e) {
+      if (round === request && same(t,current())) { loaded = null; say(e.message || 'Could not load costs.',true); }
+    } finally { syncForm(); }
+  }
+  async function loadWorkers() {
+    const custScope = state.customerView;
+    const round = ++workersRequest;
+    const list = $('cpCostWorkerResults');
+    list.textContent = 'Loading labour accounts…';
+    try {
+      const res = await api('/api/advance-costs/workers');
+      if (round !== workersRequest || !customerViewCurrent(custScope) || state.view !== 'customers' || !$('cpCostLabour').open) return;
+      const workers = res?.workers || [];
+      list.innerHTML = workers.length ? workers.map(w =>
+        `<article class="cp-cost-entry"><strong>${esc(w.name)}</strong>
+          <p>${workerAmounts(w,w.currency)}</p>
+          ${(w.projects || []).map(p => `<div class="muted">${esc(p.projectName || p.projectId)} · ${esc(p.quoteId)}:
+            ${workerAmounts(p,p.currency || w.currency)}</div>`).join('')}</article>`).join('')
+          : '<p class="muted">No labour agreements or payments yet.</p>';
+    } catch (e) {
+      if (round === workersRequest && customerViewCurrent(custScope)) list.textContent = e.message || 'Could not load labour accounts.';
+    }
+  }
+  function bodyFor(t) {
+    const val = k => String(input(k).value || '').trim();
+    const body = {quoteId:t.qid, requestId:crypto.randomUUID(), date:val('date'), kind:val('kind'),note:val('note'),currency:loaded?.data?.currency || null};
+    if (body.kind === 'expense' && rows.childElementCount) {
+      body.items = Array.from(rows.children,b => ({
+        category:b.querySelector('[data-cost-category]').value,
+        name:b.querySelector('[data-cost-name]').value.trim(),
+        amount:b.querySelector('[data-cost-amount]').value
+      }));
+    } else {
+      if (!input('amount').disabled) body.amount = val('amount');
+      if (!input('name').disabled) body.name = val('name');
+      if (body.kind === 'expense') body.category = val('category');
+    }
+    if (body.kind === 'labour-deal') {
+      body.worker = val('worker');
+      body.name = val('work');
+      body.scope = val('scope');
+      if (!input('installer').disabled) body.installer = val('installer');
+      if (!input('area').disabled) {
+        body.area = val('area');
+        body.rate = val('rate');
+      }
+    } else if (body.kind === 'labour-payment') {
+      if (val('dealId') === '__manual') {
+        body.worker = val('payee');
+        return body;
+      }
+      const deal = loaded.data.entries.find(e => e.kind === 'labour-deal' && String(e.id) === val('dealId'));
+      if (!deal) throw new Error('Select the labour agreement for this payment.');
+      body.dealId = String(deal.id);
+      body.worker = deal.worker;
+    }
+    return body;
+  }
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const t = current();
+    if (saving || !same(loaded?.target,t) || !panel.open) return;
+    const key = cacheKey(t);
+    let body;
+    try { body = attempts.get(key) || bodyFor(t); }
+    catch(e) { say(e.message,true); return; }
+    attempts.set(key,body);
+    saving = true;
+    syncForm();
+    try {
+      const res = await api(path(t),{method:'POST',body});
+      attempts.delete(key);
+      if (same(t,current()) && panel.open) {
+        resetForm();
+        if (valid(res,t)) { loaded = {target:t,data:res}; paint(res,t); }
+        else await refresh(true);
+        const next = current();
+        if (same(t,next)) say(`Entry saved against ${t.qid}.`);
+        if ($('cpCostLabour').open) loadWorkers();
+      } else if (panel.open) refresh(true);
+    } catch(e) {
+      // A connection error may follow a successful write. Retry the same id/body only.
+      const code = Number(e.httpStatus || e.status || 0);
+      if (code >= 400 && code < 500 && ![408,429].includes(code)) attempts.delete(key);
+      if (same(t,current())) say(attempts.has(key)
+        ? 'Save not confirmed. Use “Retry same save” to avoid adding it twice.'
+        : e.message || 'Could not save entry.',true);
+    } finally { saving = false; syncForm(); }
+  };
+  form.addEventListener('change',syncForm);
+  form.addEventListener('input',syncForm);
+  $('cpCostAddRow').onclick = () => {
+    if (rows.childElementCount >= 25) return;
+    if (!rows.childElementCount) {
+      const saved = {name:input('name').value,amount:input('amount').value,category:input('category').value};
+      const row = addRow();
+      row.querySelector('[data-cost-name]').value = saved.name;
+      row.querySelector('[data-cost-amount]').value = saved.amount;
+      row.querySelector('[data-cost-category]').value = saved.category;
+    }
+    addRow().querySelector('[data-cost-name]').focus();
+    syncForm();
+  };
+  $('cpCostReceipts').onclick = () => $('cpLedgerEntry').scrollIntoView({block:'start'});
+  $('cpCostOpen').onclick = () => { panel.open = true; panel.scrollIntoView({block:'start'}); };
+  $('cpCostsRefresh').onclick = () => refresh(true);
+  $('cpCostWorkersRefresh').onclick = loadWorkers;
+  $('cpCostLabour').addEventListener('toggle',() => { if ($('cpCostLabour').open) loadWorkers(); });
+  panel.addEventListener('toggle',() => { if (panel.open) refresh(true); else ++request; });
+  resetForm();
+  return (force = false) => {
+    if (force) {
+      ++workersRequest;
+      $('cpCostWorkerResults').textContent = '';
+      $('cpCostLabour').open = false;
+    }
+    return refresh(force);
+  };
+}
+const refreshCustomerAdvanceCosts = installAdvanceCosts();
 let orderAccountLoad = 0;
 function orderProject() {
   return $('cpAdvProject').value;

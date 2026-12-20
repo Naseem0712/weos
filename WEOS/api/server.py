@@ -127,7 +127,7 @@ async def bind_workspace(request: Request, call_next):
     project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
     if project_id in {"import", "import-pack"} or (request.method == "POST" and path == "/api/projects/reuse-canvas"):
         project_id = None
-    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/")) or path in {
+    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/advance-costs/")) or path in {
         "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
     }
     shared_edit = write and path.startswith((
@@ -8447,6 +8447,12 @@ def website_script(revision: str) -> Response:
     from WEOS.api.web_shell import serve_script
 
     return serve_script(WEBSITE_DIR / "index.html", revision)
+
+
+# Private quote expense and labour accounting.
+from WEOS.api.advance_costs import router as advance_costs_router
+
+app.include_router(advance_costs_router)
 
 
 if WEBSITE_DIR.is_dir():
