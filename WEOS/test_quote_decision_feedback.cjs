@@ -25,7 +25,7 @@ const app = vm.createContext({$, state:{projectId:'P',loadedQuoteVersion:'curren
     return new Promise((yes,no)=>{res=yes;rej=no;});
   }
 });
-vm.runInContext(js,app);
+vm.runInContext(src.slice(src.indexOf('function isQuoteApprovedStatus('), src.indexOf('function approvedCustomerQuoteAccounts(')) + js,app);
 const status=()=>$('quoteDecisionStatus').textContent;
 (async()=>{
   await app.openQuoteDecision('P');

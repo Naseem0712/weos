@@ -710,6 +710,7 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
                 }
             )
 
+    payment_data_unavailable = False
     advances: list[dict[str, Any]] = []
     try:
         names = [cust]
@@ -721,8 +722,10 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
         advances = list_advances_for_account(names=names, project_ids=pids, company_gst=company_gst)
         advances.sort(key=lambda a: (str(a.get("paidAt") or ""), int(a.get("id") or 0)), reverse=True)
     except RuntimeError:
+        payment_data_unavailable = True
         advances = []
     except Exception:
+        payment_data_unavailable = True
         _log.exception("list advances failed for %s", cust)
         advances = []
 
@@ -792,6 +795,7 @@ def build_ledger(customer: str, *, company_gst: str | None = None, include_order
     }
     order_adjustments = _ledger_adjustment_totals(projects,totals)
     return {
+        "paymentDataUnavailable": payment_data_unavailable,
         "customer": cust,
         "customerKey": customer_key(cust),
         "profile": profile,

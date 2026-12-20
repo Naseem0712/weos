@@ -347,7 +347,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cartContextDialog .row{flex-wrap:wrap;margin-top:.65rem}
 #cartContextDialog .btn{min-height:40px}
 #cartContextMessage{margin:.45rem 0 0}
-#cartContextDialog [hidden]{display:none!important}
+#cartContextDialog [hidden],#quoteDecisionApprove[hidden],#quoteDecisionReject[hidden]{display:none!important}
 .cart-topbar .cart-tb-export > .l{display:none}
 .cart-topbar #btnAutosave{display:none}
 .cart-topbar #printCopyPanel{
@@ -4285,9 +4285,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           </div>
           <div id="cpLedgerKpis" class="row" style="gap:.7rem;flex-wrap:wrap;margin-bottom:.6rem">
             <div class="kpi"><label class="l">Quoted taxable (ex-GST)</label><div class="big" style="font-size:1.05rem" id="cpTotTaxable">₹ —</div></div>
-            <div class="kpi"><label class="l">Grand total</label><div class="big" style="font-size:1.05rem" id="cpTotGrand">₹ —</div></div>
+            <div class="kpi"><label class="l">Ledger value (includes drafts)</label><div class="big" style="font-size:1.05rem" id="cpTotGrand">₹ —</div></div>
             <div class="kpi"><label class="l">Total advance</label><div class="big" style="font-size:1.05rem" id="cpTotAdv">₹ —</div></div>
-            <div class="kpi"><label class="l">Balance</label><div class="big" style="font-size:1.05rem" id="cpTotBal">₹ —</div></div>
+            <div class="kpi"><label class="l">Ledger value less receipts</label><div class="big" style="font-size:1.05rem" id="cpTotBal">₹ —</div></div>
           </div>
           <p class="muted" id="cpLedgerScopeNote" style="margin:0 0 .55rem;font-size:.75rem"></p>
           <div class="ledger-entry" id="cpLedgerEntry">
@@ -8939,7 +8939,7 @@ function renderSavedProjectRow(p) {
     <td class="weos-project-action-cell">
       <div class="weos-project-actions">
         ${action('Open quote','open')}
-        ${archived?'':action(p.hasCustomerProposal ? 'Review customer proposal' : 'Approve / reject','decision')}
+        ${quoteCanBeDecided(p.status)?action(p.hasCustomerProposal ? 'Review customer proposal' : 'Approve / reject','decision'):''}
         ${!archived && p.customer ? action('Record advance','advance') : ''}
         ${isQuoteApprovedStatus(p.status) ? `<details class="weos-project-more"><summary class="btn ghost sm">Workshop</summary>
           <div class="weos-project-overflow">${action('Materials &amp; hardware','workshop-order')}${action('Cutting list','workshop-cuts')}</div></details>` : ''}
@@ -16238,7 +16238,7 @@ async function openQuoteDecision(pid, context = null, draft = null) {
     if (context?.proposalOpened && proposalValid) context.proposalOpened();
     if (context?.approvalOpened && account.approved) context.approvalOpened();
     const proposalPending = !!proposalValid && proposal.status === 'pending' && proposal.quoteUpdatedAt === q.updatedAt
-      && !account.approved && q.status !== 'rejected';
+      && !account.approved && quoteCanBeDecided(q.status);
     let reviewingProposal = false;
     let previousInput;
     const restore = !account.approved && q.status !== 'rejected' && draft &&
@@ -16256,8 +16256,8 @@ async function openQuoteDecision(pid, context = null, draft = null) {
     tax.value = restore ? draft.tax : (terms.includedGst ?? q.totalGst);
     taxMode.value = restore ? draft.taxMode : (+tax.value === 0 ? 'none' : 'included');
     total.readOnly = tax.readOnly = taxMode.disabled = !!account.approved;
-    approve.hidden = !!account.approved;
-    reject.hidden = q.status === 'rejected';
+    approve.hidden = !!account.approved || !quoteCanBeDecided(q.status);
+    reject.hidden = !!account.approved || !quoteCanBeDecided(q.status);
     const missing = Array.isArray(q.unpricedItems) ? q.unpricedItems : [];
     approve.disabled = !!missing.length;
     reject.disabled = false;
@@ -27615,7 +27615,7 @@ function fillCustomerQuoteSelector() {
     const qid = q.quotationId || q.projectId || '';
     const curVer = q.version || 1;
     const moneyBit = (q.totalGrand != null) ? (' · ' + money(q.totalGrand)) : ((q.grandTotal != null) ? (' · ' + money(q.grandTotal)) : '');
-    opts.push(`<option value="${esc(qid)}" data-pid="${esc(q.projectId||pid)}" data-ver="${esc(curVer)}" data-qid="${esc(qid)}">${esc(qid)}${moneyBit}</option>`);
+    opts.push(`<option value="${esc(qid)}" data-pid="${esc(q.projectId||pid)}" data-status="${esc(q.status||'')}" data-ver="${esc(curVer)}" data-qid="${esc(qid)}">${esc(qid)}${isQuoteApprovedStatus(q.status) ? ' · Approved' : ''}${moneyBit}</option>`);
   });
   selQ.innerHTML = opts.join('');
   if (keep && Array.from(selQ.options).some((o) => o.value === keep)) selQ.value = keep;
@@ -27683,6 +27683,7 @@ function paintCustomerLedgerScope() {
     else note.textContent = 'Advance, slip, value and balance apply to this project + quote only.';
   }
   renderAdvances(scoped.advances || []);
+  paintCustomerQuoteAccounts(led);
   refreshOrderAccount();
 }
 let orderAccountLoad = 0;
@@ -27990,7 +27991,7 @@ function selectedCustomerLedgerQuote() {
   const pid = $('cpAdvProject').value;
   const opt = $('cpAdvQuote').selectedOptions[0];
   if (!customerViewCurrent(scope) || !state._custLedger || !pid || !opt?.value || opt.dataset.pid !== pid || !opt.dataset.qid) return null;
-  return {scope, pid, qid:opt.dataset.qid, version:Number(opt.dataset.ver)||null};
+  return {scope, pid, qid:opt.dataset.qid, version:Number(opt.dataset.ver)||null, status:opt.dataset.status};
 }
 function selectCustomerLedgerQuote(pid, qid) {
   const p = $('cpAdvProject'), q = $('cpAdvQuote');
@@ -28006,8 +28007,13 @@ function selectCustomerLedgerQuote(pid, qid) {
 }
 let pendingLedgerAdvance = null;
 function syncCustomerLedgerActions() {
-  const ready = !!selectedCustomerLedgerQuote();
-  for (const id of ['btnCpDecision','btnCpAdvanceFocus','btnCpAdvAdd','btnCpRefund']) $(id).disabled = !ready;
+  const selected = selectedCustomerLedgerQuote();
+  const ready = !!selected;
+  const decision = $('btnCpDecision');
+  decision.hidden = ready && !quoteCanBeDecided(selected.status);
+  decision.style.display = decision.hidden ? 'none' : '';
+  decision.disabled = !ready || decision.hidden;
+  for (const id of ['btnCpAdvanceFocus','btnCpAdvAdd','btnCpRefund']) $(id).disabled = !ready;
   $('btnCpAdvAdd').disabled = !ready || !!pendingLedgerAdvance;
   if ($('btnCpCustomerEmail')) $('btnCpCustomerEmail').disabled = !ready;
   if ($('btnCpCancelOrder')) $('btnCpCancelOrder').disabled = !ready;
@@ -28279,6 +28285,52 @@ if ($('btnCpRefund')) $('btnCpRefund').onclick = async () => {
 function isQuoteApprovedStatus(st) {
   return ['confirmed','accepted','approved','finalized','ordered','won','order'].includes(String(st||'').toLowerCase());
 }
+function quoteCanBeDecided(status) {
+  return !isQuoteApprovedStatus(status) &&
+    !['archived','rejected','cancelled','canceled','superseded','lost','expired'].includes(String(status||'').trim().toLowerCase());
+}
+function approvedCustomerQuoteAccounts(ledger) {
+  const orders = ((ledger && ledger.projects) || []).filter(q => isQuoteApprovedStatus(q.status));
+  const entries = ((ledger && ledger.advances) || []);
+  const rows = orders.map(q => {
+    // Only use the reconciled order balance, never the original quote as an amount due.
+    if (q.legacyBalanceReview || q.approvedAmount == null || q.totalGrand == null ||
+        !Number.isFinite(Number(q.approvedAmount)) || !Number.isFinite(Number(q.totalGrand))) {
+      return {projectId:q.projectId, review:true};
+    }
+    const quoteId = ledgerNormQid(q.quotationId);
+    const paid = entries.filter(a => String(a.projectId||'') === String(q.projectId||'') && quoteId &&
+      ledgerNormQid(Object.hasOwn(a,'recordedQuoteId') ? a.recordedQuoteId : a.quoteId) === quoteId
+    ).reduce((sum,a) => sum + Math.round(Number(a.amount||0)*100),0);
+    const total = Math.round(Number(q.totalGrand)*100);
+    return {projectId:q.projectId, approved:Number(q.approvedAmount), total:total/100,
+      paid:paid/100, balance:(total-paid)/100};
+  });
+  const tallied = rows.filter(r => !r.review);
+  const sum = key => tallied.reduce((a,r) => a + Math.round(r[key]*100),0)/100;
+  return {rows, total:sum('total'), paid:sum('paid'), balance:sum('balance'), review:rows.some(r => r.review)};
+}
+function paintCustomerQuoteAccounts(ledger) {
+  const box = $('cpQuotes');
+  if (!box) return;
+  const account = approvedCustomerQuoteAccounts(ledger);
+  const outstanding = n => (n < 0 ? 'Credit ' : 'Balance ') + money(Math.abs(n));
+  const heading = box.querySelector('[data-approved-totals]');
+  if (heading) heading.textContent = !ledger ? 'Approved order balances loading…'
+    : ledger.paymentDataUnavailable ? 'Payment information is temporarily unavailable. Reload to retry.'
+    : account.rows.length === 0 ? 'No approved orders yet.'
+    : account.review ? 'Some older orders need reconciliation. Combined approved balance is not shown.'
+    : 'Approved orders: ' + money(account.total) + ' · Received: ' + money(account.paid) + ' · ' + outstanding(account.balance) +
+      '. Only payments linked to approved quotes are counted here.';
+  box.querySelectorAll('[data-approved-account]').forEach(el => {
+    const r = account.rows.find(x => x.projectId === el.dataset.approvedAccount);
+    el.textContent = !ledger ? 'Loading approved order…'
+      : ledger.paymentDataUnavailable ? 'Payment information unavailable.'
+      : !r || r.review ? 'Approved amount / balance needs review.'
+      : 'Approved ' + money(r.approved) + (r.total !== r.approved ? ' · Order total ' + money(r.total) : '') +
+        ' · Received ' + money(r.paid) + ' · ' + outstanding(r.balance);
+  });
+}
 function renderQuotePackBlock(q, pack) {
   if (!isQuoteApprovedStatus(q.status)) {
     return `<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">Process updates, bills, warranty, challan, photos &amp; videos unlock after approval.</p>`;
@@ -28328,7 +28380,8 @@ async function renderCustomerQuotes(quotes, scope) {
     } catch(_) { packs[q.projectId] = {updates:[], documents:[], photos:[]}; }
   }));
   if (!customerViewCurrent(scope)) return;
-  $('cpQuotes').innerHTML = `<p class="muted" style="font-size:.78rem;margin:0 0 .5rem">Original quotes total before order adjustments: <strong>${money(billed)}</strong> — dashboard year turnover uses <strong>Approved</strong> projects only.</p>` + quotes.map(q => {
+  $('cpQuotes').innerHTML = `<p class="muted" data-approved-totals style="font-size:.78rem;margin:0 0 .5rem"></p>
+    <p class="muted" style="font-size:.74rem;margin:0 0 .5rem">All original quotes (including drafts): ${money(billed)}. Not the amount due.</p>` + quotes.map(q => {
     const versions = (q.versions||[]).map(v =>
       `<button type="button" class="chip" data-pick-ver="${esc(q.projectId)}" data-pick-qid="${esc(q.quotationId||q.projectId||'')}" data-pick-v="${v.version}">v${v.version} ${v.grandTotal!=null?money(v.grandTotal):''}</button>`
     ).join(' ');
@@ -28338,11 +28391,12 @@ async function renderCustomerQuotes(quotes, scope) {
         <div>
           <strong>Project: ${esc(q.name||q.projectId)}</strong>
           <div class="muted">Customer: ${esc(q.customer||scope.name)}</div>
-          <div class="muted" style="font-size:.74rem">${q.projectId} · ${esc(q.quotationId||'—')} · v${q.version||1} · ${(q.status||'')} · ${money(q.totalGrand != null ? q.totalGrand : q.grandTotal)}</div>
+          <div class="muted" style="font-size:.74rem">${q.projectId} · ${esc(q.quotationId||'—')} · v${q.version||1} · ${isQuoteApprovedStatus(st) ? 'Approved' : esc(q.status||'Draft')}${isQuoteApprovedStatus(st) ? '' : ' · Quoted ' + money(q.totalGrand != null ? q.totalGrand : q.grandTotal)}</div>
+          ${isQuoteApprovedStatus(st)?`<div style="font-size:.78rem" data-approved-account="${esc(q.projectId)}"></div>`:''}
           <div class="muted" style="font-size:.72rem">Created ${fmtDate(q.createdAt)}${q.updatedAt&&q.updatedAt!==q.createdAt?(' · Updated '+fmtDate(q.updatedAt)):''}</div>
         </div>
         <div class="weos-ledger-actions">
-          <button class="btn ghost sm" data-decision-q="${esc(q.projectId)}" type="button">Approve / reject</button>
+          ${quoteCanBeDecided(st)?`<button class="btn ghost sm" data-decision-q="${esc(q.projectId)}" type="button">Approve / reject</button>`:''}
           <button class="btn ghost sm" data-advance-q="${esc(q.projectId)}" data-advance-id="${esc(q.quotationId||'')}" type="button">Record advance</button>
           <button class="btn ghost sm" data-refund-q="${q.projectId}" data-refund-cust="${esc(state.selectedCustomer||'')}" data-refund-qid="${esc(q.quotationId||'')}" data-refund-ver="${q.version||1}" type="button">Record refund</button>
           ${isQuoteApprovedStatus(st) ? `<details class="weos-project-more"><summary class="btn ghost sm">Workshop</summary>
@@ -28361,6 +28415,7 @@ async function renderCustomerQuotes(quotes, scope) {
       ${renderQuotePackBlock(q, packs[q.projectId])}
     </div>`;
   }).join('');
+  paintCustomerQuoteAccounts(state._custLedger);
   $('cpQuotes').querySelectorAll('[data-open-q]').forEach(b => b.onclick = async () => { await openProject(b.dataset.openQ); setView('cart'); });
   $('cpQuotes').querySelectorAll('[data-pick-ver]').forEach(b => b.onclick = () => {
     const selP = $('cpAdvProject');
