@@ -104,7 +104,7 @@ def shower_hardware_rows(cfg, panels, *, frameless):
     finish_label = FINISH_LABELS[finish]
     roles = [_role(p) for p in panels]
     opens, slides, fixed = roles.count("openable"), roles.count("sliding"), roles.count("fix")
-    doors = opens + slides
+    doors = opens + slides + int("folding" in roles)
     rows = []
 
     def add(key, name, qty, unit, rate, *, finished=False):

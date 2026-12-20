@@ -121,19 +121,27 @@ def quote_shower_design(cfg, q):
             glass_rate = partition_library_rate(item)
             if glass_rate is None:
                 glass_rate = defaults["flutedRates"].get(str(thk),{}).get(colour) if kind=="fluted" else CLEAR_TUFF_RATE_PER_SFT.get(thk)
-    outer = q["operation"] != "sliding" and cfg.get("outerChokhat",not frameless) is True
+    folding=q["operation"]=="folding"
+    jambs=[side for side in ("left","right") if folding and cfg.get("foldJamb"+side.title()) is True]
+    outer = q["operation"] not in ("sliding","folding") and cfg.get("outerChokhat",not frameless) is True
     q["outerChokhat"] = outer
     half = cfg.get("halfWall") is True
     geometry = geometry_settings(cfg,q)
-    if half and q["shape"] not in ("straight","L"):
-        raise ValueError("Half-wall layouts support straight or L showers")
-    if half:
+    if (half or folding) and q["shape"] not in ("straight","L"):
+        raise ValueError("Half-wall and folding showers support straight or L layouts")
+    if folding:
+        geometry["folding_jambs"]=jambs
+        # Folding occupies the full front span unless a masonry bay is in use.
+        geometry["fixed_width_mm"]=0
+    if half or folding:
         model = shower_geometry(q["widthMm"],q["heightMm"],**geometry)
         role_map={"fixed":"fix","fixed-above-wall":"fix","fixed_above_wall":"fix","sliding":"sliding","hinged":"openable","return":"fix"}
         panels=[]
         for p in model["panels"]:
-            role=({"sliding":"sliding","hinged":"openable"}.get(q["operation"],"fix") if p["kind"]=="door" else role_map.get(p["kind"],"fix"))
-            panels.append({"role": role, "label": str(p["kind"]).replace("_"," ").replace("-"," ").title(),
+            role=("folding" if p["kind"]=="fold" else
+                  {"sliding":"sliding","hinged":"openable"}.get(q["operation"],"fix") if p["kind"]=="door"
+                  else role_map.get(p["kind"],"fix"))
+            panels.append({"role": role, "label": "Folding leaf" if role=="folding" else str(p["kind"]).replace("_"," ").replace("-"," ").title(),
                            "widthMm":p["width_mm"],"heightMm":p["height_mm"], "sillMm":p.get("sill_mm",0),
                            "wall":"front" if p["plane"]=="front" else "return_a"})
         q["doorSide"] = "right" if geometry["half_wall_side"]=="left" else "left"
@@ -183,7 +191,7 @@ def quote_shower_design(cfg, q):
         vertical_members=[p["heightMm"] for p in panels for _ in range(2)]
         pivot_panels=[p for p in panels if p["role"] in ("fix","openable")] if mitred_leaf else []
         matches=[p["widthMm"] for p in pivot_panels for _ in range(2)]
-        sliding_members=[p["widthMm"] for p in panels if p["role"]=="sliding" for _ in range(2)]
+        sliding_members=[p["widthMm"] for p in panels if folding or p["role"]=="sliding" for _ in range(2)]
         vert=sum(vertical_members)/FT
         horiz=(sum(matches)+sum(sliding_members))/FT
         vrate=_n(rates.get("verticalPerRft"),material_rates.get("vert_16x45") if is_standard_profile(q["verticalProfile"]) else None)
@@ -201,7 +209,7 @@ def quote_shower_design(cfg, q):
                 wasteRft=round(max(count*stock_ft-installed,0),3))
         stock_profile("vertical",q["verticalProfile"],"vertical + matching horizontal frame" if matches else "vertical frame",
                       vertical_members+matches,vrate,"verticalStockFt","verticalPerBar")
-        stock_profile("horizontalSliding",q["horizontalProfile"],"sliding horizontal frame",sliding_members,hrate,
+        stock_profile("horizontalSliding",q["horizontalProfile"],"folding top and bottom profiles" if folding else "sliding horizontal frame",sliding_members,hrate,
                       "horizontalStockFt","horizontalPerBar")
         if matches:
             mitre_connectors += 4 * len(pivot_panels)
@@ -209,9 +217,9 @@ def quote_shower_design(cfg, q):
                 q["horizontalProfile"]=q["verticalProfile"]
         row("giConnector","Sliding leaf GI connectors",q["giConnectorsPerDoor"]*sum(p["role"]=="sliding" for p in panels),"pc",
             connector_rate,hardware=True)
-    if outer:
+    if outer or jambs:
         returns = [length for length in (q.get("depthMm"),q.get("depthBMm")) if length]
-        members = [q["widthMm"],q["heightMm"],q["heightMm"],*returns]
+        members = [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],q["heightMm"],q["heightMm"],*returns]
         bars = shower_chokhat_stock_count(members)
         chok = sum(members)/FT  # weight uses installed length, not billable full bars
         name=cfg.get("chokhat") or "22×50 mm"
@@ -219,19 +227,25 @@ def quote_shower_design(cfg, q):
         # Catalogue rate is for the standard chokhat; a custom section needs its own rate.
         standard = str(name).replace("×","x").replace(" ","").casefold() in ("22x50","22x50mm")
         stock_rate = _n(rates.get("chokhatPerBar"),CHOKHAT_STOCK_RATES.get(finish) if standard else None)
-        row("chokhat",f"3-side chokhat · {name} · 10 ft stock",bars,"bar",stock_rate,
+        jamb_label=("Folding vertical jambs ("+", ".join(jambs)+")") if folding else "3-side chokhat"
+        row("chokhat",f"{jamb_label} · {name} · 10 ft stock",bars,"bar",stock_rate,
             installedRft=round(chok,3),stockLengthFt=10,wasteRft=round(max(bars*10-chok,0),3))
-        mitre_connectors += 2 + len(returns)
+        if not folding:
+            mitre_connectors += 2 + len(returns)
     row("mitreConnector","45° joint connector · 1 per corner",mitre_connectors,"pc",connector_rate,hardware=True)
 
     moving=[p for p in panels if p["role"]!="fix"]
-    if not frameless and any(p["role"]=="sliding" for p in moving):
-        track=max(q["widthMm"],q.get("trackSpanMm") or 0)/FT
-        row("track","Top sliding track",track,"rft",_n(rates.get("trackPerRft"),defaults["trackRatePerFt"]))
+    if folding or (not frameless and any(p["role"]=="sliding" for p in moving)):
+        track=(model["door_width_mm"] if folding else max(q["widthMm"],q.get("trackSpanMm") or 0))/FT
+        row("track","Folding top track" if folding else "Top sliding track",track,"rft",_n(rates.get("trackPerRft"),defaults["trackRatePerFt"]))
         if rates.get("coverPlatePerRft") is not None:
             row("coverPlate","Track cover plate",track,"rft",_n(rates["coverPlatePerRft"]))
+    kit_name=str(cfg.get("foldHardwareName") or "Folding hardware set (hinges, rollers and pivots)").strip()[:120]
+    kit_name=kit_name or "Folding hardware set (hinges, rollers and pivots)"
+    if folding:
+        row("foldingKit",kit_name,1,"set",_n(rates.get("foldingKitPerSet"),None),hardware=True)
     if q["handle"]:
-        row("handle",f"Handle · {q['handleName']}",len(moving),"pc",_n(rates.get("handlePerPc"),None),hardware=True)
+        row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",_n(rates.get("handlePerPc"),None),hardware=True)
     hardware_cfg={**cfg, "rates":rates}
     items.extend(shower_hardware_rows(hardware_cfg,panels,frameless=frameless))
     rates.setdefault("labourPerSqft",defaults["labourPerSqft"])
@@ -256,8 +270,10 @@ def quote_shower_design(cfg, q):
              glassStockAreaSqft=round(bill_glass,4), areaSqft=round(area,4), glassWeightKg=round(glass_kg,3),
              assemblyWeightKg=None if total_weight is None else round(total_weight,3),
              panels=panels, hingeType=cfg.get("hingeType"), hingesPerDoor=(cfg.get("hingesPerDoor") or 3) if any(p["role"]=="openable" for p in moving) else None,
-             doorCount=len(moving), fixCount=sum(p["role"]=="fix" for p in panels),
+             doorCount=1 if folding else len(moving), foldingLeafCount=2 if folding else 0,
+             foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
+             foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),
              slideCount=sum(p["role"]=="sliding" for p in moving),openableCount=sum(p["role"]=="openable" for p in moving),
-             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer else None,
+             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None,
              items=items,bomDetails=items,missingRateLabels=[r["label"] for r in items if r.get("needsRate")])
     return q

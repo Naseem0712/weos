@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from html import escape
-from math import isfinite
+from math import cos, isfinite, radians, sin
 
 
 def _mm(value, name, zero_ok=False):
@@ -24,7 +24,7 @@ def shower_geometry(
     hinges=3, glass_kind="plain", glass_colour="clear", glass_treatment="none", frame_colour="matt_black",
     hardware_finish="ss_matt", profile=False, mitred_leaf=False, mitred_chokhat=False,
     frame_face_mm=16, rail_face_mm=30, rail_collar_mm=14, track_face_mm=45,
-    sliding_bottom_gap_mm=12, fixed_bottom_gap_mm=12,
+    sliding_bottom_gap_mm=12, fixed_bottom_gap_mm=12, folding_jambs=(),
 ):
     """Nominal panels and motion, without fabrication deductions or hardware approval.
 
@@ -39,7 +39,7 @@ def shower_geometry(
     hh = _mm(half_wall_height_mm, "Half-wall height", True)
     rw = _mm(return_width_mm, "Return width", True)
     fw = _mm(fixed_width_mm, "Fixed-side width", True)
-    if operation not in ("hinged", "sliding", "fixed"):
+    if operation not in ("hinged", "sliding", "fixed", "folding"):
         raise ValueError("Invalid shower operation")
     if half_wall_side not in ("left", "right") or return_side not in ("left", "right"):
         raise ValueError("Invalid shower side")
@@ -62,8 +62,13 @@ def shower_geometry(
 
     if fixed:
         panel("fixed", 0 if left else w-fixed, fixed, h-hh, hh)
-    panel("fixed" if operation == "fixed" else "door",
-          fixed if left else 0, w-fixed, h)
+    if operation == "folding":
+        leaf=(w-fixed)/2
+        for i in range(2):
+            panel("fold", (fixed if left else 0)+i*leaf,leaf,h)
+    else:
+        panel("fixed" if operation == "fixed" else "door",
+              fixed if left else 0, w-fixed, h)
     if rw:
         panel("fixed", 0 if return_side == "left" else w, rw, h, plane="return")
     door_x = fixed if left else 0
@@ -82,7 +87,8 @@ def shower_geometry(
         swing=swing, slide_direction=("left" if left else "right"),
         nominal_slide_travel_mm=travel,
         return_width_mm=rw, return_side=return_side,
-        outer_frame_sides=(["top", "left", "right"] if outer_frame else []),
+        outer_frame_sides=(["top", "left", "right"] if outer_frame and operation!="folding" else []),
+        folding_jambs=[side for side in ("left","right") if side in folding_jambs] if operation=="folding" else [],
     )
 
 
@@ -108,7 +114,8 @@ def render_shower_quote_svg(width_mm, height_mm, **kwargs):
                  f'font-size="17" fill="#3b5967" data-glass-legend="1">Glass: {escape(legend)}</text>')
     g = shower_geometry(width_mm,height_mm,**{k:v for k,v in kwargs.items() if k != "glass_thickness_mm"})
     notes = {"hinged": f"{g['hinge_side'].title()} hinge · opens {g['swing']}",
-             "sliding": f"Slides {g['slide_direction']}", "fixed": "Fixed glazing"}
+             "sliding": f"Slides {g['slide_direction']}", "fixed": "Fixed glazing",
+             "folding": f"2 leaves stack {g['hinge_side']} · folds {g['swing']}"}
     side_note = (f"{g['return_width_mm']:,.0f} mm {g['return_side']} return" if g["return_width_mm"]
                  else ("Fixed glass above half wall" if g["half_wall"]["height_mm"] else "Glazing edge view"))
     for y,title,note in ((33,"TOP VIEW / PLAN",notes[g["operation"]]),(300,"SIDE VIEW",side_note)):
@@ -271,9 +278,10 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             x=x0+p["x_mm"]*scale
             pw,ph=p["width_mm"]*scale,p["height_mm"]*scale
             y=floor-p["sill_mm"]*scale-ph
-            door=p["kind"]=="door"
+            folding_leaf=p["kind"]=="fold"
+            door=p["kind"]=="door" or folding_leaf
             is_profile=bool(kwargs.get("profile"))
-            sliding_profile=is_profile and op=="sliding"
+            sliding_profile=is_profile and op in ("sliding","folding")
             face=min(kwargs.get("frame_face_mm",16)*scale,pw/4,ph/4) if is_profile else 0
             rail=min(kwargs.get("rail_face_mm",30)*scale,ph/5) if sliding_profile else face
             collar=min(kwargs.get("rail_collar_mm",14)*scale,rail*.9) if sliding_profile else 0
@@ -295,11 +303,21 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 for sx,sy,cx,cy in ((1,1,x,y),(-1,1,x+pw,y),(1,-1,x,y+ph),(-1,-1,x+pw,y+ph)):
                     line(cx,cy,cx+sx*face,cy+sy*face,frame,.8,'data-shower-mitre="45"')
             if pw >= 72 and ph >= 36:
-                label(x+pw/2,y+ph/2-4,("Sliding door" if op=="sliding" else "Hinged door")
-                      if door else "Fixed glass",size=11,strong=True)
+                title="Folding leaf" if folding_leaf else ("Sliding door" if op=="sliding" else "Hinged door")
+                label(x+pw/2,y+ph/2-4,title if door else "Fixed glass",size=11,strong=True)
                 if pw>=len(glass_note)*4.6 and ph>=65:
                     label(x+pw/2,y+ph/2+8,glass_note,size=9,color=ink)
-            if door:
+            if folding_leaf:
+                # Meeting-side hardware is schematic; the vendor kit defines the final positions.
+                mx=x0+(g["door_x_mm"]+g["door_width_mm"]/2)*scale
+                if abs(x+pw-mx)<.5:
+                    for frac in (.22,.52,.82):
+                        box(mx-2,y+ph*frac-1.5,4,3,metal_fill,frame,.7,'data-part="fold-hinge"')
+                hand=x+pw*.78 if g["hinge_side"]=="left" else x+pw*.22
+                near_latch=(g["hinge_side"]=="left" and x>=mx-.5) or (g["hinge_side"]=="right" and x<mx-.5)
+                if near_latch:
+                    line(hand,y+ph*.55,hand,y+ph*.64,action,1.7,'data-part="fold-pull"')
+            elif door:
                 if op == "hinged":
                     px=x0+g["hinge_x_mm"]*scale
                     count=min(max(int(kwargs.get("hinges",3)),1),12)
@@ -318,12 +336,18 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         if g["outer_frame_sides"] and op!="sliding" and kwargs.get("mitred_chokhat"):
             line(x0,top,x0+d,top+d,ink,.65,'data-chokhat-mitre="45"')
             line(x1,top,x1-d,top+d,ink,.65,'data-chokhat-mitre="45"')
-        if op == "sliding":
+        if op in ("sliding","folding"):
             track_h=kwargs.get("track_face_mm",45)*scale
-            frame_segment(x0,top-track_h,ow,track_h,"track")
+            dx=x0+g["door_x_mm"]*scale if op=="folding" else x0
+            tw=g["door_width_mm"]*scale if op=="folding" else ow
+            frame_segment(dx,top-track_h,tw,track_h,"track")
+            if op=="folding":
+                d=22*scale
+                for jamb_side in g["folding_jambs"]:
+                    frame_segment(dx if jamb_side=="left" else dx+tw-d,top,d,oh,f"fold-jamb-{jamb_side}")
         line(x0-16,floor,x1+16,floor,"#9a8875",1)
         dimension(x0,top-15,x1,top-15)
-        label(320,top-22,f"{mm(w)} overall",size=12,strong=True)
+        label(320,top-24,f"{mm(w)} overall",size=12,strong=True)
         dimension(x1+32,top,x1+32,floor)
         label(x1+40,(floor+top)/2,f"{mm(h)} H","start",12,True)
         if not board:
@@ -379,6 +403,22 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 line(new_x,ym-14,new_x+dw,ym-14,action,1,'data-position="open"')
                 if not board:
                     label(320,ym+40,f"Slides {g['slide_direction']} beside the fixed side",size=12,strong=True,color=action)
+            elif op=="folding":
+                px=x0+g["hinge_x_mm"]*scale
+                travel=1 if g["hinge_side"]=="left" else -1
+                sign=1 if g["swing"]=="out" else -1
+                leaf=dw/2
+                projection=leaf*cos(radians(82))*travel
+                middle_x, middle_y=px+projection,ym+sign*leaf*sin(radians(82))
+                tip_x=px+2*projection
+                frame_segment(dx,ym-3,dw,6,"fold-track-plan")
+                for jamb_side in g["folding_jambs"]:
+                    frame_segment(dx if jamb_side=="left" else dx+dw-3,ym-9,3,18,f"fold-jamb-plan-{jamb_side}")
+                for xa,ya,xb,yb in ((px,ym,middle_x,middle_y),(middle_x,middle_y,tip_x,ym)):
+                    line(xa,ya,xb,yb,action,2.3,'data-position="open" data-fold-leaf="1"')
+                box(middle_x-1.7,middle_y-1.7,3.4,3.4,metal_fill,frame,.5,'data-part="fold-plan-hinge"')
+                if not board:
+                    label(320,yplan+226,f"2 leaves stack {g['hinge_side']} · folds {g['swing']}",size=12,strong=True,color=action)
             else:
                 px=x0+g["hinge_x_mm"]*scale
                 sign=1 if g["swing"]=="out" else -1

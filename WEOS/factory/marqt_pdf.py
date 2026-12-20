@@ -1293,12 +1293,18 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                 add("HALF WALL", f"{geometry.get('half_wall_side','left').title()} · {_mm(geometry.get('half_wall_width_mm'))} × {_mm(geometry.get('half_wall_height_mm'))} mm · existing wall excluded")
             if q.get("shape") == "L":
                 add("SIDE RETURN", f"{geometry.get('return_side','left').title()} · {_mm(q.get('depthMm'))} mm")
-            add("FRAME", "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat")
+            if q.get("operation")=="folding":
+                jambs=q.get("foldingJambs") or []
+                add("FRAME", "Top track · "+("vertical jambs: "+", ".join(jambs) if jambs else "no vertical jambs"))
+                add("FOLD", f"{q.get('foldingLeafCount',2)} leaves · stack {q.get('foldingStackSide') or 'right'} · folds {geometry.get('swing','out')}")
+                add("SITE REQUIREMENT", "Confirm structural backing and clearance for the selected folding hardware before fabrication.")
+            else:
+                add("FRAME", "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat")
             add("PROFILE FINISH", str(q.get("colour") or "").replace("_", " ").title())
             add("GLASS", q.get("glassLabel"))
             add("AREA", f"{float(q.get('areaSqft') or 0):.2f} sq ft / set")
             if q.get("panels"):
-                role = {"fix": "Fixed", "sliding": "Sliding", "openable": "Hinged"}
+                role = {"fix": "Fixed", "sliding": "Sliding", "openable": "Hinged", "folding":"Folding"}
                 add("PANEL BAYS", " · ".join(
                     f"{'Side return' if p.get('wall') != 'front' else role.get(p.get('role'),'Panel')} {_mm(p.get('widthMm'))} × {_mm(p.get('heightMm'))} mm"
                     for p in q["panels"]))

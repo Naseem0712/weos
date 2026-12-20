@@ -3320,18 +3320,25 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <div class="rt-row">
 <label><input id="shHalf" type="checkbox"> Half wall + fixed glass</label>
 <label><input id="shOuter" type="checkbox"> 3-side chokhat</label>
+<label id="shFoldLeftWrap" hidden><input id="shFoldLeft" type="checkbox"> Left vertical jamb</label>
+<label id="shFoldRightWrap" hidden><input id="shFoldRight" type="checkbox"> Right vertical jamb</label>
 <label>Wall side <select id="shWallSide"><option value="left">Left</option><option value="right">Right</option></select></label>
 <label>Wall width mm <input id="shWallW" type="number" min="1" placeholder="Half width"></label>
 <label>Wall height mm <input id="shWallH" type="number" min="1" placeholder="Half height"></label>
 <label>Fixed glass above wall W mm <input id="shTopGlassW" type="number" min="1" placeholder="From wall width"></label>
 <label>Fixed glass above wall H mm <input id="shTopGlassH" type="number" min="1" placeholder="From wall height"></label>
-<label>Hinged swing <select id="shSwing"><option value="out">Out</option><option value="in">In</option></select></label>
+<label><span id="shSwingLabel">Hinged swing</span> <select id="shSwing"><option value="out">Out</option><option value="in">In</option></select></label>
 <label>L return side <select id="shReturn"><option value="left">Left</option><option value="right">Right</option></select></label>
 </div><div class="rt-row">
 <label>Glass mm <select id="shNewThk"></select></label>
 <label>Glass type <select id="shNewType"><option value="plain">Plain / tinted</option><option value="fluted">Fluted</option></select></label>
 <label>Glass colour <select id="shNewColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></label>
 <label>Glass finish <select id="shTreatment"><option value="none">None</option><option value="nr">NR</option><option value="frosting">Frosted</option><option value="nano_coating">Applied nano coat</option><option value="ready_nano">Imported ready nano • 10 mm</option></select></label></div>
+<div class="rt-row" id="shFoldVendor" hidden>
+<label>Vendor hardware name <input id="shFoldHardwareName" maxlength="120" placeholder="Folding hardware set"></label>
+<label>Vendor hardware ₹ / set <input data-sh-new-rate="foldingKitPerSet" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter vendor rate"></label>
+</div>
+<p id="shFoldCheck" class="muted" hidden style="font-size:.73rem;margin:.25rem 0">One pair of folding leaves. Match the top track, pivots, rollers and hinges to the vendor’s rated kit before fabrication.</p>
 <p id="shStockSummary" class="muted">Uses the existing shower stock and catalogue rates.</p>
 <details class="gate-design-reference"><summary id="shHardwareTitle">Hardware options</summary><div class="rt-row">
 <label>Hardware finish <select id="shHwFinish"><option value="ss_matt">SS matt</option><option value="chrome_matt">Chrome matt</option><option value="chrome_gloss">Chrome glossy</option><option value="black">Black</option><option value="gold">Gold</option><option value="rose_gold">Glossy rose gold</option></select></label>
@@ -3405,6 +3412,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div class="rt-shapes" id="shOpBtns">
                   <button type="button" data-sh-op="sliding" class="active">Sliding 1+1</button>
                   <button type="button" data-sh-op="hinged">Hinged / openable</button>
+                  <button type="button" data-sh-op="folding">Folding sliding</button>
                   <button type="button" data-sh-op="fixed">Fix only</button>
                 </div>
               </div>
@@ -20706,6 +20714,7 @@ function syncShowerUi() {
   const op = partition ? 'sliding' : (state.shOp || 'sliding');
   document.querySelectorAll('#shShapeBtns [data-sh-shape]').forEach(b => {
     b.classList.toggle('active', b.dataset.shShape === shape);
+    b.disabled=op==='folding'&&b.dataset.shShape==='U';
   });
   document.querySelectorAll('#shOpBtns [data-sh-op]').forEach(b => {
     b.classList.toggle('active', b.dataset.shOp === op);
@@ -20715,10 +20724,12 @@ function syncShowerUi() {
     const selected=b.dataset.shFrame === frameKind;
     b.classList.toggle('active', selected);
     b.setAttribute('aria-pressed', String(selected));
+    b.disabled=op==='folding'&&b.dataset.shFrame==='frameless';
   });
   if ($('wrapShDepth')) $('wrapShDepth').style.display = (shape === 'L' || shape === 'U') ? '' : 'none';
   if ($('wrapShDepthB')) $('wrapShDepthB').style.display = shape === 'U' ? '' : 'none';
-  if ($('wrapShDoorSide')) $('wrapShDoorSide').style.display = (op === 'sliding' || op === 'hinged') ? '' : 'none';
+  if ($('wrapShDoorSide')) $('wrapShDoorSide').style.display = ((op === 'sliding' || op === 'hinged') || (op==='folding'&&!$('shHalf').checked)) ? '' : 'none';
+  $('wrapShDoorSide').querySelector('label').textContent=op==='folding'?'Stack side':'Door position';
   const handleOn = !!( !$('shHandle') || $('shHandle').checked );
   if ($('wrapShHandleSide')) $('wrapShHandleSide').style.display = (op === 'hinged' && handleOn) ? '' : 'none';
   if ($('wrapShDoorW')) $('wrapShDoorW').style.display = op === 'hinged' ? '' : 'none';
@@ -20727,7 +20738,7 @@ function syncShowerUi() {
   shSyncNew(partition);
   if (typeof renderShowerPanelEditor === 'function' && $('shPanelBody') && !$('shPanelBody').childElementCount) renderShowerPanelEditor();
 }
-const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment'};
+const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName'};
 const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',hingePerPc:'Hinge / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',lockPerDoor:'Lock / door',doorCloserPerDoor:'Closer / door',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
@@ -20744,25 +20755,29 @@ function shChoices(id, items, fallback) {
  el.value=items.some(([v])=>String(v)===current)?current:String(fallback??items[0][0]);
 }
 function shSyncNew(partition) {
- const active=!partition&&$('shNew').checked, frameless=state.shFrameKind==='frameless', op=state.shOp||'sliding';
+ const active=!partition&&$('shNew').checked, frameless=state.shFrameKind==='frameless', op=state.shOp||'sliding', folding=op==='folding';
  $('shNewToggle').hidden=partition; $('shNewPanel').hidden=!active;
  $('shLegacyGlass').classList.toggle('hidden',active||partition);
- $('shPanelBox').classList.toggle('hidden',active&&$('shHalf').checked);
+ $('shPanelBox').classList.toggle('hidden',active&&($('shHalf').checked||folding));
+ if(!partition)$('shLayoutBlock').classList.toggle('hidden',active&&folding);
+ for(const id of ['shFoldLeftWrap','shFoldRightWrap','shFoldVendor','shFoldCheck']) $(id).hidden=!folding;
+ if(folding)$('wrapShDoorSide').style.display=$('shHalf').checked?'none':'';
  for(const id of ['shWallSide','shWallW','shWallH','shTopGlassW','shTopGlassH']) $(id).closest('label').hidden=!$('shHalf').checked;
  shSyncGlassBay();
- $('shReturn').closest('label').hidden=state.shShape!=='L'; $('shSwing').closest('label').hidden=op!=='hinged';
+ $('shReturn').closest('label').hidden=state.shShape!=='L'; $('shSwing').closest('label').hidden=op!=='hinged'&&!folding;
+ $('shSwingLabel').textContent=folding?'Folds towards':'Hinged swing';
  $('shCloser').closest('label').hidden=$('shHingeStyle').closest('label').hidden=op!=='hinged';
  $('shSlideKit').closest('label').hidden=$('shKitSets').closest('label').hidden=!(frameless&&op==='sliding');
  $('shNewInstall').hidden=$('shNewScope').value!=='install';
  if(!active)return;
- $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged'}[op]||'custom')+' hardware';
+ $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged',folding:'folding-sliding'}[op]||'custom')+' hardware';
  const accessories=$('shHandle').closest('.rt-row');
  accessories.classList.toggle('hidden',op==='fixed');
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
  $('shVertProf').closest('label').hidden=frameless;
  $('shHorizProf').closest('label').hidden=frameless||op==='hinged'||op==='fixed';
- $('shOuter').closest('label').hidden=op==='sliding';
- $('shChokProf').closest('label').hidden=op==='sliding'||!$('shOuter').checked;
+ $('shOuter').closest('label').hidden=op==='sliding'||folding;
+ $('shChokProf').closest('label').hidden=folding?!($('shFoldLeft').checked||$('shFoldRight').checked):op==='sliding'||!$('shOuter').checked;
  const sale=$('lineSaleUnit');
  if(sale){
    if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
@@ -20781,6 +20796,7 @@ function shRestoreNew(c) {
  for (const [id,k] of Object.entries(shDesignerFields)) $(id).value=c[k]??defs[id]??'';
  $('shHalf').checked=!!c.halfWall; $('shOuter').checked=c.outerChokhat??state.shFrameKind!=='frameless';
  $('shOuter').dataset.edited=c.outerChokhat==null?'':'1';
+ $('shFoldLeft').checked=!!c.foldJambLeft; $('shFoldRight').checked=!!c.foldJambRight;
  $('shCloser').value=c.floorSpring?'floorSpring':c.doorCloser?'doorCloser':'';
  $('shNewScope').value=c.includeInstallation?'install':'supply';
  for(const el of shNewRates())el.value=c.rates?.[el.dataset.shNewRate]??'';
@@ -20798,7 +20814,8 @@ function shNewCfg(cfg) {
  const id=ready?'10mm_ready_nano':kind==='fluted'?`fluted_${thk}_${colour}_tuff`:colour==='clear'?`${thk}mm_toughened`:`${thk}mm_${colour}_toughened`;
  const custom=[...$('shNewExtras').children].map(box=>Object.fromEntries([...box.querySelectorAll('[data-x]')].map(el=>[el.dataset.x,el.value]))).filter(o=>o.name.trim());
  return {...out,glassThicknessMm:thk,glassKind:kind,glassColour:colour,glassId:id,glassLabel:null,glassToughened:true,
-   halfWall:$('shHalf').checked,outerChokhat:cfg.operation!=='sliding'&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
+   halfWall:$('shHalf').checked,outerChokhat:!['sliding','folding'].includes(cfg.operation)&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
+   foldJambLeft:cfg.operation==='folding'&&$('shFoldLeft').checked,foldJambRight:cfg.operation==='folding'&&$('shFoldRight').checked,
    doorCloser:cfg.operation==='hinged'&&$('shCloser').value==='doorCloser',floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
    includeInstallation:$('shNewScope').value==='install',customHardware:custom,
    rates:Object.fromEntries(shNewRates().filter(el=>el.value!=='').map(el=>[el.dataset.shNewRate,Number(el.value)]))};
@@ -20823,6 +20840,8 @@ const shGallery=[
  ['half-slide','Half-wall sliding','sliding','straight',true,'frameless',1800,2100],
  ['half-hinge','Half-wall hinged','hinged','straight',true,'frameless',1600,2100],
  ['profile-slide','Profile sliding','sliding','straight',false,'profile',1500,2100],
+ ['folding-slide','Folding sliding','folding','straight',false,'profile',1500,2100],
+ ['half-fold','Half-wall folding','folding','straight',true,'profile',1800,2100],
  ['frameless-hinge','Frameless hinged','hinged','straight',false,'frameless',1300,2100],
  ['fixed','Fixed walk-in','fixed','straight',false,'frameless',950,2100],
  ['corner','L-corner hinged','hinged','L',false,'frameless',1450,2100],
@@ -20832,15 +20851,16 @@ $('shDesignCards').innerHTML=shGallery.map(([id,title,op,shape,half,frame])=>`<b
 <rect x="14" y="7" width="${shape==='L'?78:92}" height="50" fill="#e5f3f8" stroke="#4f8190" stroke-width="${frame==='profile'?3:1.3}"/>
 ${shape==='L'?'<path d="M92 7l16 8v39l-16 3" fill="#edf6f8" stroke="#4f8190"/>':''}
 ${half?'<path d="M14 35h46v22H14z" fill="#dcd3c7" stroke="#7d7062"/>':''}
-${op==='fixed'?'':'<path d="M60 7v50" stroke="#4f8190"/>'}
+${op==='fixed'?'':half&&op==='folding'?'<path d="M60 7v50 M83 7v50" stroke="#4f8190"/>':'<path d="M60 7v50" stroke="#4f8190"/>'}
 ${op==='sliding'?'<path d="M88 32H70m0 0 5-4m-5 4 5 4" fill="none" stroke="#006977" stroke-width="2"/>':op==='hinged'?'<path d="M92 32 h5m-5 10h5M66 31v10" stroke="#64615b" stroke-width="2"/>':''}
 </svg><span>${title}</span></button>`).join('');
 $('shDesignCards').addEventListener('click',event=>{
  const button=event.target.closest('[data-sh-layout]'), preset=shGallery.find(p=>p[0]===button?.dataset.shLayout);
  if(!preset)return;
  const [id, ,op,shape,half,presetFrame,w,h]=preset;
- const frame=['profile-slide','frameless-hinge'].includes(id)?presetFrame:(state.shFrameKind || 'profile');
+ const frame=op==='folding'||['profile-slide','frameless-hinge'].includes(id)?presetFrame:(state.shFrameKind || 'profile');
  state.shShape=shape; state.shOp=op; state.shFrameKind=frame;
+ if(op==='folding') $('shNew').checked=true;
  state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
  $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
@@ -20856,7 +20876,7 @@ $('shDesignCards').addEventListener('click',event=>{
 $('shOuter').onchange=()=>$('shOuter').dataset.edited='1';
 $('shNewExtra').onclick=()=>{if($('shNewExtras').children.length<12)shAddExtra();};
 for(const e of ['input','change']) $('shNewPanel').addEventListener(e,event=>{if(event.type==='change')shSyncNew(false);queueFabricatedQuote('shower');});
-$('shNew').onchange=()=>{syncShowerUi();queueFabricatedQuote('shower');};
+$('shNew').onchange=()=>{if(!$('shNew').checked&&state.shOp==='folding')state.shOp='sliding';syncShowerUi();queueFabricatedQuote('shower');};
 function parseShowerGlass(id) {
   const s = String(id || '');
   const flut = /flut/i.test(s);
@@ -21175,7 +21195,7 @@ function renderShowerBom(q) {
   if(q.showerDesigner) {
     const detail=Object.fromEntries((q.items||[]).map(row=>[row.key,row]));
     const applied=[
-      detail.vertical && q.verticalProfile,detail.horizontalSliding && ('sliding H: '+q.horizontalProfile),
+      detail.vertical && q.verticalProfile,detail.horizontalSliding && ((q.operation==='folding'?'folding H: ':'sliding H: ')+q.horizontalProfile),
       detail.chokhat && ('chokhat: '+q.chokhat)
     ].filter(Boolean);
     $('shStockSummary').textContent=applied.length?'Stock setup: '+applied.join(' · '):'Frameless · uses existing catalogue glass and hardware rates.';
@@ -21187,7 +21207,7 @@ function renderShowerBom(q) {
       verticalPerBar:'vertical',horizontalPerRft:'horizontalSliding',horizontalStockFt:'horizontalSliding',
       horizontalPerBar:'horizontalSliding',chokhatPerBar:'chokhat',trackPerRft:'track',giConnectorPerPc:detail.giConnector?'giConnector':'mitreConnector',
       coverPlatePerRft:'coverPlate',handlePerPc:'handle',hingePerPc:'hinge',slidingKitPerSet:'slidingKit',fixedConnectorPerPc:'fixedConnector',
-      lockPerDoor:'lock',doorCloserPerDoor:'doorCloser',floorSpringPerDoor:'floorSpring',
+      lockPerDoor:'lock',doorCloserPerDoor:'doorCloser',floorSpringPerDoor:'floorSpring',foldingKitPerSet:'foldingKit',
       labourPerSqft:'supplyLabour',installationPerSet:'installation',
     };
     for(const input of shNewRates()){
@@ -21830,6 +21850,12 @@ document.querySelectorAll('#shShapeBtns [data-sh-shape]').forEach(btn => {
 document.querySelectorAll('#shOpBtns [data-sh-op]').forEach(btn => {
   btn.onclick = () => {
     state.shOp = btn.dataset.shOp;
+    if(state.shOp==='folding'){
+      $('shNew').checked=true; state.shFrameKind='profile';
+      if(state.shShape==='U')state.shShape='straight';
+      state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
+      markShowerPreset('straight');renderShowerPanelEditor();
+    }
     if (state.shOp === 'hinged' && $('shHandleSide') && $('shDoorSide')) {
       $('shHandleSide').value = $('shDoorSide').value || 'right';
     }

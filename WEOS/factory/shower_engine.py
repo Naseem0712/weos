@@ -486,10 +486,16 @@ def compute_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if cfg and cfg.get("showerDesigner") is True and not cfg.get("partitionConfig"):
         from WEOS.factory.shower_design import quote_shower_design
 
+        folding=cfg.get("operation")=="folding"
         base_cfg = cfg
-        if cfg.get("halfWall") is True:
+        if cfg.get("halfWall") is True or folding:
             base_cfg = {**cfg, "layout": None, "panels": [], "legs": []}
-        return quote_shower_design(cfg, _compute_legacy_shower(base_cfg))
+        if folding:
+            base_cfg={**base_cfg,"operation":"hinged","frameKind":"profile","frameless":False}
+        quote=_compute_legacy_shower(base_cfg)
+        if folding:
+            quote["operation"]="folding"
+        return quote_shower_design(cfg, quote)
     return _compute_legacy_shower(cfg)
 
 

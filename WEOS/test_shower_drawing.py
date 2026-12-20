@@ -109,3 +109,32 @@ def test_designer_quote_prints_material_keys_without_optional_svg_dependencies()
     data = out.getvalue()
     for label in (b"Top view", b"Glass: 8 mm clear fluted", b"SIDE VIEW"):
         assert re.search(re.escape(label), data, re.I)
+
+
+def test_folding_shower_prices_vendor_kit_and_separates_optional_jambs():
+    for half, left, right in ((False,False,False),(False,True,False),(True,False,True),(True,True,True)):
+        cfg=dict(BASE, widthMm=1800, heightMm=2100, operation="folding", showerDesigner=True,
+                 frameKind="profile", handle=False, halfWall=half, outerChokhat=True,
+                 foldJambLeft=left, foldJambRight=right, foldHardwareName="Vendor top-hung set")
+        pending=compute_shower(cfg)
+        assert pending["missingRateKeys"] == ["foldingKit"]
+        assert pending["costTotal"] is None
+        quote=compute_shower({**cfg,"rates":{"foldingKitPerSet":4200,"trackPerRft":150}})
+        items={i["key"]:i for i in quote["items"]}
+        assert quote["foldingLeafCount"]==2 and quote["doorCount"]==1
+        assert quote["foldingJambs"]==[s for s,t in (("left",left),("right",right)) if t]
+        assert {"vertical","horizontalSliding","track","foldingKit"} <= items.keys()
+        assert ("chokhat" in items)==(left or right)
+        assert {"hinge","slidingKit"}.isdisjoint(items)
+        assert items["foldingKit"]["label"]=="Vendor top-hung set"
+        assert items["foldingKit"]["amount"]==4200 and items["track"]["rate"]==150
+        assert quote["costTotal"]>4200
+        board=ElementTree.fromstring(shower_svg(cfg,quote=quote,for_pdf=True))
+        assert len(board.findall(".//*[@data-fold-leaf='1']"))==2
+        assert board.find(".//*[@data-part='outer-frame']") is None
+        assert (board.find(".//*[@data-part='fold-jamb-left']") is not None)==left
+        assert (board.find(".//*[@data-part='fold-jamb-right']") is not None)==right
+        assert (board.find(".//*[@data-part='half-wall']") is not None)==half
+        if half:
+            assert len(board.findall(".//*[@data-part='side-half-wall']"))==1
+            assert board.find("./*[@data-quote-view='side']").find(".//*[@data-part='side-half-wall']") is not None
