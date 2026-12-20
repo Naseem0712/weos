@@ -1968,6 +1968,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </header>
               <div class="cart-context-body">
               <p class="muted" id="cartContextCurrent"></p>
+              <div class="row">
+                <button class="btn ghost sm" id="btnCartNewFromItems" type="button">New quote from these items</button>
+                <button class="btn ghost sm" id="btnCartKeepCustomer" type="button" hidden>Same customer</button>
+                <button class="btn ghost sm" id="btnCartNewCustomer" type="button" hidden>New customer</button>
+              </div>
               <details class="quote-advanced" id="cartContextSaved">
                 <summary>Use a saved customer or quote</summary>
               <label class="l" for="cartVersionPick">Saved quote / customer</label>
@@ -14592,7 +14597,8 @@ async function refreshCartProjectPick() {
       const nm = p.name || '';
       const mark = (p.projectId === state.projectId && (state.loadedQuoteVersion || 'current') === 'current') ? ' (open)' : '';
       // One row per quote / project (single V1) — never list saved v78…v93 ghosts.
-      const label = [!isPlaceholderProjectName(nm) ? nm : who, qn].filter(Boolean).join(' · ') + mark;
+      const title = !isPlaceholderProjectName(nm) ? nm : '';
+      const label = [title, who !== title ? who : '', qn].filter(Boolean).join(' · ') + mark;
       opts.push(`<option value="${esc(p.projectId)}">${esc(label)}</option>`);
       const choices = p.quoteChoices || {};
       (choices.excel || []).forEach(v => {
@@ -23552,18 +23558,33 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   const note = $('cartContextMessage');
   const fields = {cartContextName:'projCustName', cartContextMobile:'projMobile', cartContextAddress:'projCustAddress', cartContextEmail:'projCustEmail', cartContextGst:'projCustGst'};
   const load = $('btnLoadQuote'), copy = $('btnCartUseCustomer');
-  const opener = $('btnCartContext');
-  let phase = 0, busy = false;
+  const opener = $('btnCartContext'), start = $('btnCartNewFromItems'), keep = $('btnCartKeepCustomer'),
+    fresh = $('btnCartNewCustomer'), apply = $('btnCartApplyBillTo');
+  let phase = 0, busy = false, reuse = null, writing = false, loadingChoices = false;
+  const activeItems = () => (state.lines || []).filter(line => line && !isLineCancelled(line));
+  const populate = (source) => {
+    for (const [target, from] of Object.entries(fields)) $(target).value = source ? (source[from] || '') : '';
+  };
   const toggles = () => {
-    load.disabled = busy || !select.value;
-    copy.disabled = busy || !select.value || !!state.projectId;
-    $('btnCartApplyBillTo').disabled = quoteCanvasLocked();
+    load.disabled = busy || loadingChoices || !select.value;
+    load.hidden = !!reuse;
+    copy.disabled = busy || loadingChoices || !select.value || (!!state.projectId && !reuse);
+    start.hidden = !!reuse || !activeItems().length;
+    start.disabled = busy || state._saving || state.quoteHydrating;
+    keep.hidden = fresh.hidden = !reuse;
+    keep.disabled = fresh.disabled = busy;
+    apply.disabled = reuse ? writing || busy : quoteCanvasLocked();
+    apply.textContent = reuse ? (writing ? 'Creating…' : 'Create new quote') : 'Save to quote';
+    $('cartContextClose').disabled = writing;
+    for (const id of [...Object.keys(fields),'cartContextTitle','cartContextArchitect','cartVersionPick']) $(id).disabled = writing;
   };
   opener.onclick = async (event) => {
     if (dialog.open) return;
     const openSaved = event?.openSaved === true;
     const round = ++phase;
-    busy = true;
+    reuse = null;
+    loadingChoices = true;
+    $('cartContextHeading').textContent = 'Customer details';
     note.textContent = 'Loading saved quotes…';
     select.replaceChildren(new Option('Loading…', ''));
     const name = $('projCustName')?.value.trim() || $('projMobile')?.value.trim();
@@ -23580,20 +23601,49 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     if (openSaved) select.focus({preventScroll:true});
     await refreshCartProjectPick();
     if (round !== phase || !dialog.open) return;
-    busy = false;
-    note.textContent = '';
+    loadingChoices = false;
+    if (!reuse && note.textContent==='Loading saved quotes…') note.textContent = '';
     toggles();
   };
-  dialog.addEventListener('cancel', event => { if (busy && load.dataset.opening) event.preventDefault(); });
+  dialog.addEventListener('cancel', event => { if (writing || (busy && load.dataset.opening)) event.preventDefault(); });
   dialog.addEventListener('close', () => {
-    ++phase; busy = false;
+    ++phase; busy = false; loadingChoices = false; reuse = null;
     const focus = $('view-cart')?.classList.contains('lines-open') ? $('btnCanvasCustomer') : opener;
     focus?.focus({preventScroll:true});
   });
-  $('cartContextClose').onclick = () => { if (!load.dataset.opening) dialog.close(); };
+  $('cartContextClose').onclick = () => { if (!writing && !load.dataset.opening) dialog.close(); };
   select.onchange = toggles;
+  start.onclick = () => {
+    if (busy || state._saving || state.quoteHydrating || !activeItems().length) return;
+    const session = savedSessionToken();
+    if (!session) { note.textContent = 'Log in before creating a new quote.'; return; }
+    reuse = {session, source:state.projectId || null,
+      customer:Object.fromEntries(Object.values(fields).map(key => [key,$(key)?.value || ''])),
+      lines:serializeCartLines(structuredClone(activeItems())),
+      groups:[...ensureCartQuoteGroups()], activeGroup:state.activeQuoteGroup || 'Main'};
+    $('cartContextHeading').textContent = 'New quote from these items';
+    $('cartContextProject').hidden = $('cartContextBillTo').hidden = false;
+    $('cartContextArchitect').value = '';
+    $('cartContextSaved').open = false;
+    $('cartContextCurrent').textContent = reuse.lines.length + ' designed item(s) will be copied. The original quote stays unchanged.';
+    populate(reuse.customer);
+    note.textContent = 'Use the same customer, choose a saved customer, or enter a new one.';
+    toggles();
+    $('cartContextTitle').focus({preventScroll:true});
+  };
+  keep.onclick = () => {
+    if (!reuse || busy) return;
+    populate(reuse.customer);
+    note.textContent = 'Same customer selected.';
+  };
+  fresh.onclick = () => {
+    if (!reuse || busy) return;
+    populate(null);
+    note.textContent = 'Enter the new customer’s details.';
+    $('cartContextName').focus({preventScroll:true});
+  };
   load.onclick = async () => {
-    if (busy) return;
+    if (busy || loadingChoices || reuse) return;
     busy = true;
     load.dataset.opening = '1';
     toggles();
@@ -23603,25 +23653,81 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   };
   copy.onclick = async () => {
     const [id] = select.value.split('::');
-    if (busy || !id || state.projectId) return;
-    const round = phase, session = savedSessionToken();
+    if (busy || loadingChoices || !id || (state.projectId && !reuse)) return;
+    const round = phase, session = savedSessionToken(), copyContext = reuse, opened = state.projectId;
     const original = Object.keys(fields).map(id => $(id).value);
     busy = true;
     toggles();
     try {
       const doc = await api('/api/projects/' + encodeURIComponent(id));
-      if (round !== phase || !dialog.open || state.projectId || savedSessionToken() !== session) return;
+      if (round !== phase || !dialog.open || reuse !== copyContext || state.projectId !== opened || savedSessionToken() !== session) return;
       if (Object.keys(fields).some((id,index) => $(id).value !== original[index])) {
         note.textContent = 'Details changed while loading. Your edits were kept.';
         return;
       }
       for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextEmail:'customerEmail',cartContextGst:'customerGst'}))
         $(target).value = doc[key] || '';
-      note.textContent = 'Customer details copied. Save to quote applies them without changing your items.';
+      note.textContent = reuse ? 'Customer selected for the new quote.' : 'Customer details copied. Save to quote applies them without changing your items.';
     } catch (error) { if (round === phase) note.textContent = error.message || String(error); }
     finally { if (round === phase) { busy = false; toggles(); } }
   };
-  $('btnCartApplyBillTo').onclick = () => {
+  apply.onclick = async () => {
+    if (reuse) {
+      if (busy || writing || state._saving || state.quoteHydrating) return;
+      const draft = reuse;
+      if (savedSessionToken() !== draft.session || (state.projectId || null) !== draft.source) {
+        note.textContent = 'The open quote changed. Close and start the copy again.';
+        return;
+      }
+      const val = id => $(id).value.trim();
+      if (!val('cartContextTitle')) {
+        note.textContent = 'Enter a project title for the new quote.';
+        $('cartContextTitle').focus();
+        return;
+      }
+      if (!val('cartContextName') && !val('cartContextMobile')) {
+        note.textContent = 'Enter a customer name or mobile number.';
+        $('cartContextName').focus();
+        return;
+      }
+      if (!$('cartContextEmail').reportValidity()) return;
+      const body = {name:val('cartContextTitle'),customer:val('cartContextName'),customerMobile:val('cartContextMobile'),
+        customerAddress:val('cartContextAddress'),customerEmail:val('cartContextEmail'),customerGst:val('cartContextGst'),
+        architectContact:val('cartContextArchitect'),sourceProjectId:draft.source,lines:draft.lines,
+        cartQuoteGroups:draft.groups,activeQuoteGroup:draft.activeGroup};
+      const fingerprint = JSON.stringify(body);
+      if (draft.request && draft.request.fingerprint !== fingerprint && draft.request.uncertain) {
+        note.textContent = 'The previous reply was interrupted. Check Saved Quotes first, or restore the details and retry safely.';
+        return;
+      }
+      if (!draft.request || draft.request.fingerprint !== fingerprint)
+        draft.request = {id:crypto.randomUUID(),fingerprint,uncertain:false};
+      writing = true;
+      note.textContent = 'Creating a separate quote…';
+      toggles();
+      try {
+        const doc = await api('/api/projects/reuse-canvas', {method:'POST',body:{...body,requestId:draft.request.id}});
+        if (savedSessionToken() !== draft.session) return;
+        if (!doc?.projectId || doc.projectId===draft.source) throw new Error('The new quote could not be confirmed.');
+        draft.request.uncertain = false;
+        try {
+          await openProject(doc.projectId);
+          if (state.projectId!==doc.projectId) throw new Error('The new quote could not be opened.');
+        } catch (_) {
+          note.textContent = 'Quote created: '+ (doc.quotationId || doc.projectId) + '. Open it from Saved Quotes, or retry with the same details.';
+          return;
+        }
+        dialog.close();
+        toast('New quote created · '+(doc.quotationId || doc.projectId));
+      } catch (error) {
+        draft.request.uncertain = !error?.httpStatus || error.httpStatus >= 500;
+        note.textContent = draft.request.uncertain ? 'Creation could not be confirmed. Retry with the same details or check Saved Quotes.' : (error.message || String(error));
+      } finally {
+        writing = false;
+        if (dialog.open) toggles();
+      }
+      return;
+    }
     if (quoteCanvasLocked()) return;
     if (!state.projectId) {
       if (!$('cartContextEmail').reportValidity()) return;

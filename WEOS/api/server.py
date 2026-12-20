@@ -125,7 +125,7 @@ async def bind_workspace(request: Request, call_next):
     project_parts = path.strip("/").split("/")
     project_route = path == "/api/projects" or path.startswith("/api/projects/")
     project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
-    if project_id in {"import", "import-pack"}:
+    if project_id in {"import", "import-pack"} or (request.method == "POST" and path == "/api/projects/reuse-canvas"):
         project_id = None
     private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/")) or path in {
         "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
@@ -2819,6 +2819,91 @@ class QuoteCartSyncBody(BaseModel):
 
 
 _quote_cart_sync_lock = Lock()
+
+
+class CanvasQuoteCopyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requestId: str = Field(pattern=r"^[a-fA-F0-9-]{36}$")
+    sourceProjectId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,100}$")
+    name: str = Field(max_length=120)
+    customer: str = Field(default="", max_length=254)
+    customerMobile: str | None = Field(default=None, max_length=40)
+    customerAddress: str | None = Field(default=None, max_length=500)
+    customerEmail: str | None = Field(default=None, max_length=254)
+    customerGst: str | None = Field(default=None, max_length=80)
+    architectContact: str | None = Field(default=None, max_length=120)
+    lines: list[dict[str, Any]] = Field(min_length=1, max_length=500)
+    cartQuoteGroups: list[str] | None = Field(default=None, max_length=40)
+    activeQuoteGroup: str | None = Field(default=None, max_length=80)
+
+
+@app.post("/api/projects/reuse-canvas")
+def api_reuse_quote_canvas(body: CanvasQuoteCopyBody, request: Request) -> dict[str, Any]:
+    """Create a new private draft from the open canvas; never write the source."""
+    from copy import deepcopy
+    from hashlib import sha256
+    from uuid import UUID
+
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.line_addons import is_line_cancelled
+    from WEOS.factory.project_store import _belongs_to_company
+
+    g = require_company_gst(request)
+    try:
+        request_key = UUID(body.requestId)
+    except ValueError as exc:
+        raise HTTPException(422, detail="Invalid copy request.") from exc
+    name = _named_quote_title(body.name)
+    customer = (body.customer or body.customerMobile or "").strip()
+    if not customer:
+        raise HTTPException(422, detail="Enter a customer name or mobile number.")
+    fingerprint = sha256(json.dumps(body.model_dump(exclude={"requestId"}), sort_keys=True,
+                                   separators=(",", ":")).encode()).hexdigest()
+    copy_id = "PRJ-COPY-" + sha256(f"{g}:{request_key.hex}".encode()).hexdigest()[:32].upper()
+    with _quote_cart_sync_lock:
+        try:
+            saved = load_project(copy_id)
+        except FileNotFoundError:
+            saved = None
+        if saved:
+            if not _belongs_to_company(saved, g, include_unscoped=False) or saved.get("canvasCopyFingerprint") != fingerprint:
+                raise HTTPException(409, detail="This copy request was already used. Check Saved Quotes before starting a new copy.")
+            return saved
+        if body.sourceProjectId:
+            try:
+                _require_owned_project(body.sourceProjectId, request)
+            except FileNotFoundError as exc:
+                raise HTTPException(404, detail="Source quote not found.") from exc
+        lines = _coerce_cart_lines(deepcopy(body.lines))
+        additions = []
+        for line in lines:
+            if is_line_cancelled(line):
+                continue
+            for key in ("designPhoto", "changeFlag", "customer", "customerMobile", "customerAddress",
+                        "customerEmail", "customerGst", "quotationId", "projectId", "shareToken", "approval"):
+                line.pop(key, None)
+                if isinstance(line.get("options"), dict):
+                    line["options"].pop(key, None)
+            line_id = f"copy-{request_key.hex[:12]}-{len(additions)+1}"
+            line["lineId"] = line_id
+            if "id" in line:
+                line["id"] = line_id
+            additions.append(line)
+        if not additions:
+            raise HTTPException(422, detail="No active designed items to copy.")
+        doc = empty_project(name=name, customer=customer)
+        doc.update(projectId=copy_id, companyGst=g, lines=additions,
+                   canvasCopyFingerprint=fingerprint)
+        for key in ("customerMobile", "customerAddress", "customerEmail", "customerGst",
+                    "architectContact", "cartQuoteGroups", "activeQuoteGroup"):
+            value = getattr(body, key)
+            if value is not None:
+                doc[key] = value
+        try:
+            return save_project(doc, action="reuse_canvas")
+        except ValueError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
 
 
 @app.post("/api/projects/{project_id}/sync-cart")
