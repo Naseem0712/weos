@@ -1302,7 +1302,14 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                 frame_text = "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat"
                 if q.get("outerChokhat") and q.get("halfWall"):
                     frame_text += " · glazing-side jamb stops at the wall top"
+                if q.get("meetingChokhat"):
+                    frame_text += " · separate jamb between fixed panel and door"
                 add("FRAME", frame_text)
+                if leaf:=q.get("hingedLeaf"):
+                    note = f'{leaf["bottom_gap_mm"]:g} mm below door'
+                    if leaf["side_inset_mm"]:
+                        note += " · 16 mm chokhat face / 10 mm visible door frame / 6 mm overlap"
+                    add("DOOR DETAIL", note)
             add("PROFILE FINISH", str(q.get("colour") or "").replace("_", " ").title())
             add("GLASS", q.get("glassLabel"))
             add("AREA", f"{float(q.get('areaSqft') or 0):.2f} sq ft / set")

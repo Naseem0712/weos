@@ -86,6 +86,17 @@ def shower_geometry(
     if hinge_mount == "meeting" and operation == "hinged":
         hinge_side = "left" if left else "right"
         hinge_x = door_x if left else door_x+door_width
+    framed_hinge = bool(profile and operation == "hinged")
+    framed_chokhat = bool(framed_hinge and outer_frame)
+    floor_gap = 10 if framed_hinge else 0
+    frame_face = 16 if framed_chokhat else 0
+    sash_inset = 10 if framed_chokhat else 0
+    if framed_hinge and (h <= floor_gap+sash_inset or door_width <= 2*sash_inset):
+        raise ValueError("Opening is too small for the selected hinged frame")
+    leaf = dict(side_inset_mm=sash_inset,top_inset_mm=sash_inset,bottom_gap_mm=floor_gap,
+                width_mm=door_width-2*sash_inset,height_mm=h-floor_gap-sash_inset)
+    meeting_jamb = dict(side="left" if left else "right", face_mm=frame_face,
+                        length_mm=leaf["height_mm"]) if framed_chokhat and fixed else None
     return dict(
         width_mm=w, height_mm=h, operation=operation, panels=panels,
         half_wall=dict(x_mm=(0 if left else w-hw), width_mm=hw, height_mm=hh),
@@ -96,6 +107,8 @@ def shower_geometry(
         return_width_mm=rw, return_side=return_side,
         outer_frame_sides=(["top", "left", "right"] if outer_frame and operation not in ("sliding","folding") else []),
         outer_jambs_mm=outer_shower_jambs(h, w, hw, hh, half_wall_side),
+        hinged_leaf=leaf if framed_hinge else None, opening_frame_face_mm=frame_face,
+        meeting_jamb=meeting_jamb,
         folding_jambs=[side for side in ("left","right") if side in folding_jambs] if operation=="folding" else [],
     )
 
@@ -316,10 +329,10 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
 
     elev = view in ("elevation", "both", "all")
     plan = view in ("plan", "both", "all")
-    side = view in ("side", "all")
+    show_side = view == "side"
     yplan = 422 if elev else 0
     yside = yplan + (260 if plan else 0)
-    full_h = yside + (320 if side else 0)
+    full_h = yside + (320 if show_side else 0)
     a.append(f'<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shower design; dimensions in millimetres" viewBox="0 0 650 {full_h}" width="650" height="{full_h}" font-family="Arial, sans-serif">')
     if not transparent:
         box(0,0,650,full_h,"white")
@@ -348,9 +361,16 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             x=x0+p["x_mm"]*scale
             pw,ph=p["width_mm"]*scale,p["height_mm"]*scale
             y=floor-p["sill_mm"]*scale-ph
+            bay_x,bay_w=x,pw
             folding_leaf=p["kind"]=="fold"
             door=p["kind"]=="door" or folding_leaf
             is_profile=bool(kwargs.get("profile"))
+            leaf=g["hinged_leaf"] if p["kind"]=="door" else None
+            if leaf:
+                x+=leaf["side_inset_mm"]*scale
+                y+=leaf["top_inset_mm"]*scale
+                pw=leaf["width_mm"]*scale
+                ph=leaf["height_mm"]*scale
             sliding_profile=is_profile and op in ("sliding","folding")
             face=min(kwargs.get("frame_face_mm",16)*scale,pw/4,ph/4) if is_profile else 0
             rail=min(kwargs.get("rail_face_mm",30)*scale,ph/5) if sliding_profile else face
@@ -361,7 +381,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 # Do not push the bottom of an above-wall pane into the masonry.
                 ph-=floor_gap
             if face:
-                frame_segment(x,y+collar,pw,ph-2*collar,"panel-profile")
+                frame_segment(x,y+collar,pw,ph-2*collar,"door-profile" if leaf else ("fixed-profile" if not door else "panel-profile"))
             glass_panel(x+face,y+rail,pw-2*face,ph-2*rail,f'{p["kind"]}-glass')
             if sliding_profile and collar:
                 for cy,part in ((y,"sliding-top-collar"),(y+ph-collar,"sliding-bottom-collar")):
@@ -373,7 +393,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 for sx,sy,cx,cy in ((1,1,x,y),(-1,1,x+pw,y),(1,-1,x,y+ph),(-1,-1,x+pw,y+ph)):
                     line(cx,cy,cx+sx*face,cy+sy*face,frame,.8,'data-shower-mitre="45"')
             title="Leaf" if folding_leaf else ("Door" if door else "Fixed")
-            marks.append((x,pw,p["width_mm"],p["height_mm"],p["kind"],title))
+            marks.append((bay_x,bay_w,p["width_mm"],p["height_mm"],p["kind"],"Door bay" if leaf else title))
             if folding_leaf:
                 # Meeting-side hardware is schematic; the vendor kit defines the final positions.
                 mx=x0+(g["door_x_mm"]+g["door_width_mm"]/2)*scale
@@ -391,24 +411,26 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             elif door:
                 if op == "hinged":
                     px=x0+g["hinge_x_mm"]*scale
+                    if leaf and g["opening_frame_face_mm"]:
+                        px+=g["opening_frame_face_mm"]*scale*(1 if g["hinge_side"]=="left" else -1)
                     count=min(max(int(kwargs.get("hinges",3)),1),12)
                     hh_hinge=min(max(7.4,82*scale),ph*.50/max(1,count-1))
                     for i in range(count):
                         frac=.18+(i/max(1,count-1))*.64 if count>1 else .50
                         hinge_blocks.append((px,y+ph*frac,hh_hinge))
-                    side=kwargs.get("handle_side") or ("left" if g["hinge_side"]=="right" else "right")
+                    pull_side=kwargs.get("handle_side") or ("left" if g["hinge_side"]=="right" else "right")
                 else:
-                    side=kwargs.get("handle_side") or ("right" if g["slide_direction"]=="left" else "left")
+                    pull_side=kwargs.get("handle_side") or ("right" if g["slide_direction"]=="left" else "left")
                 concealed=op=="sliding" and is_profile and kwargs.get("handle_style")=="concealed"
                 inset=max(face/2,min(pw/10,3.2)) if concealed else min(13,pw/4)
-                hand=x+inset if side=="left" else x+pw-inset
+                hand=x+inset if pull_side=="left" else x+pw-inset
                 if kwargs.get("handle",True):
                     if kwargs.get("handle_style")=="towel":
-                        towel_pull(x,y,pw,ph,side)
+                        towel_pull(x,y,pw,ph,pull_side)
                     else:
                         pull(hand,y+ph*.60,ph,scale,concealed=concealed,max_w=min(pw*.20,max(face,4.8)))
         if g["outer_frame_sides"] and op!="sliding":
-            d=min(22*scale,ow/8,oh/8)
+            d=min((g["opening_frame_face_mm"] or 22)*scale,ow/8,oh/8)
             lf=fmt(top+g["outer_jambs_mm"]["left"]*scale)
             rf=fmt(top+g["outer_jambs_mm"]["right"]*scale)
             a.append(f'<path data-part="outer-frame" data-cad-profile="1" '
@@ -418,6 +440,11 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         if g["outer_frame_sides"] and op!="sliding" and kwargs.get("mitred_chokhat"):
             line(x0,top,x0+d,top+d,ink,.65,'data-chokhat-mitre="45"')
             line(x1,top,x1-d,top+d,ink,.65,'data-chokhat-mitre="45"')
+        if mj:=g["meeting_jamb"]:
+            dx=x0+(g["door_x_mm"]+(g["door_width_mm"] if mj["side"]=="right" else 0))*scale
+            face=mj["face_mm"]*scale
+            frame_segment(dx-(face if mj["side"]=="right" else 0),
+                          top+g["hinged_leaf"]["top_inset_mm"]*scale,face,mj["length_mm"]*scale,"meeting-chokhat")
         if op in ("sliding","folding"):
             track_h=kwargs.get("track_face_mm",45)*scale
             dx=x0+g["door_x_mm"]*scale if op=="folding" else x0
@@ -476,7 +503,10 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         if op != "fixed":
             dx=x0+g["door_x_mm"]*scale
             dw=door_width*scale
-            line(dx,ym,dx+dw,ym,slate,2,'stroke-dasharray="6 4" data-position="closed"')
+            leaf_spec=g["hinged_leaf"]
+            closed_x=dx+(leaf_spec["side_inset_mm"]*scale if leaf_spec else 0)
+            closed_width=leaf_spec["width_mm"]*scale if leaf_spec else dw
+            line(closed_x,ym,closed_x+closed_width,ym,slate,2,'stroke-dasharray="6 4" data-position="closed"')
             if op == "sliding":
                 s=-1 if g["slide_direction"]=="left" else 1
                 new_x=dx+s*g["nominal_slide_travel_mm"]*scale
@@ -503,6 +533,16 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                     label(320,yplan+226,f"2 leaves stack {g['hinge_side']} · folds {g['swing']}",size=12,strong=True,color=action)
             else:
                 px=x0+g["hinge_x_mm"]*scale
+                leaf_spec=g["hinged_leaf"]
+                if leaf_spec:
+                    insert=leaf_spec["side_inset_mm"]*scale
+                    dw=leaf_spec["width_mm"]*scale
+                    dx+=insert
+                    px=dx if g["hinge_side"]=="left" else dx+dw
+                    if mj:=g["meeting_jamb"]:
+                        pos=dx-insert if mj["side"]=="left" else dx+dw+insert
+                        face=mj["face_mm"]*scale
+                        frame_segment(pos-(face if mj["side"]=="right" else 0),ym-5,face,10,"meeting-chokhat-plan")
                 sign=1 if g["swing"]=="out" else -1
                 leaf=dx if g["hinge_side"]=="right" else dx+dw
                 end_y=ym+sign*dw
@@ -512,7 +552,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 a.append(f'<path data-part="swing-arc" d="M {fmt(leaf)} {fmt(ym)} A {fmt(dw)} {fmt(dw)} 0 0 {sweep} {fmt(px)} {fmt(end_y)}" stroke="{action}" stroke-width="1.6" fill="none"/>')
                 if not board:
                     label(630,yplan+221,f"{g['hinge_side'].title()} hinge · swings {g['swing']}","end",12,True,action)
-    if side:
+    if show_side:
         if yside:
             line(20,yside,630,yside,"#d0dde4",1)
         if not board:

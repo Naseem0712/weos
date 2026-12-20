@@ -171,6 +171,10 @@ def quote_shower_design(cfg, q):
                     sliding_bottom_gap_mm=defaults["slidingBottomGapMm"], fixed_bottom_gap_mm=defaults["fixedBottomGapMm"],
                     glass_treatment=treatment,frame_colour=str(q.get("colour") or "matt_black"),
                     hardware_finish=str(cfg.get("hardwareFinish") or "ss_matt"), profile=not frameless)
+    drawn = (shower_geometry(q["widthMm"],q["heightMm"],**geometry)
+             if q["operation"]=="hinged" and q["shape"] in ("straight","L") and not q.get("customLayout") else {})
+    hinge_leaf = drawn.get("hinged_leaf")
+    meeting_jamb = drawn.get("meeting_jamb")
     if not panels:
         raise ValueError("Add at least one glass panel")
     stocks = [shower_stock_glass(p,defaults["glassWidthStockMm"]) for p in panels]
@@ -193,9 +197,13 @@ def quote_shower_design(cfg, q):
 
         def is_standard_profile(val):
             return str(val).lower().replace("×","x").replace(" ","").startswith("16x45")
-        vertical_members=[p["heightMm"] for p in panels for _ in range(2)]
+        def nominal_member_span(p, axis):
+            if hinge_leaf and p["role"]=="openable" and p.get("wall")=="front":
+                return hinge_leaf[f"{axis}_mm"]
+            return p[f"{axis}Mm"]
+        vertical_members=[nominal_member_span(p,"height") for p in panels for _ in range(2)]
         pivot_panels=[p for p in panels if p["role"] in ("fix","openable")] if mitred_leaf else []
-        matches=[p["widthMm"] for p in pivot_panels for _ in range(2)]
+        matches=[nominal_member_span(p,"width") for p in pivot_panels for _ in range(2)]
         sliding_members=[p["widthMm"] for p in panels
                          if folding or (q["operation"]=="sliding" and p["role"] in ("sliding","fix"))
                          for _ in range(2)]
@@ -229,6 +237,8 @@ def quote_shower_design(cfg, q):
     if outer or jambs:
         returns = [length for length in (q.get("depthMm"),q.get("depthBMm")) if length]
         members = [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],*outer_jambs.values(),*returns]
+        if meeting_jamb:
+            members.append(meeting_jamb["length_mm"])
         bars = shower_chokhat_stock_count(members)
         chok = sum(members)/FT  # weight uses installed length, not billable full bars
         name=cfg.get("chokhat") or "22×50 mm"
@@ -296,6 +306,6 @@ def quote_shower_design(cfg, q):
              foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
              foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),
              slideCount=sum(p["role"]=="sliding" for p in moving),openableCount=sum(p["role"]=="openable" for p in moving),
-             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None, outerJambsMm=outer_jambs,
+             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None, outerJambsMm=outer_jambs, hingedLeaf=hinge_leaf, meetingChokhat=meeting_jamb,
              items=items,bomDetails=items,missingRateLabels=[r["label"] for r in items if r.get("needsRate")])
     return q

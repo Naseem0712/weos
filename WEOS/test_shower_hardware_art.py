@@ -49,3 +49,23 @@ class ShowerHardwareArt(TestCase):
                 doc=ET.fromstring(shower_svg(cfg,quote=q,for_pdf=pdf))
                 self.assertEqual(len(doc.findall(".//*[@data-part='towel-handle-rail']")),1)
                 self.assertEqual(len(doc.findall(".//*[@data-part='towel-handle-pull']")),1)
+
+    def test_front_plan_and_side_stay_independent_when_handle_is_drawn(self):
+        for operation in ("hinged", "sliding", "folding"):
+            cfg = {**self.base, "operation": operation, "halfWall": True, "halfWallWidthMm": 800,
+                   "halfWallHeightMm": 1050, "handle": True}
+            q = compute_shower(cfg)
+            doc = ET.fromstring(shower_svg(cfg, quote=q))
+            front = doc.find("./*[@data-shower-view='elevation']")
+            plan = doc.find("./*[@data-shower-view='plan']")
+            side = doc.find("./*[@data-shower-view='side']")
+            self.assertIsNone(front.find(".//*[@data-part='side-half-wall']"))
+            self.assertIsNone(plan.find(".//*[@data-part='side-half-wall']"))
+            self.assertIsNotNone(side.find(".//*[@data-part='side-half-wall']"))
+            self.assertEqual(len(doc.findall(".//*[@data-part='side-half-wall']")),1)
+            pdf = ET.fromstring(shower_svg(cfg, quote=q,for_pdf=True))
+            self.assertEqual(len(pdf.findall(".//*[@data-part='side-half-wall']")),1)
+            if operation=="sliding":
+                self.assertEqual(q["handleName"], "Concealed touch pull")
+                self.assertIsNotNone(front.find(".//*[@data-part='concealed-handle-pocket']"))
+                self.assertEqual(compute_shower({**cfg,"handleName":"Towel Handle"})["handleName"],"Towel Handle")

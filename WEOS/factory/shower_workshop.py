@@ -46,6 +46,8 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         panes.append(dict(position=pos, widthMm=w, heightMm=h, qty=1, templateRequired=True))
         if q["frameless"]:
             continue
+        if role=="openable" and wall=="Front" and (leaf:=q.get("hingedLeaf")):
+            w,h=leaf["width_mm"],leaf["height_mm"]
         mitre = q["operation"] in ("hinged", "fixed", "mixed") and role in ("fix", "openable")
         ends = "45° mitre" if mitre else "Verify system joint"
         section("vertical", q["verticalProfile"], "Left / right stiles", h, 2, ends, pos)
@@ -62,6 +64,9 @@ def shower_workshop_row(line, cfg, *, include_elevations):
                 location="Front · above half wall" if span < q["heightMm"] else "Front"
                 section("chokhat",q["chokhat"],f"{side.title()} jamb",span,1,"45° at head",location)
             section("chokhat",q["chokhat"],"Head",q["widthMm"],1,"45° ends","Front")
+            if jamb:=q.get("meetingChokhat"):
+                section("chokhat",q["chokhat"],"Fixed-to-door meeting jamb",jamb["length_mm"],1,
+                        "Verify head joint on site","Front · between fixed panel and door")
             for key in ("depthMm","depthBMm"):
                 if q.get(key):
                     section("chokhat",q["chokhat"],"Return head",q[key],1,"Confirm return joint","Return")

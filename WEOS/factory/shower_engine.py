@@ -492,6 +492,11 @@ def compute_shower(cfg: Mapping[str, Any]) -> dict[str, Any]:
             base_cfg = {**cfg, "layout": None, "panels": [], "legs": []}
         if folding:
             base_cfg={**base_cfg,"operation":"hinged","frameKind":"profile","frameless":False}
+        handle_spec = cfg.get("handle") if isinstance(cfg.get("handle"), Mapping) else {}
+        if (str(cfg.get("operation") or "sliding").strip().lower()=="sliding"
+                and _frame_kind(cfg)!="frameless"
+                and not (cfg.get("handleName") or cfg.get("handleType") or handle_spec.get("name") or handle_spec.get("type"))):
+            base_cfg = {**base_cfg, "handleName":"Concealed touch pull"}
         quote=_compute_legacy_shower(base_cfg)
         if folding:
             quote["operation"]="folding"

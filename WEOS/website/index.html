@@ -2071,6 +2071,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             <div id="shCanvasViews" role="group" aria-label="Shower drawing views" hidden>
               <button type="button" data-sh-canvas-view="0" aria-controls="livePreview" aria-pressed="true">Design</button>
               <button type="button" data-sh-canvas-view="1" aria-controls="livePreview" aria-pressed="false">Plan</button>
+              <button type="button" data-sh-canvas-view="2" aria-controls="livePreview" aria-pressed="false">Side</button>
             </div>
             <div class="slide-demo-controls" hidden>
               <button class="btn ghost sm" type="button" id="btnSlideDemo" aria-controls="livePreview" aria-pressed="false">Slide open</button>
@@ -3478,7 +3479,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
               <div class="rt-row">
                 <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox"/> Separate handle</label>
-                <div><label class="l">Handle name</label><input id="shHandleName" value="D-type" style="width:100px"/></div>
+                <div><label class="l">Handle name</label><input id="shHandleName" placeholder="D-type" style="width:100px"/></div>
                 <label class="chk" style="font-size:.78rem"><input id="shLock" type="checkbox"/> Mortice lock</label>
                 <div><label class="l">Origin</label>
                   <select id="shOrigin" style="width:100px"><option value="">—</option><option value="indian">Indian</option><option value="imported">Imported</option></select>
@@ -6978,6 +6979,7 @@ function normalizePreviewSvgViewport(svg) {
 const shMobilePreview = window.matchMedia('(max-width:760px)');
 const shPreviewBoards = new WeakMap();
 let shDrawingView = 0;
+const shViewNames=['elevation','plan','side'];
 function shPreviewIsBoard(svg) {
   return svg?.hasAttribute('data-shower-board') ||
     svg?.getAttribute('aria-label') === 'Shower front, side and top plan';
@@ -6992,7 +6994,7 @@ function shFitCanvasView(box, svg) {
   if (!board) { shDrawingView=0; return svg; }
   const children = [...source.children].filter(el=>el.localName==='svg');
   for(const page of children) stripPreviewPaperFill(page);
-  const name = shDrawingView===1?'plan':'elevation';
+  const name = shViewNames[shDrawingView];
   for (const button of nav.querySelectorAll('button'))
     button.setAttribute('aria-pressed',String(Number(button.dataset.shCanvasView)===shDrawingView));
   if (!compact && source!==svg) {
@@ -7001,16 +7003,16 @@ function shFitCanvasView(box, svg) {
     return source;
   }
   if (!compact || svg.dataset.showerActiveView===name) return svg;
-  const chosen=children.find(el=>el.dataset.showerView===name) || children[shDrawingView===1?2:0];
+  const chosen=children.find(el=>el.dataset.showerView===name);
   if (!chosen) return svg;
   const page=chosen.cloneNode(true);
   for(const k of ['x','y']) page.removeAttribute(k);
   page.dataset.showerActiveView=name;
-  page.setAttribute('aria-label',name==='plan'?'Top view / plan':'Front elevation');
+  page.setAttribute('aria-label', {elevation:'Front elevation',plan:'Top view / plan',side:'Side elevation'}[name]);
   const movable=[];
   for(const label of page.querySelectorAll('text')){
     const t=label.textContent;
-    if(/^(Front elevation|Top view \/ plan|mm · Nominal)/.test(t)){label.remove();continue;}
+    if(/^(Front elevation|Top view \/ plan|Side elevation|mm · Nominal)/.test(t)){label.remove();continue;}
     if (/^(WET SIDE|DRY SIDE|Slides |Door bay:|(?:Left|Right) (?:hinge|half wall))/.test(t)) {
       movable.push(label);label.remove();
     }
@@ -7033,7 +7035,7 @@ function shFitCanvasView(box, svg) {
   return page;
 }
 function shSetCanvasView(i){
-  if (!$('livePreview').hasAttribute('data-shower-swipe') || shDrawingView===i) return;
+  if (!$('livePreview').hasAttribute('data-shower-swipe') || !shViewNames[i] || shDrawingView===i) return;
   shDrawingView=i;
   fitPreviewToStage({reset:true,immediate:true});
 }
@@ -7579,7 +7581,7 @@ function initPreviewZoom() {
       if (swipe?.id===ev.pointerId) {
         const dx=ev.clientX-swipe.x, dy=ev.clientY-swipe.y;
         swipe=null;
-        if (Math.abs(dx)>=36 && Math.abs(dx)>1.35*Math.abs(dy)) shSetCanvasView(dx<0?1:0);
+        if (Math.abs(dx)>=36 && Math.abs(dx)>1.35*Math.abs(dy)) shSetCanvasView(shDrawingView+(dx<0?1:-1));
       }
       endDrag();
     });
@@ -20791,6 +20793,7 @@ function shSyncNew(partition) {
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
  if(!active)return;
  $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged',folding:'folding-sliding'}[op]||'custom')+' hardware';
+ $('shHandleName').placeholder=shDefaultHandleName(true,op,frameless);
  const accessories=$('shHandle').closest('.rt-row');
  accessories.classList.toggle('hidden',op==='fixed');
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
@@ -20834,6 +20837,9 @@ for(const [id,name] of [['shUseConcealed','Concealed touch pull'],['shUseTowel',
   shSyncNew(false);
   queueFabricatedQuote('shower');
  };
+}
+function shDefaultHandleName(designer,op,frameless){
+ return designer&&op==='sliding'&&!frameless?'Concealed touch pull':'D-type';
 }
 function shNewCfg(cfg) {
  const out={...cfg,showerDesigner:true};
@@ -20895,7 +20901,9 @@ $('shDesignCards').addEventListener('click',event=>{
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
  $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
  $('shHalf').checked=half;$('shWallW').value=$('shWallH').value='';$('shWallSide').value='left';
- $('shHandle').checked=false; // Separate pull is optional; sliding kits can supply their own hardware.
+ // Framed sliding uses the window-style recessed pull; other presets keep their existing optional handle.
+ $('shHandle').checked=op==='sliding'&&frame==='profile';
+ $('shHandleName').value='';
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
  shDrawingView=0;
  markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();
@@ -20954,7 +20962,7 @@ function showerConfig() {
     frameKind: state.shFrameKind || 'profile',
     frameless: (state.shFrameKind || 'profile') === 'frameless',
     handle: !!( !$('shHandle') || $('shHandle').checked ),
-    handleName: ($('shHandleName') && $('shHandleName').value.trim()) || 'D-type',
+    handleName: ($('shHandleName') && $('shHandleName').value.trim()) || shDefaultHandleName($('shNew').checked,state.shOp||'sliding',state.shFrameKind==='frameless'),
     lock: !!( $('shLock') && $('shLock').checked ),
     hardwareOrigin: ($('shOrigin') && $('shOrigin').value) || '',
     hardwareBrand: ($('shHwBrand') && $('shHwBrand').value.trim()) || '',
