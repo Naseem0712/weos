@@ -107,7 +107,7 @@ def render_shower_quote_svg(width_mm, height_mm, **kwargs):
     parts = ['<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial,sans-serif" viewBox="0 0 1100 520" width="1100" height="520" role="img" aria-label="Shower quote elevation, plan and side view">']
     parts.append('<rect width="1100" height="520" fill="white"/>')
     parts.append('<path d="M742 22V498 M756 259H1080" stroke="#d0dde4" stroke-width="1.4"/>')
-    parts.append('<text x="16" y="30" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#213748">Front elevation</text>')
+    parts.append('<text x="16" y="30" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#213748">Front elevation (mm)</text>')
     legend = shower_glass_legend(kwargs.get("glass_kind", "plain"), kwargs.get("glass_colour", "clear"),
                                   kwargs.get("glass_treatment", "none"), kwargs.get("glass_thickness_mm"))
     parts.append(f'<text x="725" y="30" text-anchor="end" font-family="Arial,sans-serif" '
@@ -123,7 +123,7 @@ def render_shower_quote_svg(width_mm, height_mm, **kwargs):
                      f'<text x="769" y="{y+20}" font-family="Arial,sans-serif" font-size="15" fill="#506575">{escape(note)}</text>')
     front_scale = min(460/float(width_mm),248/float(height_mm))
     front_w, front_h = float(width_mm)*front_scale, float(height_mm)*front_scale
-    front_box = (320-front_w/2-21,316-front_h-36,front_w+135,front_h+47)
+    front_box = (320-front_w/2-21,316-front_h-36,front_w+135,front_h+62)
     rw, dw = g["return_width_mm"], g["door_width_mm"]
     fs=min(420/g["width_mm"],81/max(1,rw))
     if g["operation"]!="sliding":
@@ -206,6 +206,44 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         for x,y in ((x1,y1),(x2,y2)):
             line(x-3,y+3,x+3,y-3,slate,1)
 
+    def component_dimensions(x, y, ww, hh, width_mm, height_mm, part, name):
+        # Marks describe the nominal panel envelope, not glass cut dimensions.
+        # Keep the marks associated with their own panel, including stacked panes.
+        a.append(f'<g data-shower-component="{part}">')
+        def mark_text(tx, ty, value, *, size, align="middle", color=slate):
+            if part == "wall":
+                tw=max(19,len(value)*size*.57+5)
+                box(tx-tw/2 if align=="middle" else tx-2,ty-size,tw,size+2,"#f7fafb")
+            label(tx,ty,value,align,size,True,color)
+        if ww >= 48 and hh >= 40:
+            mark_text(x+ww/2,y+hh*.48,name,size=10,color=ink)
+            size=9 if ww>=62 else 8
+            dy=y+hh-8
+            dimension(x,dy,x+ww,dy)
+            mark_text(x+ww/2,dy-5,mm(width_mm),size=size)
+            dx=x+7
+            # Break the height line around its value to keep it legible over hatches.
+            midpoint=y+hh*.28
+            if midpoint-y>=14 and hh>=56:
+                line(dx,y,dx,midpoint-8,slate,.8)
+                line(dx,midpoint+5,dx,y+hh,slate,.8)
+                for yy in (y,y+hh):
+                    line(dx-2,yy+2,dx+2,yy-2,slate,1)
+                mark_text(dx+3,midpoint+1,f"{mm(height_mm)} H",size=size,align="start")
+            else:
+                mark_text(x+ww/2,y+hh*.76,f"{mm(height_mm)} H",size=size)
+        else:
+            # Narrow/short panes still get their own W × H. Rotate just the
+            # caption for skinny tall panes to avoid crossing the next panel.
+            txt=f"{mm(width_mm)} × {mm(height_mm)}"
+            cx,cy=x+ww/2,y+hh/2
+            if hh>=58 and ww<48:
+                a.append(f'<text x="{fmt(cx)}" y="{fmt(cy)}" text-anchor="middle" font-size="9" font-weight="700" '
+                         f'fill="{slate}" transform="rotate(-90 {fmt(cx)} {fmt(cy)})">{escape(txt)}</text>')
+            else:
+                mark_text(cx,cy+3,txt,size=8)
+        a.append("</g>")
+
     def brick_wall(x,y,ww,hh,part,plan_wall=False):
         if min(ww,hh)<=0: return
         a.append(f'<g data-part="{part}" data-wall-bond="running">')
@@ -257,7 +295,8 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
 
     if elev:
         if not board:
-            label(20,25,"Front elevation · closed position","start",15,True)
+            label(20,25,"Front elevation","start",15,True)
+        marks=[]
         scale=min(460/w,248/h)
         ow, oh = w*scale,h*scale
         x0, x1 = 320-ow/2,320+ow/2
@@ -269,9 +308,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
         if hw:
             wx=x0+hx*scale
             brick_wall(wx,floor-hh*scale,hw*scale,hh*scale,"half-wall")
-            if hw*scale >= 100 and hh*scale >= 38:
-                label(wx+hw*scale/2,floor-hh*scale/2-2,"Half wall",size=12,strong=True)
-                label(wx+hw*scale/2,floor-hh*scale/2+14,f"{mm(hw)} × {mm(hh)}",size=12)
+            marks.append((wx,floor-hh*scale,hw*scale,hh*scale,hw,hh,"wall","Wall"))
         for p in g["panels"]:
             if p["plane"] != "front":
                 continue
@@ -302,11 +339,8 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             if face and kwargs.get("mitred_leaf") and op!="sliding":
                 for sx,sy,cx,cy in ((1,1,x,y),(-1,1,x+pw,y),(1,-1,x,y+ph),(-1,-1,x+pw,y+ph)):
                     line(cx,cy,cx+sx*face,cy+sy*face,frame,.8,'data-shower-mitre="45"')
-            if pw >= 72 and ph >= 36:
-                title="Folding leaf" if folding_leaf else ("Sliding door" if op=="sliding" else "Hinged door")
-                label(x+pw/2,y+ph/2-4,title if door else "Fixed glass",size=11,strong=True)
-                if pw>=len(glass_note)*4.6 and ph>=65:
-                    label(x+pw/2,y+ph/2+8,glass_note,size=9,color=ink)
+            title="Leaf" if folding_leaf else ("Door" if door else "Fixed")
+            marks.append((x,y,pw,p["height_mm"]*scale,p["width_mm"],p["height_mm"],p["kind"],title))
             if folding_leaf:
                 # Meeting-side hardware is schematic; the vendor kit defines the final positions.
                 mx=x0+(g["door_x_mm"]+g["door_width_mm"]/2)*scale
@@ -346,16 +380,14 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 for jamb_side in g["folding_jambs"]:
                     frame_segment(dx if jamb_side=="left" else dx+tw-d,top,d,oh,f"fold-jamb-{jamb_side}")
         line(x0-16,floor,x1+16,floor,"#9a8875",1)
+        for mark in marks:
+            component_dimensions(*mark)
         dimension(x0,top-15,x1,top-15)
-        label(320,top-24,f"{mm(w)} overall",size=12,strong=True)
-        dimension(x1+32,top,x1+32,floor)
-        label(x1+40,(floor+top)/2,f"{mm(h)} H","start",12,True)
+        label(320,top-24,f"{mm(w)} W",size=12,strong=True)
+        dimension(x1+29,top,x1+29,floor)
+        label(x1+36,(floor+top)/2,f"{mm(h)} H","start",12,True)
         if not board:
-            label(320,327,glass_note,size=10,color=slate)
-            if hw:
-                label(20,339,f"{g['slide_direction'].title()} half wall: {mm(hw)} W × {mm(hh)} H mm","start",12,color=slate)
-            if door_width:
-                label(630,339,f"Door bay: {mm(door_width)} mm nominal","end",12,color=slate)
+            label(320,334,glass_note,size=10,color=slate)
 
     if plan:
         if elev:
@@ -386,7 +418,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             plan_glass(xr,ym,xr,ry,"fixed-return",kwargs.get("profile"))
             xd=xr+18 if rr else xr-18
             dimension(xd,ry,xd,ym)
-            label(xd+(8 if rr else -8),(ry+ym)/2,f"{mm(rw)} return","start" if rr else "end",11,True)
+            label(xd+(8 if rr else -8),(ry+ym)/2,f"{mm(rw)}","start" if rr else "end",11,True)
         for p in g["panels"]:
             if p["plane"] == "front" and p["kind"] == "fixed":
                 plan_glass(x0+p["x_mm"]*scale,ym,x0+(p["x_mm"]+p["width_mm"])*scale,ym,
@@ -402,7 +434,7 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 plan_glass(new_x,ym-14,new_x+dw,ym-14,"sliding-glass-plan",kwargs.get("profile"))
                 line(new_x,ym-14,new_x+dw,ym-14,action,1,'data-position="open"')
                 if not board:
-                    label(320,ym+40,f"Slides {g['slide_direction']} beside the fixed side",size=12,strong=True,color=action)
+                    label(320,ym+40,f"Slides {g['slide_direction']}",size=12,strong=True,color=action)
             elif op=="folding":
                 px=x0+g["hinge_x_mm"]*scale
                 travel=1 if g["hinge_side"]=="left" else -1
@@ -430,8 +462,6 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 a.append(f'<path data-part="swing-arc" d="M {fmt(leaf)} {fmt(ym)} A {fmt(dw)} {fmt(dw)} 0 0 {sweep} {fmt(px)} {fmt(end_y)}" stroke="{action}" stroke-width="1.6" fill="none"/>')
                 if not board:
                     label(630,yplan+221,f"{g['hinge_side'].title()} hinge · swings {g['swing']}","end",12,True,action)
-        if not board:
-            label(20,yplan+246,"mm · Nominal drawing; verify clearances against selected hardware.","start",11,color=slate)
     if side:
         if yside:
             line(20,yside,630,yside,"#d0dde4",1)
@@ -449,19 +479,17 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 frame_segment(xx,yy,sw,sh,"return-profile")
             glass_panel(xx+f,yy+f,sw-2*f,sh-2*f,"side-return")
             dimension(xx,yy-14,xx+sw,yy-14)
-            label(320,yy-23,f"{mm(rw)} fixed return · {g['return_side']}",size=12,strong=True)
+            label(320,yy-23,f"{mm(rw)} W",size=12,strong=True)
         elif hw:
             glass_panel(xx,yy,sw,(h-hh)*scale,"side-fixed-glass")
             brick_wall(xx,yfloor-hh*scale,sw,hh*scale,"side-half-wall")
-            label(xx-12,yy+(h-hh)*scale/2,"Glass above wall","end",12)
-            label(xx-12,yfloor-hh*scale/2,"Half wall","end",12)
+            label(xx-12,yy+(h-hh)*scale/2,"Fixed","end",12)
+            label(xx-12,yfloor-hh*scale/2,"Wall","end",12)
         else:
             glass_panel(xx,yy,sw,sh,"side-glass")
-            label(xx-12,(yy+yfloor)/2,"Glazing plane","end",12)
+            label(xx-12,(yy+yfloor)/2,"Glass","end",12)
         line(xx-18,yfloor,xx+sw+18,yfloor,"#9a8875",1)
         dimension(xx+sw+25,yy,xx+sw+25,yfloor)
         label(xx+sw+32,(yy+yfloor)/2,f"{mm(h)} H","start",12,True)
-        if not board:
-            label(20,yside+306,"Dimensions in mm. Edge view is schematic when no return is fitted.","start",11,color=slate)
     a.append("</svg>")
     return "".join(a)

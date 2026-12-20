@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 from reportlab.lib.colors import HexColor
 
 _TOKEN = re.compile(r"[MLHVZA]|[-+]?(?:\d*\.\d+|\d+)")
+_ROTATE_TEXT = re.compile(r"rotate\((-?90) ([-.\d]+) ([-.\d]+)\)")
 _GROUP = re.compile(r"translate\(([-.\d]+) ([-.\d]+)\) scale\(([-.\d]+)\)")
 
 
@@ -56,7 +57,13 @@ def draw_shower_cad_board(c, svg, x, y, box_w, box_h):
                 c.setFont("Helvetica-Bold" if node.get("font-weight")=="700" else "Helvetica",n("font-size",16)*units)
                 label=node.text or ""
                 draw={"middle":c.drawCentredString,"end":c.drawRightString}.get(node.get("text-anchor"),c.drawString)
-                draw(X(n("x")),Y(n("y")),label)
+                if rotate := _ROTATE_TEXT.fullmatch(node.get("transform", "")):
+                    angle, px, py = map(float, rotate.groups())
+                    c.translate(X(px), Y(py))
+                    c.rotate(-angle)
+                    draw(0, 0, label)
+                else:
+                    draw(X(n("x")),Y(n("y")),label)
             elif kind=="path":
                 path=c.beginPath()
                 tokens=iter(_TOKEN.findall(node.get("d","")))
