@@ -122,18 +122,19 @@ def render_shower_quote_svg(width_mm, height_mm, **kwargs):
     return "".join(parts) + "</svg>"
 
 
-def render_shower_svg(width_mm, height_mm, *, view="both", **kwargs):
+def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, **kwargs):
     """Return self-contained responsive SVG; view is both (elevation and plan), elevation, plan, side or all."""
     if view not in ("elevation", "plan", "both", "side", "all"):
         raise ValueError("Invalid shower drawing view")
     if view == "all":
         import re
-        parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1015 655" width="1015" height="655" role="img" aria-label="Shower front, side and top plan">']
+        parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1015 655" width="1015" height="655" role="img" data-shower-board="1" aria-label="Shower front, side and top plan">']
         for name,x,y,w,h in (("elevation",0,0,615,365),("side",558,16,455,325),("plan",120,375,775,275)):
-            sub=render_shower_svg(width_mm,height_mm,view=name,**kwargs)
+            sub=render_shower_svg(width_mm,height_mm,view=name,transparent=transparent,**kwargs)
             start=sub.index(">")
             head=re.sub(r' (width|height)="[^"]+"','',sub[:start])
-            parts.append(f'{head} x="{x}" y="{y}" width="{w}" height="{h}"{sub[start:]}')
+            tail=sub[start:].replace("showerFlutes", f"showerFlutes-{name}")
+            parts.append(f'{head} x="{x}" y="{y}" width="{w}" height="{h}" data-shower-view="{name}"{tail}')
         return "".join(parts)+"</svg>"
     g = shower_geometry(width_mm, height_mm, **kwargs)
     w, h = g["width_mm"], g["height_mm"]
@@ -179,7 +180,8 @@ def render_shower_svg(width_mm, height_mm, *, view="both", **kwargs):
     yside = yplan + (260 if plan else 0)
     full_h = yside + (320 if side else 0)
     a.append(f'<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Shower design; dimensions in millimetres" viewBox="0 0 650 {full_h}" width="650" height="{full_h}" font-family="Arial, sans-serif">')
-    box(0,0,650,full_h,"white")
+    if not transparent:
+        box(0,0,650,full_h,"white")
     a.append('<defs><pattern id="showerFlutes" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M1 0V7" stroke="#7b99a3" stroke-opacity=".35" stroke-width=".7"/></pattern></defs>')
 
     if elev:

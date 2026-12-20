@@ -59,3 +59,25 @@ if __name__ == "__main__":
     test_shower_sliding_header_and_pull_are_distinct_in_elevation_and_print()
     test_quote_print_uses_shower_vector_when_svg_embed_fails()
     print("SVG and native PDF shower header, rollers, mirrored pull and dimensions verified.")
+
+
+def test_designer_live_views_are_separable_and_transparent_but_pdf_keeps_paper():
+    for w, h in [(1600, 2100), (2900, 2000), (900, 2350)]:
+        for frame in ("profile", "frameless"):
+            for operation in ("fixed", "hinged", "sliding"):
+                for shape in ("straight", "L"):
+                    cfg = dict(BASE, widthMm=w, heightMm=h, showerDesigner=True,
+                               halfWall=True, glassKind="fluted", shape=shape,
+                               operation=operation, frameKind=frame)
+                    quote = compute_shower(cfg)
+                    live = ElementTree.fromstring(shower_svg(cfg, quote=quote))
+                    assert live.get("data-shower-board") == "1"
+                    assert [el.get("data-shower-view") for el in live] == ["elevation", "side", "plan"]
+                    assert not live.findall(".//*[@fill='white']")
+                    patterns = live.findall(f".//{SVG}pattern")
+                    assert len({v.get("id") for v in patterns}) == 3
+                    elevation = live.find("./*[@data-shower-view='elevation']")
+                    assert (elevation.find(".//*[@data-part='outer-frame']") is not None) == (frame == "profile")
+                    pdf = ElementTree.fromstring(shower_svg(cfg, quote=quote, for_pdf=True))
+                    assert pdf.find("./*[@fill='white']") is not None
+                    assert len(pdf.findall("./*[@data-quote-view]")) == 3

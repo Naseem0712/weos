@@ -224,7 +224,7 @@ def quote_shower_design(cfg, q):
     moving=[p for p in panels if p["role"]!="fix"]
     if not frameless and any(p["role"]=="sliding" for p in moving):
         track=max(q["widthMm"],q.get("trackSpanMm") or 0)/FT
-        row("track","Top sliding track",track,"rft",_n(rates.get("trackPerRft"),None))
+        row("track","Top sliding track",track,"rft",_n(rates.get("trackPerRft"),defaults["trackRatePerFt"]))
         if rates.get("coverPlatePerRft") is not None:
             row("coverPlate","Track cover plate",track,"rft",_n(rates["coverPlatePerRft"]))
     if q["handle"]:

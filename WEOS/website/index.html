@@ -2068,6 +2068,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="panel cart-preview design-stage">
             <div class="design-canvas-frame">
             <div class="preview" id="livePreview"><span class="muted">SVG / hero</span></div>
+            <div id="shCanvasViews" role="group" aria-label="Shower drawing views" hidden>
+              <button type="button" data-sh-canvas-view="0" aria-controls="livePreview" aria-pressed="true">Design</button>
+              <button type="button" data-sh-canvas-view="1" aria-controls="livePreview" aria-pressed="false">Plan</button>
+            </div>
             <div class="slide-demo-controls" hidden>
               <button class="btn ghost sm" type="button" id="btnSlideDemo" aria-controls="livePreview" aria-pressed="false">Slide open</button>
               <output id="slideDemoStatus" aria-live="off"></output>
@@ -3134,10 +3138,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div id="showerTools" class="rail-tools hidden">
             <div class="rt-head">
               <strong style="font-size:.82rem">Glass Partition Systems</strong>
-              <div class="row" style="gap:.3rem;margin:0">
-                <button class="btn sm" type="button" id="btnShowerCalc">Update</button>
-                <button class="btn sec sm hidden" type="button" id="btnShowerAdd" aria-hidden="true" tabindex="-1">Add</button>
-              </div>
             </div>
             <div class="rt-body">
             <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
@@ -3283,13 +3283,35 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </details>
 
 <style>
+#shCanvasViews{display:none}
+@media(max-width:760px){
+  #shCanvasViews:not([hidden]){display:flex;justify-content:center;gap:5px;padding:3px;background:var(--surface,#fff)}
+  #shCanvasViews button{font:inherit;font-size:.75rem;min-width:66px;min-height:30px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+  #shCanvasViews button[aria-pressed="true"]{background:#245648;color:#fff;border-color:#245648}
+  #view-cart #livePreview[data-shower-swipe]:not(.zoomed):not([data-lens-active]){touch-action:pan-y}
+}
 #shNewPanel .rt-row{flex-wrap:wrap;align-items:end;gap:.45rem}
 #shNewPanel label{max-width:100%;min-width:0;font-size:.75rem}
 #shNewPanel label:not(:has(input[type="checkbox"])){display:flex;flex-direction:column}
 #shNewPanel :is(input:not([type="checkbox"]),select){width:135px;max-width:100%;min-width:0}
 #shNewPanel [hidden],#shNewPanel[hidden],#shNewToggle[hidden]{display:none!important}
+#shStockSummary{margin:.35rem 0;font-size:.75rem}
+#shRateOverrides{margin:.35rem 0}
+@media(max-width:760px){
+  #shNewPanel .rt-row:not(#shDesignCards){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:.4rem .55rem}
+  #shNewPanel .rt-row:not(#shDesignCards)>label{overflow-wrap:anywhere}
+  #shNewPanel :is(input:not([type="checkbox"]),select){width:100%;box-sizing:border-box}
+  #shNewPanel .rt-row>button{justify-self:start}
+}
 </style>
 <div class="rt-row" id="shNewToggle"><label><input id="shNew" type="checkbox" checked> Shower design &amp; costing</label></div>
+              <div class="rt-row">
+                <span class="l" style="margin:0">Frame</span>
+                <div class="rt-shapes" id="shFrameBtns">
+                  <button type="button" data-sh-frame="profile" class="active">With frame</button>
+                  <button type="button" data-sh-frame="frameless">Frameless</button>
+                </div>
+              </div>
 <section id="shNewPanel">
 <details id="shDesignGallery" class="gate-design-reference" open>
   <summary><b>Shower design gallery</b></summary>
@@ -3310,16 +3332,20 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <label>Glass type <select id="shNewType"><option value="plain">Plain / tinted</option><option value="fluted">Fluted</option></select></label>
 <label>Glass colour <select id="shNewColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></label>
 <label>Glass finish <select id="shTreatment"><option value="none">None</option><option value="nr">NR</option><option value="frosting">Frosted</option><option value="nano_coating">Applied nano coat</option><option value="ready_nano">Imported ready nano • 10 mm</option></select></label></div>
-<details class="gate-design-reference"><summary>Profiles, glass rates and hardware</summary><div class="rt-row">
+<p id="shStockSummary" class="muted">Uses the existing shower stock and catalogue rates.</p>
+<details class="gate-design-reference"><summary id="shHardwareTitle">Hardware options</summary><div class="rt-row">
 <label>Hardware finish <select id="shHwFinish"><option value="ss_matt">SS matt</option><option value="chrome_matt">Chrome matt</option><option value="chrome_gloss">Chrome glossy</option><option value="black">Black</option><option value="gold">Gold</option><option value="rose_gold">Glossy rose gold</option></select></label>
 <label>Hinge type <select id="shHingeStyle"></select></label>
 <label>Frameless kit <select id="shSlideKit"><option value="a1">A1</option><option value="a2">A2</option></select></label>
 <label>Kit sets <input id="shKitSets" type="number" value="1" min="1" max="20"></label>
-<label>Closing hardware <select id="shCloser"><option value="">None</option><option value="doorCloser">Door closer</option><option value="floorSpring">Floor spring</option></select></label>
+<label>Closing hardware <select id="shCloser"><option value="">None</option><option value="doorCloser">Door closer</option><option value="floorSpring">Floor spring</option></select></label></div>
+<details class="gate-design-reference" id="shRateOverrides"><summary>Change stock profiles or rates (optional)</summary>
+<p class="muted" style="font-size:.72rem;margin:.3rem 0">Leave blank to use the catalogue. Only a custom section or item without a saved rate needs an entry.</p>
+<div class="rt-row">
 <label>Vertical section <input id="shVertProf" maxlength="70" placeholder="16×45 mm slim"></label>
 <label>Horizontal section <input id="shHorizProf" maxlength="70" placeholder="16×45 mm"></label>
 <label>Chokhat section <input id="shChokProf" maxlength="70" placeholder="22×50 mm"></label></div>
-<div id="shNewRates" class="rt-row"></div><div id="shNewExtras"></div>
+<div id="shNewRates" class="rt-row"></div></details><div id="shNewExtras"></div>
 <button id="shNewExtra" class="btn ghost sm" type="button">+ Custom hardware / work</button></details>
 <div class="rt-row"><label>Scope <select id="shNewScope"><option value="supply">Supply only</option><option value="install">Supply + installation</option></select></label>
 <label>Supply labour ₹/sq ft <input data-sh-new-rate="labourPerSqft" type="number" min="0" step=".01"></label>
@@ -3382,13 +3408,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <button type="button" data-sh-op="fixed">Fix only</button>
                 </div>
               </div>
-              <div class="rt-row">
-                <span class="l" style="margin:0">Frame</span>
-                <div class="rt-shapes" id="shFrameBtns">
-                  <button type="button" data-sh-frame="profile" class="active">Profile</button>
-                  <button type="button" data-sh-frame="frameless">Frameless</button>
-                </div>
-              </div>
               <div class="rt-row" id="wrapShDoorHandle">
                 <div id="wrapShDoorSide"><label class="l">Door position</label>
                   <select id="shDoorSide" style="width:90px"><option value="right" selected>Right</option><option value="left">Left</option></select>
@@ -3444,7 +3463,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" type="button" id="btnShAddGlass">+ glass</button>
               </div>
               <div class="rt-row">
-                <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox" checked/> Handle</label>
+                <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox"/> Separate handle</label>
                 <div><label class="l">Handle name</label><input id="shHandleName" value="D-type" style="width:100px"/></div>
                 <label class="chk" style="font-size:.78rem"><input id="shLock" type="checkbox"/> Mortice lock</label>
                 <div><label class="l">Origin</label>
@@ -6758,7 +6777,8 @@ function captureLivePreviewSvg() {
   if (!box) return '';
   const svg = box.querySelector('svg');
   if (!svg) return '';
-  return (window.CutListSlideDemo?.scrub(svg.cloneNode(true)) || svg).outerHTML;
+  const source=shPreviewBoards.get(svg)||svg;
+  return (window.CutListSlideDemo?.scrub(source.cloneNode(true)) || source).outerHTML;
 }
 function previewZoomValue() {
   const z = Number(state.previewZoom);
@@ -6941,6 +6961,74 @@ function normalizePreviewSvgViewport(svg) {
  * Contain-fit the drawing into #livePreview with a consistent inset.
  * @param {{reset?: boolean}} opts reset=true clears zoom/pan (product / Fit / refresh).
  */
+const shMobilePreview = window.matchMedia('(max-width:760px)');
+const shPreviewBoards = new WeakMap();
+let shDrawingView = 0;
+function shPreviewIsBoard(svg) {
+  return svg?.hasAttribute('data-shower-board') ||
+    svg?.getAttribute('aria-label') === 'Shower front, side and top plan';
+}
+function shFitCanvasView(box, svg) {
+  const source = shPreviewBoards.get(svg) || svg;
+  const board = shPreviewIsBoard(source);
+  const nav = $('shCanvasViews');
+  const compact = !!(board && shMobilePreview.matches);
+  nav.hidden = !compact;
+  box.toggleAttribute('data-shower-swipe',compact);
+  if (!board) { shDrawingView=0; return svg; }
+  const children = [...source.children].filter(el=>el.localName==='svg');
+  for(const page of children) stripPreviewPaperFill(page);
+  const name = shDrawingView===1?'plan':'elevation';
+  for (const button of nav.querySelectorAll('button'))
+    button.setAttribute('aria-pressed',String(Number(button.dataset.shCanvasView)===shDrawingView));
+  if (!compact && source!==svg) {
+    svg.replaceWith(source);
+    if(designCanvasMeta.has(svg)) designCanvasMeta.set(source,designCanvasMeta.get(svg));
+    return source;
+  }
+  if (!compact || svg.dataset.showerActiveView===name) return svg;
+  const chosen=children.find(el=>el.dataset.showerView===name) || children[shDrawingView===1?2:0];
+  if (!chosen) return svg;
+  const page=chosen.cloneNode(true);
+  for(const k of ['x','y']) page.removeAttribute(k);
+  page.dataset.showerActiveView=name;
+  page.setAttribute('aria-label',name==='plan'?'Top view / plan':'Front elevation');
+  const movable=[];
+  for(const label of page.querySelectorAll('text')){
+    const t=label.textContent;
+    if(/^(Front elevation|Top view \/ plan|mm · Nominal)/.test(t)){label.remove();continue;}
+    if (/^(WET SIDE|DRY SIDE|Slides |Door bay:|(?:Left|Right) (?:hinge|half wall))/.test(t)) {
+      movable.push(label);label.remove();
+    }
+  }
+  shPreviewBoards.set(page,source);
+  if(designCanvasMeta.has(svg)) designCanvasMeta.set(page,designCanvasMeta.get(svg));
+  svg.replaceWith(page);
+  // Place view captions next to the drawing rather than at the far paper edges.
+  try {
+    const ink=page.getBBox();
+    let bottom=ink.y+ink.height+18;
+    for(const label of movable){
+      label.setAttribute('x',String(ink.x+ink.width/2));
+      label.setAttribute('text-anchor','middle');
+      if(label.textContent==='WET SIDE') label.setAttribute('y',String(ink.y-10));
+      else { label.setAttribute('y',String(bottom));bottom+=17; }
+      page.append(label);
+    }
+  } catch (_) { page.append(...movable); }
+  return page;
+}
+function shSetCanvasView(i){
+  if (!$('livePreview').hasAttribute('data-shower-swipe') || shDrawingView===i) return;
+  shDrawingView=i;
+  fitPreviewToStage({reset:true,immediate:true});
+}
+$('shCanvasViews').addEventListener('click',event=>{
+  const button=event.target.closest('[data-sh-canvas-view]');
+  if(button) shSetCanvasView(Number(button.dataset.shCanvasView));
+});
+shMobilePreview.addEventListener?.('change',()=>fitPreviewToStage({reset:true}));
+
 function fitPreviewToStage(opts) {
   opts = opts || {};
   const box = $('livePreview');
@@ -6948,7 +7036,7 @@ function fitPreviewToStage(opts) {
   if (opts.reset) resetPreviewCamera();
   if (box._fitRaf) cancelAnimationFrame(box._fitRaf);
   const run = () => {
-    const el = box.querySelector('svg') || box.querySelector('img');
+    const el = shFitCanvasView(box,box.querySelector('svg') || box.querySelector('img'));
     if (el && el.tagName && el.tagName.toLowerCase() === 'svg') {
       normalizePreviewSvgViewport(el);
       el.removeAttribute('width');
@@ -7435,7 +7523,7 @@ function initPreviewZoom() {
     button.onclick=()=>saveDesignImage(button.dataset.designFormat);
   if (!box._zoomBound) {
     box._zoomBound = true;
-    let drag = null;
+    let drag = null, swipe = null;
     const endDrag = () => {
       drag = null;
       box.classList.remove('is-panning');
@@ -7444,6 +7532,11 @@ function initPreviewZoom() {
       if (box.hasAttribute('data-lens-active') || (ev.button != null && ev.button !== 0)) return;
       const hit = ev.target && ev.target.closest;
       if (hit && ev.target.closest('[data-handle], button, a, input, select, textarea, label')) return;
+      if (ev.pointerType==='touch' && box.hasAttribute('data-shower-swipe') && previewZoomValue()<=1.02) {
+        if(!ev.isPrimary){swipe=null;return;}
+        swipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY};
+        return;
+      }
       drag = {
         id: ev.pointerId,
         x: ev.clientX,
@@ -7468,8 +7561,15 @@ function initPreviewZoom() {
       applyPreviewPan(box);
       ev.preventDefault();
     });
-    box.addEventListener('pointerup', endDrag);
-    box.addEventListener('pointercancel', endDrag);
+    box.addEventListener('pointerup', ev => {
+      if (swipe?.id===ev.pointerId) {
+        const dx=ev.clientX-swipe.x, dy=ev.clientY-swipe.y;
+        swipe=null;
+        if (Math.abs(dx)>=36 && Math.abs(dx)>1.35*Math.abs(dy)) shSetCanvasView(dx<0?1:0);
+      }
+      endDrag();
+    });
+    box.addEventListener('pointercancel', () => {swipe=null;endDrag();});
     box.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       if (ev.ctrlKey || ev.metaKey) {
@@ -20612,7 +20712,9 @@ function syncShowerUi() {
   });
   const frameKind = state.shFrameKind || 'profile';
   document.querySelectorAll('#shFrameBtns [data-sh-frame]').forEach(b => {
-    b.classList.toggle('active', b.dataset.shFrame === frameKind);
+    const selected=b.dataset.shFrame === frameKind;
+    b.classList.toggle('active', selected);
+    b.setAttribute('aria-pressed', String(selected));
   });
   if ($('wrapShDepth')) $('wrapShDepth').style.display = (shape === 'L' || shape === 'U') ? '' : 'none';
   if ($('wrapShDepthB')) $('wrapShDepthB').style.display = shape === 'U' ? '' : 'none';
@@ -20627,7 +20729,7 @@ function syncShowerUi() {
 }
 const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment'};
 const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',hingePerPc:'Hinge / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',lockPerDoor:'Lock / door',doorCloserPerDoor:'Closer / door',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
-$('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Default / enter"></label>`).join('');
+$('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
 function shAddExtra(row={}) {
  const box=document.createElement('div'); box.className='rt-row';
@@ -20656,6 +20758,13 @@ function shSyncNew(partition) {
  const sale=$('lineSaleUnit');
  if(sale){
    if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
+ $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged'}[op]||'custom')+' hardware';
+ const accessories=$('shHandle').closest('.rt-row');
+ accessories.classList.toggle('hidden',op==='fixed');
+ $('shHandleName').parentElement.hidden=!$('shHandle').checked;
+ $('shVertProf').closest('label').hidden=frameless;
+ $('shHorizProf').closest('label').hidden=frameless||op==='hinged'||op==='fixed';
+ $('shChokProf').closest('label').hidden=!$('shOuter').checked;
    for(const option of sale.options){option.hidden=option.disabled=!['sqft','opening'].includes(option.value);}
  }
  if(!$('shOuter').dataset.edited)$('shOuter').checked=!frameless;
@@ -20728,17 +20837,19 @@ ${op==='sliding'?'<path d="M88 32H70m0 0 5-4m-5 4 5 4" fill="none" stroke="#0069
 $('shDesignCards').addEventListener('click',event=>{
  const button=event.target.closest('[data-sh-layout]'), preset=shGallery.find(p=>p[0]===button?.dataset.shLayout);
  if(!preset)return;
- const [, ,op,shape,half,frame,w,h]=preset;
+ const [id, ,op,shape,half,presetFrame,w,h]=preset;
+ const frame=['profile-slide','frameless-hinge'].includes(id)?presetFrame:(state.shFrameKind || 'profile');
  state.shShape=shape; state.shOp=op; state.shFrameKind=frame;
  state.shLayout='';state.shPanels=[];state.shLegs=[];state.shTrackSpan=0;
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
  $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
  $('shHalf').checked=half;$('shWallW').value=$('shWallH').value='';$('shWallSide').value='left';
- $('shHandle').checked=op!=='fixed' && !(op==='sliding' && frame==='frameless');
+ $('shHandle').checked=false; // Separate pull is optional; sliding kits can supply their own hardware.
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
  markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();
  $('shNewThk').value=$('shTreatment').value==='ready_nano'||frame==='frameless'?'10':'8';
  for(const other of $('shDesignCards').querySelectorAll('button')) other.setAttribute('aria-pressed',other===button?'true':'false');
+ shDrawingView=0;
  queueFabricatedQuote('shower',0);
 });
 $('shOuter').onchange=()=>$('shOuter').dataset.edited='1';
@@ -21063,6 +21174,36 @@ function renderShowerBom(q) {
   const money0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = (q.items || []).map(it =>
     `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
+  if(q.showerDesigner) {
+    const detail=Object.fromEntries((q.items||[]).map(row=>[row.key,row]));
+    const applied=[
+      detail.vertical && q.verticalProfile,detail.horizontalSliding && ('sliding H: '+q.horizontalProfile),
+      detail.chokhat && ('chokhat: '+q.chokhat)
+    ].filter(Boolean);
+    $('shStockSummary').textContent=applied.length?'Stock setup: '+applied.join(' · '):'Frameless · uses existing catalogue glass and hardware rates.';
+    $('shVertProf').placeholder=detail.vertical?q.verticalProfile:'16×45 mm slim';
+    $('shHorizProf').placeholder=detail.horizontalSliding?q.horizontalProfile:'16×45 mm';
+    $('shChokProf').placeholder=detail.chokhat?q.chokhat:'22×50 mm';
+    const fields={
+      glassPerSqft:'glass',glassFinishPerSqft:'glassTreatment',verticalPerRft:'vertical',verticalStockFt:'vertical',
+      verticalPerBar:'vertical',horizontalPerRft:'horizontalSliding',horizontalStockFt:'horizontalSliding',
+      horizontalPerBar:'horizontalSliding',chokhatPerBar:'chokhat',trackPerRft:'track',giConnectorPerPc:detail.giConnector?'giConnector':'mitreConnector',
+      coverPlatePerRft:'coverPlate',handlePerPc:'handle',hingePerPc:'hinge',slidingKitPerSet:'slidingKit',fixedConnectorPerPc:'fixedConnector',
+      lockPerDoor:'lock',doorCloserPerDoor:'doorCloser',floorSpringPerDoor:'floorSpring',
+      labourPerSqft:'supplyLabour',installationPerSet:'installation',
+    };
+    for(const input of shNewRates()){
+      const key=input.dataset.shNewRate, row=detail[fields[key]];
+      if(!(key in fields)) {
+        if(key==='profileKgPerRft')input.closest('label').hidden=!Object.values(detail).some(r=>r.installedRft||r.key==='track');
+        continue;
+      }
+      const perFt=key==='verticalPerRft'||key==='horizontalPerRft';
+      const val=key.endsWith('StockFt')?row?.stockLengthFt:perFt&&row?.stockLengthFt&&row.rate!=null?row.rate/row.stockLengthFt:row?.rate;
+      input.placeholder=val==null?(row?'Enter rate':'Optional'):String(Number(Number(val).toFixed(2)));
+      if(input.closest('#shNewRates'))input.closest('label').hidden=!row && !(key==='coverPlatePerRft'&&detail.track);
+    }
+  }
   ).join('');
   $('showerBom').innerHTML = `
     <div>${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0} mm · ${q.areaSqft || 0} sft</div>
@@ -21435,7 +21576,6 @@ if ($('btnRailCollapse')) $('btnRailCollapse').onclick = () => {
 };
 if ($('btnRailCalc')) $('btnRailCalc').onclick = railingCalc;
 if ($('btnRailAdd')) $('btnRailAdd').onclick = railingAdd;
-if ($('btnShowerCalc')) $('btnShowerCalc').onclick = showerCalc;
 function renderGateWaveStudy() {
   const [ft, ends, peak] = ['gtWaveW','gtWaveEnd','gtWavePeak'].map(id => Number($(id).value));
   const host = $('gtWaveDrawing');
@@ -21652,7 +21792,6 @@ if ($('btnShClearPanels')) $('btnShClearPanels').onclick = () => {
   el.addEventListener('input', () => { clearTimeout(state._shTrackT); state._shTrackT = setTimeout(() => { readShowerPanelTable(); showerCalc(); }, 280); });
 });
 renderShowerPanelEditor();
-if ($('btnShowerAdd')) $('btnShowerAdd').onclick = showerAdd;
 if ($('btnVentCalc')) $('btnVentCalc').onclick = ventCalc;
 if ($('btnVentAdd')) $('btnVentAdd').onclick = ventAdd;
 document.querySelectorAll('#vtModeBtns [data-vt-mode]').forEach(btn => {
@@ -21698,7 +21837,14 @@ document.querySelectorAll('#shOpBtns [data-sh-op]').forEach(btn => {
 });
 document.querySelectorAll('#shFrameBtns [data-sh-frame]').forEach(btn => {
   btn.onclick = () => {
-    state.shFrameKind = btn.dataset.shFrame === 'frameless' ? 'frameless' : 'profile';
+    const next = btn.dataset.shFrame === 'frameless' ? 'frameless' : 'profile';
+    if (next !== state.shFrameKind && $('shNew').checked) {
+      $('shOuter').dataset.edited='';
+      $('shOuter').checked=next==='profile';
+      for(const card of $('shDesignCards').querySelectorAll('[data-sh-layout="profile-slide"],[data-sh-layout="frameless-hinge"]'))
+        card.setAttribute('aria-pressed','false');
+    }
+    state.shFrameKind = next;
     state.showerMode = true; syncShowerUi(); showerCalc();
   };
 });
