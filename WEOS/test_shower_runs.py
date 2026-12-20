@@ -33,7 +33,10 @@ class ShowerRunTests(unittest.TestCase):
         self.assertEqual([m["lengthMm"] for m in q["showerRuns"][1]["outerFrameMembers"] if m["role"]=="Left jamb"],[1050])
         for for_pdf in (False,True):
             svg=shower_svg(spec,quote=q,for_pdf=for_pdf)
-            ElementTree.fromstring(svg)
+            tree=ElementTree.fromstring(svg)
+            for rule in tree.iter("{http://www.w3.org/2000/svg}line"):
+                if rule.get("y1")==rule.get("y2")=="475.000":
+                    self.assertLess(float(rule.get("x2")),640)
             self.assertIn("Return elevation",svg)
             self.assertIn("Existing wall",svg)
             self.assertIn("Top view / plan",svg)
@@ -88,6 +91,12 @@ class ShowerRunTests(unittest.TestCase):
             compute_shower(cfg(dict(panels=[panel("sliding",750,direction="left"),panel("fix",750)])))
         with self.assertRaisesRegex(ValueError,"at least the door width"):
             compute_shower(cfg(dict(panels=[panel("sliding",750)],trackExtensionMm=600)))
+
+    def test_legacy_framed_shower_fixed_and_hinged_use_default_mitres(self):
+        quote=compute_shower(dict(showerDesigner=True,heightMm=2100,widthMm=1600,doorWidthMm=650,
+                                  operation="hinged",frameKind="profile",handle=False))
+        self.assertEqual(items(quote)["mitreConnector"]["qty"],10)
+        self.assertEqual(items(quote)["mitreConnector"]["rate"],100)
 
     def test_mitre_override_is_separate_from_sliding_gi(self):
         q=compute_shower(cfg(dict(panels=[panel("fix",750),panel("sliding",750,direction="left")]),

@@ -1,7 +1,7 @@
 """Explicit shower sides: one ordered panel run per physical wall plane."""
 from collections.abc import Mapping
 from html import escape
-from math import isfinite
+from math import cos, isfinite, pi, sin
 from WEOS.factory.shower_geometry import shower_hinge_top_offsets, shower_glass_legend
 
 
@@ -233,7 +233,9 @@ def _wall(x,y,w,h):
     return "".join(parts)
 
 
-def _elevation(q, run, *, compact=False):
+def _elevation(q, run):
+    from WEOS.factory.geometry import casement_hinge_svg
+
     parts=[]
     w,h=run["widthMm"],q["heightMm"]
     start=run["trackStartMm"]
@@ -276,8 +278,10 @@ def _elevation(q, run, *, compact=False):
             for offset in p["hingeOffsetsMm"]:
                 hy=y+offset*z
                 hh=max(7,q["hingeHeightMm"]*z)
-                parts.append(_rect(hx-4,hy,8,hh,fill="#e3e8eb",t=0.85,rx=2))
-                parts.append(_line(hx,hy+2,hx,hy+hh-2,t=0.8))
+                ink={"gold":"#a78648","rose_gold":"#ad766c","black":"#252a2d"}.get(
+                    q.get("geometrySettings",{}).get("hardware_finish"),"#506575")
+                parts.append(casement_hinge_svg(hx,hy+hh/2,w=min(7,hh*.52),h=hh,stroke=ink,stroke_width=.8,
+                    fill="#e3e8eb",extra_attrs=f'data-part="hinge" data-hinge-from-leaf-top-mm="{offset:g}"'))
         if q.get("handle") and role!="fix":
             hx=(x+pw-10 if p.get("hingeSide")=="left" or p.get("direction")=="right" else x+10)
             if pw>22:
@@ -379,11 +383,10 @@ def _plan(q,runs):
                 # Line-segment approximation of a quarter-circle, so SVG
                 # and the native quote-PDF renderer agree even in a return.
                 points=[b if hl else a]
-                import math
                 for n in range(1,17):
-                    angle=n*math.pi/32
-                    points.append(xy(first,hinge+(w if hl else -w)*math.cos(angle),
-                                     end_offset*math.sin(angle)))
+                    angle=n*pi/32
+                    points.append(xy(first,hinge+(w if hl else -w)*cos(angle),
+                                     end_offset*sin(angle)))
                 points.append(tip)
                 for pa,pb in zip(points,points[1:]):
                     parts.append(_line(*pa,*pb,ink=_ACTION,t=0.7))
