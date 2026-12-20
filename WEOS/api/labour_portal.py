@@ -223,22 +223,42 @@ def _guard(request, mode, token):
 
 
 def _public_data(link, account):
-    # Allowlist every nested field; don't expose reference IDs for other records,
-    # customer details, agreement rates, internal notes or vendor revenue.
+    # Allowlist every nested field. These are the worker's own remuneration
+    # terms, not customer details, customer rates, internal notes or vendor revenue.
     def amounts(row):
-        return {k: row.get(k, 0) for k in ("agreed", "paid", "due", "overpaid", "unassigned")}
+        return {k: row.get(k, 0) for k in ("agreed", "paid", "due", "overpaid", "unassigned", "handedOverDue")}
+
+    def stages(row):
+        by_stage = row.get("paidByStage") or {}
+        return {stage: by_stage.get(stage, 0) for stage in ("advance", "running", "final", "legacy")}
+
     def pay(row):
         return {"date": row.get("date"), "stage": STAGES.get(row.get("paymentStage"), "Earlier payment"),
                 "amount": row.get("amount")}
+
+    def agreement(row):
+        area_based = row.get("pricingMode") == "area-rate" and row.get("area") is not None and row.get("rate") is not None
+        return {**amounts(row), "scope": row.get("scope"),
+                "pricingMode":"area-rate" if area_based else "fixed",
+                "area": row.get("area") if area_based else None,
+                "rate": row.get("rate") if area_based else None,
+                "date": row.get("date"), "handoverDate": row.get("handoverDate")}
+
     records = []
     for worker in costs.tenant_workers(link["company"]).get("workers", []):
         if worker.get("workerId") != link["worker"]:
             continue
-        projects = [{**amounts(project), "quote": project.get("quoteId"),
-                     "project": project.get("projectName"),
-                     "payments": [pay(p) for p in project.get("paymentHistory", [])]}
-                    for project in worker.get("projects", [])]
-        records.append({**amounts(worker), "currency": worker.get("currency"), "projects": projects})
+        projects = []
+        for project in worker.get("projects", []):
+            agreements = [agreement(row) for row in project.get("roles", [])]
+            projects.append({**amounts(project), "quote": project.get("quoteId"),
+                             "project": project.get("projectName"), "agreements": agreements,
+                             "handedOverCount": sum(bool(row["handoverDate"]) for row in agreements),
+                             "paidByStage": stages(project),
+                             "payments": [pay(p) for p in project.get("paymentHistory", [])]})
+        records.append({**amounts(worker), "currency": worker.get("currency"), "projects": projects,
+                        "paidByStage": stages(worker),
+                        "handedOverCount": sum(project["handedOverCount"] for project in projects)})
     return {"name": account["name"], "ledgers": records}
 
 
@@ -373,7 +393,11 @@ def receipt(project_id: str, payment_id: str, request: Request,
         if _phone(reg.get("phone")) and _email(reg.get("email")):
             base = _public_base_url(request)
             parsed = urlsplit(base)
-            if parsed.scheme == "https" and parsed.netloc:
+            if (parsed.hostname or "").endswith(".up.railway.app"):
+                # Domain middleware does not allow generated Railway hostnames.
+                base = "https://weos.allukraft.com"
+                parsed = urlsplit(base)
+            if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password:
                 url = base + "/labour-ledger/" + _issue_link(company, row["workerId"])
         binary = _pdf(reg, row, ledger.get("projectName") or project_id, quote_id, ledger.get("currency") or "INR", url)
         return Response(binary, media_type="application/pdf", headers={

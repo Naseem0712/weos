@@ -66,6 +66,12 @@ def suite(client):
   post('Job-A',mk('labour-payment',2000,workerId=worker_id,paymentStage='running',dealId=first['id']))
   post('Job-A',mk('labour-payment',1000,workerId=worker_id,paymentStage='final',dealId=first['id']))
   assert {x.get('paymentStage') for x in yes(read('Job-A'))['entries'] if x['kind']=='labour-payment'}=={'advance','running','final'}
+  assert write('Job-B',mk('labour-handover',dealId=first['id'],workerId=worker_id)).status_code in (400,404,409)
+  assert write('Job-A',mk('labour-handover',dealId=first['id'],workerId=same_name_id)).status_code in (400,404,409)
+  handover=mk('labour-handover',dealId=first['id'],workerId=worker_id)
+  post('Job-A',handover)
+  post('Job-A',handover)
+  assert len([e for e in yes(read('Job-A'))['entries'] if e['kind']=='labour-handover'])==1
   post('Job-A',mk('extra-income',10000,name='Additional revenue'))
   post('Job-A',mk('revenue-deduction',5000,name='Discount after order'))
   post('Job-A',mk('overhead',5000,name='Overhead'))
@@ -83,7 +89,19 @@ def suite(client):
   first_project=next(p for p in worker['projects'] if p['quoteId']=='QT-1')
   assert {p['paymentStage'] for p in first_project.get('paymentHistory',[])}=={'advance','running','final'}
   assert first_project['due']==10000  # A partial Final entry is still only a partial payment.
+  assert first_project['handedOverDue']==10000
+  assert worker['handedOverDue']==10000  # Job B's unpaid continuing work is not handed over yet.
+  assert worker['totalAdvance']==2000
+  role=next(r for r in first_project['roles'] if r['id']==first['id'])
+  assert (role['area'],role['rate'],role['agreed'],role['handoverDate'])==(100,150,15000,'2026-12-20')
   assert not next(p for p in worker['projects'] if p['quoteId']=='QT-2').get('paymentHistory')
+  from WEOS.api.labour_portal import _public_data
+  worker_view=_public_data({'company':A,'worker':worker_id},{'name':'Fixture Worker'})['ledgers'][0]
+  assert worker_view['agreed']==23000 and worker_view['paidByStage']['advance']==2000
+  assert worker_view['handedOverDue']==10000 and len(worker_view['projects'])==2
+  shown=next(p for p in worker_view['projects'] if p['quote']=='QT-1')['agreements'][0]
+  assert (shown['area'],shown['rate'],shown['agreed'],shown['handoverDate'])==(100,150,15000,'2026-12-20')
+  assert 'customer' not in shown and 'name' not in shown
   assert not yes(client.get('/api/advance-costs/workers',headers=b))['workers']
   assert yes(read('Job-D'))['profit'] is None
   assert (docs['Job-A']['grandTotal'], docs['Job-B']['grandTotal'])==(185000,100000)

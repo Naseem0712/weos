@@ -351,6 +351,9 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cpCostAdvance [hidden]{display:none!important}
 #weosLabourAccounts summary{margin-bottom:.4rem}
 #weosLabourAccounts .cp-cost-entry .cp-cost-entry{padding-left:.65rem}
+.cp-labour-agreement{padding:.45rem .55rem;margin:.35rem 0;border-left:2px solid var(--line);overflow-wrap:anywhere}
+.cp-labour-agreement .muted{margin:.15rem 0}
+
 .cp-cost-panel{border:1px solid var(--line);border-radius:.5rem;padding:.6rem .75rem;margin-top:.7rem}
 .cp-cost-panel summary{cursor:pointer}
 .cp-cost-panel fieldset{min-width:0;padding:.55rem;border:1px solid var(--line);border-radius:.45rem;margin:.45rem 0}
@@ -4443,6 +4446,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                       <option value="expense">Expense / material purchase</option>
                       <option value="labour-deal">Labour agreement</option>
                       <option value="labour-payment">Labour payment</option>
+                      <option value="labour-handover">Labour handover</option>
                       <option value="overhead">Extra cost / overhead</option>
                       <option value="extra-income">Extra income not in order total</option>
                       <option value="revenue-deduction">Revenue deduction not in order total</option>
@@ -4474,16 +4478,18 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <label>Agreed amount basis<select name="priceMode"><option value="fixed">Fixed amount</option><option value="area">Area × rate per sq ft</option></select></label>
                   <div id="cpCostAreaRate" class="cp-cost-grid" hidden>
                     <label>Area (sq ft)<input name="area" min=".01" max="10000000" step=".01" type="number" inputmode="decimal" required /></label>
+                    <button class="btn ghost sm" id="cpCostUseQuoteArea" type="button" hidden>Use quote area</button>
                     <label>Rate (per sq ft)<input name="rate" min=".01" max="10000000" step=".01" type="number" inputmode="decimal" required /></label>
                   </div>
                 </div>
-                <div class="cp-cost-grid" data-cost-kinds="labour-payment" hidden>
+                <div class="cp-cost-grid" data-cost-kinds="labour-payment labour-handover" hidden>
                   <label>Labour agreement<select name="dealId" required><option value="">Choose agreement</option></select></label>
-                  <label>Payment stage<select name="paymentStage" required>
+                  <label id="cpCostStageWrap">Payment stage<select name="paymentStage" required>
                     <option value="">Choose stage</option><option value="advance">Advance</option>
                     <option value="running">Running</option><option value="final">Final</option>
                   </select></label>
-                  <p class="muted" style="grid-column:1/-1;margin:0">Payments are tied to this quote and agreement. Selecting Final does not clear an unpaid balance.</p>
+                  <p class="muted" id="cpCostPaymentHint" style="grid-column:1/-1;margin:0">Payments are tied to this quote and agreement. Selecting Final does not clear an unpaid balance.</p>
+                  <p class="muted" id="cpCostHandoverHint" style="grid-column:1/-1;margin:0" hidden>Use the actual date the worker handed over their agreed scope. This does not mark the customer’s order delivered or record a payment.</p>
                 </div>
                 <p class="muted" data-cost-kinds="extra-income revenue-deduction" hidden>Use only for amounts not already in the order. This entry changes internal profit, not the customer bill or receipt.</p>
                 <label>Note / payment reference<input name="note" maxlength="500" /></label>
@@ -27805,6 +27811,26 @@ function paintCustomerLedgerScope() {
   refreshCustomerAdvanceCosts();
   refreshOrderAccount();
 }
+
+function labourPriceDescription(role,moneyFn,currency) {
+  const show=n=>n==null || n==='' ? '—' : moneyFn(n,currency);
+  const area=Number(role.area), rate=Number(role.rate);
+  const agreed=role.agreed ?? role.amount;
+  if (Number.isFinite(area) && area>0 && Number.isFinite(rate) && rate>0) {
+    const qty=area.toLocaleString('en-IN',{maximumFractionDigits:2});
+    return qty+' sq ft × '+show(role.rate)+' / sq ft = '+show(agreed);
+  }
+  return 'Fixed deal '+show(agreed);
+}
+function labourStageDescription(row,moneyFn,currency) {
+  const stages=row.paidByStage || {};
+  const fmt=n=>moneyFn(n??0,currency);
+  const parts=['Advance '+fmt(stages.advance??row.totalAdvance),'Running '+fmt(stages.running),'Final '+fmt(stages.final)];
+  if (Number(stages.legacy)>0) parts.push('Historical '+fmt(stages.legacy));
+  parts.push('After-handover due '+fmt(row.handedOverDue));
+  return parts.join(' · ');
+}
+
 function installLabourAccounts() {
   const panel = $('weosLabourAccounts'), form = $('labourAccountForm');
   const keyEl = $('labourAccountStatus'), list = $('labourAccountList');
@@ -27826,9 +27852,21 @@ function installLabourAccounts() {
     return esc(vals.join(' · '));
   }
   function breakdown(w) {
+    const scopeNames = {supply:'Supply / fabrication',installation:'Installation',both:'Supply and installation'};
+    const perProject = (w.projects || []).map(p => {
+      const c=p.currency||w.currency;
+      const roles=(p.roles||[]).map(r=>`<div class="cp-labour-agreement">
+        <strong>${esc(r.name || scopeNames[r.scope] || 'Labour agreement')}</strong>
+        <div>${esc(labourPriceDescription(r,format,c))}</div>
+        <div class="muted">${esc(scopeNames[r.scope] || '')}${r.handoverDate ? ' · Handed over '+esc(r.handoverDate) : ' · Handover not recorded'}</div>
+        <div class="muted">${totals(r,c)}</div>
+        <div class="muted">${esc(labourStageDescription(r,format,c))}</div>
+      </div>`).join('');
+      return `<details class="cp-cost-entry"><summary><strong>${esc(p.projectName || p.projectId)}</strong> · ${esc(p.quoteId)} · Remaining ${esc(format(p.due??Math.max(0,Number(p.balance||0)),c))}</summary>
+        <div>${totals(p,c)}</div><div class="muted">${esc(labourStageDescription(p,format,c))}</div>${roles}</details>`;
+    }).join('');
     return `<div class="cp-cost-entry"><strong>${esc(w.currency || 'Project totals')}</strong>
-      <div>${totals(w,w.currency)}</div>
-      ${(w.projects || []).map(p => `<div class="muted"><strong>${esc(p.projectName || p.projectId)}</strong> · ${esc(p.quoteId)} · ${totals(p,p.currency||w.currency)}</div>`).join('')}</div>`;
+      <div>${totals(w,w.currency)}</div><div class="muted">${esc(labourStageDescription(w,format,w.currency))}</div>${perProject}</div>`;
   }
   const selectList = () => cache?.scope === workspace() ? cache.accounts : [];
   function paint() {
@@ -27959,7 +27997,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   if (!panel || !form || !status) return () => {};
   const labels = {
     expense:'Expense', overhead:'Extra cost / overhead', 'labour-deal':'Labour agreement',
-    'labour-payment':'Labour payment', 'extra-income':'Extra income', 'revenue-deduction':'Revenue deduction'
+    'labour-payment':'Labour payment', 'labour-handover':'Labour handover', 'extra-income':'Extra income', 'revenue-deduction':'Revenue deduction'
   };
   const categories = {
     materials:'Materials', profiles:'Profiles / aluminium', hardware:'Hardware',
@@ -27999,22 +28037,38 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     syncForm();
     return box;
   }
+  function availableQuoteArea(data) {
+    const raw = data?.quoteArea;
+    if (raw==null || (typeof raw==='object' && !['sqft','sq ft','sft'].includes(String(raw.unit).toLowerCase()))) return null;
+    const a=Number(typeof raw==='object'?raw.value:raw);
+    return a>0 && a<=10000000 && Number.isFinite(a) ? a : null;
+  }
   function syncForm() {
     const kind = input('kind').value, multi = rows.childElementCount > 0;
+    const handover = kind === 'labour-handover', payment = kind === 'labour-payment';
     form.querySelectorAll('[data-cost-kinds]').forEach(el => {
       el.hidden = !el.dataset.costKinds.split(' ').includes(kind);
       el.querySelectorAll('input,select,button').forEach(c => c.disabled = el.hidden);
     });
     const variable = kind === 'labour-deal' && input('priceMode').value === 'area';
     const single = kind !== 'expense' || !multi;
-    $('cpCostAmountWrap').hidden = !single || variable;
-    input('amount').disabled = !single || variable;
-    $('cpCostNameWrap').hidden = kind === 'labour-payment' || kind === 'labour-deal' || !single;
+    $('cpCostAmountWrap').hidden = !single || variable || handover;
+    input('amount').disabled = $('cpCostAmountWrap').hidden;
+    $('cpCostNameWrap').hidden = payment || handover || kind === 'labour-deal' || !single;
+    $('cpCostStageWrap').hidden = !payment;
+    input('paymentStage').disabled = !payment;
+    $('cpCostPaymentHint').hidden = !payment;
+    $('cpCostHandoverHint').hidden = !handover;
     input('name').disabled = $('cpCostNameWrap').hidden;
     $('cpCostCategoryWrap').hidden = kind !== 'expense' || multi;
     input('category').disabled = $('cpCostCategoryWrap').hidden;
     $('cpCostAreaRate').hidden = !variable;
     ['area','rate'].forEach(k => input(k).disabled = !variable);
+    const suggested=availableQuoteArea(loaded?.data);
+    const suggestion=$('cpCostUseQuoteArea');
+    suggestion.hidden = !variable || suggested==null;
+    suggestion.disabled = suggestion.hidden;
+    if (!suggestion.hidden) suggestion.textContent='Use quote area ('+suggested.toLocaleString('en-IN',{maximumFractionDigits:2})+' sq ft)';
     $('cpCostInstaller').hidden = kind !== 'labour-deal' || input('scope').value !== 'supply';
     input('installer').disabled = $('cpCostInstaller').hidden;
     rows.hidden = kind !== 'expense' || !multi;
@@ -28024,7 +28078,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       : (kind === 'expense' && multi ? 'Items total: ' + fmt(Array.from(rows.querySelectorAll('[data-cost-amount]')).reduce((n,e) => n + Math.round(Number(e.value||0)*100),0)/100) : '');
     const ready = same(loaded?.target,current());
     const pending = ready && attempts.has(cacheKey(loaded.target));
-    const unavailable = (kind === 'labour-payment' && (!dealSelect.value || !input('paymentStage').value)) ||
+    const unavailable = ((payment || handover) && !dealSelect.value) || (payment && !input('paymentStage').value) ||
       (kind === 'labour-deal' && !input('workerId').value);
     controls.disabled = !ready || saving || pending;
     $('cpCostSubmit').disabled = !ready || saving || (!pending && unavailable);
@@ -28083,8 +28137,10 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     return esc(text.join(' · '));
   }
   function workerRoles(w,currency) {
-    return (w.roles || []).map(r => `<div class="muted">${esc(r.name || scopeLabels[r.scope] || r.scope)}:
-      ${workerAmounts(r,currency)}</div>`).join('');
+    return (w.roles || []).map(r => `<div class="cp-labour-agreement"><strong>${esc(r.name || scopeLabels[r.scope] || 'Labour agreement')}</strong>
+      <div>${esc(labourPriceDescription(r,fmt,currency))}</div>
+      <div class="muted">${r.handoverDate ? 'Handed over ' + esc(r.handoverDate) : 'Handover not recorded'} · ${workerAmounts(r,currency)}</div>
+      <div class="muted">${esc(labourStageDescription(r,fmt,currency))}</div></div>`).join('');
   }
   function paint(data,t) {
     const entries = data.entries;
@@ -28092,7 +28148,9 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       ['Approved order (ex-GST)',data.baseRevenue], ['Order adjustments (ex-GST)',data.orderAdjustments],
       ['Other revenue adjustments (ex-GST)',data.internalAdjustments ?? data.adjustments], ['Revenue used for profit',data.revenue],
       ['Expense entries',data.expenses], ['Labour agreed',data.labourCommitted],
-      ['Labour paid',data.labourPaid], ['Total cost',data.totalCost], ['Profit / loss',data.profit]
+      ['Labour paid',data.labourPaid], ['Labour advance',data.paidByStage?.advance ?? data.totalAdvance],
+      ['Labour running',data.paidByStage?.running], ['Labour final',data.paidByStage?.final],
+      ['After handover due',data.handedOverDue], ['Total cost',data.totalCost], ['Profit / loss',data.profit]
     ];
     $('cpCostSummary').innerHTML = total.filter(([,value],i) => value != null || i >= 2).map(([label,value]) =>
       `<div class="kpi"><span class="l">${label}</span><strong>${esc(fmt(value))}</strong></div>`).join('') +
@@ -28107,10 +28165,13 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     const box = $('cpCostEntries');
     box.innerHTML = entries.length ? entries.map(e => {
       const detail = (e.items || []).map(i => `<li>${esc(categories[i.category] || i.category)} · ${esc(i.name)} · ${esc(fmt(i.amount))}</li>`).join('');
-      return `<article class="cp-cost-entry"><strong>${esc(e.name || e.worker || labels[e.kind] || e.kind)} · ${esc(fmt(e.amount))}</strong>
+      const agreed = workers.flatMap(w=>w.roles||[]).find(r=>String(r.id)===String(e.id));
+      const header = e.kind === 'labour-deal' ? labourPriceDescription(agreed||e,fmt,data.currency)
+        : e.kind === 'labour-handover' ? 'Handed over '+e.date : fmt(e.amount);
+      return `<article class="cp-cost-entry"><strong>${esc(e.name || e.worker || labels[e.kind] || e.kind)} · ${esc(header)}</strong>
         <div class="muted">${esc([e.date, labels[e.kind],e.kind === 'labour-payment' ? (stageLabels[e.paymentStage] || 'Historical payment') : '',categories[e.category],e.worker && e.worker !== e.name ? e.worker : '', scopeLabels[e.scope],e.installer ? 'Installation by '+e.installer : '',e.area && e.rate ? `${e.area} sq ft × ${fmt(e.rate)}` : ''].filter(Boolean).join(' · '))}</div>
         ${e.note ? `<div>${esc(e.note)}</div>` : ''}${detail ? `<ul>${detail}</ul>` : ''}
-        ${e.kind === 'labour-deal' ? `<div class="row" style="gap:.35rem;flex-wrap:wrap"><button type="button" class="btn ghost sm" data-cost-pay="${esc(e.id)}">Record payment</button><button type="button" class="btn ghost sm" data-cost-print="${esc(e.id)}">Print labour work order</button></div>` : ''}
+        ${e.kind === 'labour-deal' ? `<div class="row" style="gap:.35rem;flex-wrap:wrap"><button type="button" class="btn ghost sm" data-cost-pay="${esc(e.id)}">Record payment</button><button type="button" class="btn ghost sm" data-cost-handover="${esc(e.id)}">${agreed?.handoverDate ? 'Update handover date' : 'Mark handed over'}</button><button type="button" class="btn ghost sm" data-cost-print="${esc(e.id)}">Print labour work order</button></div>` : ''}
         ${e.kind === 'labour-payment' && e.workerId ? `<button type="button" class="btn ghost sm" data-cost-receipt="${esc(e.id)}">Print payment receipt</button>` : ''}</article>`;
     }).join('') : '<p class="muted">No cost entries for this quote yet.</p>';
     box.querySelectorAll('[data-cost-print]').forEach(b => { b.onclick = () => {
@@ -28131,6 +28192,17 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       form.scrollIntoView({block:'start'});
       input('paymentStage').focus();
     }; });
+    box.querySelectorAll('[data-cost-handover]').forEach(b=>{b.onclick=()=>{
+      if (!same(t,current()) || saving || attempts.has(cacheKey(t))) return;
+      const role = workers.flatMap(w=>w.roles||[]).find(r=>String(r.id)===b.dataset.costHandover);
+      input('kind').value='labour-handover';
+      dealSelect.value=b.dataset.costHandover;
+      input('date').value=role?.handoverDate || today();
+      input('note').value='';
+      syncForm();
+      form.scrollIntoView({block:'start'});
+      input('date').focus();
+    };});
     box.querySelectorAll('[data-cost-receipt]').forEach(b => { b.onclick = async () => {
       if (!same(t,current())) return;
       const payment=entries.find(e=>e.kind==='labour-payment' && e.workerId && String(e.id)===b.dataset.costReceipt);
@@ -28208,11 +28280,16 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
         body.area = val('area');
         body.rate = val('rate');
       }
-    } else if (body.kind === 'labour-payment') {
+    } else if (body.kind === 'labour-payment' || body.kind === 'labour-handover') {
       const deal = loaded.data.entries.find(e => e.kind === 'labour-deal' && String(e.id) === val('dealId'));
-      if (!deal) throw new Error('Select the labour agreement for this payment.');
-      body.paymentStage = val('paymentStage');
-      if (!Object.hasOwn(stageLabels,body.paymentStage)) throw new Error('Choose the payment stage.');
+      if (!deal) throw new Error('Select the labour agreement.');
+      if (body.kind === 'labour-payment') {
+        body.paymentStage = val('paymentStage');
+        if (!Object.hasOwn(stageLabels,body.paymentStage)) throw new Error('Choose the payment stage.');
+      } else {
+        delete body.amount;
+        delete body.name;
+      }
       body.dealId = String(deal.id);
       if (deal.workerId) body.workerId=String(deal.workerId);
     }
@@ -28269,6 +28346,13 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   $('cpCostReceipts').onclick = () => $('cpLedgerEntry').scrollIntoView({block:'start'});
   $('cpCostOpen').onclick = () => { panel.open = true; panel.scrollIntoView({block:'start'}); };
   $('cpCostsRefresh').onclick = () => refresh(true);
+  $('cpCostUseQuoteArea').onclick = () => {
+    const a=availableQuoteArea(loaded?.data);
+    if (a==null || !same(loaded?.target,current()) || input('kind').value!=='labour-deal' || input('priceMode').value!=='area') return;
+    input('area').value=a.toFixed(2);
+    input('rate').focus();
+    syncForm();
+  };
   $('cpCostManageLabour').onclick = () => labour.open();
   $('cpCostCreateLabour').onclick = () => labour.open();
   labour.subscribe(paintAccountOptions);

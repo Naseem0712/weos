@@ -53,10 +53,19 @@ def test_labour_receipt_portal():
         return True
 
     workers = {"workers":[
-      {"workerId":account["id"], "agreed":30000,"paid":12000,"due":18000,"currency":"INR","projects":[
+      {"workerId":account["id"], "agreed":30000,"paid":17000,"due":13000,
+       "handedOverDue":7000,"paidByStage":{"advance":12000,"running":4000,"final":1000,"legacy":0,"hidden":4271},
+       "currency":"INR","projects":[
           {"quoteId":"Q1","projectName":"Workshop Site","customer":"Do not show this customer",
-           "customerEmail":"never@example.test","rate":313,"agreed":30000,"paid":12000,"due":18000,
-           "paymentHistory":[row]}]},
+           "customerEmail":"never@example.test","rate":313,"agreed":24000,"paid":17000,"due":7000,"handedOverDue":7000,
+           "paidByStage":{"advance":12000,"running":4000,"final":1000,"legacy":0},
+           "roles":[{"id":"private-agreement","scope":"supply","pricingMode":"area-rate","area":120,"rate":200,
+                     "date":"2026-12-01","handoverDate":"2026-12-20","agreed":24000,"paid":17000,"due":7000,
+                     "handedOverDue":7000,"note":"Private inside role", "customerRate":9181}],
+           "paymentHistory":[row,dict(row,paymentStage="running",amount=4000),dict(row,paymentStage="final",amount=1000)]},
+          {"quoteId":"Q2","projectName":"Second site","agreed":6000,"paid":0,"due":6000,
+           "roles":[{"scope":"installation","pricingMode":"fixed","area":3000,"rate":2000,"agreed":6000}],
+           "paymentHistory":[]}]},
       {"workerId":account_b["id"],"projects":[{"projectName":"Other worker's private site"}]},
       {"workerId":None,"name":"Worker One","projects":[{"projectName":"Legacy private job"}]}
     ]}
@@ -107,8 +116,20 @@ def test_labour_receipt_portal():
         assert "HttpOnly" in verified.headers["set-cookie"] and "Secure" in verified.headers["set-cookie"]
         assert client.post(path+"/verify",json={**contacts,"code":code}).status_code==403
         data=client.get(path+"/data")
-        assert data.status_code==200 and data.json()["ledgers"][0]["projects"][0]["due"]==18000
-        for hidden in ("Other worker", "Legacy private", "Do not show", "never@example", "313", "Never show internal", "worker.one@example"):
+        assert data.status_code==200
+        statement=data.json()["ledgers"][0]
+        assert [p["quote"] for p in statement["projects"]]==["Q1","Q2"]
+        assert statement["paidByStage"]=={"advance":12000,"running":4000,"final":1000,"legacy":0}
+        assert statement["due"]==13000 and statement["handedOverDue"]==7000 and statement["handedOverCount"]==1
+        first, second=statement["projects"]
+        assert [p["stage"] for p in first["payments"]]==["Advance","Running payment","Final payment"]
+        agreement=first["agreements"][0]
+        assert (agreement["pricingMode"],agreement["area"],agreement["rate"],agreement["agreed"])==("area-rate",120,200,24000)
+        assert agreement["handoverDate"]=="2026-12-20" and agreement["handedOverDue"]==7000
+        assert second["agreements"][0]["pricingMode"]=="fixed" and second["agreements"][0]["rate"] is None
+        assert second["handedOverCount"]==0
+        for hidden in ("Other worker", "Legacy private", "Do not show", "never@example", "313", "Never show internal", "worker.one@example",
+                       "private-agreement","Private inside role","9181","4271"):
             assert hidden not in data.text
         assert client.get(wrongtoken+"/data").status_code==401
         # Contact updates invalidate existing proof; a receipt can still start a new sign-in.

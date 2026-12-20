@@ -3,7 +3,7 @@
   const vm = require('node:vm');
   const assert = require('node:assert/strict');
   const html = fs.readFileSync(__dirname+'/website/index.html','utf8');
-  const body=html.slice(html.indexOf('function installLabourAccounts()'),html.indexOf('let orderAccountLoad'));
+  const body=html.slice(html.indexOf('function labourPriceDescription('),html.indexOf('let orderAccountLoad'));
   assert.match(html, /id="btnLabourAccounts"/);
   assert.match(html, /"api\/advance-costs\/labour-receipts\/"|\/api\/advance-costs\/labour-receipts\//);
   const els=new Map(), fields=new Map();
@@ -25,7 +25,7 @@
   let target=null, listing=[], calls=[], networkFail=true, stageNetwork=false, id=0;
   const entries={P1:[],P2:[]};
   const q=(pid, qid)=>({scope,pid,qid,version:1});
-  const amount=(opts)=>Number(opts.body.amount);
+  const amount=(opts)=>Number(opts.body.amount ?? (Number(opts.body.area)*Number(opts.body.rate)));
   const api=async(path,opts)=>{
     if(path==='/api/advance-costs/labour-accounts') {
       if(!opts)return {accounts:listing};
@@ -41,9 +41,18 @@
       if(stageNetwork){stageNetwork=false;throw new Error('timeout');}
       const pay=opts.body.kind==='labour-payment';
       entries[pid].push({...opts.body,id: pay ? 'payment-'+id : 'agreement-'+pid,
-        worker:'Fixture Worker',amount:amount(opts)});
+        worker:'Fixture Worker',amount:opts.body.kind==='labour-handover' ? null : amount(opts)});
     }
-    return {projectId:pid,quoteId,currency:'INR',approved:true,entries:entries[pid],workers:[]};
+    const deal=entries[pid].find(e=>e.kind==='labour-deal');
+    const handover=entries[pid].find(e=>e.kind==='labour-handover');
+    const payments=entries[pid].filter(e=>e.kind==='labour-payment');
+    const paidByStage={advance:0,running:0,final:0};
+    for(const e of payments)paidByStage[e.paymentStage]+=e.amount;
+    const paid=payments.reduce((sum,e)=>sum+e.amount,0), due=deal ? deal.amount-paid : 0;
+    const rolled={paid,due,agreed:deal?.amount,paidByStage,handedOverDue:handover?due:0};
+    const roles=deal ? [{...deal,...rolled,handoverDate:handover?.date}] : [];
+    return {projectId:pid,quoteId,currency:'INR',quoteArea:pid==='P1'?125:null,approved:true,
+      ...rolled,entries:entries[pid],workers:deal?[{name:'Fixture Worker',roles,...rolled}]:[]};
   };
   const ctx=vm.createContext({$,state,api,esc:x=>String(x??''),money:x=>'INR '+x,
     savedCompanyGst:()=>scope.gst,selectedCustomerLedgerQuote:()=>target,
@@ -67,9 +76,19 @@
     for(const [pid,quote] of [['P1','Q1'],['P2','Q2']]) {
       target=q(pid,quote);
       await ctx.costRefresh();
-      cost('kind','labour-deal'); cost('workerId','worker-A'); cost('work','Installation');cost('scope','installation');cost('amount','1200');
+      cost('kind','labour-deal'); cost('workerId','worker-A'); cost('work','Installation');cost('scope','installation');
+      if(pid==='P1'){
+        cost('priceMode','area');
+        $(forms[1]).handlers.input();
+        $('cpCostUseQuoteArea').onclick();
+        assert.equal(field(forms[1],'area').value,'125.00');
+        cost('area','100');cost('rate','12');
+      } else {
+        cost('priceMode','fixed');cost('amount','1200');
+      }
       $(forms[1]).handlers.input();
       await $(forms[1]).onsubmit(evt);
+      assert.match($('cpCostEntries').innerHTML,pid==='P1'?/100 sq ft × INR 12 \/ sq ft = INR 1200/:/Fixed deal INR 1200/);
       assert.equal(calls.at(-1).workerId,'worker-A');
       assert.equal(calls.at(-1).quoteId,quote);
     }
@@ -93,7 +112,18 @@
     assert.equal(calls[5],calls[6],'running payment retry is the same body and ID');
     assert.match($('cpCostEntries').innerHTML,/20.*Final/);
     assert.match($('cpCostEntries').innerHTML,/Print payment receipt/);
-    assert.equal(entries.P2.length,1,'payments did not leak to second project');
+    cost('kind','labour-handover');cost('dealId','agreement-P1');cost('date','2026-12-20');
+    $(forms[1]).handlers.input();
+    await $(forms[1]).onsubmit(evt);
+    const handover=calls.at(-1);
+    assert.equal(handover.kind,'labour-handover');
+    assert.equal(handover.dealId,'agreement-P1');
+    assert.equal(handover.date,'2026-12-20');
+    assert.equal(Object.hasOwn(handover,'amount'),false);
+    assert.equal(Object.hasOwn(handover,'paymentStage'),false);
+    assert.match($('cpCostQuoteWorkers').innerHTML,/Handed over 2026-12-20/);
+    assert.match($('cpCostQuoteWorkers').innerHTML,/Advance INR 300 · Running INR 300 · Final INR 300 · After-handover due INR 300/);
+    assert.equal(entries.P2.length,1,'payment and handover did not leak to second project');
     console.log('PASS: standalone account + retry, repeat assignment, dated stages, payment retry and receipt entry point.');
   })().catch(e=>{console.error(e);process.exitCode=1;});
 })();

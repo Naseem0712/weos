@@ -3,7 +3,7 @@
   const assert = require('node:assert/strict');
   const vm = require('node:vm');
   const html = fs.readFileSync(__dirname + '/website/index.html','utf8');
-  const body = html.slice(html.indexOf('function installAdvanceCosts('),html.indexOf('const refreshCustomerAdvanceCosts ='));
+  const body = html.slice(html.indexOf("function labourPriceDescription("),html.indexOf("function installLabourAccounts()")) + html.slice(html.indexOf('function installAdvanceCosts('),html.indexOf('const refreshCustomerAdvanceCosts ='));
   const element = (id = '') => ({
     id, value:'', style:{}, dataset:{}, children:[], handlers:{}, classList:{toggle(){}},
     get childElementCount() { return this.children.length; },

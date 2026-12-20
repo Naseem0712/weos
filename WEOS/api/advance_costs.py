@@ -24,7 +24,7 @@ class AdvanceCostEntry(BaseModel):
     requestId: str = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
-    kind: Literal["expense","labour-deal","labour-payment","overhead","extra-income","revenue-deduction"]
+    kind: Literal["expense","labour-deal","labour-payment","labour-handover","overhead","extra-income","revenue-deduction"]
     category: str = Field("", max_length=80)
     name: str = Field("", max_length=200)
     amount: MoneyInput | None = None

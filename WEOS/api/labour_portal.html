@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f4f5f7;color:#172327}
 main{max-width:650px;margin:auto;padding:24px 16px 48px}.card,article{background:#fff;border:1px solid #dfe5e6;border-radius:12px;padding:16px;margin:12px 0}
-h1,h2,h3,p{margin:0 0 10px}label{display:block;margin:10px 0;font-weight:600}
+h1,h2,h3,h4,p{margin:0 0 10px}.agreement{border-left:3px solid #dfe5e6;margin:8px 0 14px;padding:4px 0 4px 10px}label{display:block;margin:10px 0;font-weight:600}
 input,button{display:block;min-height:44px;font:inherit;border-radius:7px;margin-top:4px}
 input{width:100%;padding:6px 10px;border:1px solid #687d82}button{background:#123b41;color:white;padding:7px 14px;border:0}
 button:disabled{opacity:.65}button:focus-visible,input:focus-visible{outline:3px solid #07879a;outline-offset:2px}.muted{color:#43575b}.error{color:#8c1a27}
@@ -46,17 +46,44 @@ function draw(data){
  for(const ledger of data.ledgers){
   const fmt=n=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:ledger.currency||'INR'}).format(Number(n||0));}
                catch{return Number(n||0).toFixed(2);}};
-  function totals(parent,stats){
+   const number = n => new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(Number(n));
+  function field(parent,label,value){
+    const box=add(parent,'div');add(box,'dt',label);add(box,'dd',value);
+  }
+  function totals(parent,stats,{staged=false,handed=false}={}){
     const dl=add(parent,'dl');
     for(const [key,label] of [['agreed','Agreed'],['paid','Paid'],['due','Remaining'],['overpaid','Overpaid'],['unassigned','Unallocated payment']]){
       if((key==='overpaid'||key==='unassigned')&&!stats[key]) continue;
-      const box=add(dl,'div');add(box,'dt',label);add(box,'dd',fmt(stats[key]));
+      field(dl,label,fmt(stats[key]));
     }
+    if(staged){
+      const paid=stats.paidByStage || {};
+      for(const [key,label] of [['advance','Total advance paid'],['running','Running payments'],['final','Final payments'],['legacy','Earlier payments']]){
+        if(key==='legacy'&&!paid[key]) continue;
+        field(dl,label,fmt(paid[key]));
+      }
+    }
+    if(handed) field(dl,'Balance on handed-over work',fmt(stats.handedOverDue));
   }
-  const summary=add(result,'article');add(summary,'h3','All my jobs'+(ledger.currency?' · '+ledger.currency:''));totals(summary,ledger);
   for(const job of ledger.projects){
     const card=add(result,'article');
-    add(card,'h3',job.project||'Assigned project');add(card,'p',job.quote?'Quote: '+job.quote:'');totals(card,job);
+    add(card,'h3',job.project||'Assigned project');add(card,'p',job.quote?'Quote: '+job.quote:'');totals(card,job,{handed:!!job.handedOverCount});
+    const scopes={supply:'Supply / fabrication',installation:'Installation',both:'Supply and installation'};
+    if(job.agreements.length){
+      add(card,'h4','Labour agreements');
+      for(const agreement of job.agreements){
+        const box=add(card,'section');box.className='agreement';
+        add(box,'strong',scopes[agreement.scope]||'Labour agreement');
+        if(agreement.date) add(box,'span',' · '+agreement.date);
+        const detail=add(box,'dl');
+        field(detail,'Pricing basis',agreement.pricingMode==='area-rate'
+          ? number(agreement.area)+' sq ft × '+fmt(agreement.rate)+' / sq ft' : 'Fixed amount');
+        field(detail,'Agreed labour amount',fmt(agreement.agreed));
+        field(detail,'Handover',agreement.handoverDate || 'Not recorded');
+        if(agreement.handoverDate) field(detail,'Balance after handover',fmt(agreement.handedOverDue));
+      }
+    }
+    add(card,'h4','Payment history');
     if(!job.payments.length){add(card,'p','No payments recorded.');continue;}
     const table=add(card,'table'), headings=add(add(table,'thead'),'tr'), body=add(table,'tbody');
     for(const h of ['Date','Stage','Amount']) add(headings,'th',h).scope='col';
@@ -65,6 +92,10 @@ function draw(data){
       for(const v of [pay.date||'—',pay.stage,fmt(pay.amount)]) add(line,'td',v);
     }
   }
+  const summary=add(result,'article');
+  add(summary,'h3','Final totals · all my jobs'+(ledger.currency?' · '+ledger.currency:''));
+  totals(summary,ledger,{staged:true,handed:!!ledger.handedOverCount});
+
  }
 }
 async function load(){const r=await fetch(path+'/data',{cache:'no-store',credentials:'same-origin'});if(!r.ok)return false;draw(await r.json());return true;}

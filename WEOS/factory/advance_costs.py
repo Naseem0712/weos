@@ -5,7 +5,7 @@ Amounts are net of recoverable GST. Journal amounts are nonnegative; the kind
 determines whether an adjustment reduces or increases internal revenue.
 """
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from uuid import UUID
 import unicodedata
@@ -20,7 +20,7 @@ _PAYMENT_STAGES = ("advance", "running", "final")
 _CENT = Decimal("0.01")
 _ZERO = Decimal(0)
 _MAX = Decimal("999999999999.99")
-_KINDS = {"expense", "labour-deal", "labour-payment", "overhead", "extra-income", "revenue-deduction"}
+_KINDS = {"expense", "labour-deal", "labour-payment", "labour-handover", "overhead", "extra-income", "revenue-deduction"}
 
 
 class AdvanceConflict(ValueError):
@@ -214,6 +214,19 @@ def normalize_request(body):
     row = {"id": rid, "date": date_text, "kind": kind, "name": name,
            "category": category, "note": _text(body.get("note"))}
     items = body.get("items") or []
+    if kind == "labour-handover":
+        if date_text > datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat():
+            raise ValueError("The actual handover date cannot be in the future.")
+        if items or any(body.get(k) not in (None, "") for k in ("amount","rate","area","paymentStage")):
+            raise ValueError("Record the actual handover date separately from payment and pricing.")
+        deal_id = _text(body.get("dealId"))
+        if not deal_id:
+            raise ValueError("Select a saved labour agreement.")
+        row["dealId"] = str(UUID(deal_id))
+        worker_id = _text(body.get("workerId"))
+        if worker_id:
+            row["workerId"] = str(UUID(worker_id))
+        return row
     if items:
         if kind != "expense":
             raise ValueError("Multiple items can only be added to an expense.")
@@ -272,8 +285,8 @@ def normalize_request(body):
     return row
 
 
-def _bound_payment(row, previous):
-    if row["kind"] != "labour-payment":
+def _bound_agreement_event(row, previous):
+    if row["kind"] not in {"labour-payment", "labour-handover"}:
         return row
     deal = next((d for d in previous if d["kind"] == "labour-deal" and d["id"] == row["dealId"]), None)
     if not deal:
@@ -327,7 +340,7 @@ def record_entry(company, doc, body):
             return payload
         if len(entries) >= 10000:
             raise AdvanceConflict("This quote reached the ledger entry limit.")
-        row = _bound_payment(initial, entries)
+        row = _bound_agreement_event(initial, entries)
         if account is not None:
             row = dict(initial, worker=account["name"], name=initial["name"] or account["name"])
         return dict(key, currency=currency, projectName=_text(doc.get("name")), customer=_text(doc.get("customer")),
@@ -351,16 +364,25 @@ def _stages(history):
     return {k:_n(v) for k,v in sums.items()}
 
 
+def _payment_totals(history):
+    paid = _stages(history)
+    return {"paidByStage":paid, "totalAdvance":paid["advance"], "totalRunning":paid["running"],
+            "totalFinal":paid["final"]}
+
+
 def labour_breakdown(entries):
     groups = {}
     for row in entries:
-        if row["kind"] not in {"labour-deal", "labour-payment"}:
+        if row["kind"] not in {"labour-deal", "labour-payment", "labour-handover"}:
             continue
         worker_id = row.get("workerId")
         key = f"account:{worker_id}" if worker_id else f"legacy:{_worker(row['worker'])}"
-        g = groups.setdefault(key, {"workerId":worker_id, "name":row["worker"], "deals":{}, "payments":[]})
+        g = groups.setdefault(key, {"workerId":worker_id, "name":row["worker"], "deals":{}, "payments":[], "handovers":{}})
         if row["kind"] == "labour-deal":
             g["deals"][row["id"]] = row
+        elif row["kind"] == "labour-handover":
+            # Newest recorded correction wins; earlier entries remain in journal.
+            g["handovers"][row["dealId"]] = row["date"]
         else:
             g["payments"].append(row)
     workers = []
@@ -380,7 +402,7 @@ def labour_breakdown(entries):
                 unassigned += _money(payment["amount"])
                 unassigned_history.append(_payment_row(payment, None))
         roles = []
-        agreed = paid = due = credit = _ZERO
+        agreed = paid = due = credit = handed_over_due = _ZERO
         for deal_id, deal in g["deals"].items():
             amount = _money(deal["amount"])
             history = sorted(deal_payments[deal_id], key=lambda p: p["date"] or "", reverse=True)
@@ -390,16 +412,24 @@ def labour_breakdown(entries):
             paid += sent
             due += max(_ZERO, delta)
             credit += max(_ZERO, -delta)
+            handover = g["handovers"].get(deal_id)
+            handover_due = max(_ZERO, delta) if handover else _ZERO
+            handed_over_due += handover_due
+            area, rate = deal.get("area"), deal.get("rate")
             roles.append({"id":deal_id, "scope":deal["scope"], "installer":deal.get("installer",""),
-                          "name":deal["name"], "agreed":_n(amount), "paid":_n(sent),
+                          "name":deal["name"], "date":deal.get("date"),
+                          "pricingMode":"area-rate" if area is not None and rate is not None else "fixed",
+                          "area":area, "rate":rate, "agreed":_n(amount), "paid":_n(sent),
                           "balance":_n(delta), "due":_n(max(_ZERO,delta)),
-                          "overpaid":_n(max(_ZERO,-delta)), "payments":history, "paidByStage":_stages(history)})
+                          "overpaid":_n(max(_ZERO,-delta)), "handoverDate":handover,
+                          "handedOverDue":_n(handover_due), "payments":history, **_payment_totals(history)})
         history = sorted([*unassigned_history, *(p for role in roles for p in role["payments"])],
                          key=lambda p:p["date"] or "", reverse=True)
         workers.append({"key":worker_key, "workerId":g["workerId"], "legacy":not bool(g["workerId"]),
                         "name":g["name"], "agreed":_n(agreed), "paid":_n(paid+unassigned),
                         "balance":_n(agreed-paid-unassigned), "due":_n(due), "overpaid":_n(credit),
-                        "unassigned":_n(unassigned), "roles":roles, "paymentHistory":history, "paidByStage":_stages(history)})
+                        "unassigned":_n(unassigned), "roles":roles, "paymentHistory":history,
+                        "handedOverDue":_n(handed_over_due), **_payment_totals(history)})
     return sorted(workers, key=lambda w:(_worker(w["name"]), w["key"]))
 
 
@@ -437,14 +467,57 @@ def commercial_revenue(doc):
     return True, approved_total - tax, adjustments, None
 
 
+def _quote_area(doc):
+    """A starting width × height area, only for identifiable native products."""
+    from WEOS.factory.line_addons import is_line_cancelled
+    from WEOS.factory.line_kind import normalize_product_type
+
+    area = _ZERO
+    rect = {"windows","door","casements","telescopic","synchron","fold","sliding","style"}
+    for line in doc.get("lines") or []:
+        if not isinstance(line, Mapping):
+            return None
+        if is_line_cancelled(line):
+            continue
+        opts = line.get("options") or {}
+        if not isinstance(opts, Mapping):
+            return None
+        shower = opts.get("showerQuote") or line.get("shower") or {}
+        try:
+            raw_qty = line.get("qty", line.get("quantity",1))
+            qty = _money(raw_qty, "Quantity")
+            if not 1 <= qty <= 10000 or Decimal(str(raw_qty)) != int(qty):
+                return None
+            if isinstance(shower, Mapping) and shower.get("showerDesigner"):
+                per = _money(shower.get("areaSqft"), "Area")
+            else:
+                kind = normalize_product_type(line.get("productType") or opts.get("productType") or
+                                              line.get("system") or opts.get("system") or line.get("product"))
+                if kind not in rect:
+                    return None
+                width = _money(line.get("width"), "Width")
+                height = _money(line.get("height"), "Height")
+                per = width*height/Decimal("92903.04")
+            if per <= 0:
+                return None
+            area += per*qty
+        except ValueError:
+            return None
+    result = _n(area)
+    return result if 0 < result <= float(_MAX) else None
+
+
 def quote_costs(company, doc, selected, *, entries=None):
     qid = _check_quote(doc, selected)
     currency = _currency(company, doc)
     if entries is None:
         entries = _rows(company, doc, qid, currency)
     approved, base_revenue, customer_adjustments, unavailable = commercial_revenue(doc)
-    amounts = {kind:sum((_money(e["amount"]) for e in entries if e["kind"] == kind),_ZERO) for kind in _KINDS}
+    amounts = {kind:sum((_money(e["amount"]) for e in entries if e["kind"] == kind),_ZERO)
+               for kind in _KINDS if kind != "labour-handover"}
     workers = labour_breakdown(entries)
+    history = [p for w in workers for p in w["paymentHistory"]]
+    handover_due = _n(sum((_money(w["handedOverDue"]) for w in workers),_ZERO))
     committed = amounts["labour-deal"]
     paid = amounts["labour-payment"]
     labour_cost = committed + sum((_money(w["overpaid"]) + _money(w["unassigned"]) for w in workers),_ZERO)
@@ -456,6 +529,7 @@ def quote_costs(company, doc, selected, *, entries=None):
     profit = revenue - total_cost if revenue is not None and not uncertain_labour else None
     return {"quoteId":qid, "projectId":doc["projectId"], "approved":approved, "basis":"ex-GST", "currency":currency,
             "projectName":_text(doc.get("name")), "customer":_text(doc.get("customer")),
+            "quoteArea":_quote_area(doc), "handedOverDue":handover_due, **_payment_totals(history),
             "revenue":None if revenue is None else _n(revenue),
             "baseRevenue":None if base_revenue is None else _n(base_revenue),
             "adjustments":_n(customer_adjustments+internal), "customerAdjustments":_n(customer_adjustments), "orderAdjustments":_n(customer_adjustments),
@@ -486,7 +560,7 @@ def tenant_workers(company):
 
 def summarize_workers(company, journals):
     groups = {}
-    columns = ("agreed","paid","balance","due","overpaid","unassigned")
+    columns = ("agreed","paid","balance","due","overpaid","unassigned","handedOverDue")
     for j in journals:
         if not isinstance(j, Mapping) or j.get("company") != company:
             continue
@@ -500,10 +574,10 @@ def summarize_workers(company, journals):
             g["projects"].append({"projectId":j["projectId"],"quoteId":j["quoteId"],
                                   "projectName":j["projectName"],"customer":j.get("customer",""),"currency":currency,
                                   **{k:w[k] for k in columns},"roles":w["roles"],"paymentHistory":w["paymentHistory"],
-                                  "paidByStage":w["paidByStage"]})
+                                  **_payment_totals(w["paymentHistory"])})
     for g in groups.values():
         for c in columns:
             g[c] = _n(sum((_money(row[c], signed=True) for row in g["projects"]), _ZERO))
         g["projects"].sort(key=lambda p:(p["projectName"].casefold(), p["quoteId"]))
-        g["paidByStage"] = _stages([p for project in g["projects"] for p in project["paymentHistory"]])
+        g.update(_payment_totals([p for project in g["projects"] for p in project["paymentHistory"]]))
     return {"workers": sorted(groups.values(), key=lambda g: (_worker(g["name"]), g["currency"], g["workerId"] or ""))}
