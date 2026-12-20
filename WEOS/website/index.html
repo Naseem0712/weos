@@ -20755,9 +20755,6 @@ function shSyncNew(partition) {
  $('shSlideKit').closest('label').hidden=$('shKitSets').closest('label').hidden=!(frameless&&op==='sliding');
  $('shNewInstall').hidden=$('shNewScope').value!=='install';
  if(!active)return;
- const sale=$('lineSaleUnit');
- if(sale){
-   if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
  $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged'}[op]||'custom')+' hardware';
  const accessories=$('shHandle').closest('.rt-row');
  accessories.classList.toggle('hidden',op==='fixed');
@@ -20765,6 +20762,9 @@ function shSyncNew(partition) {
  $('shVertProf').closest('label').hidden=frameless;
  $('shHorizProf').closest('label').hidden=frameless||op==='hinged'||op==='fixed';
  $('shChokProf').closest('label').hidden=!$('shOuter').checked;
+ const sale=$('lineSaleUnit');
+ if(sale){
+   if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}
    for(const option of sale.options){option.hidden=option.disabled=!['sqft','opening'].includes(option.value);}
  }
  if(!$('shOuter').dataset.edited)$('shOuter').checked=!frameless;
@@ -20846,10 +20846,10 @@ $('shDesignCards').addEventListener('click',event=>{
  $('shHalf').checked=half;$('shWallW').value=$('shWallH').value='';$('shWallSide').value='left';
  $('shHandle').checked=false; // Separate pull is optional; sliding kits can supply their own hardware.
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
+ shDrawingView=0;
  markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();
  $('shNewThk').value=$('shTreatment').value==='ready_nano'||frame==='frameless'?'10':'8';
  for(const other of $('shDesignCards').querySelectorAll('button')) other.setAttribute('aria-pressed',other===button?'true':'false');
- shDrawingView=0;
  queueFabricatedQuote('shower',0);
 });
 $('shOuter').onchange=()=>$('shOuter').dataset.edited='1';
@@ -21171,9 +21171,6 @@ function renderShowerBom(q) {
     return;
   }
   if (!$('showerBom')) return;
-  const money0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const rows = (q.items || []).map(it =>
-    `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
   if(q.showerDesigner) {
     const detail=Object.fromEntries((q.items||[]).map(row=>[row.key,row]));
     const applied=[
@@ -21204,6 +21201,9 @@ function renderShowerBom(q) {
       if(input.closest('#shNewRates'))input.closest('label').hidden=!row && !(key==='coverPlatePerRft'&&detail.track);
     }
   }
+  const money0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rows = (q.items || []).map(it =>
+    `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
   ).join('');
   $('showerBom').innerHTML = `
     <div>${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0} mm · ${q.areaSqft || 0} sft</div>
