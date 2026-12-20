@@ -347,7 +347,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #cartContextDialog .row{flex-wrap:wrap;margin-top:.65rem}
 #cartContextDialog .btn{min-height:40px}
 #cartContextMessage{margin:.45rem 0 0}
-#cartContextBillTo[hidden]{display:none}
+#cartContextDialog [hidden]{display:none!important}
 .cart-topbar .cart-tb-export > .l{display:none}
 .cart-topbar #btnAutosave{display:none}
 .cart-topbar #printCopyPanel{
@@ -23561,22 +23561,24 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   const opener = $('btnCartContext'), start = $('btnCartNewFromItems'), keep = $('btnCartKeepCustomer'),
     fresh = $('btnCartNewCustomer'), apply = $('btnCartApplyBillTo');
   let phase = 0, busy = false, reuse = null, writing = false, loadingChoices = false;
+  let partyRound = 0, loadingParty = false;
   const activeItems = () => (state.lines || []).filter(line => line && !isLineCancelled(line));
   const populate = (source) => {
     for (const [target, from] of Object.entries(fields)) $(target).value = source ? (source[from] || '') : '';
   };
   const toggles = () => {
-    load.disabled = busy || loadingChoices || !select.value;
+    load.disabled = busy || loadingParty || loadingChoices || !select.value;
     load.hidden = !!reuse;
-    copy.disabled = busy || loadingChoices || !select.value || (!!state.projectId && !reuse);
+    copy.disabled = busy || loadingParty || loadingChoices || !select.value || (!!state.projectId && !reuse);
     start.hidden = !!reuse || !activeItems().length;
     start.disabled = busy || state._saving || state.quoteHydrating;
     keep.hidden = fresh.hidden = !reuse;
     keep.disabled = fresh.disabled = busy;
-    apply.disabled = reuse ? writing || busy : quoteCanvasLocked();
+    apply.disabled = loadingParty || (reuse ? writing || busy : quoteCanvasLocked());
     apply.textContent = reuse ? (writing ? 'Creating…' : 'Create new quote') : 'Save to quote';
     $('cartContextClose').disabled = writing;
-    for (const id of [...Object.keys(fields),'cartContextTitle','cartContextArchitect','cartVersionPick']) $(id).disabled = writing;
+    for (const id of Object.keys(fields)) $(id).disabled = writing || loadingParty;
+    for (const id of ['cartContextTitle','cartContextArchitect','cartVersionPick']) $(id).disabled = writing;
   };
   opener.onclick = async (event) => {
     if (dialog.open) return;
@@ -23608,11 +23610,17 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
   dialog.addEventListener('cancel', event => { if (writing || (busy && load.dataset.opening)) event.preventDefault(); });
   dialog.addEventListener('close', () => {
     ++phase; busy = false; loadingChoices = false; reuse = null;
+    ++partyRound; loadingParty = false;
     const focus = $('view-cart')?.classList.contains('lines-open') ? $('btnCanvasCustomer') : opener;
     focus?.focus({preventScroll:true});
   });
   $('cartContextClose').onclick = () => { if (!writing && !load.dataset.opening) dialog.close(); };
-  select.onchange = toggles;
+  select.onchange = () => {
+    if (writing || busy) return;
+    if (reuse || !state.projectId) return loadPickedCustomer();
+    toggles();
+    if (select.value) note.textContent = 'Open the selected quote, or use New quote from these items to choose its customer for a separate draft.';
+  };
   start.onclick = () => {
     if (busy || state._saving || state.quoteHydrating || !activeItems().length) return;
     const session = savedSessionToken();
@@ -23630,20 +23638,25 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     note.textContent = 'Use the same customer, choose a saved customer, or enter a new one.';
     toggles();
     $('cartContextTitle').focus({preventScroll:true});
+    if (select.value) return loadPickedCustomer();
   };
   keep.onclick = () => {
     if (!reuse || busy) return;
+    ++partyRound; loadingParty = false; select.value = '';
     populate(reuse.customer);
     note.textContent = 'Same customer selected.';
+    toggles();
   };
   fresh.onclick = () => {
     if (!reuse || busy) return;
+    ++partyRound; loadingParty = false; select.value = '';
     populate(null);
     note.textContent = 'Enter the new customer’s details.';
+    toggles();
     $('cartContextName').focus({preventScroll:true});
   };
   load.onclick = async () => {
-    if (busy || loadingChoices || reuse) return;
+    if (busy || loadingParty || loadingChoices || reuse) return;
     busy = true;
     load.dataset.opening = '1';
     toggles();
@@ -23651,27 +23664,34 @@ if ($('setupVersionPick') && !$('setupVersionPick')._verBound) {
     catch (error) { note.textContent = error.message || String(error); }
     finally { delete load.dataset.opening; busy = false; toggles(); }
   };
-  copy.onclick = async () => {
-    const [id] = select.value.split('::');
-    if (busy || loadingChoices || !id || (state.projectId && !reuse)) return;
-    const round = phase, session = savedSessionToken(), copyContext = reuse, opened = state.projectId;
-    const original = Object.keys(fields).map(id => $(id).value);
-    busy = true;
+  async function loadPickedCustomer() {
+    const selection=select.value, [id] = selection.split('::');
+    if (busy || writing || loadingChoices || (state.projectId && !reuse)) return;
+    const party=++partyRound, round=phase, session=savedSessionToken(), copyContext=reuse, opened=state.projectId;
+    const current=()=>party===partyRound&&round===phase&&dialog.open&&reuse===copyContext
+      &&state.projectId===opened&&savedSessionToken()===session&&select.value===selection;
+    // Never leave the previous party's address or contact details on screen while
+    // the next party loads. A blank value on their saved quote stays blank.
+    populate(null);
+    loadingParty=!!id;
+    note.textContent=id?'Loading selected customer…':'Choose a saved customer or enter the details below.';
     toggles();
+    if (!id) return;
     try {
       const doc = await api('/api/projects/' + encodeURIComponent(id));
-      if (round !== phase || !dialog.open || reuse !== copyContext || state.projectId !== opened || savedSessionToken() !== session) return;
-      if (Object.keys(fields).some((id,index) => $(id).value !== original[index])) {
-        note.textContent = 'Details changed while loading. Your edits were kept.';
-        return;
-      }
+      if (!current()) return;
       for (const [target, key] of Object.entries({cartContextName:'customer',cartContextMobile:'customerMobile',cartContextAddress:'customerAddress',cartContextEmail:'customerEmail',cartContextGst:'customerGst'}))
         $(target).value = doc[key] || '';
-      note.textContent = reuse ? 'Customer selected for the new quote.' : 'Customer details copied. Save to quote applies them without changing your items.';
-    } catch (error) { if (round === phase) note.textContent = error.message || String(error); }
-    finally { if (round === phase) { busy = false; toggles(); } }
-  };
+      note.textContent = reuse ? 'Customer details updated for the new quote.' : 'Customer details updated. Save to quote applies them without changing your items.';
+    } catch (error) {
+      if (current()) note.textContent = 'Could not load that customer. Retry or enter their details manually.';
+    } finally {
+      if (party===partyRound&&round===phase&&dialog.open) { loadingParty=false; toggles(); }
+    }
+  }
+  copy.onclick = loadPickedCustomer;
   apply.onclick = async () => {
+    if (loadingParty) return;
     if (reuse) {
       if (busy || writing || state._saving || state.quoteHydrating) return;
       const draft = reuse;
