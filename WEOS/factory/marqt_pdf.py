@@ -1299,7 +1299,10 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                 add("FOLD", f"{q.get('foldingLeafCount',2)} leaves · stack {q.get('foldingStackSide') or 'right'} · folds {geometry.get('swing','out')}")
                 add("SITE REQUIREMENT", "Confirm structural backing and clearance for the selected folding hardware before fabrication.")
             else:
-                add("FRAME", "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat")
+                frame_text = "3-side chokhat (top, left and right)" if q.get("outerChokhat") else "No outer chokhat"
+                if q.get("outerChokhat") and q.get("halfWall"):
+                    frame_text += " · glazing-side jamb stops at the wall top"
+                add("FRAME", frame_text)
             add("PROFILE FINISH", str(q.get("colour") or "").replace("_", " ").title())
             add("GLASS", q.get("glassLabel"))
             add("AREA", f"{float(q.get('areaSqft') or 0):.2f} sq ft / set")

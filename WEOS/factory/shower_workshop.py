@@ -58,7 +58,9 @@ def shower_workshop_row(line, cfg, *, include_elevations):
             for side in q.get("foldingJambs") or []:
                 section("chokhat",q["chokhat"],f"{side.title()} optional jamb",q["heightMm"],1,"Verify site joint","Front")
         else:
-            section("chokhat",q["chokhat"],"Left / right jambs",q["heightMm"],2,"45° at head","Front")
+            for side, span in q["outerJambsMm"].items():
+                location="Front · above half wall" if span < q["heightMm"] else "Front"
+                section("chokhat",q["chokhat"],f"{side.title()} jamb",span,1,"45° at head",location)
             section("chokhat",q["chokhat"],"Head",q["widthMm"],1,"45° ends","Front")
             for key in ("depthMm","depthBMm"):
                 if q.get(key):

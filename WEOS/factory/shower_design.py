@@ -96,7 +96,7 @@ def geometry_settings(cfg, q):
                 swing=cfg.get("swingDirection") or "out", fixed_width_mm=fixed_width if not on else 0)
 
 def quote_shower_design(cfg, q):
-    from WEOS.factory.shower_geometry import shower_geometry
+    from WEOS.factory.shower_geometry import shower_geometry, outer_shower_jambs
     rates = dict(cfg.get("rates") or {})
     defaults = partition_catalogue()
     frameless = q["frameless"]
@@ -224,9 +224,11 @@ def quote_shower_design(cfg, q):
                 q["horizontalProfile"]=q["verticalProfile"]
         row("giConnector","Sliding leaf GI connectors",q["giConnectorsPerDoor"]*sum(p["role"]=="sliding" for p in panels),"pc",
             connector_rate,hardware=True)
+    outer_jambs = outer_shower_jambs(q["heightMm"],q["widthMm"],
+        geometry["half_wall_width_mm"],geometry["half_wall_height_mm"],geometry["half_wall_side"]) if outer else {}
     if outer or jambs:
         returns = [length for length in (q.get("depthMm"),q.get("depthBMm")) if length]
-        members = [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],q["heightMm"],q["heightMm"],*returns]
+        members = [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],*outer_jambs.values(),*returns]
         bars = shower_chokhat_stock_count(members)
         chok = sum(members)/FT  # weight uses installed length, not billable full bars
         name=cfg.get("chokhat") or "22×50 mm"
@@ -294,6 +296,6 @@ def quote_shower_design(cfg, q):
              foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
              foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),
              slideCount=sum(p["role"]=="sliding" for p in moving),openableCount=sum(p["role"]=="openable" for p in moving),
-             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None,
+             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None, outerJambsMm=outer_jambs,
              items=items,bomDetails=items,missingRateLabels=[r["label"] for r in items if r.get("needsRate")])
     return q

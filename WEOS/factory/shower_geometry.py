@@ -17,6 +17,12 @@ def _mm(value, name, zero_ok=False):
     return n
 
 
+def outer_shower_jambs(height, width, wall_width=0, wall_height=0, wall_side="left"):
+    """The masonry-side jamb stops at the glazing sill, not the floor."""
+    return {side: height - (wall_height if wall_width and (side == wall_side or wall_width >= width) else 0)
+            for side in ("left", "right")}
+
+
 def shower_geometry(
     width_mm, height_mm, *, operation="hinged", half_wall_width_mm=0,
     half_wall_height_mm=0, half_wall_side="left", outer_frame=False,
@@ -87,7 +93,8 @@ def shower_geometry(
         swing=swing, slide_direction=("left" if left else "right"),
         nominal_slide_travel_mm=travel,
         return_width_mm=rw, return_side=return_side,
-        outer_frame_sides=(["top", "left", "right"] if outer_frame and operation!="folding" else []),
+        outer_frame_sides=(["top", "left", "right"] if outer_frame and operation not in ("sliding","folding") else []),
+        outer_jambs_mm=outer_shower_jambs(h, w, hw, hh, half_wall_side),
         folding_jambs=[side for side in ("left","right") if side in folding_jambs] if operation=="folding" else [],
     )
 
@@ -347,9 +354,12 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 line(hand,y+ph*.56,hand,y+ph*.65,action,3)
         if g["outer_frame_sides"] and op!="sliding":
             d=min(22*scale,ow/8,oh/8)
+            lf=fmt(top+g["outer_jambs_mm"]["left"]*scale)
+            rf=fmt(top+g["outer_jambs_mm"]["right"]*scale)
             a.append(f'<path data-part="outer-frame" data-cad-profile="1" '
-                     f'd="M {fmt(x0)} {floor} V {fmt(top)} H {fmt(x1)} V {floor} H {fmt(x1-d)} '
-                     f'V {fmt(top+d)} H {fmt(x0+d)} V {floor} Z" fill="{metal_fill}" stroke="{profile_ink}" stroke-width=".65"/>')
+                     f'data-left-jamb-mm="{fmt(g["outer_jambs_mm"]["left"])}" data-right-jamb-mm="{fmt(g["outer_jambs_mm"]["right"])}" '
+                     f'd="M {fmt(x0)} {lf} V {fmt(top)} H {fmt(x1)} V {rf} H {fmt(x1-d)} '
+                     f'V {fmt(top+d)} H {fmt(x0+d)} V {lf} Z" fill="{metal_fill}" stroke="#171717" stroke-width=".8"/>')
         if g["outer_frame_sides"] and op!="sliding" and kwargs.get("mitred_chokhat"):
             line(x0,top,x0+d,top+d,ink,.65,'data-chokhat-mitre="45"')
             line(x1,top,x1-d,top+d,ink,.65,'data-chokhat-mitre="45"')
