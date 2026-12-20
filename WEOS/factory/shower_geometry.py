@@ -31,7 +31,7 @@ def shower_geometry(
     hardware_finish="ss_matt", profile=False, mitred_leaf=False, mitred_chokhat=False,
     frame_face_mm=16, rail_face_mm=30, rail_collar_mm=14, track_face_mm=45,
     sliding_bottom_gap_mm=12, fixed_bottom_gap_mm=12, folding_jambs=(),
-    handle=True, handle_style="pull", handle_side=None,
+    handle=True, handle_style="pull", handle_side=None, hinge_height_mm=100,
 ):
     """Nominal panels and motion, without fabrication deductions or hardware approval.
 
@@ -111,6 +111,19 @@ def shower_geometry(
         meeting_jamb=meeting_jamb,
         folding_jambs=[side for side in ("left","right") if side in folding_jambs] if operation=="folding" else [],
     )
+
+
+def shower_hinge_top_offsets(leaf_height, count, hinge_height):
+    """150 mm clear to the end hinge bodies, equal gaps in between."""
+    if count == 1:
+        if leaf_height < hinge_height:
+            raise ValueError("The selected hinge does not fit this door")
+        return [(leaf_height-hinge_height)/2]
+    available=leaf_height-300-count*hinge_height
+    if available < 0:
+        raise ValueError("The selected hinges cannot fit with 150 mm clearance at both ends. Use fewer or shorter hinges.")
+    pitch=hinge_height+available/(count-1)
+    return [150+i*pitch for i in range(count)]
 
 
 def shower_glass_legend(kind="plain", colour="clear", treatment="none", thickness=None):
@@ -414,10 +427,17 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                     if leaf and g["opening_frame_face_mm"]:
                         px+=g["opening_frame_face_mm"]*scale*(1 if g["hinge_side"]=="left" else -1)
                     count=min(max(int(kwargs.get("hinges",3)),1),12)
-                    hh_hinge=min(max(7.4,82*scale),ph*.50/max(1,count-1))
-                    for i in range(count):
-                        frac=.18+(i/max(1,count-1))*.64 if count>1 else .50
-                        hinge_blocks.append((px,y+ph*frac,hh_hinge))
+                    if is_profile:
+                        height_mm=kwargs.get("hinge_height_mm",100)
+                        leaf_mm=leaf["height_mm"] if leaf else p["height_mm"]
+                        offsets=shower_hinge_top_offsets(leaf_mm,count,height_mm)
+                        for offset in offsets:
+                            hinge_blocks.append((px,y+(offset+height_mm/2)*scale,height_mm*scale,offset))
+                    else:
+                        hh_hinge=min(max(7.4,82*scale),ph*.50/max(1,count-1))
+                        for i in range(count):
+                            frac=.18+(i/max(1,count-1))*.64 if count>1 else .50
+                            hinge_blocks.append((px,y+ph*frac,hh_hinge,None))
                     pull_side=kwargs.get("handle_side") or ("left" if g["hinge_side"]=="right" else "right")
                 else:
                     pull_side=kwargs.get("handle_side") or ("right" if g["slide_direction"]=="left" else "left")
@@ -455,9 +475,12 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 for jamb_side in g["folding_jambs"]:
                     frame_segment(dx if jamb_side=="left" else dx+tw-d,top,d,oh,f"fold-jamb-{jamb_side}")
         line(x0-16,floor,x1+16,floor,"#9a8875",1)
-        for px, py, hinge_h in hinge_blocks:
+        for px, py, hinge_h, offset in hinge_blocks:
+            mark='data-part="hinge"'
+            if offset is not None:
+                mark+=f' data-hinge-from-leaf-top-mm="{fmt(offset)}"'
             a.append(casement_hinge_svg(px,py,w=min(5,hinge_h*.52),h=hinge_h,stroke=profile_ink,
-                stroke_width=.65,fill=hardware,extra_attrs='data-part="hinge"'))
+                stroke_width=.65,fill=hardware,extra_attrs=mark))
         component_dimensions(marks,floor)
         dimension(x0,top-15,x1,top-15)
         label(320,top-24,f"{mm(w)} W",size=12,strong=True)

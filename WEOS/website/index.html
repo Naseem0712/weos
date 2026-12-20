@@ -3346,13 +3346,22 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <details class="gate-design-reference"><summary id="shHardwareTitle">Hardware options</summary><div class="rt-row">
 <label>Hardware finish <select id="shHwFinish"><option value="ss_matt">SS matt</option><option value="chrome_matt">Chrome matt</option><option value="chrome_gloss">Chrome glossy</option><option value="black">Black</option><option value="gold">Gold</option><option value="rose_gold">Glossy rose gold</option></select></label>
 <label>Hinge type <select id="shHingeStyle"></select></label>
+<label>Butterfly grade <select id="shButterflyTier"><option value="normal" selected>Normal · ₹120</option><option value="premium">Premium · ₹180</option><option value="hydraulic">Hydraulic soft-close · ₹850</option><option value="premium_hydraulic">Premium hydraulic · ₹1,250</option><option value="">Previous quote / no grade</option></select></label>
+<label>Hinge height <select id="shHingeHeight"><option value="100">100 mm</option><option value="125">125 mm</option></select></label>
+<label>Hinge rate ₹ / pc <input data-sh-new-rate="hingePerPc" type="number" min="0" step=".01" inputmode="decimal"></label>
 <button type="button" class="btn ghost sm" id="shUseTowel" hidden>Towel Handle</button>
 <button type="button" class="btn ghost sm" id="shUseConcealed" hidden>Concealed pull</button>
 <label>Frameless kit <select id="shSlideKit"><option value="a1">A1</option><option value="a2">A2</option></select></label>
 <label>Kit sets <input id="shKitSets" type="number" value="1" min="1" max="20"></label>
 <label>Slide / fold closing <select id="shSoftClose"><option value="standard">Normal</option><option value="included">Soft-close in selected kit</option><option value="addon">Separate soft-close fitting</option></select></label>
 <label id="shSoftRateWrap" hidden>Soft-close fitting ₹ / door <input data-sh-new-rate="softClosePerDoor" type="number" min="0" step=".01" inputmode="decimal"></label>
-<label>Closing hardware <select id="shCloser"><option value="">None</option><option value="doorCloser">Door closer</option><option value="floorSpring">Floor spring</option></select></label></div>
+<label>Closing hardware <select id="shCloser"><option value="">None</option><option value="slim_60">Slim matt black · 60 kg · ₹3,500</option><option value="doorCloser">Custom door closer</option><option value="floorSpring">Floor spring</option></select></label>
+<label>Closer name <input id="shCloserName" maxlength="100" placeholder="Vendor model"></label>
+<label>Closer rate ₹ / door <input data-sh-new-rate="doorCloserPerDoor" type="number" min="0" step=".01" inputmode="decimal"></label>
+<label>Lock <select id="shLockModel"><option value="">None</option><option value="magnetic">Magnetic key lock</option><option value="smart">Smart lock</option><option value="custom">Custom lock</option></select></label>
+<label>Lock finish <select id="shLockFinish"><option value="black">Black · ₹1,550</option><option value="brushed_gold">Brushed gold · ₹3,500</option><option value="rose_gold">Rose gold · ₹3,500</option></select></label>
+<label>Lock name <input id="shHardwareLockName" maxlength="100" placeholder="Vendor model"></label>
+<label>Lock rate ₹ / pc <input data-sh-new-rate="lockPerDoor" type="number" min="0" step=".01" inputmode="decimal"></label></div>
 <details class="gate-design-reference" id="shRateOverrides"><summary>Change stock profiles or rates (optional)</summary>
 <p class="muted" style="font-size:.72rem;margin:.3rem 0">Leave blank to use the catalogue. Only a custom section or item without a saved rate needs an entry.</p>
 <div class="rt-row">
@@ -20750,8 +20759,8 @@ function syncShowerUi() {
   shSyncNew(partition);
   if (typeof renderShowerPanelEditor === 'function' && $('shPanelBody') && !$('shPanelBody').childElementCount) renderShowerPanelEditor();
 }
-const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin'};
-const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',hingePerPc:'Hinge / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',lockPerDoor:'Lock / door',doorCloserPerDoor:'Closer / door',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
+const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
+const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'GI connector / pc',handlePerPc:'Handle / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
 function shAddExtra(row={}) {
@@ -20791,10 +20800,11 @@ function shSyncNew(partition) {
  if(active&&$('shUseConcealed').hidden&&$('shHandleName').value==='Concealed touch pull')$('shHandleName').value='D-type';
  const hingeOptions=Array.from({length:active?12:5},(_,i)=>String(i+(active?1:2)));
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
- if(!active)return;
+ if(!active){$('shLock').closest('label').hidden=false;return;}
  $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+({fixed:'fixed',sliding:'sliding',hinged:'hinged',folding:'folding-sliding'}[op]||'custom')+' hardware';
  $('shHandleName').placeholder=shDefaultHandleName(true,op,frameless);
  const accessories=$('shHandle').closest('.rt-row');
+ $('shLock').closest('label').hidden=true;
  accessories.classList.toggle('hidden',op==='fixed');
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
  $('shVertProf').closest('label').hidden=frameless;
@@ -20813,16 +20823,35 @@ function shSyncNew(partition) {
  $('shProfileOrigin').closest('label').hidden=frameless&&!$('shOuter').checked&&!$('shFoldLeft').checked&&!$('shFoldRight').checked;
  shChoices('shHingeStyle',frameless?[['wall_to_glass','SS wall to glass'],['glass_to_glass','SS glass to glass']]:[['butterfly','Butterfly'],['flap','Flap']]);
  $('wrapShHinges').style.display=op==='hinged'?'':'none';
+ const hinge=op==='hinged', butterfly=hinge&&!frameless&&$('shHingeStyle').value==='butterfly';
+ const rateInput=key=>$('shNewPanel').querySelector(`[data-sh-new-rate="${key}"]`);
+ const clos=$('shCloser').value, lock=$('shLockModel').value;
+ $('shButterflyTier').closest('label').hidden=$('shHingeHeight').closest('label').hidden=!butterfly;
+ $('shHingeHeight').disabled=!$('shButterflyTier').value;
+ rateInput('hingePerPc').closest('label').hidden=!hinge;
+ rateInput('hingePerPc').placeholder=butterfly?({normal:'₹120',premium:'₹180',hydraulic:'₹850',premium_hydraulic:'₹1,250'}[$('shButterflyTier').value]||'₹750'):'₹750';
+ $('shCloserName').closest('label').hidden=!hinge||clos!=='doorCloser';
+ rateInput('doorCloserPerDoor').closest('label').hidden=!hinge||!['slim_60','doorCloser'].includes(clos);
+ rateInput('doorCloserPerDoor').placeholder=clos==='slim_60'?'₹3,500':'Enter vendor rate';
+ $('shLockModel').closest('label').hidden=op==='fixed';
+ $('shLockFinish').closest('label').hidden=op==='fixed'||lock!=='magnetic';
+ $('shHardwareLockName').closest('label').hidden=op==='fixed'||!['custom','smart'].includes(lock);
+ rateInput('lockPerDoor').closest('label').hidden=op==='fixed'||!lock;
+ rateInput('lockPerDoor').placeholder=lock!=='magnetic'?'Enter vendor rate':($('shLockFinish').value==='black'?'₹1,550':'₹3,500');
+
 
 }
 function shRestoreNew(c) {
  $('shNew').checked=!!c.showerDesigner;
- const defs={shWallSide:'left',shSwing:'out',shReturn:'left',shHwFinish:'ss_matt',shSlideKit:'a1',shKitSets:1,shNewType:'plain',shNewColour:'clear',shTreatment:'none',shSoftClose:'standard'};
+ const defs={shWallSide:'left',shSwing:'out',shReturn:'left',shHwFinish:'ss_matt',shSlideKit:'a1',shKitSets:1,shNewType:'plain',shNewColour:'clear',shTreatment:'none',shSoftClose:'standard',shHingeHeight:100,shLockFinish:'black'};
  for (const [id,k] of Object.entries(shDesignerFields)) $(id).value=c[k]??defs[id]??'';
  $('shHalf').checked=!!c.halfWall; $('shOuter').checked=c.outerChokhat??state.shFrameKind!=='frameless';
  $('shOuter').dataset.edited=c.outerChokhat==null?'':'1';
  $('shFoldLeft').checked=!!c.foldJambLeft; $('shFoldRight').checked=!!c.foldJambRight;
- $('shCloser').value=c.floorSpring?'floorSpring':c.doorCloser?'doorCloser':'';
+ $('shCloser').value=c.floorSpring?'floorSpring':c.doorCloser?(c.closerModel==='slim_60'?'slim_60':'doorCloser'):'';
+ $('shCloserName').value=c.doorCloserName||c.doorCloser?.name||'';
+ $('shLockModel').value=c.lock?(c.lockModel||'custom'):'';
+ $('shHardwareLockName').value=c.lockName||c.lock?.name||'';
  $('shNewScope').value=c.includeInstallation?'install':'supply';
  for(const el of shNewRates())el.value=c.rates?.[el.dataset.shNewRate]??'';
  $('shNewExtras').replaceChildren(); for(const row of c.customHardware||[])shAddExtra(row);
@@ -20852,7 +20881,12 @@ function shNewCfg(cfg) {
  return {...out,glassThicknessMm:thk,glassKind:kind,glassColour:colour,glassId:id,glassLabel:null,glassToughened:true,
    halfWall:$('shHalf').checked,outerChokhat:!['sliding','folding'].includes(cfg.operation)&&$('shOuter').checked,hingeType:$('shHingeStyle').value,
    foldJambLeft:cfg.operation==='folding'&&$('shFoldLeft').checked,foldJambRight:cfg.operation==='folding'&&$('shFoldRight').checked,
-   doorCloser:cfg.operation==='hinged'&&$('shCloser').value==='doorCloser',floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
+   butterflyTier:$('shHingeStyle').value==='butterfly'?$('shButterflyTier').value:'',hingeHeightMm:Number($('shHingeHeight').value)||100,
+   doorCloser:cfg.operation==='hinged'&&['doorCloser','slim_60'].includes($('shCloser').value),closerModel:$('shCloser').value==='slim_60'?'slim_60':'',
+   doorCloserName:$('shCloser').value==='doorCloser'?$('shCloserName').value.trim():'',
+   lock:cfg.operation!=='fixed'&&!!$('shLockModel').value,lockModel:$('shLockModel').value,
+   lockName:['smart','custom'].includes($('shLockModel').value)?$('shHardwareLockName').value.trim():'',
+   floorSpring:cfg.operation==='hinged'&&$('shCloser').value==='floorSpring',
    includeInstallation:$('shNewScope').value==='install',customHardware:custom,
    rates:Object.fromEntries(shNewRates().filter(el=>el.value!=='').map(el=>[el.dataset.shNewRate,Number(el.value)]))};
 }
@@ -20904,6 +20938,7 @@ $('shDesignCards').addEventListener('click',event=>{
  // Framed sliding uses the window-style recessed pull; other presets keep their existing optional handle.
  $('shHandle').checked=op==='sliding'&&frame==='profile';
  $('shHandleName').value='';
+ if(op==='hinged'&&frame!=='frameless')$('shButterflyTier').value='normal';
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
  shDrawingView=0;
  markShowerPreset('straight');renderShowerPanelEditor();syncShowerUi();

@@ -7,6 +7,19 @@ from math import isfinite
 MM_PER_FT = 304.8
 STOCK_WIDTHS_MM = tuple(MM_PER_FT * x for x in (1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6))
 HINGE_DEFAULT = 750
+BUTTERFLY_HINGES = {"normal": ("Normal",120), "premium": ("Premium",180),
+                    "hydraulic": ("Hydraulic soft-close",850),
+                    "premium_hydraulic": ("Premium hydraulic soft-close",1250)}
+MAGNETIC_LOCKS = {"black": ("Matt black",1550), "brushed_gold": ("Brushed gold",3500),
+                  "rose_gold": ("Rose gold",3500)}
+SLIM_CLOSER_RATE = 3500
+
+
+def shower_hinge_height(cfg):
+    val = _number(_lookup(cfg, "hingeHeightMm", default=100), "hinge height in mm", minimum=1)
+    if val not in (100,125):
+        raise ValueError("Choose a 100 or 125 mm Butterfly hinge")
+    return int(val)
 SLIDING_RATES = {
     "a1": {"ss_matt": 2200, "chrome_matt": 2200, "chrome_gloss": 2200, "gold": 3200, "rose_gold": 3200},
     "a2": {"ss_matt": 3200, "chrome_matt": 3200, "chrome_gloss": 3200, "gold": 4500, "rose_gold": 4500},
@@ -120,8 +133,16 @@ def shower_hardware_rows(cfg, panels, *, frameless):
         n = _number(_lookup(cfg, "hingesPerDoor", "hingeCount", default=3), "hinges per door", minimum=1)
         if int(n) != n or n > 12:
             raise ValueError("Enter a whole hinge count from 1 to 12")
-        rate = _lookup(rates, "hingePerPc", default=_lookup(cfg, "hingeRate", default=HINGE_DEFAULT))
-        add("hinge", f"{options[hinge]} · {finish_label}", opens*int(n), "pc", rate, finished=True)
+        hinge_label=options[hinge]
+        base = HINGE_DEFAULT
+        tier=_key(cfg.get("butterflyTier"))
+        if hinge=="butterfly" and not frameless and tier:
+            if tier not in BUTTERFLY_HINGES:
+                raise ValueError("Choose a Butterfly hinge grade")
+            grade,base=BUTTERFLY_HINGES[tier]
+            hinge_label+=f" · {shower_hinge_height(cfg)} mm · {grade}"
+        rate = _lookup(rates, "hingePerPc", default=_lookup(cfg, "hingeRate", default=base))
+        add("hinge", f"{hinge_label} · {finish_label}", opens*int(n), "pc", rate, finished=True)
 
     if frameless and slides:
         kit = _key(cfg.get("slidingKit")) or "a1"
@@ -150,8 +171,26 @@ def shower_hardware_rows(cfg, panels, *, frameless):
         if not _enabled(v):
             continue
         override = v if isinstance(v, Mapping) else {}
-        rate = _lookup(override, "rate", "ratePerDoor", default=_lookup(rates, key+"PerDoor", key+"PerPc", default=cfg.get(key+"Rate")))
-        add(key, str(_lookup(override, "name", default=cfg.get(key+"Name") or label)), eligible, "door", rate)
+        catalogue_rate=None
+        if key=="doorCloser" and _key(cfg.get("closerModel"))=="slim_60":
+            label="Slim door closer · 60 kg · Matt black"
+            catalogue_rate=SLIM_CLOSER_RATE
+        if key=="lock":
+            model=_key(cfg.get("lockModel"))
+            if model=="magnetic":
+                shade=_key(cfg.get("lockFinish")) or "black"
+                if shade not in MAGNETIC_LOCKS:
+                    raise ValueError("Choose a supported magnetic lock finish")
+                finish_name,catalogue_rate=MAGNETIC_LOCKS[shade]
+                label=f"Magnetic key lock · {finish_name}"
+            elif model=="smart":
+                label="Smart lock"
+            elif model and model!="custom":
+                raise ValueError("Choose a shower lock type")
+        rate = _lookup(override, "rate", "ratePerDoor", default=_lookup(
+            rates, key+"PerDoor", key+"PerPc", default=_lookup(cfg,key+"Rate",default=catalogue_rate)))
+        name = str(_lookup(override, "name", default=cfg.get(key+"Name") or label)).strip()[:100] or label
+        add(key, name, eligible, "door", rate)
 
     custom = cfg.get("customHardware") or []
     if not isinstance(custom, (list, tuple)) or len(custom) > 50:

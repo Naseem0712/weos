@@ -78,6 +78,11 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         components.append(f'{geom["half_wall_side"].title()} existing half wall: {geom["half_wall_width_mm"]:g} × {geom["half_wall_height_mm"]:g} mm')
     if not q.get("outerChokhat") and not q.get("foldingJambs"):
         components.append("No outer chokhat")
+    if q.get("butterflyTier") and q.get("hingeType") in (None,"butterfly") and q.get("hingesPerDoor"):
+        components.append("Butterfly placement: 150 mm clear from top and bottom of each door leaf to the end hinges; equal gaps between hinges." if q["hingesPerDoor"]>1
+                          else "Butterfly placement: single hinge centred in the drawing.")
+    if q.get("closerModel")=="slim_60":
+        components.append("Verify the complete door weight and vendor rating before fitting the 60 kg closer.")
     components.append("Installation included" if q.get("includeInstallation") else "Supply only")
     hardware_meta = " · ".join(filter(None,(q.get("hardwareBrand"),q.get("hardwareOrigin"))))
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])

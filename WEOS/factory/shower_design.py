@@ -9,7 +9,7 @@ from WEOS.factory.glass_partition_engine import (
     partition_catalogue, partition_glass_library_item, partition_library_rate,
 )
 from WEOS.factory.shower_costing import (
-    shower_glass_thickness, shower_hardware_rows, shower_price_totals, shower_stock_glass,
+    shower_glass_thickness, shower_hardware_rows, shower_price_totals, shower_stock_glass, shower_hinge_height,
 )
 
 FT = 304.8
@@ -164,7 +164,8 @@ def quote_shower_design(cfg, q):
             geometry["hinge_mount"]="meeting"
             q["hingeSide"]="left" if door_side=="right" else "right"
     mitred_leaf = not frameless and q["operation"] in ("hinged","fixed","mixed")
-    geometry.update(mitred_leaf=mitred_leaf, mitred_chokhat=outer,
+    hinge_height = (shower_hinge_height(cfg) if q["operation"]=="hinged" and not frameless else 100)
+    geometry.update(mitred_leaf=mitred_leaf, mitred_chokhat=outer, hinge_height_mm=hinge_height,
                     hinges=int(cfg.get("hingesPerDoor") or cfg.get("hingeCount") or 3),glass_kind=kind,glass_colour=colour,
                     frame_face_mm=defaults["profileFaceMm"], rail_face_mm=defaults["horizontalFaceMm"],
                     rail_collar_mm=defaults["horizontalCollarMm"], track_face_mm=defaults["topTrackMm"],
@@ -301,7 +302,8 @@ def quote_shower_design(cfg, q):
              panels=panels, hingeType=cfg.get("hingeType"), hingesPerDoor=geometry["hinges"] if any(p["role"]=="openable" for p in moving) else None,
              profileOrigin=_origin(cfg.get("profileOrigin")),
              glassOrigin="imported" if treatment=="ready_nano" else _origin(cfg.get("glassOrigin")),
-             softCloseMode=close_mode,
+             softCloseMode=close_mode, butterflyTier=cfg.get("butterflyTier"), hingeHeightMm=hinge_height,
+             closerModel=cfg.get("closerModel"), lockModel=cfg.get("lockModel"), lockFinish=cfg.get("lockFinish"),
              doorCount=1 if folding else len(moving), foldingLeafCount=2 if folding else 0,
              foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
              foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),
