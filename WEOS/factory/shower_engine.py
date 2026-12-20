@@ -1241,6 +1241,12 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *
         from WEOS.factory.shower_geometry import render_shower_quote_svg, render_shower_svg
 
         geometry = {**q["geometrySettings"], "glass_thickness_mm":q.get("glassThicknessMm")}
+        handle_text = str(q.get("handleName") or cfg.get("handleName") or "").casefold()
+        handle_type = str(q.get("handleType") or cfg.get("handleType") or "").casefold()
+        recessed = any(tok in handle_text or tok in handle_type for tok in ("concealed","touch","flush","recess"))
+        hardware_style = "towel" if "towel" in (handle_text+" "+handle_type) else "concealed" if recessed else "pull"
+        geometry.update(handle=bool(q.get("handle")), handle_style=hardware_style,
+                        handle_side=cfg.get("handleSide") if cfg.get("handleSide") in ("left","right") and q.get("operation")=="hinged" else None)
         if for_pdf:
             return finish_drawing(render_shower_quote_svg(q["widthMm"], q["heightMm"], **geometry))
         return finish_drawing(render_shower_svg(q["widthMm"], q["heightMm"], view="all", transparent=True, **geometry))

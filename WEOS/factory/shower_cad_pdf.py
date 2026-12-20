@@ -52,7 +52,11 @@ def draw_shower_cad_board(c, svg, x, y, box_w, box_h):
                 c.line(X(n("x1")),Y(n("y1")),X(n("x2")),Y(n("y2")))
             elif kind=="rect":
                 w,h=n("width"),n("height")
-                c.rect(X(n("x")),Y(n("y")+h),w*units,h*units,stroke=st,fill=fi)
+                radius=min(n("rx"),min(w,h)/2)
+                if radius > 0:
+                    c.roundRect(X(n("x")),Y(n("y")+h),w*units,h*units,radius*units,stroke=st,fill=fi)
+                else:
+                    c.rect(X(n("x")),Y(n("y")+h),w*units,h*units,stroke=st,fill=fi)
             elif kind=="text":
                 c.setFont("Helvetica-Bold" if node.get("font-weight")=="700" else "Helvetica",n("font-size",16)*units)
                 label=node.text or ""

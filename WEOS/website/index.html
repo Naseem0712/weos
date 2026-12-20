@@ -3345,6 +3345,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <details class="gate-design-reference"><summary id="shHardwareTitle">Hardware options</summary><div class="rt-row">
 <label>Hardware finish <select id="shHwFinish"><option value="ss_matt">SS matt</option><option value="chrome_matt">Chrome matt</option><option value="chrome_gloss">Chrome glossy</option><option value="black">Black</option><option value="gold">Gold</option><option value="rose_gold">Glossy rose gold</option></select></label>
 <label>Hinge type <select id="shHingeStyle"></select></label>
+<button type="button" class="btn ghost sm" id="shUseTowel" hidden>Towel Handle</button>
+<button type="button" class="btn ghost sm" id="shUseConcealed" hidden>Concealed pull</button>
 <label>Frameless kit <select id="shSlideKit"><option value="a1">A1</option><option value="a2">A2</option></select></label>
 <label>Kit sets <input id="shKitSets" type="number" value="1" min="1" max="20"></label>
 <label>Slide / fold closing <select id="shSoftClose"><option value="standard">Normal</option><option value="included">Soft-close in selected kit</option><option value="addon">Separate soft-close fitting</option></select></label>
@@ -11748,6 +11750,7 @@ function syncDraftFromLine(ln) {
     }
     if (sh.lock != null && $('shLock')) $('shLock').checked = !!sh.lock;
     if (sh.handle != null && $('shHandle')) $('shHandle').checked = !!sh.handle;
+    $('shHandleName').value=sh.handleName||'D-type';
     shRestoreNew(sh);
     setSh('shHinges', savedHinges || 3);
   }
@@ -20781,6 +20784,9 @@ function shSyncNew(partition) {
  if(!folding&&!frameless&&$('shSoftClose').value==='included')$('shSoftClose').value='standard';
  $('shSoftRateWrap').hidden=!soft||$('shSoftClose').value!=='addon';
  $('shNewInstall').hidden=$('shNewScope').value!=='install';
+ $('shUseTowel').hidden=op==='fixed';
+ $('shUseConcealed').hidden=op!=='sliding'||frameless;
+ if(active&&$('shUseConcealed').hidden&&$('shHandleName').value==='Concealed touch pull')$('shHandleName').value='D-type';
  const hingeOptions=Array.from({length:active?12:5},(_,i)=>String(i+(active?1:2)));
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
  if(!active)return;
@@ -20820,6 +20826,14 @@ function shRestoreNew(c) {
  shSyncNew(!!c.partitionConfig);
  for(const [id,k] of [['shNewThk','glassThicknessMm'],['shHingeStyle','hingeType']])
    if([...$(id).options].some(o=>o.value===String(c[k])))$(id).value=c[k];
+}
+for(const [id,name] of [['shUseConcealed','Concealed touch pull'],['shUseTowel','Towel Handle']]){
+ $(id).onclick=()=>{
+  $('shHandle').checked=true;
+  $('shHandleName').value=name;
+  shSyncNew(false);
+  queueFabricatedQuote('shower');
+ };
 }
 function shNewCfg(cfg) {
  const out={...cfg,showerDesigner:true};

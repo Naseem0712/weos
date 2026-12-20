@@ -31,6 +31,7 @@ def shower_geometry(
     hardware_finish="ss_matt", profile=False, mitred_leaf=False, mitred_chokhat=False,
     frame_face_mm=16, rail_face_mm=30, rail_collar_mm=14, track_face_mm=45,
     sliding_bottom_gap_mm=12, fixed_bottom_gap_mm=12, folding_jambs=(),
+    handle=True, handle_style="pull", handle_side=None,
 ):
     """Nominal panels and motion, without fabrication deductions or hardware approval.
 
@@ -169,6 +170,8 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             parts.append(f'{head} x="{x}" y="{y}" width="{w}" height="{h}" data-shower-view="{name}"{tail}')
         return "".join(parts)+"</svg>"
     from WEOS.factory.gate_engine import _svg_brick_hatch
+    from WEOS.factory.geometry import casement_hinge_svg
+    from WEOS.factory.window_handle_symbol import TOUCH_POCKET, TOUCH_HANDLE_REVISION, symbol_dimensions
     thickness=kwargs.pop("glass_thickness_mm", None)
     g = shower_geometry(width_mm, height_mm, **kwargs)
     glass_kind, glass_colour, treatment=(kwargs.get("glass_kind", "plain"), kwargs.get("glass_colour", "clear"),
@@ -232,6 +235,46 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
             dimension(x,dy,x+pw,dy)
             label(tx,dy+12,txt,size=9,strong=True,color=slate)
             a.append("</g>")
+
+    def round_hardware(cx,cy,ww,hh,rx,part,fill,stroke=profile_ink,sw=.65):
+        box(cx-ww/2,cy-hh/2,ww,hh,fill,stroke,sw,
+            f'rx="{fmt(rx)}" data-part="{part}"')
+
+    def pull(cx,cy,ph,scale,*,concealed=False,max_w=None):
+        if concealed:
+            _,_,rw,rh,rr,_=symbol_dimensions("touch")
+            _,_,iw,ih,ir=TOUCH_POCKET
+            hs=min(max(scale,.115),ph*.24/rh)
+            xs=min(max(hs,.20),max_w/rw) if max_w else hs
+            a.append(f'<g data-handle-symbol="touch" data-handle-revision="{TOUCH_HANDLE_REVISION}">')
+            round_hardware(cx,cy,rw*xs,rh*hs,rr*xs,"concealed-handle-plate",hardware)
+            round_hardware(cx,cy,iw*xs,ih*hs,ir*xs,"concealed-handle-pocket","#44545d",profile_ink,.45)
+            a.append("</g>")
+            return
+        hh=min(165*max(scale,.11),ph*.26)
+        pad=min(5.2,hh*.31)
+        if not hh or not pad:
+            return
+        for yy in (cy-hh*.38,cy+hh*.38):
+            round_hardware(cx,yy,pad,pad,pad*.5,"pull-mount",hardware)
+        grip=pad*.52
+        round_hardware(cx,cy,grip,hh,grip/2,"pull-grip",hardware)
+
+    def towel_pull(x, y, pw, ph, side):
+        # Picture reference: long towel rail and short upright back pull.
+        # Drawing is schematic; use the vendor's drilling template.
+        span = min(pw*.60, 92)
+        thick = min(2.5, span*.055)
+        height = min(ph*.15, span*.36)
+        sign = 1 if side == "left" else -1
+        cx, cy = x+pw/2, y+ph*.62
+        near, far = cx-sign*span/2, cx+sign*span/2
+        for xx,yy in ((near,cy),(far,cy),(near+sign*height*.28,cy-height)):
+            round_hardware(xx,yy,thick*2.1,thick*2.1,thick,"towel-handle-mount",hardware)
+        round_hardware(cx,cy,span,thick,thick/2,"towel-handle-rail",hardware)
+        up=near+sign*height*.28
+        round_hardware(up,cy-height/2,thick,height,thick/2,"towel-handle-pull",hardware)
+        line(near,cy,up,cy,hardware,thick,'data-part="towel-handle-return"')
 
     def brick_wall(x,y,ww,hh,part,plan_wall=False):
         if min(ww,hh)<=0: return
@@ -336,22 +379,34 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 mx=x0+(g["door_x_mm"]+g["door_width_mm"]/2)*scale
                 if abs(x+pw-mx)<.5:
                     for frac in (.22,.52,.82):
-                        box(mx-2,y+ph*frac-1.5,4,3,metal_fill,frame,.7,'data-part="fold-hinge"')
+                        a.append(casement_hinge_svg(mx,y+ph*frac,w=3.4,h=7.2,stroke=profile_ink,
+                            stroke_width=.45,fill=hardware,extra_attrs='data-part="fold-hinge"'))
                 hand=x+pw*.78 if g["hinge_side"]=="left" else x+pw*.22
                 near_latch=(g["hinge_side"]=="left" and x>=mx-.5) or (g["hinge_side"]=="right" and x<mx-.5)
-                if near_latch:
-                    line(hand,y+ph*.55,hand,y+ph*.64,action,1.7,'data-part="fold-pull"')
+                if near_latch and kwargs.get("handle",True):
+                    if kwargs.get("handle_style")=="towel":
+                        towel_pull(x,y,pw,ph,"left" if g["hinge_side"]=="right" else "right")
+                    else:
+                        pull(hand,y+ph*.60,ph,scale)
             elif door:
                 if op == "hinged":
                     px=x0+g["hinge_x_mm"]*scale
                     count=min(max(int(kwargs.get("hinges",3)),1),12)
+                    hh_hinge=min(max(7.4,82*scale),ph*.50/max(1,count-1))
                     for i in range(count):
                         frac=.18+(i/max(1,count-1))*.64 if count>1 else .50
-                        hinge_blocks.append((px,y+ph*frac))
-                    hand=x+min(14,pw/4) if g["hinge_side"]=="right" else x+pw-min(14,pw/4)
+                        hinge_blocks.append((px,y+ph*frac,hh_hinge))
+                    side=kwargs.get("handle_side") or ("left" if g["hinge_side"]=="right" else "right")
                 else:
-                    hand=x+pw-min(14,pw/4) if g["slide_direction"]=="left" else x+min(14,pw/4)
-                line(hand,y+ph*.56,hand,y+ph*.65,action,3)
+                    side=kwargs.get("handle_side") or ("right" if g["slide_direction"]=="left" else "left")
+                concealed=op=="sliding" and is_profile and kwargs.get("handle_style")=="concealed"
+                inset=max(face/2,min(pw/10,3.2)) if concealed else min(13,pw/4)
+                hand=x+inset if side=="left" else x+pw-inset
+                if kwargs.get("handle",True):
+                    if kwargs.get("handle_style")=="towel":
+                        towel_pull(x,y,pw,ph,side)
+                    else:
+                        pull(hand,y+ph*.60,ph,scale,concealed=concealed,max_w=min(pw*.20,max(face,4.8)))
         if g["outer_frame_sides"] and op!="sliding":
             d=min(22*scale,ow/8,oh/8)
             lf=fmt(top+g["outer_jambs_mm"]["left"]*scale)
@@ -373,8 +428,9 @@ def render_shower_svg(width_mm, height_mm, *, view="both", transparent=False, bo
                 for jamb_side in g["folding_jambs"]:
                     frame_segment(dx if jamb_side=="left" else dx+tw-d,top,d,oh,f"fold-jamb-{jamb_side}")
         line(x0-16,floor,x1+16,floor,"#9a8875",1)
-        for px, py in hinge_blocks:
-            box(px-4,py-4,8,8,hardware,profile_ink,.55,'data-part="hinge"')
+        for px, py, hinge_h in hinge_blocks:
+            a.append(casement_hinge_svg(px,py,w=min(5,hinge_h*.52),h=hinge_h,stroke=profile_ink,
+                stroke_width=.65,fill=hardware,extra_attrs='data-part="hinge"'))
         component_dimensions(marks,floor)
         dimension(x0,top-15,x1,top-15)
         label(320,top-24,f"{mm(w)} W",size=12,strong=True)
