@@ -311,13 +311,39 @@ def _elevation(q, run, *, show_glass=True):
                     q.get("geometrySettings",{}).get("hardware_finish"),"#506575")
                 parts.append(casement_hinge_svg(hx,hy+hh/2,w=min(7,hh*.52),h=hh,stroke=ink,stroke_width=.8,
                     fill="#e3e8eb",extra_attrs=f'data-part="hinge" data-hinge-from-leaf-top-mm="{offset:g}"'))
-        if q.get("handle") and role!="fix":
-            hx=(x+pw-10 if p.get("hingeSide")=="left" or p.get("direction")=="right" else x+10)
-            if pw>22:
-                if "towel" in str(q.get("handleName") or "").lower():
-                    parts.append(_rect(x+pw*.24,y+ph*.53,pw*.52,4,fill="#ffffff",rx=1))
-                else:
-                    parts.append(_rect(hx-2.5,y+ph*.47,5,max(9,min(ph*.2,32)),fill="#ffffff",rx=2))
+        if q.get("handle") and role!="fix" and pw>12:
+            from WEOS.factory.window_handle_symbol import TOUCH_HANDLE_REVISION, TOUCH_POCKET, symbol_dimensions
+
+            kind=str(q.get("handleType") or "").lower()
+            name=str(q.get("handleName") or "").lower()
+            if kind not in ("towel","concealed","pull"):
+                kind="towel" if "towel" in name else "concealed" if any(v in name for v in ("touch","concealed","flush","recess")) else "pull"
+            if kind=="concealed" and (q["frameless"] or role!="sliding"):
+                kind="pull"
+            latch_right=p.get("hingeSide")=="left" if role=="openable" else p.get("direction")=="left"
+            side="right" if latch_right else "left"
+            inset=min(pw/3,max(7,55*z))
+            hx=x+pw-inset if latch_right else x+inset
+            cy=y+ph*.53
+            parts.append(f'<g data-part="shower-handle" data-handle-style="{kind}" data-handle-side="{side}">')
+            if kind=="towel":
+                span=pw*.62
+                start=x+(pw-span)/2
+                parts.append(_rect(start,cy-2,span,4,fill="#ffffff",rx=1))
+                parts.append(_rect(hx-2,cy-14,4,28,fill="#ffffff",rx=2))
+            elif kind=="concealed":
+                parts.append(f'<g data-handle-symbol="touch" data-handle-revision="{TOUCH_HANDLE_REVISION}">')
+                px,py,w,h,rad,_=symbol_dimensions("touch")
+                ox,oy,ow,oh,radius=TOUCH_POCKET
+                hs=max(z,.15)
+                parts.append(_rect(hx+px*hs,cy+py*hs,w*hs,h*hs,fill="#e3e8eb",rx=rad*hs))
+                parts.append(_rect(hx+ox*hs,cy+oy*hs,ow*hs,oh*hs,fill="#44545d",rx=radius*hs))
+                parts.append('</g>')
+            else:
+                span=max(9,min(ph*.2,30))
+                parts.append(_rect(hx-2.5,cy-span/2,5,span,fill="#ffffff",rx=2))
+                parts.append(_line(hx-1,cy-span/2+3,hx-1,cy+span/2-3,ink="#506575",t=.65))
+            parts.append('</g>')
         if role=="sliding" and pw>30:
             mid=x+pw/2
             toward=1 if p["direction"]=="right" else -1

@@ -3494,8 +3494,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <button class="btn ghost sm" type="button" id="btnShAddGlass">+ glass</button>
               </div>
               <div class="rt-row">
-                <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox"/> Separate handle</label>
-                <div><label class="l">Handle name</label><input id="shHandleName" placeholder="D-type" style="width:100px"/></div>
+                <label class="chk" style="font-size:.78rem"><input id="shHandle" type="checkbox" checked/> Show handle</label>
+                <label id="shHandleStyleWrap">Handle style <select id="shHandleStyle"><option value="">Default</option><option value="pull">Shower pull</option><option value="towel">Towel handle</option><option value="concealed">Window-style concealed pull</option></select></label>
+                <div><label class="l" for="shHandleName">Name on quote</label><input id="shHandleName" placeholder="D-type" maxlength="120" style="width:145px"/></div>
                 <label class="chk" style="font-size:.78rem"><input id="shLock" type="checkbox"/> Mortice lock</label>
                 <div><label class="l">Origin</label>
                   <select id="shOrigin" style="width:100px"><option value="">—</option><option value="indian">Indian</option><option value="imported">Imported</option></select>
@@ -11772,8 +11773,9 @@ function syncDraftFromLine(ln) {
       if (typeof renderShowerPanelEditor === 'function') renderShowerPanelEditor();
     }
     if (sh.lock != null && $('shLock')) $('shLock').checked = !!sh.lock;
-    if (sh.handle != null && $('shHandle')) $('shHandle').checked = !!sh.handle;
-    $('shHandleName').value=sh.handleName||'D-type';
+    if ($('shHandle')) $('shHandle').checked = sh.handle == null ? true : !!sh.handle;
+    $('shHandleName').value=sh.handleName||'';
+    $('shHandleStyle').value=['pull','towel','concealed'].includes(sh.handleType)?sh.handleType:'';
     shRestoreNew(sh);
     setSh('shHinges', savedHinges || 3);
   }
@@ -21029,7 +21031,7 @@ $('shH').addEventListener('change',()=>{
 });
 
 const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
-const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle / pc',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
+const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle ₹ / pc (optional)',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
 function shAddExtra(row={}) {
@@ -21069,16 +21071,20 @@ function shSyncNew(partition) {
  $('shNewInstall').hidden=$('shNewScope').value!=='install';
  $('shUseTowel').hidden=fixed;
  $('shUseConcealed').hidden=!sliding||frameless||hinge;
- if(active&&$('shUseConcealed').hidden&&$('shHandleName').value==='Concealed touch pull')$('shHandleName').value='D-type';
+ const concealable=sliding&&!frameless;
+ const concealedOption=[...$('shHandleStyle').options].find(o=>o.value==='concealed');
+ concealedOption.hidden=concealedOption.disabled=!concealable;
+ if(active&&!concealable&&$('shHandleStyle').value==='concealed')$('shHandleStyle').value='';
  const hingeOptions=Array.from({length:active?12:5},(_,i)=>String(i+(active?1:2)));
  shChoices('shHinges',hingeOptions.map(n=>[n,n]),'3');
  if(!active){$('shLock').closest('label').hidden=false;return;}
  $('shHardwareTitle').textContent=(frameless?'Frameless':'Framed')+' '+(folding?'folding-sliding':hinge&&sliding?'mixed':hinge?'hinged':sliding?'sliding':'fixed')+' hardware';
- $('shHandleName').placeholder=shDefaultHandleName(true,op,frameless);
+ $('shHandleName').placeholder=shDefaultHandleName(true,op,frameless,$('shHandleStyle').value);
  const accessories=$('shHandle').closest('.rt-row');
  $('shLock').closest('label').hidden=true;
  accessories.classList.toggle('hidden',fixed);
  $('shHandleName').parentElement.hidden=!$('shHandle').checked;
+ $('shHandleStyleWrap').hidden=!$('shHandle').checked;
  $('shVertProf').closest('label').hidden=frameless;
  $('shHorizProf').closest('label').hidden=frameless||(!sliding&&!folding);
  $('shOuter').closest('label').hidden=(sliding&&!hinge)||folding;
@@ -21131,15 +21137,18 @@ function shRestoreNew(c) {
  for(const [id,k] of [['shNewThk','glassThicknessMm'],['shHingeStyle','hingeType']])
    if([...$(id).options].some(o=>o.value===String(c[k])))$(id).value=c[k];
 }
-for(const [id,name] of [['shUseConcealed','Concealed touch pull'],['shUseTowel','Towel Handle']]){
+for(const [id,style] of [['shUseConcealed','concealed'],['shUseTowel','towel']]){
  $(id).onclick=()=>{
   $('shHandle').checked=true;
-  $('shHandleName').value=name;
+  $('shHandleStyle').value=style;
   shSyncNew(false);
   queueFabricatedQuote('shower');
  };
 }
-function shDefaultHandleName(designer,op,frameless){
+function shDefaultHandleName(designer,op,frameless,style=''){
+ if(style==='towel')return 'Towel Handle';
+ if(style==='pull')return 'D-type';
+ if(style==='concealed'&&!frameless)return 'Concealed touch pull';
  return designer&&op==='sliding'&&!frameless?'Concealed touch pull':'D-type';
 }
 function shNewCfg(cfg) {
@@ -21212,8 +21221,9 @@ $('shDesignCards').addEventListener('click',event=>{
  $('shW').value=w;$('shH').value=h;$('shDepth').value=900;
  $('shDoorW').value=Math.round(w*.55);$('shDoorSide').value='right';$('shHandleSide').value='left';
  $('shHalf').checked=half;$('shWallW').value=$('shWallH').value='';$('shWallSide').value='left';
- // Framed sliding uses the window-style recessed pull; other presets keep their existing optional handle.
- $('shHandle').checked=op==='sliding'&&frame==='profile';
+ // New moving doors draw a handle even without a separate rate.
+ $('shHandle').checked=true;
+ $('shHandleStyle').value='';
  $('shHandleName').value='';
  if(op==='hinged'&&frame!=='frameless')$('shButterflyTier').value='normal';
  $('shOuter').dataset.edited='';$('shOuter').checked=frame==='profile';
@@ -21289,7 +21299,8 @@ function showerConfig() {
     frameKind: state.shFrameKind || 'profile',
     frameless: (state.shFrameKind || 'profile') === 'frameless',
     handle: !!( !$('shHandle') || $('shHandle').checked ),
-    handleName: ($('shHandleName') && $('shHandleName').value.trim()) || shDefaultHandleName($('shNew').checked,state.shOp||'sliding',state.shFrameKind==='frameless'),
+    handleType: $('shNew').checked ? $('shHandleStyle').value || undefined : undefined,
+    handleName: ($('shHandleName') && $('shHandleName').value.trim()) || shDefaultHandleName($('shNew').checked,state.shOp||'sliding',state.shFrameKind==='frameless',$('shHandleStyle').value),
     lock: !!( $('shLock') && $('shLock').checked ),
     hardwareOrigin: ($('shOrigin') && $('shOrigin').value) || '',
     hardwareBrand: ($('shHwBrand') && $('shHwBrand').value.trim()) || '',
@@ -21328,7 +21339,7 @@ function showerConfig() {
     const total=i=>runs[i]?.panels.reduce((sum,p)=>sum+p.widthMm,0) || 0;
     const roles=shRunRoles(), hinged=roles.has('openable'), sliding=roles.has('sliding');
     const operation=hinged&&sliding?'mixed':hinged?'hinged':sliding?'sliding':'fixed';
-    const handleName=$('shHandleName').value.trim() || shDefaultHandleName(true,operation,cfg.frameless);
+    const handleName=$('shHandleName').value.trim() || shDefaultHandleName(true,operation,cfg.frameless,$('shHandleStyle').value);
     return shNewCfg({...cfg,operation,handleName,showerRuns:runs,widthMm:total(0),depthMm:total(1),depthBMm:0,...(state.shRunOverlap!==false?{showerOverlapV1:true}:{})});
   }
   if ($('shNew').checked && $('shHalf').checked) return shNewCfg(cfg);
@@ -21591,13 +21602,13 @@ function renderShowerBom(q) {
       }
       const perFt=key==='verticalPerRft'||key==='horizontalPerRft';
       const val=key.endsWith('StockFt')?row?.stockLengthFt:perFt&&row?.stockLengthFt&&row.rate!=null?row.rate/row.stockLengthFt:row?.rate;
-      input.placeholder=val==null?(row?'Enter rate':'Optional'):String(Number(Number(val).toFixed(2)));
+      input.placeholder=row?.optionalRateBlank?'Blank = no charge':val==null?(row?'Enter rate':'Optional'):String(Number(Number(val).toFixed(2)));
       if(input.closest('#shNewRates'))input.closest('label').hidden=!row && !(key==='coverPlatePerRft'&&detail.track);
     }
   }
   const money0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = (q.items || []).map(it =>
-    `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
+    `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.optionalRateBlank ? "Not charged" : it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
   ).join('');
   $('showerBom').innerHTML = `
     <div>${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0} mm · ${q.areaSqft || 0} sft</div>
@@ -22352,7 +22363,7 @@ for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
   el.addEventListener('change', go);
   el.addEventListener('input', () => { clearTimeout(state._shT); state._shT = setTimeout(go, 280); });
 });
-['shHandle','shLock'].forEach(id => {
+['shHandle','shHandleStyle','shLock'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('change', () => { syncShowerUi(); if (state.showerMode || isShowerMode()) showerCalc(); });
 });

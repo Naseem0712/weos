@@ -1273,7 +1273,8 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *
         handle_text = str(q.get("handleName") or cfg.get("handleName") or "").casefold()
         handle_type = str(q.get("handleType") or cfg.get("handleType") or "").casefold()
         recessed = any(tok in handle_text or tok in handle_type for tok in ("concealed","touch","flush","recess"))
-        hardware_style = "towel" if "towel" in (handle_text+" "+handle_type) else "concealed" if recessed else "pull"
+        inferred_style = "towel" if "towel" in (handle_text+" "+handle_type) else "concealed" if recessed else "pull"
+        hardware_style = {"pull":"pull","towel":"towel","concealed":"concealed"}.get(handle_type,inferred_style)
         geometry.update(handle=bool(q.get("handle")), handle_style=hardware_style,
                         handle_side=cfg.get("handleSide") if cfg.get("handleSide") in ("left","right") and q.get("operation")=="hinged" else None)
         if for_pdf:

@@ -298,7 +298,9 @@ def quote_shower_design(cfg, q):
     if folding:
         row("foldingKit",kit_name,1,"set",_n(rates.get("foldingKitPerSet"),None),hardware=True)
     if q["handle"]:
-        row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",_n(rates.get("handlePerPc"),None),hardware=True)
+        handle_rate = _n(rates.get("handlePerPc"),None)
+        row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",
+            handle_rate if handle_rate is not None else 0,hardware=True,optionalRateBlank=handle_rate is None)
     close_mode=str(cfg.get("softCloseMode") or "standard").strip().lower()
     if close_mode not in ("standard","included","addon"):
         raise ValueError("Choose standard closing or a soft-close hardware option")

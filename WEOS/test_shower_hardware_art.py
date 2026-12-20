@@ -5,12 +5,47 @@ from xml.etree import ElementTree as ET
 
 from reportlab.pdfgen.canvas import Canvas
 
-from WEOS.factory.marqt_pdf import draw_line_elevation
+from WEOS.factory.marqt_pdf import _spec_rows, draw_line_elevation, render_marqt_pdf
 from WEOS.factory.shower_engine import compute_shower, shower_svg
 
 
 class ShowerHardwareArt(TestCase):
     base=dict(widthMm=1600,heightMm=2100,shape="straight",frameKind="profile",showerDesigner=True)
+
+    def test_shower_run_handles_default_to_latch_side_and_only_bill_manual_rate(self):
+        cfg={**self.base,"shape":"L","frameKind":"frameless","returnSide":"right",
+             "outerChokhat":False,"handleName":"Naseem satin pull","handleType":"pull",
+             "showerRuns":[{"panels":[{"role":"openable","widthMm":800,"hingeSide":"left"}]},
+                           {"panels":[{"role":"openable","widthMm":750,"hingeSide":"right"}]}]}
+        q=compute_shower(cfg)
+        charges=lambda quote: next(i for i in quote["items"] if i["key"]=="handle")
+        self.assertEqual((charges(q)["qty"],charges(q)["amount"],charges(q)["needsRate"]),(2,0,False))
+        self.assertTrue(charges(q)["optionalRateBlank"])
+        self.assertEqual(charges(compute_shower({**cfg,"rates":{"handlePerPc":450}}))["amount"],900)
+        disabled=compute_shower({**cfg,"handle":False,"rates":{"handlePerPc":450}})
+        self.assertNotIn("handle",{i["key"] for i in disabled["items"]})
+        for pdf in (False,True):
+            root=ET.fromstring(shower_svg(cfg,quote=q,for_pdf=pdf))
+            handles=root.findall(".//*[@data-part='shower-handle']")
+            self.assertEqual([h.get("data-handle-side") for h in handles],["right","left"])
+        line=dict(product="shower_partition",system="shower",width=800,height=2100,
+                  options=dict(shower=cfg,showerQuote=q))
+        self.assertIn("Naseem satin pull",dict(_spec_rows(line))["HARDWARE"])
+        from pypdf import PdfReader
+        pdf=render_marqt_pdf({},{"customer":"Synthetic customer","lines":[line]})
+        self.assertTrue(any("Naseem satin pull" in p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages))
+
+    def test_run_handle_style_and_print_name_are_separate(self):
+        cfg={**self.base,"handleName":"Custom pull name","showerRuns":[{"panels":[
+            {"role":"fix","widthMm":800},{"role":"sliding","widthMm":800,"direction":"left"}]}]}
+        for style in ("concealed","towel"):
+            selected={**cfg,"handleType":style}
+            q=compute_shower(selected)
+            self.assertEqual(q["handleName"],"Custom pull name")
+            root=ET.fromstring(shower_svg(selected,quote=q))
+            self.assertIsNotNone(root.find(f".//*[@data-handle-style='{style}']"))
+            if style=="concealed":
+                self.assertIsNotNone(root.find(".//*[@data-handle-symbol='touch']"))
 
     def test_hinges_reuse_round_window_hinge_symbol(self):
         for side in ("left","right"):
