@@ -1342,11 +1342,11 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #coAuthGreeting{max-width:18ch;overflow-wrap:anywhere;margin:.85rem 0 .45rem;color:white;
   font:740 clamp(1.45rem,3.4vw,2.65rem)/1.1 system-ui,sans-serif;letter-spacing:-.025em}
 #coAuthPrompt{max-width:29ch;margin:0 0 1rem;line-height:1.5;color:#e5f6ee;font-size:.85rem}
-#coLoginFold #coGuestActions{margin:0}
-#coLoginFold #coGuestActions .btn{min-height:42px;color:#fff;background:#ffffff14;border:1px solid #ffffff75;border-radius:999px;
-  padding:.5rem .85rem;white-space:normal;text-align:center;line-height:1.25}
-#coLoginFold #coGuestActions .btn:hover{background:#ffffff29}
-#coLoginFold #coGuestActions .btn[aria-pressed="true"]{display:none}
+#coLoginFold #coGuestActions:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin:.5rem 0 .7rem;padding:.25rem;background:#eef4ef;border-radius:12px}
+#coLoginFold #coGuestActions .btn{min-height:44px;padding:.45rem .55rem;border:1px solid transparent;border-radius:9px;white-space:normal;line-height:1.2;text-align:center;color:#174637;background:transparent}
+#coLoginFold #coGuestActions .btn:hover{background:#dcede4}
+#coLoginFold #coGuestActions .btn[aria-pressed="true"]{background:#0a5a48;border-color:#0a5a48;color:#fff}
+#coLoginFold #coGuestActions .btn:focus-visible{outline:2px solid #164f40;outline-offset:2px}
 #coPinReset{box-sizing:border-box;width:min(27rem,calc(100% - 1.5rem));max-height:calc(100dvh - 1.5rem);
   border:1px solid #d2e1da;border-radius:23px;overflow:auto;background:#fff;padding:clamp(1rem,4vw,1.55rem);
   box-shadow:0 20px 65px #12382b46;color:#102e26}
@@ -1359,14 +1359,12 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #coPinReset #coResetMessage[data-state="error"]{color:#a12622}
 @media(max-width:680px){
   #coLoginFold[data-auth="guest"] .co-auth-card{grid-template-columns:minmax(0,1fr);min-height:0}
-  #coLoginFold[data-auth="guest"] .co-auth-story,
-  #coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-story{
-    grid-area:1/1;transform:none;padding:1rem 1.15rem;border-radius:0 0 24% 0 / 0 0 14% 0}
+  #coLoginFold[data-auth="guest"] .co-auth-story{display:none}
   #coLoginFold[data-auth="guest"] .co-auth-form,
-  #coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-form{grid-area:2/1;padding:1.1rem;transform:none}
+  #coLoginFold[data-auth="guest"][data-mode="create"] .co-auth-form{grid-area:1/1;padding:1rem;transform:none}
   #coAuthGreeting{margin:.5rem 0 .3rem;max-width:none;font-size:1.42rem}
   #coAuthPrompt{margin:0 0 .55rem;max-width:35ch;font-size:.8rem}
-  #coLoginFold #coGuestActions .btn{min-height:38px}
+  #coLoginFold #coGuestActions .btn{min-height:44px}
   #coLoginFold[data-auth="guest"][data-motion="1"][data-mode="create"] :is(.co-auth-story-content,.co-auth-form){
     animation:cutlistAuthFromRight .38s cubic-bezier(.22,1,.36,1) both}
   #coLoginFold[data-auth="guest"][data-motion="1"][data-mode="login"] :is(.co-auth-story-content,.co-auth-form){
@@ -1701,7 +1699,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
     <div class="top">
       <button class="burger" id="burger" type="button" title="Open / close menu" aria-controls="side" aria-expanded="false">☰</button>
       <div class="grow">
-        <h1 id="title">Dashboard</h1>
+        <h1 id="title">CutList</h1>
         <p class="sub" id="subtitle">Manufacturing Operating System</p>
       </div>
       <button type="button" class="pill" id="enginePill" title="Click to retry backend health" aria-label="Connecting to server" style="background:#eab308"></button>
@@ -1748,12 +1746,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       <a id="cutlistOfflineOpen" class="btn ghost sm hidden" href="/static/cutlist-offline-v3.html">Open offline editor</a>
       <button id="cutlistOfflineMerge" class="btn ghost sm hidden" type="button">Bring edits into this cart</button>
     </div>
-    <section id="view-dashboard" class="grid">
-      <div class="panel" id="dashLocked">
-        <strong>Company login required</strong>
-        <p class="muted" style="margin:.35rem 0 .7rem">Log in with GSTIN / name / mobile and PIN. After logout this dashboard stays empty until you log in again.</p>
-        <button class="btn" id="dashGoLogin" type="button" onclick="goCompanyLogin(event)">Go to Company login</button>
-      </div>
+    <section id="view-dashboard" class="grid hidden">
+      <div id="dashLocked" class="hidden" aria-hidden="true"></div>
       <div id="dashLive" class="hidden">
         <div class="grid cards" id="dashCards"></div>
         <section class="panel" id="platformUsage" hidden aria-labelledby="platformUsageTitle">
@@ -4532,6 +4526,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
         <div class="co-auth-card">
           <div class="co-auth-form">
             <div class="co-auth-brand"><img src="/static/cutlist-icon-192.png" width="32" height="32" alt=""/> <span>CutList</span></div>
+              <div id="coGuestActions" role="group" aria-label="Switch between sign in and signup">
+                <button id="coModeLogin" class="btn ghost" type="button" aria-pressed="true">Sign in</button>
+                <button id="coModeCreate" class="btn ghost" type="button" aria-pressed="false">Create account</button>
+              </div>
             <h2 class="co-auth-title" id="coAuthTitle" tabindex="-1">Sign in</h2>
         <div id="coSignupNext" class="co-signup-next" role="status" tabindex="-1" hidden>
           <strong>Next: check your email</strong>
@@ -4583,10 +4581,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <span class="co-auth-kicker">CutList workspace</span>
               <h3 id="coAuthGreeting">Welcome to CutList</h3>
               <p id="coAuthPrompt">New here? Set up your company to start designing and quoting.</p>
-              <div id="coGuestActions" role="group" aria-label="Switch between sign in and signup">
-                <button id="coModeLogin" class="btn ghost" type="button" aria-pressed="true">Sign in</button>
-                <button id="coModeCreate" class="btn ghost" type="button" aria-pressed="false">Create an account</button>
-              </div>
+
             </div>
           </aside>
         </div>
@@ -6442,7 +6437,7 @@ function setView(v, options = {}) {
     product:['Product Specs','Dimensions, profiles and specifications'],
     admin:['Product Library','Browse and edit products in your account'],
     customers:['Customers','Details auto-fill quotes · all quotes & versions per customer'],
-    company:['Company Settings',isCompanyLoggedIn() ? 'Manage your business details' : 'Sign in or create a CutList workspace'],
+    company:[isCompanyLoggedIn() ? 'Company Settings' : 'CutList',isCompanyLoggedIn() ? 'Manage your business details' : 'Design, price and quote your work'],
     scan:['Live quote','Public scan record — always the latest project from the database'],
     templates:['PDF Templates','Calculator PDFs + uploaded quotes · branding optional'],
     engines:['Materials & Hardware','Glass & hardware catalogues · glass sizing and material weight calculators'],
@@ -27197,7 +27192,6 @@ async function logoutCompanyWorkspace() {
   setView('company');
 }
 if ($('btnHubLogout')) $('btnHubLogout').onclick = () => logoutCompanyWorkspace();
-if ($('dashGoLogin')) $('dashGoLogin').onclick = goCompanyLogin;
 if ($('guestNavLogin')) $('guestNavLogin').onclick = event => goCompanyLogin(event, 'login');
 if ($('guestNavCreate')) $('guestNavCreate').onclick = event => goCompanyLogin(event, 'create');
 if ($('coModeLogin')) $('coModeLogin').onclick = () => { setCompanyAuthMode('login', true); syncGuestAuthPath(); };
@@ -30285,7 +30279,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
 (async function init(){
   // Public signup has no dependency on browser storage, a workspace restore,
   // a service worker, or any dashboard data.
-  const signupEntry = wantsCreateAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
+  const signupEntry = wantsGuestSignup(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
   const newSignupGuest = signupEntry && !savedSessionToken();
   if (newSignupGuest) showDirectSignup();
   prepareCutListOfflineShell();
@@ -30369,6 +30363,13 @@ function wantsCreateAccountLink(search, pathname = '') {
     !params.has('scan') && params.get('notifications') !== '1';
 }
 
+function wantsGuestSignup(search, pathname) {
+  if (wantsCreateAccountLink(search, pathname)) return true;
+  if (pathname !== '/') return false;
+  const params = new URLSearchParams(search);
+  return !params.has('scan') && params.get('install') !== '1' && params.get('notifications') !== '1';
+}
+
 let cutlistGuideClaim = null;
 function openCutListGuide() {
   const dialog = $('cutlistLearnDialog'), frame = $('cutlistLearnFrame');
@@ -30437,15 +30438,14 @@ function finishSignupLanding(created) {
 function showDirectSignup() {
   setCompanyAuthMode('create');
   setView('company', {skipCompanyInit:true});
-  $('title').textContent = 'Create a CutList account';
-  $('subtitle').textContent = 'GSTIN is optional';
+
   viewPersistenceReady = true;
   saveViewPosition();
 }
 
 async function resumeWorkspaceAndCart(options = {}){
   const signupEntry = options.signupEntry === true ||
-    (wantsCreateAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN);
+    (wantsGuestSignup(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN);
   // Retry the connection in place rather than reloading the entire page.
   showWorkspaceStartup(savedSessionToken() ? 'Restoring your workspace…' : '');
   try { await restoreCompanyWorkspace({loadCatalogue:false}); } catch (e) { console.warn(e); }
