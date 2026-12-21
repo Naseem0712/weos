@@ -139,12 +139,38 @@ class ShowerWorkshopTest(TestCase):
         panes = pack["lines"][0]["glass"]["panes"]
         self.assertEqual([(777, 1077), (773, 2069)], [(p["widthMm"], p["heightMm"]) for p in panes])
 
+    def test_mixed_slim_rule_fixed_bay_and_one_door_side_deduction(self):
+        for fixed_width, door_width, fixed_first in ((800,800,True), (700,900,False)):
+            with self.subTest(fixed_width=fixed_width, door_width=door_width, fixed_first=fixed_first):
+                line = shower(1)
+                line.update(width=1600, height=2100)
+                fixed = dict(role="fix", widthMm=fixed_width)
+                door = dict(role="openable", widthMm=door_width, hingeSide="right" if fixed_first else "left")
+                cfg = line["options"]["shower"]
+                cfg.update(operation="hinged", outerChokhat=True, chokhatCutProfile="slim",
+                    showerRuns=[dict(panels=[fixed,door] if fixed_first else [door,fixed],
+                        wallSide="left" if fixed_first else "right", wallWidthMm=fixed_width, wallHeightMm=1050)])
+                pack = build_quote_materials_list([line],customer="Synthetic")
+                row = pack["lines"][0]
+                self.assertTrue(row["geometryVerified"])
+                self.assertEqual({(fixed_width-23,1027),(door_width-33,2063)},
+                                 {(p["widthMm"],p["heightMm"]) for p in pack["glassPanes"]})
+                stock = {p["spec"]:(p["stock"],p["bars"]) for p in pack["showerPurchasePlan"]}
+                self.assertEqual((3000, 4), stock["16×45 mm slim"])
+                self.assertEqual((3000, 3), stock["Slim Chokhat"])
+                self.assertEqual([("Door head",door_width,1),("Door jambs",2100,2)],
+                                 [(m["role"],m["lengthMm"],m["pcs"]) for m in row["materials"] if m["key"]=="chokhat"])
+                hw = {h["name"]:h["qty"] for h in row["hardware"]}
+                self.assertEqual(8, hw["45° connectors: door + fixed frames"])
+                self.assertEqual(2, hw["45° connectors: Slim Chokhat"])
+                self.assertNotIn("Outer door frame (chokhat) deductions pending", render_workshop_export(pack))
+
     def test_three_sided_chokhat_deducts_before_hinge_and_glass(self):
         for model, label, expected in (
             ("35mm", "35 mm Chokhat", (743, 2064, 723, 2044)),
             ("slim", "Slim Chokhat", (781, 2083, 761, 2063)),
         ):
-            for runs in (False, True):
+            for runs in ((True,) if model == "slim" else (False, True)):
                 with self.subTest(model=model, runs=runs):
                     line = shower(1)
                     line.update(width=800 if runs else 1600, height=2100)
@@ -173,7 +199,7 @@ class ShowerWorkshopTest(TestCase):
         self.assertFalse(pack["glassPanes"])
         cfg["chokhat"] = "Slim Chokhat"
         pack = build_quote_materials_list([line], customer="Synthetic")
-        self.assertEqual(761, pack["glassPanes"][0]["widthMm"])
+        self.assertIn(767, [pane["widthMm"] for pane in pack["glassPanes"]])
         cfg["showerRuns"] = [{"panels": [{"role": "openable", "widthMm": 800}]},
                               {"panels": [{"role": "openable", "widthMm": 800}]}]
         pack = build_quote_materials_list([line], customer="Synthetic")

@@ -65,6 +65,24 @@ def _standard_mitre_cuts(panel, *, is_run=False, chokhat_per_side=0):
     return width, height, glass_w, glass_h
 
 
+def _mixed_slim_bays(quote, standard_section, chokhat_rule):
+    """The approved two-bay fixed + hinged assembly; chokhat wraps the door only."""
+    panels = quote["panels"]
+    runs = quote.get("showerRuns") or []
+    if (not standard_section or chokhat_rule != CHOKHAT_CUT_PROFILES["slim"]
+            or quote["frameless"] or not quote["outerChokhat"] or quote["shape"] != "straight"
+            or quote.get("customLayout") or len(runs) > 1 or len(panels) != 2
+            or {p["role"] for p in panels} != {"fix", "openable"}):
+        return None
+    door = next(p for p in panels if p["role"] == "openable")
+    fixed = next(p for p in panels if p["role"] == "fix")
+    if door.get("sillMm", 0) or abs(door["heightMm"] - quote["heightMm"]) > .01:
+        return None
+    if abs(fixed["heightMm"] + fixed.get("sillMm", 0) - door["heightMm"]) > .01:
+        return None
+    return door
+
+
 def shower_workshop_row(line, cfg, *, include_elevations):
     from WEOS.factory.shower_engine import compute_shower, shower_svg
 
@@ -83,6 +101,7 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     verified_panels = 0
     plain_cuts = framed_cuts = 0
     chokhat_rule = _chokhat_rule(cfg)
+    mixed_slim = _mixed_slim_bays(q, standard_section, chokhat_rule)
     runs = q.get("showerRuns") or []
     prefix = {"fix": "Fixed", "openable": "Hinged door", "sliding": "Sliding door",
               "folding": "Folding leaf"}
@@ -97,7 +116,8 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         origin = str(origins.get(key) or q.get("profileOrigin") or cfg.get("profileOrigin") or "Origin not specified")
         row = dict(kind="profile_requirement", key=key, name=spec, role=label,
                    position=pos, lengthMm=span, pcs=pcs, ends=angle, colour=finish,
-                   origin=origin, stockLengthMm=(src.get("stockLengthFt") or 0)*FT, cutVerified=cut_verified)
+                   origin=origin, stockLengthMm=3000 if mixed_slim else (src.get("stockLengthFt") or 0)*FT,
+                   cutVerified=cut_verified, separateAssemblyBars=bool(mixed_slim and key=="chokhat"))
         sections.append(row)
 
     for i, p in enumerate(q["panels"], 1):
@@ -118,6 +138,16 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         exact = (_standard_mitre_cuts(p, is_run=run is not None, chokhat_per_side=frame_deduction)
                  if standard_section and not q["frameless"] and frame_deduction is not None
                  and not folding and not side_slides else None)
+        if mixed_slim:
+            if role == "openable":
+                cut_w, cut_h = w - (6 + 4 + 3), h - (6 + 3 + 8)
+                frame_deduction = 6
+            else:
+                cut_w, cut_h = w - 3, h - 3
+                frame_deduction = 0
+            if min(cut_w, cut_h) <= 20:
+                raise ValueError("The mixed Slim Chokhat panel is too small after frame and glass deductions.")
+            exact = cut_w, cut_h, cut_w - 20, cut_h - 20
         if exact:
             cut_w, cut_h, glass_w, glass_h = exact
             verified_panels += 1
@@ -146,7 +176,12 @@ def shower_workshop_row(line, cfg, *, include_elevations):
             section("vertical", q["verticalProfile"], "Top / bottom", w, 2, ends, pos)
         elif runs or q["operation"] == "sliding" or folding:
             section("horizontalSliding", q["horizontalProfile"], "Top / bottom", w, 2, ends, pos)
-    if "chokhat" in sources:
+    if mixed_slim:
+        section("chokhat", "Slim Chokhat", "Door head", mixed_slim["widthMm"], 1, "45° at both ends",
+                "Door bay", cut_verified=True)
+        section("chokhat", "Slim Chokhat", "Door jambs", mixed_slim["heightMm"], 2, "45° at head; square at floor",
+                "Door bay", cut_verified=True)
+    elif "chokhat" in sources:
         stock_label = chokhat_rule[0] if q["outerChokhat"] and chokhat_rule else q["chokhat"]
         if runs:
             for run in runs:
@@ -196,14 +231,20 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     hardware_meta = " · ".join(filter(None,(q.get("hardwareBrand"),q.get("hardwareOrigin"))))
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])
                 for r in sources.values() if r.get("hardware")]
+    if mixed_slim:
+        hardware = [h for h in hardware if not h["name"].startswith("45° joint connector")]
+        hardware += [dict(name="45° connectors: door + fixed frames",qty=8,unit="pc"),
+                     dict(name="45° connectors: Slim Chokhat",qty=2,unit="pc")]
     all_verified = 0 < verified_panels == len(panes) and bool(sections) and all(s["cutVerified"] for s in sections)
     if plain_cuts:
         components.append("16 × 45, no outer frame: hinged width −7 mm, height −11 mm; fixed width and height −3 mm each; glass −20 mm on both frame dimensions.")
-    if framed_cuts:
+    if mixed_slim:
+        components.append("Mixed Slim Chokhat: width −6 mm on one side only, head −6 mm; then hinge and gaps −7 mm width / −11 mm height. Fixed frame −3 mm per dimension. Glass −20 mm per dimension.")
+    elif framed_cuts:
         name, inset = chokhat_rule
         components.append(f"{name}: left {inset}, right {inset}, head {inset} mm; then 4 + 3 mm width and 8 + 3 mm height. Glass −20 mm on both finished leaf dimensions.")
     checks = [] if all_verified else ["Unverified members are marked as nominal. Confirm them before cutting."]
-    if q["outerChokhat"]:
+    if q["outerChokhat"] and not mixed_slim:
         if not chokhat_rule:
             checks.append("Outer door frame (chokhat) deductions pending. Select the verified 35 mm or Slim type.")
         else:
@@ -233,11 +274,13 @@ def shower_purchase_plan(rows):
             # Unidentified/custom section stock cannot be assumed interchangeable
             # across separately configured lines merely because its label matches.
             std = member["name"].replace("×","x").replace(" ","").lower()
-            if std not in {"16x45mmslim", "16x45mm", "22x50mm"}:
+            if std not in {"16x45mmslim", "16x45mm", "22x50mm", "slimchokhat"}:
                 key += (row["serial"],)
             count = int(member["pcs"]*row["qty"])
             groups[key].append(dict(length=member["lengthMm"], serial=row["serial"],
-                                    part=member["position"]+" / "+member["role"]+("" if member.get("cutVerified") else " (nominal)"), pieces=count))
+                                    part=member["position"]+" / "+member["role"]+("" if member.get("cutVerified") else " (nominal)"), pieces=count,
+                                    perAssembly=member.get("separateAssemblyBars") is True,
+                                    quantity=int(row["qty"])))
     output = []
     for key, members in groups.items():
         _, spec, finish, origin, stock, *_ = key
@@ -261,11 +304,16 @@ def _pack(members, stock):
     bars = []
     for m in sorted(members,key=lambda m:-m["length"]):
         used = m["length"] + KERF_MM
-        for _ in range(m["pieces"]):
-            target = min((b for b in bars if b["left"]+1e-8>=used), key=lambda b:b["left"], default=None)
+        for i in range(m["pieces"]):
+            assembly = (m["serial"], i % max(m.get("quantity") or 1, 1))
+            target = min((b for b in bars if b["left"]+1e-8>=used
+                          and (not m.get("perAssembly") or b["newFor"] != assembly)),
+                         key=lambda b:b["left"], default=None)
             if target is None:
-                target = {"left":stock,"cuts":[]}
+                target = {"left":stock,"cuts":[],"newFor":assembly}
                 bars.append(target)
             target["cuts"].append((m["serial"],m["part"],m["length"]))
             target["left"] = max(0,target["left"]-used)
+    for b in bars:
+        del b["newFor"]
     return bars
