@@ -202,15 +202,16 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             + (table(["Position","Glass / infill","Size (mm)","Pieces for this item","Sq ft / piece","Total sq ft"],panes,"") if panes else "")
             + glazing + (table(["Hardware for this item","Qty","Unit"],hw,"") if hw else "") + "</article>"
         )
-    html = """<!doctype html><html><head><meta charset="utf-8"><title>WEOS Workshop Materials</title>
+    html = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WEOS Workshop Materials</title>
 <style>
-body{font:14px system-ui,sans-serif;max-width:1100px;margin:20px auto;padding:0 14px;color:#18252a}
-nav{display:flex;gap:12px;flex-wrap:wrap;margin:1rem 0}button{padding:.55em .8em}
+body{font:16px/1.4 system-ui,sans-serif;max-width:1100px;margin:20px auto;padding:0 14px;color:#18252a}
+nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:1rem 0}button{min-height:44px;padding:.55em .8em;font:600 15px system-ui}
 h1{font-size:1.4rem;margin:1em 0 .4em}h2{font-size:1.08rem;margin:1em 0 .4em}p{margin:.35em 0 .55em}
 table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px solid #b5c9cb;text-align:left;padding:4px 6px;overflow-wrap:anywhere}th{background:#edf5f4}
 .elevation{margin:.6em 0;break-inside:avoid}.elevation img{display:block;width:min(100%,165mm);height:auto;max-height:105mm;object-fit:contain;object-position:left}.elevation figcaption{font-size:.9em}
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
-@media print{body{font-size:10pt;margin:0;padding:0}nav{display:none}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
+@page{size:A4;margin:11mm}
+@media print{body{font-size:11pt;margin:0;padding:0}nav{display:none}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
 </style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
     html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)
