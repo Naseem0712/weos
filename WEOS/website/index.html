@@ -12706,6 +12706,10 @@ function blockedWindowPriceStatus(design, budget) {
     return details.find(s => typeof s === 'string' && s.trim()) ||
       'Change the window configuration to calculate the selling rate.';
   }
+  if (design.budgetBasis && budget > 0) {
+    const needed = details.filter(s => typeof s === 'string' && /reducer|bottom rail|prestige|fabrication/i.test(s));
+    if (needed.length) return needed.join(' ');
+  }
   const missing = details.filter(s => typeof s === 'string' && /confirm .*section/i.test(s));
   const steps = missing.length ? missing.map(s => s.replace(/^MINIMUL:\s*/i, '').replace(/\.$/, '')).join('; ') : '';
   if (design.issueType === 'setup') {
@@ -13097,6 +13101,20 @@ function renderQuoteExpenseRows(live, design, qty) {
   table.hidden = !rows.length;
   table.style.display = rows.length ? '' : 'none';
 }
+const WINDOW_QUOTE_RESPONSE_MS = 30000;
+const WINDOW_QUOTE_SLOW_NOTICE_MS = 5000;
+async function requestEditorWindowCost(body, signal, isCurrent, pendingNotice) {
+  const notice = setTimeout(() => {
+    if (!signal?.aborted && isCurrent()) pendingNotice();
+  }, WINDOW_QUOTE_SLOW_NOTICE_MS);
+  try {
+    return signal
+      ? await api('/api/quote/live', {method:'POST', body, timeoutMs:WINDOW_QUOTE_RESPONSE_MS, signal})
+      : await readCanvasEndpoint('/api/quote/live', body, WINDOW_QUOTE_RESPONSE_MS);
+  } finally {
+    clearTimeout(notice);
+  }
+}
 async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   if (!$('liveCost')) return;
   const requestId = state.livePriceRequestId || 0;
@@ -13160,9 +13178,8 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
     const body = { ...draft, lookupSavedRate: false };
-    const live = signal
-      ? await api('/api/quote/live', {method:'POST', body, timeoutMs:10000, signal})
-      : await readCanvasEndpoint('/api/quote/live', body, 10000);
+    const live = await requestEditorWindowCost(body, signal, priceCurrent,
+      () => setAutoPriceStatus('Still calculating cost for the current configuration…'));
     // A newer edit or workspace invalidates all older responses.
     if (!priceCurrent()) return;
     setAutoPriceStatus();
@@ -13182,7 +13199,8 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
     const budget = design.blockedFinalCost ? (Number(design.budgetEstimateTotal) || 0) : 0;
-    $('liveCost').textContent = budget > 0 ? money(budget)+' · internal budget' :
+    const budgetLabel = /unpriced items/i.test(design.budgetBasis || '') ? ' · known costs only' : ' · internal budget';
+    $('liveCost').textContent = budget > 0 ? money(budget)+budgetLabel :
       (design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —'));
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
@@ -13278,7 +13296,9 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
     } else if (design.blockedFinalCost) {
       $('liveMargin').textContent = budget > 0
-        ? 'This internal budget is not a customer selling rate or a cutting list.'
+        ? (/unpriced items/i.test(design.budgetBasis || '')
+          ? 'Unpriced items are excluded. Not a customer selling rate.'
+          : 'This internal budget is not a customer selling rate or a cutting list.')
         : 'No selling rate or customer price has been generated.';
     } else if (!explicitRate) {
       $('liveMargin').textContent = 'Enter selling rate (or profit %) to lock price — cost shown above';

@@ -2832,6 +2832,21 @@ def compute_sliding_design_cost(
         issues.append("Mesh fabric area estimated; confirm individual fabric cuts.")
     if issues:
         suggested = None
+    # Keep a visible priced-components budget for these reviewed series, rather
+    # than using incomplete costs as a verified selling or fabrication basis.
+    reviewed_series = not public_quote and series_id in {"35mm_gulf", "35mm_prestige", "40mm_prestige"}
+    partial_budget = {}
+    if reviewed_series and issues:
+        cost_inputs_missing = bool(rail_unavailable or missing_rates or missing_hardware or (glass["areaSft"] and glass["unitRate"] <= 0))
+        partial_budget = {
+            "blockedFinalCost": True,
+            "reason": "sliding_setup_incomplete",
+            "issueType": "setup",
+            "budgetEstimateTotal": round(cost_before * qty, 2),
+            "budgetEstimatePerWindow": round(cost_before, 2),
+            "budgetBasis": ("Known costs only; unpriced items are not included."
+                            if cost_inputs_missing else "Estimated cost pending the listed series setup checks."),
+        }
     try:
         coat_mult = coating_multiplier_for_colour(colour)
         finish_family = finish_family_for_colour(colour)
@@ -2852,8 +2867,9 @@ def compute_sliding_design_cost(
         "separateRailCuts": rail_cuts,
         "trackRailMaterial": rail_pack.get("material") if rail_pack.get("lines") else None,
         "trackRailRequiresSs": requires_ss_rail,
+        **partial_budget,
         **({"blockedFinalCost": True, "reason": "ss_track_rail_required", "issueType": "configuration",
-            "budgetEstimateTotal": round(unit_total * qty, 2)} if rail_unavailable else {}),
+            "budgetEstimateTotal": partial_budget.get("budgetEstimateTotal", round(unit_total * qty, 2))} if rail_unavailable else {}),
         "trackRailOptions": rail_pack.get("options") or [],
         "glassPaneWeightsKg": pane_kg,
         "rollerLoadVerified": bool(verified_cuts and load_assignment_verified and not wheel_issues),

@@ -453,6 +453,9 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             "costEngine": design_cost.get("costEngine"),
             "costComplete": design_cost.get("costComplete"),
             "costIssues": design_cost.get("costIssues") or [],
+            **{key: design_cost[key] for key in ("blockedFinalCost", "reason", "issueType",
+                                                "budgetEstimateTotal", "budgetEstimatePerWindow", "budgetBasis")
+               if key in design_cost},
             "perWindowCost": design_cost.get("perWindowCost"),
             "profitAmount": design_cost.get("profitAmount"),
             "profitPercent": design_cost.get("profitPercent"),
