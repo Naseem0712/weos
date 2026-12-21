@@ -14260,7 +14260,7 @@ function renderRailingLineSpecs(q, cfg) {
     rows.splice(ov ? 3 : 2, 0, ['Stairs', `${sg.steps || c.stairSteps || '—'} steps · riser ${sg.riserMm || c.stairRiseMm || '—'} · tread ${sg.treadMm || c.stairRunMm || '—'}`]);
   }
   $('lineSpecs').innerHTML = rows.map(([k,v]) =>
-    `<div><span class="muted">${k}</span><div>${v ?? '—'}</div></div>`
+    `<div><span class="muted">${esc(k)}</span><div>${esc(v ?? '—')}</div></div>`
   ).join('');
 }
 
@@ -18597,8 +18597,8 @@ function renderRailingBom(q){
         · total ${money0(q.sellingTotal)} <span class="muted">(feeds cart Total Amount)</span></div>
     </div>`;
   $('railingBreakdown').innerHTML = `
-    <div>${q.shape||'straight'} · ${q.lengthMm} mm · ${q.mountType||''} · ${hw}${stair}</div>
-    <div>Pillars ${q.pillarCount} · anchors ${q.anchorCount} · glass ${q.glassThicknessMm||12}mm ${q.glassType||''} · net ${q.netGlassAreaSqFt||q.glassAreaSqft||0} sft · waste ${q.wastagePercent||0}%</div>
+    <div>${esc(q.shape||'straight')} · ${esc(q.lengthMm)} mm · ${esc(q.mountType||'')} · ${hw}${stair}</div>
+    <div>Pillars ${q.pillarCount} · anchors ${q.anchorCount} · glass ${q.glassThicknessMm||12}mm ${esc(q.glassType||'')} · net ${q.netGlassAreaSqFt||q.glassAreaSqft||0} sft · waste ${q.wastagePercent||0}%</div>
     <table class="mat-table" style="margin-top:.2rem;font-size:.7rem"><tbody>${rows}</tbody></table>
     ${internalRows}`;
   if ($('rWasteSummary')) {

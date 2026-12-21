@@ -2579,8 +2579,8 @@ def _svg_shop_drawing_multi(cfg: Mapping[str, Any], q: Mapping[str, Any], g: Map
         f'Railing shop drawing · {escape(str(q.get("shape")))} · '
         f'{q.get("panelCount")} panels · '
         f'{escape(str(q.get("mountLabel") or railing_mount_label(q.get("mountType"))))}'
-        f'{(" · bottom " + br_sz) if br_sz else ""}'
-        f'{(" · handrail " + hr_sz) if hr_sz else ""}</text>',
+        f'{escape(" · bottom " + br_sz) if br_sz else ""}'
+        f'{escape(" · handrail " + hr_sz) if hr_sz else ""}</text>',
         f'<svg x="0" y="36" width="{plan_w:.1f}" height="{plan_h:.1f}" viewBox="0 0 {plan_w:.1f} {plan_h:.1f}">',
         inner,
         '</svg>',
