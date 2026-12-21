@@ -1789,7 +1789,9 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     pillar_type = str(cfg.get("pillarType") or ("ss" if want_ss else "block")).lower()
     block_mat = _mat_for("ss_pillar" if pillar_type in ("ss", "ss_pillar", "pillar") else "block", "block", "ss_pillar")
     anchors_per_pillar = min(max(_i(cfg.get("anchorsPerPillar"), 1), 1), 2) if pillar_count else 0
-    if pillar_count and block_mat.get("anchorsPerPiece") is not None:
+    if pillar_count and shape != "staircase" and support in {"block", "bracket"} and cfg.get("anchorsPerPillar") not in (None, ""):
+        anchors_per_pillar = min(50, max(0, _i(cfg["anchorsPerPillar"], anchors_per_pillar)))
+    elif pillar_count and block_mat.get("anchorsPerPiece") is not None:
         anchors_per_pillar = min(20, max(0, _i(block_mat["anchorsPerPiece"], anchors_per_pillar)))
     pillar_anchors = pillar_count * anchors_per_pillar
     stud_units = stair_studs or (normal_studs if want_studs else 0)
@@ -2165,7 +2167,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         manual_rate = None
     selling_per_unit = money_n(manual_rate if manual_rate is not None else per_unit_rate)
     selling_total = money_n(selling_per_unit * width_unit) if width_unit else money_n(total)
-    if extras_total:
+    # Auto rates already include extras through other_cost.
+    if manual_rate is not None and extras_total:
         selling_total = money_n(selling_total + extras_total)
 
     # Customer-facing commercial (only final rate) vs internal breakdown
