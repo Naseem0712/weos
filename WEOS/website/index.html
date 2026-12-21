@@ -6484,7 +6484,7 @@ function setView(v, options = {}) {
       renderWorkspaceAccess({area:loginArea, focus:!!loginArea});
       syncGuestAuthPath();
     }
-    if (!state.workspaceRestoreDeferred) initCompany();
+    if (!state.workspaceRestoreDeferred && !options.skipCompanyInit) initCompany();
   }
   if (v==='scan' && window.WEOS_SCAN_TOKEN) loadPublicScan(window.WEOS_SCAN_TOKEN);
   if (v==='templates') void openDeferredWorkspaceTool('templates');
@@ -30283,6 +30283,11 @@ navigator.serviceWorker?.addEventListener('message', event => {
 });
 
 (async function init(){
+  // Public signup has no dependency on browser storage, a workspace restore,
+  // a service worker, or any dashboard data.
+  const signupEntry = wantsCreateAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
+  const newSignupGuest = signupEntry && !savedSessionToken();
+  if (newSignupGuest) showDirectSignup();
   prepareCutListOfflineShell();
   navigator.serviceWorker?.addEventListener('controllerchange', prepareCutListOfflineShell);
   const pill = $('enginePill');
@@ -30300,7 +30305,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();
   bindWorkspacePullRefresh();
-  await resumeWorkspaceAndCart();
+  if (!newSignupGuest) await resumeWorkspaceAndCart({signupEntry});
 })();
 
 async function restoreUnloadedQuote(token) {
@@ -30429,10 +30434,27 @@ function finishSignupLanding(created) {
   }
 }
 
-async function resumeWorkspaceAndCart(){
+function showDirectSignup() {
+  setCompanyAuthMode('create');
+  setView('company', {skipCompanyInit:true});
+  $('title').textContent = 'Create a CutList account';
+  $('subtitle').textContent = 'GSTIN is optional';
+  viewPersistenceReady = true;
+  saveViewPosition();
+}
+
+async function resumeWorkspaceAndCart(options = {}){
+  const signupEntry = options.signupEntry === true ||
+    (wantsCreateAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN);
   // Retry the connection in place rather than reloading the entire page.
   showWorkspaceStartup(savedSessionToken() ? 'Restoring your workspace…' : '');
   try { await restoreCompanyWorkspace({loadCatalogue:false}); } catch (e) { console.warn(e); }
+  if (signupEntry && !isCompanyLoggedIn()) {
+    // An expired or unverified session must not send a visitor to the dashboard.
+    // Keep its draft and credentials untouched; signed-in users still restore normally.
+    showDirectSignup();
+    return;
+  }
   if (isCompanyLoggedIn()) restoreCartSession();
   else if (!state.workspaceRestoreDeferred) wipeLoggedOutUi({keepOffline:true});
   if (typeof applyCompanyPdfBrand === 'function') applyCompanyPdfBrand();
@@ -30440,16 +30462,13 @@ async function resumeWorkspaceAndCart(){
   updateWorkspacePill();
   const resumeView = readViewPosition();
   const wantsOfflineReview = cutListOfflineIntent && isCompanyLoggedIn() && (await window.CutListOffline?.read())?.dirty;
-  const openSignup = !isCompanyLoggedIn() && !state.workspaceRestoreDeferred &&
-    !window.WEOS_SCAN_TOKEN && wantsCreateAccountLink(location.search, location.pathname);
   const activationLogin = !isCompanyLoggedIn() && !window.WEOS_SCAN_TOKEN && new URLSearchParams(location.search).get('install') === '1';
-  const bootView = (openSignup || activationLogin) ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'cart' : 'company')));
+  const bootView = activationLogin ? 'company' : (wantsOfflineReview ? 'cart' : (resumeView ? resumeView.view : (isCompanyLoggedIn() ? 'cart' : 'company')));
   state.bootstrappingCart = bootView === 'cart' && isCompanyLoggedIn();
-  if (openSignup) setCompanyAuthMode('create');
   setView(bootView);
   if (isCompanyLoggedIn()) claimCutListGuide();
   viewPersistenceReady = true;
-  if (!openSignup && resumeView?.view === bootView) restoreViewScroll(resumeView);
+  if (resumeView?.view === bootView) restoreViewScroll(resumeView);
   else saveViewPosition();
   // The signed-out form has no dependency on product/profile data.
   if (state.workspaceRestoreDeferred || !isCompanyLoggedIn()) return;
