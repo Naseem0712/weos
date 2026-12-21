@@ -1739,6 +1739,18 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #railTools #railLayoutExtras:not([open])>:not(summary){display:none}
 .rail-stock-grid [hidden]{display:none!important}
 @media(max-width:640px){#railTools .rail-run-measure input,#railTools .rail-run-measure select{font-size:16px}#railTools .rail-studio-tabs button{min-height:40px}}
+
+.rail-quote-box{padding:.4rem;border:1px solid #dbe7df;border-radius:9px;background:#f6faf7;margin-bottom:.35rem}
+.rail-quote-box>strong{font-size:.82rem;color:var(--green)}
+.rail-quote-box>p{font-size:.71rem;color:var(--muted);margin:.15rem 0 .3rem;line-height:1.35}
+.rail-quote-rate-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,.45fr) auto;gap:.24rem;align-items:center;border-top:1px solid #dfe9e3;padding:.32rem 0;font-size:.71rem}
+.rail-quote-rate-row strong,.rail-quote-rate-row small,.rail-quote-rate-row label span{display:block;overflow-wrap:anywhere}
+.rail-quote-rate-row small,.rail-quote-rate-row label span{color:var(--muted);font-size:.66rem}
+.rail-quote-rate-row input{width:100%;min-width:0;min-height:34px;padding:.2rem .26rem}
+.rail-quote-amount{text-align:right;white-space:nowrap}
+.rail-quote-amount .btn{padding:.13rem .2rem;font-size:.65rem}
+#railQuoteRateTotal{display:block;font-size:.74rem;font-weight:700;color:var(--green);margin:.24rem 0}
+@media(max-width:640px){.rail-quote-rate-row input{font-size:16px;min-height:40px}}
 </style>
 </head>
 <body>
@@ -3189,6 +3201,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 
               <!-- 5 · Rates / sell -->
               <div class="rt-panel" data-rail-step="rates">
+                <section class="rail-quote-box" aria-labelledby="railQuoteRatesTitle">
+                  <strong id="railQuoteRatesTitle">Quote rates</strong>
+                  <p>Rates start from selected stock or calculator defaults. Changes here apply only to this railing line.</p>
+                  <div id="railQuoteRateRows"></div>
+                  <output id="railQuoteRateTotal" role="status"></output>
+                </section>
+                <details class="rail-studio-disclosure">
+                  <summary>Advanced selling settings</summary>
                 <div class="rt-row" style="flex-wrap:wrap">
                   <span class="l" style="width:100%;margin:0 0 .1rem">System colour</span>
                   <div><label class="l">Mode</label>
@@ -3222,7 +3242,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <div><label class="l">Your rate / unit</label><input id="rManual" type="number" step="0.01" placeholder="auto → Total" style="width:88px"/></div>
                   <div><label class="l">HW brand</label><input id="rHwBrand" placeholder="optional" style="width:100px"/></div>
                 </div>
-                <details class="rail-studio-disclosure" open>
+                </details>
+                <details class="rail-studio-disclosure">
                   <summary>Company stock &amp; saved setups</summary>
                   <div class="rail-stock-inline">
                     <button class="btn ghost sm" type="button" id="btnRailStock" aria-haspopup="dialog">Manage stock</button>
@@ -17656,6 +17677,7 @@ function populateRailTools(cfg) {
   }
   if ($('rGapLive') && cfg.gapMm) $('rGapLive').value = cfg.gapMm;
   if ($('rPlanHeading')) $('rPlanHeading').value = cfg.startHeadingDeg ?? 90;
+  state._railQuoteRates = cleanRailQuoteOverrides(cfg.quoteRateOverrides);
   syncRailWizardUi();
   showRailTools(true);
   refreshRailHwPresetSelect();
@@ -18525,6 +18547,7 @@ function railingConfig(){
     anchorSpacingFt: num('rAnchorSpacingMm', 0)>0 ? undefined : (num('rAnchorSpacingFt',0) || undefined),
     anchorSpacingMm: num('rAnchorSpacingMm',0) || undefined,
     stockTermsOverride: $('rStockOverride')?.checked === true,
+    quoteRateOverrides: cleanRailQuoteOverrides(state._railQuoteRates),
     legAMm: num('rLegA',0) || undefined,
     legBMm: num('rLegB',0) || undefined,
     legCMm: num('rLegC',0) || undefined,
@@ -18645,7 +18668,59 @@ function railingConfig(){
   applyRailingStockTerms(cfg);
   return cfg;
 }
+
+const railQuoteRateKeys = new Set([
+  'glass','blocks','studs','anchors','bottomRail','handrail','epdmHandrail','epdmBottom',
+  'modularBend','connector180','endCap','wallConnector',
+]);
+const railQuoteRateUnits = new Set(['sqft','pc','rft','rmt']);
+function cleanRailQuoteOverrides(values) {
+  const safe={};
+  for(const [key,row] of Object.entries(values||{})){
+    if(!railQuoteRateKeys.has(key)||!row||typeof row!=='object')continue;
+    const unit=String(row.unit||'').toLowerCase(),rate=Number(row.rate);
+    if(railQuoteRateUnits.has(unit)&&Number.isFinite(rate)&&rate>0&&rate<=100000000)safe[key]={rate,unit};
+  }
+  return safe;
+}
+function renderRailQuoteRates(q) {
+  const host=$('railQuoteRateRows'), total=$('railQuoteRateTotal');
+  if(!host||!total)return;
+  const saved=cleanRailQuoteOverrides(state._railQuoteRates);
+  const items=(q?.items||[]).filter(it=>railQuoteRateKeys.has(it.key)&&railQuoteRateUnits.has(String(it.unit||'').toLowerCase()));
+  if(!items.length){host.textContent='Set the railing size to see materials and rates.';total.textContent='';return;}
+  const cash=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  host.innerHTML=items.map(it=>{
+    const key=it.key, unit=String(it.unit).toLowerCase(), preset=Number(it.rate)||0, overridden=!!saved[key];
+    return '<div class="rail-quote-rate-row">'+
+      '<div><strong>'+esc(it.label)+'</strong><small>'+esc(it.qty)+' '+esc(unit.toUpperCase())+(overridden?' · quote override':'')+'</small></div>'+
+      '<label><span>₹ / '+esc(unit.toUpperCase())+'</span><input type="number" min=".01" step=".01" max="100000000" inputmode="decimal" data-rail-quote-rate="'+esc(key)+'" data-unit="'+esc(unit)+'" data-current="'+esc(preset)+'" value="'+esc(preset)+'" aria-label="'+esc(it.label+' rate')+'"></label>'+
+      '<div class="rail-quote-amount"><strong>'+cash(it.amount)+'</strong>'+(overridden?'<button class="btn ghost sm" type="button" data-rail-rate-reset="'+esc(key)+'" aria-label="'+esc('Reset '+it.label+' rate')+'">Reset</button>':'')+'</div></div>';
+  }).join('');
+  total.textContent='Estimate per design: '+cash(q.sellingTotal)+' · '+cash(q.sellingPerUnit)+' / '+String(q.saleUnit||'rft').toUpperCase();
+}
+if ($('railQuoteRateRows')) {
+  $('railQuoteRateRows').addEventListener('change',e=>{
+    const field=e.target.closest('input[data-rail-quote-rate]');
+    if(!field||!isRailingMode())return;
+    const n=Number(field.value),key=field.dataset.railQuoteRate,unit=field.dataset.unit;
+    if(!railQuoteRateKeys.has(key)||!railQuoteRateUnits.has(unit)||!Number.isFinite(n)||n<=0||n>100000000){
+      field.value=field.dataset.current;toast('Enter a rate above zero, or use Reset.');return;
+    }
+    state._railQuoteRates={...cleanRailQuoteOverrides(state._railQuoteRates),[key]:{rate:n,unit}};
+    railingCalc();
+  });
+  $('railQuoteRateRows').addEventListener('click',e=>{
+    const b=e.target.closest('[data-rail-rate-reset]');
+    if(!b||!isRailingMode())return;
+    const clean=cleanRailQuoteOverrides(state._railQuoteRates);
+    delete clean[b.dataset.railRateReset];
+    state._railQuoteRates=clean;
+    railingCalc();
+  });
+}
 function renderRailingBom(q){
+  renderRailQuoteRates(q);
   if (!$('railingBreakdown')) return;
   const money0 = (n)=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
   const hw = `bends ${q.bendCount||0} · 180° ${q.connector180Count||0} · caps ${q.endCapCount||0} · wall ${q.wallConnectors||0}`;
@@ -19085,7 +19160,7 @@ async function railingAdd(opts){
   invalidatePdfCache();
   if (!placedRail.updated) resetDraftPlacementAfterAdd();
   renderCart(); scheduleSave(); syncAddButton();
-  if (!placedRail.updated) toast('Railing added — location cleared for the next design');
+  if (!placedRail.updated) { state._railQuoteRates={}; toast('Railing added — location cleared for the next design'); }
 }
 
 function isShowerMode() {

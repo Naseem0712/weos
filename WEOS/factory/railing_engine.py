@@ -1282,6 +1282,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     from WEOS.factory.railing_materials import (
         bom_stock_weight_kg, rates_from_selections, resolve_selections, stock_anchor_spacing_mm,
+        stock_amount_per_bom_unit,
     )
 
     # Gallery selections → rates (UI may still override rates explicitly)
@@ -1310,7 +1311,30 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             continue
         if fv != 0.0 or k not in rates:
             rates[k] = fv
-    r_glass = _f(rates.get("glassPerSqft") or cfg.get("glassRatePerSqft"), 200.0)
+    quote_overrides = cfg.get("quoteRateOverrides")
+    if not isinstance(quote_overrides, Mapping):
+        quote_overrides = {}
+
+    def line_quote_rate(key: str, unit: str, fallback: float) -> float:
+        allowed = (
+            {"sqft"} if key == "glass" else {"rft", "rmt"} if key in
+            {"bottomRail", "handrail", "epdmHandrail", "epdmBottom"} else {"pc"} if key in
+            {"blocks", "studs", "anchors", "modularBend", "connector180", "endCap", "wallConnector"} else set()
+        )
+        row = quote_overrides.get(key)
+        if not isinstance(row, Mapping):
+            return fallback
+        given = str(row.get("unit") or "").lower()
+        target = str(unit or "").lower()
+        amount = _f(row.get("rate"), 0.0)
+        if given not in allowed or target not in allowed or not 0 < amount <= 100_000_000:
+            return fallback
+        if given == target:
+            return amount
+        normalized = stock_amount_per_bom_unit(amount, given, target)
+        return float(normalized) if normalized is not None else fallback
+
+    r_glass = line_quote_rate("glass", "sqft", _f(rates.get("glassPerSqft") or cfg.get("glassRatePerSqft"), 200.0))
     r_block = _f(rates.get("blockPerPc"), 100.0)
     r_anchor = _f(rates.get("anchorPerPc"), 50.0)
     r_brail = _f(rates.get("bottomRailPerUnit") or cfg.get("profileCostPerUnit"))
@@ -1748,6 +1772,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         weight: float | None = None, *, material: Mapping[str, Any] | None = None,
         color_role: str | None = None,
     ) -> None:
+        rate = line_quote_rate(key, unit, rate)
         amount = money_n(qty * rate)
         row: dict[str, Any] = {
             "key": key, "label": label,

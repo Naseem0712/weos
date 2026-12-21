@@ -213,6 +213,27 @@ class TestRailWorkspaceStock(unittest.TestCase):
             anc=next(item for item in q["items"] if item["key"]=="anchors")
             self.assertAlmostEqual(anc["weightKg"],1.0)
 
+    def test_quote_rate_edit_does_not_change_company_stock(self):
+        with scope("WORKSPACE_A"):
+            stock_rail = api.upsert_workspace_material(api.MaterialBody(
+                name="Top rail", category="handrail", rate=100, rateUnit="RMT",
+                weightKgPerUnit=2, weightUnit="RMT",
+            ))["material"]
+            cfg = {"shape": "straight", "lengthMm": 3000, "heightMm": 1000,
+                   "bottomKind": "continuous", "handrail": True,
+                   "materialSelections": {"handrail": stock_rail["id"]}}
+            base = compute_railing(cfg)
+            cfg["quoteRateOverrides"] = {"handrail": {"rate": 200, "unit": "RMT"},
+                                          "glass": {"rate": 400, "unit": "sqft"}}
+            edited = compute_railing(cfg)
+            items = {row["key"]: row for row in edited["items"]}
+            self.assertEqual(items["handrail"]["rate"], 60.96)
+            self.assertEqual(items["glass"]["rate"], 400)
+            self.assertAlmostEqual(edited["internal"]["glassMaterialCost"],
+                                   edited["internal"]["purchasedGlassAreaSqFt"] * 400, delta=.05)
+            self.assertGreater(edited["sellingTotal"], base["sellingTotal"])
+            self.assertEqual(get_material(stock_rail["id"])["rate"], 100)
+
     def test_validation_rejects_unexpected_identity_or_bad_amount(self):
         for values in ({"name": "Rail", "companyGst": "B"}, {"name": " "},
                        {"name": "Rail", "rate": "-1"}, {"name": "Rail", "rate": "NaN"},
