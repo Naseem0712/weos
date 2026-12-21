@@ -2354,7 +2354,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
             </div>
             <details class="partition-canvas-tools" id="wmWindowGallery" hidden>
-              <summary><b>Window design gallery</b></summary>
+              <summary><b>Sliding window designs</b></summary>
               <p class="muted">Start with a WoodenMax layout. Use your selected series, glass, finish and rates.</p>
               <div class="rt-row">
                 <button class="btn ghost sm" type="button" data-wm-window="2" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M58 5v62m4-62v62M17 36h27m-7-5 7 5-7 5"/></svg><span>2-track · two glass shutters</span></button>
@@ -10642,7 +10642,28 @@ function currentGridSpec() {
   return { cols: g.cols.slice(), rows: g.rows.slice(), cells: (g.cells || []).map(x => ({ ...x })) };
 }
 
+function syncSlidingWindowGallery() {
+  const gallery = $('wmWindowGallery');
+  if (!gallery) return;
+  const product = selectedProductMeta();
+  const enabled = Boolean(product) && designerWorld() === 'window'
+    && cartProductFamily(product) === 'sliding' && $('lineSystem')?.value === 'sliding';
+  const tracks = new Set(enabled ? [...($('lineTrack')?.options || [])].filter(o => !o.disabled).map(o => o.value) : []);
+  let any = false;
+  for (const card of gallery.querySelectorAll('[data-wm-window]')) {
+    const show = tracks.has(card.dataset.wmWindow);
+    card.hidden = !show;
+    card.disabled = !show;
+    any = any || show;
+  }
+  gallery.hidden = !any;
+  if (!any) {
+    gallery.open = false;
+    if ($('wmWindowStatus')) $('wmWindowStatus').textContent = '';
+  }
+}
 function applySystemUiRules(opts) {
+  syncSlidingWindowGallery();
   opts = opts || {};
   const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const minimul = selectedProductMeta()?.id === 'minimul' || $('lineSeries')?.value === 'minimul';
@@ -10909,7 +10930,7 @@ function renderCartProductOptions(family, preferred, {existing = false} = {}) {
   const available = Object.keys(cartFamilyLabels).filter(k => rows.some(p => cartProductFamily(p) === k));
   family = available.includes(family) ? family : available[0];
   filter.replaceChildren(...available.map(k => new Option(work === 'telescopic' && k === 'shower' ? 'Telescopic partitions' : cartFamilyLabels[k], k)));
-  $('lineProductFamilyField').hidden = work !== 'all' && available.length === 1 && family !== 'shower' && !existing;
+  if ($('lineProductFamilyField')) $('lineProductFamilyField').hidden = work !== 'all' && available.length === 1 && family !== 'shower' && !existing;
   filter.value = family || '';
   const choices = rows.filter(p => cartProductFamily(p) === family);
   sel.replaceChildren(...choices.map(p => new Option(
@@ -11214,6 +11235,7 @@ function fillLineTrackOptions(preferId, {keepUnavailable = false} = {}) {
     sel.value = exists ? prev : options[0].id;
   }
   sel.disabled = !options.length;
+  syncSlidingWindowGallery();
 }
 function savedTrackRailMaterial(line) {
   const key = String(line?.trackRailMaterial || line?.options?.trackRailMaterial ||
@@ -11636,7 +11658,7 @@ function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
-  $('wmWindowGallery').hidden = world !== 'window';
+  syncSlidingWindowGallery();
   if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
   syncFabricatedQuoteFields(world);
   renderCartSeriesOptions(opts.rebindSeries ? '' : undefined);
@@ -23818,7 +23840,7 @@ function stampSelectedDraftAmount() {
 }
 $('wmWindowGallery').onclick = event => {
   const button = event.target.closest('[data-wm-window]');
-  if (!button || designerWorld() !== 'window') return;
+  if (!button || $('wmWindowGallery').hidden || button.hidden || button.disabled || designerWorld() !== 'window') return;
   const status = $('wmWindowStatus'), track = $('lineTrack'), count = button.dataset.wmWindow;
   if ($('lineSystem').value !== 'sliding' || !Array.from(track.options).some(o => o.value === count && !o.disabled)) {
     status.textContent = 'Choose a sliding series with ' + count + ' tracks set up in your workspace.';
