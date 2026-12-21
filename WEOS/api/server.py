@@ -5817,36 +5817,100 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
     return result
 
 
-@app.get("/api/projects/{project_id}/workshop/{part}", response_class=HTMLResponse)
-def api_saved_project_workshop(project_id: str, part: str, request: Request,
-                               quoteId: str | None = None, version: int | None = None) -> HTMLResponse:
-    """Read-only workshop report from the exact approved project, not the active cart."""
+def _saved_workshop_pack(project_id, request, quote_id=None, version=None, *, drawings=False):
     from WEOS.factory.ledger_store import CONFIRMED_STATUSES
     from WEOS.factory.line_addons import is_line_cancelled
     from WEOS.factory.materials_list import build_quote_materials_list
-    from WEOS.factory.workshop_export import render_workshop_export
+    from WEOS.factory.shower_offcut_store import load
 
-    if part not in {"order", "cuts"}:
-        raise HTTPException(status_code=404, detail="Unknown workshop report")
     try:
-        _, doc = _require_owned_project(project_id, request)
+        gst, doc = _require_owned_project(project_id, request)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found") from exc
     saved_id = str(doc.get("quotationId") or doc.get("quoteNumber") or project_id)
-    if (quoteId and quoteId != saved_id) or (version is not None and version != doc.get("version")):
+    if (quote_id and quote_id != saved_id) or (version is not None and version != doc.get("version")):
         raise HTTPException(status_code=409, detail="This saved quote changed. Refresh the project before exporting.")
     if str(doc.get("status") or "").lower() not in CONFIRMED_STATUSES:
         raise HTTPException(status_code=409, detail="Workshop reports are available after this quote is approved.")
     lines = [ln for ln in doc.get("lines") or [] if isinstance(ln, dict) and not is_line_cancelled(ln)]
     if not lines:
         raise HTTPException(status_code=422, detail="This quote has no saved product lines with manufacturing data.")
-    pack = build_quote_materials_list(
-        lines, customer=doc.get("customer"), quote_date=doc.get("quoteDate") or doc.get("updatedAt"),
-        colour=doc.get("colour") or doc.get("color"), project_name=doc.get("name"),
-        quote_id=saved_id, project_id=project_id, include_elevations=part == "cuts",
-    )
+    options = dict(customer=doc.get("customer"), quote_date=doc.get("quoteDate") or doc.get("updatedAt"),
+        colour=doc.get("colour") or doc.get("color"), project_name=doc.get("name"), quote_id=saved_id,
+        project_id=project_id, include_elevations=drawings)
+    pack = build_quote_materials_list(lines, **options)
+    revision = str(doc.get("version") or 1)
+    if any(g.get("identity") for g in pack.get("showerPurchasePlan", [])):
+        from WEOS.factory.shower_workshop import shower_purchase_plan
+        try:
+            stock = load(gst,project_id,revision)
+        except Exception:
+            pack["showerWarehouseUnavailable"] = True
+        else:
+            pack["showerPurchasePlan"] = shower_purchase_plan(pack["lines"], stock)
+            pack["showerWarehouseChecked"] = True
     pack["quoteVersion"] = doc.get("version")
+    return gst,doc,revision,pack
+
+
+@app.get("/api/projects/{project_id}/workshop/{part}", response_class=HTMLResponse)
+def api_saved_project_workshop(project_id: str, part: str, request: Request,
+                               quoteId: str | None = None, version: int | None = None) -> HTMLResponse:
+    """Read-only workshop report from the exact approved project, not the active cart."""
+    from urllib.parse import quote
+    from WEOS.factory.workshop_export import render_workshop_export
+
+    if part not in {"order", "cuts"}:
+        raise HTTPException(status_code=404, detail="Unknown workshop report")
+    _,_,_,pack = _saved_workshop_pack(project_id,request,quoteId,version,drawings=part=="cuts")
+    if pack.get("showerWarehouseChecked"):
+        report_base = "/api/projects/" + quote(project_id,safe="") + "/workshop/"
+        pack["showerOffcutAction"] = report_base + "offcuts"
+        pack["showerOffcutReport"] = report_base + part
     return HTMLResponse(render_workshop_export(pack, part=part), headers={"Cache-Control": "private, no-store"})
+
+
+class ShowerOffcutBody(BaseModel):
+    action: Literal["record", "use"]
+    quoteId: str
+    version: int | None = None
+    stockId: str = ""
+    identity: str = ""
+    lengthMm: float = 0
+    ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+@app.post("/api/projects/{project_id}/workshop/offcuts")
+def api_shower_offcuts(project_id: str, body: ShowerOffcutBody, request: Request) -> dict[str, Any]:
+    import re
+    from sqlalchemy.exc import IntegrityError
+    from WEOS.factory.shower_offcut_store import mutate
+
+    gst,doc,revision,pack = _saved_workshop_pack(project_id,request,body.quoteId,body.version)
+    if not pack.get("showerWarehouseChecked"):
+        raise HTTPException(409, "Verified workshop stock is unavailable on this order.")
+    plans = {p["identity"]:p for p in pack["showerPurchasePlan"] if p.get("identity") and not p.get("hold")}
+    piece = None
+    ids = []
+    if body.action == "record":
+        group = plans.get(body.identity)
+        if not group or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}",body.stockId):
+            raise HTTPException(422,"Choose a verified profile and enter the physical piece label (letters, numbers, - or _).")
+        piece = dict(id=body.stockId,identity=body.identity,lengthMm=body.lengthMm,
+                     sourceProject=project_id,sourceRevision=revision,sourceQuote=pack["quoteId"],
+                     sourceName=str(doc.get("name") or "")[:120])
+    else:
+        eligible = {b["offcut"]["id"] for p in plans.values() for b in p.get("allocations",[]) if b.get("offcut")}
+        if not body.ids or any(i not in eligible for i in body.ids):
+            raise HTTPException(409,"The planned stock changed. Reload before recording usage.")
+        ids = body.ids
+    try:
+        mutate(gst,project_id,revision,body.action,piece=piece,used_ids=ids)
+    except (ValueError, IntegrityError) as exc:
+        raise HTTPException(409, detail=str(exc) if isinstance(exc,ValueError) else "Stock changed. Reload and retry.") from exc
+    except ConnectionError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    return {"ok":True}
 
 
 @app.post("/api/quote/materials-list")

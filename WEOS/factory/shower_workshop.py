@@ -117,7 +117,8 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         row = dict(kind="profile_requirement", key=key, name=spec, role=label,
                    position=pos, lengthMm=span, pcs=pcs, ends=angle, colour=finish,
                    origin=origin, stockLengthMm=3000 if mixed_slim else (src.get("stockLengthFt") or 0)*FT,
-                   cutVerified=cut_verified, separateAssemblyBars=bool(mixed_slim and key=="chokhat"))
+                   cutVerified=cut_verified, separateAssemblyBars=bool(mixed_slim and key=="chokhat"),
+                   offcutEligible=bool(mixed_slim and (cfg.get("colour") or cfg.get("color"))))
         sections.append(row)
 
     for i, p in enumerate(q["panels"], 1):
@@ -263,8 +264,11 @@ def shower_workshop_row(line, cfg, *, include_elevations):
                 geometryVerified=all_verified,incomplete=checks)
 
 
-def shower_purchase_plan(rows):
-    """Best-fit decreasing across this quote only. No inventory is read or consumed."""
+def shower_purchase_plan(rows, warehouse=()):
+    """Pack approved matching warehouse pieces first; planning never consumes them."""
+    from WEOS.factory.shower_offcut_store import stock_identity
+
+    claimed = set()
     groups = defaultdict(list)
     for row in rows:
         if not row.get("showerWorkshop"):
@@ -276,6 +280,7 @@ def shower_purchase_plan(rows):
             std = member["name"].replace("×","x").replace(" ","").lower()
             if std not in {"16x45mmslim", "16x45mm", "22x50mm", "slimchokhat"}:
                 key += (row["serial"],)
+            key += (stock_identity(member) if row.get("geometryVerified") and not row.get("procurementIssues") else "",)
             count = int(member["pcs"]*row["qty"])
             groups[key].append(dict(length=member["lengthMm"], serial=row["serial"],
                                     part=member["position"]+" / "+member["role"]+("" if member.get("cutVerified") else " (nominal)"), pieces=count,
@@ -293,22 +298,30 @@ def shower_purchase_plan(rows):
         for item in dict.fromkeys(m["serial"] for m in members):
             own = [m for m in members if m["serial"]==item]
             separate_bars.extend(_pack(own, stock))
-        bars = min((_pack(members,stock),separate_bars),key=len)
-        output.append(dict(spec=spec,finish=finish,origin=origin,stock=stock,bars=len(bars),
+        normal_bars = min((_pack(members,stock),separate_bars),key=len)
+        ident = key[-1]
+        proposed = [x for x in warehouse if ident and x["identity"] == ident and x["id"] not in claimed]
+        bars = _pack(members,stock,proposed) if proposed else normal_bars
+        if sum(not b.get("offcut") for b in bars) > len(normal_bars):
+            bars = normal_bars
+        reused = [b["offcut"] for b in bars if b.get("offcut")]
+        claimed.update(x["id"] for x in reused)
+        output.append(dict(spec=spec,finish=finish,origin=origin,stock=stock,
+                           bars=len(bars)-len(reused), fromWarehouse=len(normal_bars)-(len(bars)-len(reused)),
                            standalone=len(separate_bars),offcutCuts=sum(max(0,len(b["cuts"])-1) for b in bars),
-                           items=", ".join(dict.fromkeys(m["serial"] for m in members)), allocations=bars))
+                           identity=ident, items=", ".join(dict.fromkeys(m["serial"] for m in members)), allocations=bars))
     return output
 
 
-def _pack(members, stock):
-    bars = []
+def _pack(members, stock, proposed=()):
+    bars = [{"left":r["lengthMm"], "cuts":[], "newFor":None, "offcut":r} for r in proposed]
     for m in sorted(members,key=lambda m:-m["length"]):
         used = m["length"] + KERF_MM
         for i in range(m["pieces"]):
             assembly = (m["serial"], i % max(m.get("quantity") or 1, 1))
             target = min((b for b in bars if b["left"]+1e-8>=used
                           and (not m.get("perAssembly") or b["newFor"] != assembly)),
-                         key=lambda b:b["left"], default=None)
+                         key=lambda b:(not b.get("offcut"),not (b.get("offcut") or {}).get("usedProject"),b["left"]), default=None)
             if target is None:
                 target = {"left":stock,"cuts":[],"newFor":assembly}
                 bars.append(target)
@@ -316,4 +329,4 @@ def _pack(members, stock):
             target["left"] = max(0,target["left"]-used)
     for b in bars:
         del b["newFor"]
-    return bars
+    return [b for b in bars if b["cuts"]]

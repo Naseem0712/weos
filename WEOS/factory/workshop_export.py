@@ -45,6 +45,83 @@ def table(headers, rows, empty, *, reuse=False):
             ) + "</tbody></table></div>")
 
 
+def shower_offcut_html(pack):
+    if pack.get("showerWarehouseUnavailable"):
+        return "<p class='hold'>Private shower stock unavailable. No old stock has been deducted.</p>"
+    if not pack.get("showerWarehouseChecked"):
+        return ""
+    rows, eligible, proposed = [], {}, []
+    for plan in pack.get("showerPurchasePlan") or []:
+        if plan.get("identity") and not plan.get("hold"):
+            eligible[plan["identity"]] = " / ".join((plan["spec"], plan["finish"], plan["origin"]))
+        for bar in plan.get("allocations") or []:
+            piece = bar.get("offcut")
+            if not piece:
+                continue
+            if not piece.get("usedProject"):
+                proposed.append(piece["id"])
+            rows.append([plan["spec"], plan["finish"], piece["id"], n(piece["lengthMm"]),
+                         piece["sourceQuote"], piece["sourceName"] or "—",
+                         "; ".join(f"{item}: {n(mm)} mm" for item,_,mm in bar["cuts"]),
+                         "Used" if piece.get("usedProject") else "Proposed"])
+    section = ("<h2>Old stock from approved orders</h2>"
+               "<p>Matching measured offcuts are planned first. The source order is shown below. A report alone does not use or reserve stock.</p>"
+               + table(["Profile","Colour","Offcut ID","Stock mm","Source quote","Source job","Planned cuts","Status"],
+                       rows,"No matching measured offcuts applied. New-bar quantities are unchanged."))
+    path = pack.get("showerOffcutAction")
+    if not path or not eligible:
+        return section
+    options = "".join(f'<option value="{cell(v)}">{cell(label)}</option>' for v,label in eligible.items())
+    use_button = '<button type="button" data-use>Mark listed pieces used</button>' if proposed else ""
+    return section + (
+        f'<form id="shower-offcut-form" data-path="{cell(path)}" data-quote="{cell(pack["quoteId"])}" '
+        f'data-report="{cell(pack["showerOffcutReport"])}" data-version="{cell(pack.get("quoteVersion"))}" data-ids="{cell(",".join(proposed))}">'
+        '<h3>Record a measured leftover after cutting</h3><p>Use this approved order only for leftovers actually produced here.</p>'
+        '<label>Profile / colour <select name="identity">' + options + '</select></label> '
+        '<label>Physical tag <input name="stockId" maxlength="50" required></label> '
+        '<label>Usable remaining mm <input name="lengthMm" type="number" min="0.1" max="2999.9" step="0.1" required></label> '
+        '<button type="submit">Save actual offcut</button> ' + use_button
+        + '<p role="status"></p></form>'
+        + """<script>
+(() => {
+ const f=document.getElementById('shower-offcut-form'), out=f.querySelector('[role="status"]');
+ const act=async (action,extra)=>{
+   if(f.dataset.busy==='yes')return;
+   f.dataset.busy='yes'; out.textContent='Saving…';
+   const version=Number(f.dataset.version);
+   try{
+     if(localStorage.getItem('weos.workspaceExplicitlySignedOut')) throw new Error('Sign in to your workspace and reopen this report.');
+     const token=localStorage.getItem('weos.workspaceSession');
+     if(!token) throw new Error('Sign in to your workspace and reopen this report.');
+     const origin=new URL(location.href).origin;
+     const actionUrl=new URL(f.dataset.path,origin), reportUrl=new URL(f.dataset.report,origin);
+     if(actionUrl.origin!==origin||reportUrl.origin!==origin)throw new Error('Invalid workshop URL.');
+     const headers={'X-WEOS-Session':token};
+     const r=await fetch(actionUrl,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+       body:JSON.stringify({quoteId:f.dataset.quote,version:Number.isFinite(version)?version:null,action,...extra})});
+     const data=await r.json();
+     if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Could not save workshop stock.');
+     out.textContent='Saved. Refreshing the report…';
+     reportUrl.searchParams.set('quoteId',f.dataset.quote);
+     if(Number.isFinite(version))reportUrl.searchParams.set('version',String(version));
+     const refresh=await fetch(reportUrl,{headers,cache:'no-store'});
+     if(!refresh.ok){out.textContent='Stock saved. Reopen this report for the updated list.';return;}
+     location.replace(URL.createObjectURL(await refresh.blob()));
+   }catch(e){out.textContent=e.message; f.dataset.busy='no';}
+ };
+ f.addEventListener('submit',e=>{
+    e.preventDefault();const x=new FormData(f);
+    if(confirm('This leftover was physically measured after cutting the approved order?'))
+      act('record',{identity:x.get('identity'),stockId:x.get('stockId').trim(),lengthMm:Number(x.get('lengthMm'))});
+ });
+ f.querySelector('[data-use]')?.addEventListener('click',()=>{
+    if(confirm('Mark these offcuts as used on this job? Other jobs will no longer be able to reuse them.'))
+       act('use',{ids:f.dataset.ids.split(',').filter(Boolean)});
+ });
+})();
+</script>""")
+
+
 def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
     order_title = escape(export_stem("order", **title_args), quote=True)
@@ -72,6 +149,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                                n(float(m.get("stdLengthM") or 0) * 1000)])
     shower_stock = []
     shower_bar_plan = []
+    warehouse_detail = shower_offcut_html(pack)
     for plan in pack.get("showerPurchasePlan") or []:
         shower_stock.append([plan["spec"], plan["finish"], plan["origin"], plan["items"],
                              n(plan["stock"]) if plan["stock"] else "Confirm stock",
@@ -79,7 +157,9 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                              "—" if plan.get("hold") else n(plan["standalone"]-plan["bars"])])
         for i, bar in enumerate(plan.get("allocations") or [], 1):
             positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
-            shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], f"B{i}", positions, n(bar["left"])])
+            offcut = bar.get("offcut")
+            bar_label = "Offcut " + offcut["id"] if offcut else f"B{i}"
+            shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], bar_label, positions, n(bar["left"])])
     special_bars = []
     for item in lines:
         for m in item.get("materials") or []:
@@ -114,7 +194,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + ("<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.") if bars or not shower_stock else "")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
         + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The plan allows 3 mm saw loss per cut. Verify any nominal spans and physical stock before ordering; warehouse remnants are not reserved.</p>"
-           + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved across items"],shower_stock,"")
+           + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved incl. offcuts"],shower_stock,"")
            + ("<h2>Shower bar reuse plan</h2><p>Later pieces on each bar use that bar’s remaining stock. Confirm measured dimensions and keep each bar identified.</p>"
               + table(["Section","Finish","Items","Bar","Pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True) if shower_bar_plan else "") if shower_stock else "")
         + "<h2>Hardware requirements</h2>"
@@ -124,6 +204,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
         + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"
            + table(["Glass","Pane size (mm)","Pieces","Sq ft / piece","Total sq ft","Items"], panes_for_order,"") if panes_for_order else "")
+        + warehouse_detail
         + "<p>Check the installation order separately for site fixings, plugs, sealant and any other accessories required by the quote.</p>"
         + "</section>"
     )
@@ -235,7 +316,7 @@ table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px so
 .elevation{margin:.6em 0;break-inside:avoid}.elevation img{display:block;width:min(100%,165mm);height:auto;max-height:105mm;object-fit:contain;object-position:left}.elevation figcaption{font-size:.9em}
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
 @page{size:A4;margin:11mm}
-@media print{body{font-size:11pt;margin:0;padding:0}nav{display:none}.table-scroll{overflow:visible}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
+@media print{body{font-size:11pt;margin:0;padding:0}nav,#shower-offcut-form{display:none}.table-scroll{overflow:visible}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
 </style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
     html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)
@@ -249,7 +330,7 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
         title = order_title if part == "order" else cuts_title
         section = order if part == "order" else ("<section id='cuts'><h1>Per-item workshop drawings and hardware</h1>"
             "<p>Verify measurements, material stock and saw allowance before cutting. This report does not authorize release of held items.</p>"
-            + "".join(detail) + "</section>")
+            + warehouse_detail + "".join(detail) + "</section>")
         return (html.replace("<title>WEOS Workshop Materials</title>", f"<title>{title}</title>")
                 + identity + '</p></header><nav><button type="button" onclick="window.print()">Print / Save as PDF</button></nav>'
                 + section + "</body></html>")

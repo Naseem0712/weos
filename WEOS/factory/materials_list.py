@@ -625,6 +625,7 @@ def build_quote_materials_list(
     quote_id: str | None = None,
     project_id: str | None = None,
     include_elevations: bool = False,
+    shower_warehouse: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Aggregate materials/hardware for all cart lines.
 
@@ -816,7 +817,7 @@ def build_quote_materials_list(
     colours = sorted({_str(r.get("colour")) for r in rows if r.get("colour") and r.get("colour") != "—"})
     from WEOS.factory.shower_workshop import shower_purchase_plan
     return {
-        "showerPurchasePlan": shower_purchase_plan(rows),
+        "showerPurchasePlan": shower_purchase_plan(rows, shower_warehouse),
         "customer": _str(customer) or "—",
         "date": _str(quote_date) or date.today().isoformat(),
         "colour": _str(colour) or (", ".join(colours) if colours else "—"),
