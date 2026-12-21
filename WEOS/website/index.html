@@ -2338,7 +2338,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               </div>
             </div>
             <div class="row" id="lineProductPickerRow">
-              <div><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
+              <div id="lineProductFamilyField"><label class="l" for="lineProductFamily">Product family</label><select id="lineProductFamily"></select></div>
               <div class="grow" id="gateProductPicker"><label class="l" for="lineProduct">Product</label><select id="lineProduct"></select></div>
               <div id="partitionSystemPicker" hidden>
                 <label class="l" for="shPartition">System</label>
@@ -4876,6 +4876,25 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
           </div>
           <div class="row" style="margin-top:.5rem">
+            <div class="grow">
+              <label class="l" for="coQuoteWorkType">Default quote work type</label>
+              <select id="coQuoteWorkType">
+                <option value="all">All work types</option>
+                <option value="windows">Windows</option>
+                <option value="telescopic">Telescopic partitions</option>
+                <option value="iron">Iron fabrication</option>
+                <option value="railing">Railings</option>
+                <option value="shower">Shower partitions</option>
+                <option value="louver">Louvers</option>
+                <option value="pergola">Pergolas</option>
+                <option value="surface">Cladding / panels</option>
+                <option value="ventilator">Ventilators</option>
+                <option value="bifold">Folding doors</option>
+              </select>
+              <small class="muted" style="display:block">Shows matching products and tools when starting a quote. Saved quote items are always available.</small>
+            </div>
+          </div>
+          <div class="row" style="margin-top:.5rem">
             <div class="grow"><label class="l">PAN</label><input id="coPan"/></div>
           </div>
           <div class="row" style="margin-top:.5rem;flex-wrap:wrap;gap:.5rem .7rem">
@@ -6426,6 +6445,7 @@ function initCartLayoutChrome() {
     if (quoteCanvasLocked()) return;
     clearLineEdit();
     resetDraftPlacementAfterAdd();
+    if (quoteWorkType() !== 'all') applyNewQuoteWorkType({newItem:true});
     setCartLinesOpen(false);
     setCartInspectorCollapsed(false);
     $('lineProduct')?.focus();
@@ -6622,6 +6642,7 @@ function setView(v, options = {}) {
   if (v==='projects') loadProjects();
   if (v==='library') void openDeferredWorkspaceTool('library');
   if (v==='cart') {
+    applyNewQuoteWorkType();
     // A non-designer launch must not fetch drawing data until the designer is opened.
     const needsDesigner = isCompanyLoggedIn() && !state.bootstrappingCart &&
       (state._designerDeferred || state._cartProductsWorkspace !== savedCompanyGst());
@@ -10866,20 +10887,58 @@ function cartProductChoices() {
     rows.push({id:'gates_privacy', displayName:'Gate / Privacy screen', category:'Gates', productType:'gate', manufacturingReady:true});
   return rows.concat(extras.filter(p => !rows.some(r => r.id === p.id)));
 }
-function renderCartProductOptions(family, preferred) {
+function quoteWorkType(company = state.company) {
+  const value = company?.quoteWorkType;
+  return ['windows','telescopic','iron','railing','shower','louver','pergola','surface','ventilator','bifold'].includes(value) ? value : 'all';
+}
+function quoteWorkTypeAllows(product, work = quoteWorkType()) {
+  const family = cartProductFamily(product);
+  if (work === 'all') return true;
+  if (work === 'windows') return ['sliding','casement','fixed'].includes(family);
+  if (work === 'iron') return family === 'gate';
+  if (work === 'telescopic') return family === 'telescopic' || product.id === 'shower_partition';
+  return family === work;
+}
+function renderCartProductOptions(family, preferred, {existing = false} = {}) {
   const sel = $('lineProduct'), filter = $('lineProductFamily');
   if (!sel || !filter) return;
-  const rows = cartProductChoices();
+  const work = quoteWorkType();
+  const rows = cartProductChoices().filter(p =>
+    (quoteWorkTypeAllows(p, work) && (!p.savedOnly || p.id === preferred)) ||
+    (existing && p.id === preferred));
   const available = Object.keys(cartFamilyLabels).filter(k => rows.some(p => cartProductFamily(p) === k));
   family = available.includes(family) ? family : available[0];
-  filter.replaceChildren(...available.map(k => new Option(cartFamilyLabels[k], k)));
+  filter.replaceChildren(...available.map(k => new Option(work === 'telescopic' && k === 'shower' ? 'Telescopic partitions' : cartFamilyLabels[k], k)));
+  $('lineProductFamilyField').hidden = work !== 'all' && available.length === 1 && family !== 'shower' && !existing;
   filter.value = family || '';
   const choices = rows.filter(p => cartProductFamily(p) === family);
   sel.replaceChildren(...choices.map(p => new Option(
     (p.displayName || p.id) + (p.manufacturingReady || p.savedOnly ? '' : ' (catalogue)'), p.id)));
-  if (!choices.length) sel.add(new Option('No products in this family', ''));
+  if (!choices.length) sel.add(new Option('No products for this work type', ''));
   if (choices.some(p => p.id === preferred)) sel.value = preferred;
   sel.disabled = !choices.length;
+}
+function configurePartitionWorkType(world) {
+  const picker = $('shPartition');
+  if (!picker) return;
+  const ln = state.selectedLine != null ? state.lines?.[state.selectedLine] : null;
+  const work = quoteWorkType();
+  const mode = ln || world !== 'shower' ? 'all' : work;
+  for (const option of picker.options) {
+    option.hidden = (mode === 'telescopic' && !option.value) || (mode === 'shower' && !!option.value);
+    option.disabled = option.hidden;
+  }
+  if (mode === 'telescopic' && !picker.value) picker.value = '1+1';
+  if (mode === 'shower') picker.value = '';
+}
+function applyNewQuoteWorkType({reset = false, newItem = false} = {}) {
+  if ((!newItem && state.lines?.length) || state.quoteHydrating || !$('lineProduct') || !state.products?.length) return;
+  const picker = $('lineProduct');
+  const keep = reset ? '' : picker.value;
+  const family = reset ? '' : $('lineProductFamily')?.value;
+  if (reset && $('shPartition')) $('shPartition').value = '';
+  renderCartProductOptions(family, keep);
+  if (picker.value && (picker.value !== keep || reset || designerWorld() === 'shower')) applyProductWorld();
 }
 function renderCartSeriesOptions(preferred) {
   const sel = $('lineSeries');
@@ -11590,6 +11649,7 @@ function applyProductWorld(opts) {
   }
   const gatePicker = $('gateProductPicker');
   if (gatePicker) gatePicker.hidden = world === 'shower' || (world === 'gate' && $('lineProduct')?.options.length === 1);
+  configurePartitionWorkType(world);
   const partitionSystemPicker = $('partitionSystemPicker');
   if (partitionSystemPicker) partitionSystemPicker.hidden = world !== 'shower';
   $('partitionCanvasTools').hidden = true;
@@ -16121,7 +16181,7 @@ function ensureProductOptionFromLine(ln, { select = true } = {}) {
     state._savedCartProducts[pid] = product;
   }
   const family = cartProductFamily(product, ln);
-  renderCartProductOptions(family, pid);
+  renderCartProductOptions(family, pid, {existing:true});
   renderCartSeriesOptions(ln.sectionSeries || '');
 }
 
@@ -24475,6 +24535,7 @@ function resetSetupFormForNew() {
   if (typeof renderSetupDiscount === 'function') renderSetupDiscount();
   if (typeof renderVersionPickers === 'function') renderVersionPickers();
   if (typeof lookupSetupClient === 'function') lookupSetupClient().catch(() => {});
+  applyNewQuoteWorkType({reset:true});
 }
 
 $('btnNewFromDash').onclick = $('btnNewProj').onclick = async () => {
@@ -27470,6 +27531,7 @@ function fillCompanyForm(c) {
   if ($('coTagline')) $('coTagline').value = c.tagline || '';
   if ($('coStateCode')) $('coStateCode').value = c.stateCode || '';
   if ($('coCurrency')) $('coCurrency').value = normalizeCurrencyCode(c.currency || 'INR');
+  if ($('coQuoteWorkType')) $('coQuoteWorkType').value = quoteWorkType(c);
   if ($('coPan')) $('coPan').value = c.pan || '';
   fillBankFields(c.bankDetails || '');
   if ($('coTerms')) $('coTerms').value = c.terms || '';
@@ -27551,6 +27613,7 @@ if ($('btnCoSave')) $('btnCoSave').onclick = async () => {
       website: $('coWebsite').value, phone: $('coPhone').value, email: $('coEmail').value,
       tagline: $('coTagline').value, stateCode: $('coStateCode').value, pan: $('coPan').value,
       currency: normalizeCurrencyCode(($('coCurrency') && $('coCurrency').value) || 'INR'),
+      quoteWorkType: $('coQuoteWorkType')?.value || 'all',
       bankDetails: composeBankDetails(),
       terms: ($('coTerms') && $('coTerms').value) || '',
       pdfBrand: (typeof companyPdfBrand === 'function' ? companyPdfBrand() : '') || '',

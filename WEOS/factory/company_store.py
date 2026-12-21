@@ -400,6 +400,11 @@ def save_company_by_gst(gst: str, payload: Mapping[str, Any], *, create_only: bo
                 doc["currency"] = normalize_currency_code(doc.get("currency"))
             except Exception:
                 doc["currency"] = str(doc.get("currency") or "INR").strip().upper() or "INR"
+        if "quoteWorkType" in payload:
+            work_type = payload["quoteWorkType"]
+            if work_type not in ("all", "windows", "telescopic", "iron", "railing", "shower", "louver", "pergola", "surface", "ventilator", "bifold"):
+                raise ValueError("Choose a supported quote work type.")
+            doc["quoteWorkType"] = work_type
         doc["gstNo"] = g
         if payload.get("logoPath") is not None:
             doc["logoPath"] = str(payload["logoPath"]) or None

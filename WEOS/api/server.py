@@ -562,6 +562,7 @@ class CompanyBody(BaseModel):
     terms: str | None = None
     pdfBrand: str | None = None
     currency: str | None = None
+    quoteWorkType: str | None = None
     deletePin: str | None = None
     loginPin: str | None = None
     oldLoginPin: str | None = None
@@ -6077,6 +6078,8 @@ def api_save_company(body: CompanyBody, request: Request, response: Response, gs
     payload["gstNo"] = g
     try:
         saved = save_company_by_gst(g, payload)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     if new_pin is not None:
