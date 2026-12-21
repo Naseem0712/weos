@@ -139,6 +139,58 @@ class ShowerWorkshopTest(TestCase):
         panes = pack["lines"][0]["glass"]["panes"]
         self.assertEqual([(777, 1077), (773, 2069)], [(p["widthMm"], p["heightMm"]) for p in panes])
 
+    def test_three_sided_chokhat_deducts_before_hinge_and_glass(self):
+        for model, label, expected in (
+            ("35mm", "35 mm Chokhat", (743, 2064, 723, 2044)),
+            ("slim", "Slim Chokhat", (781, 2083, 761, 2063)),
+        ):
+            for runs in (False, True):
+                with self.subTest(model=model, runs=runs):
+                    line = shower(1)
+                    line.update(width=800 if runs else 1600, height=2100)
+                    cfg = line["options"]["shower"]
+                    cfg.update(operation="hinged", doorWidthMm=800, outerChokhat=True, chokhatCutProfile=model)
+                    if runs:
+                        cfg["showerRuns"] = [{"panels": [{"role": "openable", "widthMm": 800}]}]
+                    pack = build_quote_materials_list([line], customer="Synthetic")
+                    row = pack["lines"][0]
+                    self.assertEqual([expected[1], expected[0]],
+                                     [m["lengthMm"] for m in row["materials"] if m["cutVerified"]])
+                    self.assertEqual([(expected[2], expected[3])],
+                                     [(p["widthMm"], p["heightMm"]) for p in pack["glassPanes"]])
+                    html = render_workshop_export(pack)
+                    self.assertIn(label, html)
+                    self.assertIn(f"{expected[2]} × {expected[3]}", html)
+                    self.assertIn("Confirm outer chokhat member fit", html)
+                    self.assertNotIn("deductions pending", html)
+
+    def test_named_rule_is_not_guessed_and_two_sided_corner_stays_on_hold(self):
+        line = shower(1)
+        line.update(width=1600, height=2100)
+        cfg = line["options"]["shower"]
+        cfg.update(operation="hinged", outerChokhat=True, chokhat="22×50 mm", doorWidthMm=800)
+        pack = build_quote_materials_list([line], customer="Synthetic")
+        self.assertFalse(pack["glassPanes"])
+        cfg["chokhat"] = "Slim Chokhat"
+        pack = build_quote_materials_list([line], customer="Synthetic")
+        self.assertEqual(761, pack["glassPanes"][0]["widthMm"])
+        cfg["showerRuns"] = [{"panels": [{"role": "openable", "widthMm": 800}]},
+                              {"panels": [{"role": "openable", "widthMm": 800}]}]
+        pack = build_quote_materials_list([line], customer="Synthetic")
+        self.assertFalse(pack["glassPanes"])
+        self.assertIn("No verified three-sided", str(pack["lines"][0]["incomplete"]))
+
+    def test_chokhat_cut_selector_preserves_quote_pricing(self):
+        from WEOS.factory.project_engine import _shower_line_result
+        line = shower(1)
+        line.update(width=800, height=2100)
+        cfg = line["options"]["shower"]
+        cfg.update(operation="hinged", outerChokhat=True, doorWidthMm=800, saleUnit="opening", sellingRate=12000)
+        baseline = _shower_line_result(line, include_preview=False)["price"]
+        for model in ("35mm", "slim"):
+            cfg["chokhatCutProfile"] = model
+            self.assertEqual(baseline, _shower_line_result(line, include_preview=False)["price"])
+
     def test_clad_outer_frame_or_custom_profile_is_not_cut_ready(self):
         for options in ({"outerChokhat": True}, {"verticalProfile": "20×55 mm custom"},
                         {"frameKind": "frameless"}):

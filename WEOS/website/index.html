@@ -3518,6 +3518,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 <div class="rt-row">
 <label><input id="shHalf" type="checkbox"> Half wall + fixed glass</label>
 <label><input id="shOuter" type="checkbox"> 3-side chokhat</label>
+<label hidden>Chokhat cutting type <select id="shChokCut"><option value="">Select for cutting list</option><option value="35mm">35 mm Chokhat</option><option value="slim">Slim Chokhat</option></select></label>
 <label id="shFoldLeftWrap" hidden><input id="shFoldLeft" type="checkbox"> Left vertical jamb</label>
 <label id="shFoldRightWrap" hidden><input id="shFoldRight" type="checkbox"> Right vertical jamb</label>
 <label>Wall side <select id="shWallSide"><option value="left">Left</option><option value="right">Right</option></select></label>
@@ -21880,7 +21881,7 @@ $('shH').addEventListener('change',()=>{
  state.shRunOverlap=true;shRenderRuns();queueFabricatedQuote('shower');
 });
 
-const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
+const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shChokCut:'chokhatCutProfile',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
 const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle ₹ / pc (optional)',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
@@ -21943,6 +21944,7 @@ function shSyncNew(partition) {
  $('shHorizProf').closest('label').hidden=frameless||(!sliding&&!folding);
  $('shOuter').closest('label').hidden=(sliding&&!hinge)||folding;
  $('shChokProf').closest('label').hidden=folding?!($('shFoldLeft').checked||$('shFoldRight').checked):(sliding&&!hinge)||!$('shOuter').checked;
+ $('shChokCut').closest('label').hidden=!hinge||frameless||folding||!$('shOuter').checked;
  const sale=$('lineSaleUnit');
  if(sale){
    if(!['sqft','opening'].includes(sale.value)){sale.value='sqft';$('lineSellRate').value='';}

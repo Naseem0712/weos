@@ -7,8 +7,44 @@ FT = 304.8
 KERF_MM = 3.0
 
 
-def _standard_mitre_cuts(panel, *, is_run=False):
-    """16 x 45 without an outer frame. Inputs are measured bay dimensions."""
+CHOKHAT_CUT_PROFILES = {
+    "35mm": ("35 mm Chokhat", 25),
+    "slim": ("Slim Chokhat", 6),
+}
+
+
+def _chokhat_rule(cfg):
+    choice = cfg.get("chokhatCutProfile")
+    if isinstance(choice, str) and choice in CHOKHAT_CUT_PROFILES:
+        return CHOKHAT_CUT_PROFILES[choice]
+    if choice:
+        return None
+    # Only the two explicitly named profiles qualify. 22 × 50 mm and other
+    # older stock names don't establish which cutting rule a fitter used.
+    label = "".join(str(cfg.get("chokhat") or "").casefold().split())
+    return next((rule for rule in CHOKHAT_CUT_PROFILES.values()
+                 if label == "".join(rule[0].casefold().split())), None)
+
+
+def _three_sided_hinged_bay(panel, run, quote):
+    if panel["role"] != "openable":
+        return False
+    if run is None:
+        return (quote["shape"] == "straight" and not quote.get("customLayout")
+                and bool(quote.get("hingedLeaf"))
+                and (bool(quote.get("meetingChokhat")) or len(quote["panels"]) == 1))
+    members = run.get("outerFrameMembers", [])
+    if not any(m["role"] == "Head" for m in members):
+        return False
+    edges = [0 if m.get("side") == "left" else run["widthMm"] if m.get("side") == "right"
+             else m.get("xMm") for m in members]
+    x, width = panel["xMm"], panel["widthMm"]
+    return all(any(e is not None and abs(bound - e) < 0.01 for e in edges)
+               for bound in (x, x + width))
+
+
+def _standard_mitre_cuts(panel, *, is_run=False, chokhat_per_side=0):
+    """16 x 45 frame cuts from measured bay dimensions."""
     role = panel["role"]
     width, height = panel["widthMm"], panel["heightMm"]
     if role == "openable":
@@ -16,8 +52,8 @@ def _standard_mitre_cuts(panel, *, is_run=False):
         # An explicitly reserved 8 mm gap is already excluded from run height.
         if sill and (not is_run or sill != 8):
             return None
-        width -= 4 + 3
-        height -= (0 if sill else 8) + 3
+        width -= 2 * chokhat_per_side + 4 + 3
+        height -= chokhat_per_side + (0 if sill else 8) + 3
     elif role == "fix":
         width -= 3
         height -= 3
@@ -45,6 +81,8 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     profile_key = str(q.get("verticalProfile", "")).replace("×", "x").replace(" ", "").lower()
     standard_section = profile_key in {"16x45", "16x45mm", "16x45slim", "16x45mmslim"}
     verified_panels = 0
+    plain_cuts = framed_cuts = 0
+    chokhat_rule = _chokhat_rule(cfg)
     runs = q.get("showerRuns") or []
     prefix = {"fix": "Fixed", "openable": "Hinged door", "sliding": "Sliding door",
               "folding": "Folding leaf"}
@@ -74,12 +112,20 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         run = next((r for r in runs if r.get("wall") == p.get("wall")), None)
         has_chokhat = run["outerChokhat"] if run is not None else q.get("outerChokhat")
         side_slides = bool(run.get("trackCount")) if run is not None else q["operation"] == "sliding"
-        exact = (_standard_mitre_cuts(p, is_run=run is not None)
-                 if standard_section and not q["frameless"] and not has_chokhat
+        frame_deduction = None if has_chokhat else 0
+        if has_chokhat and chokhat_rule and _three_sided_hinged_bay(p, run, q):
+            frame_deduction = chokhat_rule[1]
+        exact = (_standard_mitre_cuts(p, is_run=run is not None, chokhat_per_side=frame_deduction)
+                 if standard_section and not q["frameless"] and frame_deduction is not None
                  and not folding and not side_slides else None)
         if exact:
             cut_w, cut_h, glass_w, glass_h = exact
             verified_panels += 1
+            if frame_deduction:
+                framed_cuts += 1
+                pos += " · " + chokhat_rule[0]
+            else:
+                plain_cuts += 1
             panes.append(dict(position=pos, widthMm=glass_w, heightMm=glass_h, qty=1,
                               templateRequired=False, cutVerified=True))
             section("vertical", q["verticalProfile"], "Left / right stiles", cut_h, 2, "45° mitre", pos, cut_verified=True)
@@ -101,10 +147,11 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         elif runs or q["operation"] == "sliding" or folding:
             section("horizontalSliding", q["horizontalProfile"], "Top / bottom", w, 2, ends, pos)
     if "chokhat" in sources:
+        stock_label = chokhat_rule[0] if q["outerChokhat"] and chokhat_rule else q["chokhat"]
         if runs:
             for run in runs:
                 for member in run.get("outerFrameMembers", []):
-                    section("chokhat", q["chokhat"], member["role"], member["lengthMm"],
+                    section("chokhat", stock_label, member["role"], member["lengthMm"],
                             1, member.get("ends") or "Verify site joint", run["name"])
         elif folding:
             for side in q.get("foldingJambs") or []:
@@ -150,12 +197,20 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])
                 for r in sources.values() if r.get("hardware")]
     all_verified = 0 < verified_panels == len(panes) and bool(sections) and all(s["cutVerified"] for s in sections)
-    if verified_panels:
+    if plain_cuts:
         components.append("16 × 45, no outer frame: hinged width −7 mm, height −11 mm; fixed width and height −3 mm each; glass −20 mm on both frame dimensions.")
-    checks = [] if all_verified else ["Unverified members are marked as nominal. Confirm profile deductions and glass sizes before cutting."]
+    if framed_cuts:
+        name, inset = chokhat_rule
+        components.append(f"{name}: left {inset}, right {inset}, head {inset} mm; then 4 + 3 mm width and 8 + 3 mm height. Glass −20 mm on both finished leaf dimensions.")
+    checks = [] if all_verified else ["Unverified members are marked as nominal. Confirm them before cutting."]
     if q["outerChokhat"]:
-        checks.append("Outer door frame (chokhat) deductions pending.")
-    glass_area = sum(p["widthMm"] * p["heightMm"] for p in panes) if all_verified else None
+        if not chokhat_rule:
+            checks.append("Outer door frame (chokhat) deductions pending. Select the verified 35 mm or Slim type.")
+        else:
+            checks.append("Confirm outer chokhat member fit, cut lengths and joints on site. The selected rule sizes the door leaf and glass only.")
+            if not framed_cuts:
+                checks.append("No verified three-sided 16 × 45 hinged bay matched this chokhat rule.")
+    glass_area = sum(p["widthMm"] * p["heightMm"] for p in panes) if panes and verified_panels == len(panes) else None
     design = shower_svg(cfg, quote=q, for_pdf=True) if include_elevations else None
     return dict(product=f'Shower · {q["operation"]} · {"frameless" if q["frameless"] else "profile"}',
                 qty=q["qty"],colour=finish,materials=sections,hardware=hardware,
@@ -182,7 +237,7 @@ def shower_purchase_plan(rows):
                 key += (row["serial"],)
             count = int(member["pcs"]*row["qty"])
             groups[key].append(dict(length=member["lengthMm"], serial=row["serial"],
-                                    part=member["position"]+" / "+member["role"], pieces=count))
+                                    part=member["position"]+" / "+member["role"]+("" if member.get("cutVerified") else " (nominal)"), pieces=count))
     output = []
     for key, members in groups.items():
         _, spec, finish, origin, stock, *_ = key
