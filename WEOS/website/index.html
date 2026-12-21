@@ -1705,6 +1705,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .rail-stock-grid .rail-stock-wide{grid-column:1/-1}
 .rail-stock-inline{padding:.3rem .48rem}
 .rail-stock-inline .row{margin-top:.38rem;flex-wrap:wrap}
+.rail-fittings-controls{flex:1 0 100%;min-width:0;display:grid;gap:.2rem;margin:.18rem 0;font-size:.76rem}
+.rail-fittings-controls>span{color:var(--muted)}
+.rail-fitting-row{display:grid;grid-template-columns:minmax(5rem,1fr) minmax(3rem,5rem) minmax(4rem,6rem);gap:.35rem;align-items:center;max-width:24rem}
+.rail-fitting-row>input{min-width:0;width:100%;box-sizing:border-box}
+.rail-fittings-controls>button{justify-self:start}
+.rail-fittings-controls[hidden],.rail-end-controls[hidden]{display:none}
+.rail-end-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;max-width:24rem}
+.rail-end-controls label,.rail-end-controls select{display:block;width:100%;min-width:0;box-sizing:border-box}
+.rail-end-controls select{margin-top:.1rem}
 #railStockStatus,#railStockInlineStatus{font-size:.74rem;margin:.3rem 0}
 @media(max-width:520px){.rail-stock-grid input,.rail-stock-grid select,.rail-stock-row select,.rail-stock-inline select,.rail-stock-inline input{font-size:16px;min-height:40px}}
 
@@ -3035,10 +3044,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="wrapRailBottomNormal">
                   <span class="l" style="width:100%;margin:0 0 .2rem">Bottom · pick exactly one *</span>
                   <div class="rt-shapes" id="rBottomKindBtns">
-                    <button type="button" data-bottom="continuous" class="active">Continuous rail</button>
-                    <button type="button" data-bottom="block">Aluminium block</button>
-                    <button type="button" data-bottom="ss_pillar">SS pillar</button>
-                    <button type="button" data-bottom="studs">SS studs</button>
+                    <button type="button" data-bottom="continuous" class="active" aria-pressed="true">Continuous bottom rail</button>
+                    <button type="button" data-bottom="block" aria-pressed="false">Blocks</button>
+                    <button type="button" data-bottom="ss_pillar" aria-pressed="false">Brackets</button>
+                    <button type="button" data-bottom="studs" hidden disabled aria-pressed="false">Legacy SS studs</button>
                   </div>
                   <div class="rt-row" id="wrapRailBottomCont" style="margin-top:.35rem">
                     <div><label class="l">Size *</label>
@@ -3059,7 +3068,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                         <option value="rft">kg/RFT</option><option value="m">kg/m</option>
                       </select>
                     </div>
-                    <div><label class="l">Gallery</label><select id="rMatBottom" style="min-width:130px"><option value="">—</option></select></div>
+                    <div><label class="l" for="rMatBottom">Bottom rail stock</label><select id="rMatBottom" style="min-width:130px"><option value="">—</option></select></div>
+                    <div><label class="l" for="rBottomStockMm">Bottom bar length (mm)</label><input id="rBottomStockMm" type="number" min="1" max="100000" step=".1" inputmode="decimal" placeholder="Use stock" style="width:92px"/></div>
                     <div><label class="l" for="rAnchorSpacingFt">Anchor spacing</label>
                       <select id="rAnchorSpacingFt" style="width:108px">
                         <option value="" selected>Use stock / default</option>
@@ -3071,13 +3081,15 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   </div>
                   <div class="rt-row" id="wrapRailBottomPillar" style="display:none;margin-top:.35rem">
                     <div><label class="l">Size *</label><input id="rPillarSize" type="text" placeholder="e.g. 50 mm" style="width:90px"/></div>
-                    <div><label class="l">Blocks / glass *</label><input id="rBlocks" type="number" min="1" max="4" value="2" style="width:56px"/></div>
+                    <div><label class="l">Blocks / pane</label><input id="rBlocks" type="number" min="1" max="4" value="2" style="width:56px"/></div>
+                    <div><label class="l" for="rExtraBlocksWide" title="Estimator quantity only; not a verified load rating.">Extra if pane &gt; 4 ft</label><input id="rExtraBlocksWide" type="number" min="0" max="20" step="1" inputmode="numeric" placeholder="0" style="width:56px"/></div>
                     <div><label class="l">Rate ₹/pc *</label><input id="rRBlock" type="number" value="100" min="0" style="width:72px"/></div>
-                    <div><label class="l">Anch/p</label><input id="rAnchPer" type="number" min="1" max="2" value="2" style="width:44px"/></div>
-                    <div><label class="l">Anchor ₹</label><input id="rRAnchor" type="number" value="50" style="width:56px"/></div>
+                    <div><label class="l" for="rAnchPer">Anchors / support override</label><input id="rAnchPer" type="number" min="0" max="50" step="1" placeholder="Stock / 2" title="Estimator default; not a verified load rating." style="width:78px"/></div>
                     <div><label class="l">Gallery</label><select id="rMatBlock" style="min-width:120px"><option value="">—</option></select></div>
                   </div>
                   <div id="wrapRailMountAuto" class="rt-row" style="margin-top:.35rem;align-items:center">
+                    <div><label class="l" for="rRAnchor">Anchor override ₹/pc</label><input id="rRAnchor" type="number" min="0" max="100000000" step=".01" placeholder="Stock / default" style="width:96px"/></div>
+                    <div id="rAnchorDefaultHint" class="muted" style="font-size:.72rem"></div>
                     <div><label class="l">Mount</label><strong id="rMountLabel">TOP MOUNTED</strong>
                       <div class="muted" style="font-size:.72rem">from bottom system</div>
                     </div>
@@ -3174,25 +3186,30 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                       <option value="rft">kg/RFT</option><option value="m">kg/m</option>
                     </select>
                   </div>
-                  <div><label class="l">Bar length</label>
-                    <select id="rHandBarFt" style="width:78px" title="Standard stock length — 180° connector at each join">
-                      <option value="12">12 ft</option>
-                      <option value="16" selected>16 ft</option>
-                    </select>
-                  </div>
-                  <div><label class="l">Gallery</label><select id="rMatHand" style="min-width:130px"><option value="">—</option></select></div>
+                  <div><label class="l" for="rHandStockMm">Handrail bar length (mm)</label><input id="rHandStockMm" type="number" min="1" max="100000" step=".1" inputmode="decimal" placeholder="Use stock / 16 ft" style="width:106px"/></div>
+                  <div><label class="l" for="rMatHand">Handrail stock</label><select id="rMatHand" style="min-width:130px"><option value="">—</option></select></div>
                 </div>
                 <div class="rt-row" style="flex-wrap:wrap;margin-top:.25rem">
-                  <div><label class="l">Bend ₹</label><input id="rRBend" type="number" value="0" style="width:52px"/></div>
-                  <div><label class="l">180° ₹</label><input id="rR180" type="number" value="0" style="width:52px"/></div>
-                  <div><label class="l">Endcap ₹</label><input id="rREnd" type="number" value="0" style="width:52px"/></div>
-                  <div><label class="l">Wall ₹</label><input id="rRWall" type="number" value="0" style="width:58px"/></div>
+                  <div class="rail-fittings-controls" id="railHandrailFittings">
+                    <strong>Handrail ends &amp; fittings</strong>
+                    <div class="rail-end-controls">
+                      <label for="rHandEndStart">Left / start<select id="rHandEndStart"><option value="auto">Auto (wall setting)</option><option value="end_cap">End cap</option><option value="wall_connector">Edge connector</option><option value="none">None</option></select></label>
+                      <label for="rHandEndEnd">Right / end<select id="rHandEndEnd"><option value="auto">Auto (wall setting)</option><option value="end_cap">End cap</option><option value="wall_connector">Edge connector</option><option value="none">None</option></select></label>
+                    </div>
+                    <span>Auto uses the wall at each end. 90°: one per turn. 180°: one per standard handrail bar join. Leave quantities blank to calculate automatically.</span>
+                    <div class="rail-fitting-row"><span>End caps</span><input aria-label="End caps quantity" id="rEndQty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Auto"/><input aria-label="End caps rate per piece in rupees" id="rREnd" type="number" min="0" step=".01" inputmode="decimal" placeholder="₹ / pc"/></div>
+                    <div class="rail-fitting-row"><span>90° bend</span><input aria-label="90° bend quantity" id="r90Qty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Auto"/><input aria-label="90° bend rate per piece in rupees" id="rRBend" type="number" min="0" step=".01" inputmode="decimal" placeholder="₹ / pc"/></div>
+                    <div class="rail-fitting-row"><span>180° bend</span><input aria-label="180° bend quantity" id="r180Qty" type="number" min="0" max="10000" step="1" inputmode="numeric" placeholder="Auto"/><input aria-label="180° bend rate per piece in rupees" id="rR180" type="number" min="0" step=".01" inputmode="decimal" placeholder="₹ / pc"/></div>
+                    <div class="rail-fitting-row"><span>Edge connector</span><span></span><input id="rRWall" type="number" min="0" step=".01" inputmode="decimal" aria-label="Edge connector rate per piece in rupees" placeholder="₹ / pc"/></div>
+                    <span id="railEndCapQtyHint" hidden>End cap quantity follows the selected ends when neither end is on Auto.</span>
+                    <button class="btn ghost sm" type="button" id="railResetFittings">Reset to automatic</button>
+                  </div>
                   <div><label class="l">EPDM ₹/RFT</label><input id="rREpdm" type="number" value="0" style="width:64px" title="Handrail + bottom EPDM"/></div>
                   <div><label class="l">Bend SKU</label><select id="rMatBend" style="min-width:110px"><option value="">—</option></select></div>
                   <div><label class="l" for="rMat180">180° connector</label><select id="rMat180"><option value="">—</option></select></div>
                   <div><label class="l" for="rMatStud">Stud fitting</label><select id="rMatStud"><option value="">—</option></select></div>
-                  <div><label class="l">End cap</label><select id="rMatEnd" style="min-width:100px"><option value="">—</option></select></div>
-                  <div><label class="l">Wall conn</label><select id="rMatWall" style="min-width:100px"><option value="">—</option></select></div>
+                  <div data-rail-terminal-stock><label class="l" for="rMatEnd">End cap stock</label><select id="rMatEnd" style="min-width:100px"><option value="">—</option></select></div>
+                  <div data-rail-terminal-stock><label class="l" for="rMatWall">Edge connector stock</label><select id="rMatWall" style="min-width:100px"><option value="">—</option></select></div>
                   <div><label class="l">Anchor SKU</label><select id="rMatAnchor" style="min-width:110px"><option value="">—</option></select></div>
                   <div><label class="l">EPDM HR</label><select id="rMatEpdmHand" style="min-width:110px"><option value="">—</option></select></div>
                   <div><label class="l">EPDM bottom</label><select id="rMatEpdmBottom" style="min-width:110px"><option value="">—</option></select></div>
@@ -5179,6 +5196,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       <label>Rate basis<select name="rateUnit"><option value="pc">Per piece</option><option value="RFT">Per running ft</option><option value="RMT">Per running m</option><option value="sqft">Per sq ft</option><option value="sqm">Per sq m</option></select></label>
       <label>Weight (kg)<input name="weightKgPerUnit" type="number" min="0" step=".001"></label>
       <label>Weight basis<select name="weightUnit"><option value="pc">Per piece</option><option value="RFT">Per running ft</option><option value="RMT">Per running m</option><option value="sqft">Per sq ft</option><option value="sqm">Per sq m</option></select></label>
+      <label id="railStockAnchorsRow" hidden>Anchors per support<input name="anchorsPerPiece" type="number" min="0" max="50" step="1" inputmode="numeric" placeholder="Optional"></label>
       <label id="railStockWidthRow" hidden>Billable width (mm)<input name="billableWidthMm" type="number" min="1" step=".1" placeholder="Required for area basis"></label>
       <label>Anchor spacing (mm)<input name="anchorSpacingMm" type="number" min="1" step=".1" placeholder="Leave blank if not applicable"></label>
       <label>Model number<input name="model" maxlength="80" placeholder="Bracket or profile model"></label>
@@ -14287,6 +14305,12 @@ function initHandleDrag() {
   window.addEventListener('touchend', end);
 }
 
+function railStockPlanText(item) {
+  const count=Number(item?.stockPieces), length=Number(item?.stockLengthMm);
+  if(!Number.isInteger(count)||count<=0||!Number.isFinite(length)||length<=0)return '';
+  const review=item.stockPlanning?.requiresSpliceReview ? ' · verify joins' : '';
+  return count+' '+(count===1?'bar':'bars')+' × '+length.toLocaleString('en-IN',{maximumFractionDigits:2})+' mm stock'+review;
+}
 function renderRailingLineSpecs(q, cfg) {
   // Tech specs under the drawing — railing fields only (never Product Library series).
   if (!$('lineSpecs')) return;
@@ -14312,16 +14336,19 @@ function renderRailingLineSpecs(q, cfg) {
     rows.splice(3,0,['Visible glass', visible],['Cut glass incl. overlap',cut]);
   }
   const bk = String((q && q.bottomKind) || c.bottomKind || '');
+  const railDetails = (key, label, size) => {
+    const item=q?.items?.find(row=>row.key===key);
+    const length=item?.lengthMm ?? q?.runLengthMm ?? q?.lengthMm ?? c.lengthMm ?? 0;
+    const plan=railStockPlanText(item);
+    rows.splice(2,0,[label,[size||'—',mm(length)+' mm installed',plan].filter(Boolean).join(' · ')]);
+  };
+  if (q?.handrail)railDetails('handrail','Handrail',q.handrailSize||c.handrailSize);
   if (bk === 'continuous' || (q && q.continuousRail)) {
-    rows.splice(2, 0, ['Bottom rail', `${(q && q.bottomSize) || c.bottomSize || '—'} · ${mm((q && (q.runLengthMm || q.lengthMm)) || c.lengthMm || 0)} mm · ${Number((q && (q.runLengthRft || q.lengthRft)) || 0).toFixed(2)} RFT`]);
-    if (q && q.handrail) {
-      const bar = (q && q.handrailBarLengthFt) || c.handrailBarLengthFt || 16;
-      rows.splice(3, 0, ['Handrail', `${(q && q.handrailSize) || c.handrailSize || '—'} · ${mm((q && (q.runLengthMm || q.lengthMm)) || 0)} mm · ${Number((q && (q.runLengthRft || q.lengthRft)) || 0).toFixed(2)} RFT · ${bar} ft bars`]);
-    }
-    const anc = (q && q.anchorCount) != null ? q.anchorCount : '—';
-    const spMm = (q && q.anchorSpacingMm) || c.anchorSpacingMm;
-    const sp = spMm ? mm(spMm)+' mm' : ((q && q.anchorSpacingFt) || c.anchorSpacingFt || 2)+' ft';
-    rows.splice((q && q.handrail) ? 4 : 3, 0, ['Anchors', `${anc} pc · spacing ${sp} · 100 mm inset`]);
+    railDetails('bottomRail','Bottom rail',q?.bottomSize||c.bottomSize);
+    const anc = q?.anchorCount ?? '—';
+    const spMm = q?.anchorSpacingMm || c.anchorSpacingMm;
+    const sp = spMm ? mm(spMm)+' mm nominal spacing' : (c.supportSystem==='continuous'?'1 / RFT default':'see approved layout');
+    rows.push(['Anchors', `${anc} pc · ${sp}`]);
     const n180 = (q && q.connector180Count) || 0;
     rows.push(['180°', q && q.handrail ? `${n180} pc (handrail only)` : '—']);
     const eHr = (q && q.epdmHandrailRft) || 0;
@@ -17490,7 +17517,10 @@ function syncRailBottomUi() {
   if (!stairs) {
     const kind = railBottomKind();
     document.querySelectorAll('#rBottomKindBtns [data-bottom]').forEach(b => {
-      b.classList.toggle('active', b.dataset.bottom === kind);
+      const active = b.dataset.bottom === kind;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+      if (b.dataset.bottom === 'studs') { b.hidden = !active; b.disabled = !active; }
     });
     const cont = kind === 'continuous';
     if ($('wrapRailBottomCont')) $('wrapRailBottomCont').style.display = cont ? '' : 'none';
@@ -17500,7 +17530,7 @@ function syncRailBottomUi() {
     if ($('rInstBlock')) { $('rInstBlock').type = 'hidden'; $('rInstBlock').value = kind === 'block' ? '1' : '0'; }
     if ($('rInstSS')) { $('rInstSS').type = 'hidden'; $('rInstSS').value = kind === 'ss_pillar' ? '1' : '0'; }
     if ($('rPillar')) $('rPillar').value = kind === 'ss_pillar' ? 'ss' : (kind === 'studs' ? 'stud' : 'block');
-    if (cont && $('rBlocks')) $('rBlocks').value = '0';
+
   } else {
     const sb = state.railStairBottom || 'block';
     const sm = state.railStairMount || 'side';
@@ -17525,8 +17555,10 @@ function syncRailBottomUi() {
       }
     }
   }
+  if($('rAnchorDefaultHint'))$('rAnchorDefaultHint').textContent=!stairs&&railBottomKind()==='continuous'?'Default: 1 anchor / RFT at ₹40 / pc; overridden by saved stock or values entered here.':'';
   const handOn = !!(!$('rHandrail') || $('rHandrail').checked);
   if ($('wrapRailHandrailFields')) $('wrapRailHandrailFields').style.opacity = handOn ? '1' : '0.45';
+  syncRailHandrailEnds(handOn);
   if ($('rHandrailStair')) $('rHandrailStair').checked = handOn;
   updateRailingMountUi();
 }
@@ -17583,6 +17615,52 @@ function syncRailShapeUi() {
     $('rBasis').value = stair ? 'sloping_rft' : 'horizontal_rft';
   }
 }
+const railFittingQuantityFields = { endCap:'rEndQty', connector90:'r90Qty', connector180:'r180Qty' };
+function railOptionalNumber(id, whole=false) {
+  const value=$(id)?.value;
+  if(value==null || value.trim()==='')return undefined;
+  const n=Number(value);
+  return Number.isFinite(n)&&n>=0&&(!whole||Number.isInteger(n))&&($(id)?.validity?.valid!==false)?n:undefined;
+}
+const railHandrailEndValues=new Set(['auto','end_cap','wall_connector','none']);
+function normalizeRailHandrailEnd(value) {
+  return railHandrailEndValues.has(value) ? value : 'auto';
+}
+function captureRailHandrailEnds() {
+  return {start:normalizeRailHandrailEnd($('rHandEndStart')?.value),end:normalizeRailHandrailEnd($('rHandEndEnd')?.value)};
+}
+function syncRailHandrailEnds(handOn=!!$('rHandrail')?.checked) {
+  const ends=captureRailHandrailEnds(), allFixed=ends.start!=='auto' && ends.end!=='auto';
+  if($('railHandrailFittings'))$('railHandrailFittings').hidden=!handOn;
+  document.querySelectorAll('[data-rail-terminal-stock]').forEach(el=>{el.hidden=!handOn;});
+  if($('rEndQty'))$('rEndQty').disabled=!handOn||allFixed;
+  if($('railEndCapQtyHint'))$('railEndCapQtyHint').hidden=!handOn||!allFixed;
+}
+function restoreRailHandrailEnds(cfg={}) {
+  if($('rHandEndStart'))$('rHandEndStart').value=normalizeRailHandrailEnd(cfg.handrailEnds?.start);
+  if($('rHandEndEnd'))$('rHandEndEnd').value=normalizeRailHandrailEnd(cfg.handrailEnds?.end);
+  state._railHandrailEndsTouched=!!cfg.handrailEnds;
+  syncRailHandrailEnds();
+}
+function captureRailFittingQuantities() {
+  return Object.fromEntries(Object.entries(railFittingQuantityFields)
+    .filter(([key,id])=>key!=='endCap'||!$(id)?.disabled)
+    .map(([key,id])=>[key,railOptionalNumber(id,true)]).filter(([,n])=>n!==undefined));
+}
+function restoreRailFittingFields(cfg={}) {
+  for(const [key,id] of Object.entries(railFittingQuantityFields)) if($(id))$(id).value=cfg.fittingQuantities?.[key]??'';
+  if($('rExtraBlocksWide'))$('rExtraBlocksWide').value=cfg.extraBlocksAbove4Ft??'';
+  const rates=cfg.rates||{};
+  for(const [id,value] of [['rREnd',rates.endCapPerPc],['rRBend',rates.connector90PerPc??rates.modularBendPerPc],['rR180',rates.connector180PerPc],['rRWall',rates.wallConnectorPerPc]]) {
+    if($(id))$(id).value=value??'';
+  }
+}
+function selectSavedRailMaterial(el, id, name) {
+  if(!el)return;
+  id=String(id||'');
+  if(id && !Array.from(el.options).some(o=>o.value===id))el.add(new Option(name?String(name):'Saved selection',id));
+  el.value=id;
+}
 function populateRailTools(cfg) {
   if (!cfg || typeof cfg !== 'object') return;
   state.railingMode = true;
@@ -17590,10 +17668,16 @@ function populateRailTools(cfg) {
   state.railMode = (cfg.shape === 'staircase') ? 'staircase' : 'normal';
   state.railShowShapeTools = !!(cfg.shape && !['straight', 'staircase'].includes(String(cfg.shape)));
   state.railStep = 'design';
+  state._railLegacySupport = cfg.supportSystem ? null : {
+    flags:cfg.installComponents, blocksPerGlass:cfg.blocksPerGlass, anchorsPerPillar:cfg.anchorsPerPillar,
+    bottomKind:cfg.bottomKind, continuousRail:cfg.continuousRail, pillarType:cfg.pillarType,
+  };
   // Restore easy-wizard exclusive bottom choice
   if (cfg.shape === 'staircase') {
     state.railStairBottom = cfg.stairBottomType || (String(cfg.pillarType||'').startsWith('ss') ? 'topiller' : 'block');
     state.railStairMount = cfg.stairMountType || (String(cfg.mountType||'').includes('step') ? 'step' : 'side');
+  } else if (cfg.supportSystem) {
+    state.railBottomKind = cfg.supportSystem === 'bracket' ? 'ss_pillar' : cfg.supportSystem;
   } else if (cfg.bottomKind) {
     state.railBottomKind = cfg.bottomKind;
   } else if (cfg.installComponents && cfg.installComponents.studs) {
@@ -17609,9 +17693,12 @@ function populateRailTools(cfg) {
   set('rLenMm', cfg.lengthMm); set('rHtMm', cfg.heightMm);
   set('rLenFt', cfg.lengthFt); set('rHtFt', cfg.heightFt);
   set('rPanels', cfg.panels); set('rPanelsStair', cfg.panels);
-  set('rBlocks', cfg.blocksPerGlass);
+  if($('rBlocks'))$('rBlocks').value=cfg.blocksPerGlass>0?cfg.blocksPerGlass:2;
+  restoreRailFittingFields(cfg);
+  restoreRailHandrailEnds(cfg);
   set('rGap', cfg.gapMm); set('rPillar', cfg.pillarType);
-  set('rAnchPer', cfg.anchorsPerPillar); set('rSaleUnit', cfg.saleUnit);
+  if($('rAnchPer'))$('rAnchPer').value=cfg.anchorsPerPillar??'';
+  set('rSaleUnit', cfg.saleUnit);
   set('rMount', cfg.mountType);
   if (cfg.beamOverlapMm != null) {
     set('rBeamOverlap', cfg.beamOverlapMm);
@@ -17619,7 +17706,10 @@ function populateRailTools(cfg) {
   }
   set('rBottomSize', cfg.bottomSize); set('rPillarSize', cfg.bottomSize);
   set('rHandSize', cfg.handrailSize); set('rStairPillarSize', cfg.bottomSize);
-  set('rHandBarFt', cfg.handrailBarLengthFt || 16);
+  if($('rHandStockMm'))$('rHandStockMm').value=cfg.handrailStockLengthMm??'';
+  if($('rBottomStockMm'))$('rBottomStockMm').value=cfg.bottomRailStockLengthMm??'';
+  state._railLegacyHandBarFt=cfg.handrailBarLengthFt??(cfg.handrailMaxMm?Number(cfg.handrailMaxMm)/304.8:undefined);
+  if($('rHandStockMm'))$('rHandStockMm').placeholder=state._railLegacyHandBarFt ? `Saved ${Math.round(state._railLegacyHandBarFt*304.8)} mm`:'Use stock / 16 ft';
   if ($('rAnchorSpacingFt')) $('rAnchorSpacingFt').value=cfg.anchorSpacingFt ?? '';
   if ($('rAnchorSpacingMm')) $('rAnchorSpacingMm').value=cfg.anchorSpacingMm ?? '';
   if ($('rStockOverride')) $('rStockOverride').checked=cfg.stockTermsOverride === true;
@@ -17651,22 +17741,19 @@ function populateRailTools(cfg) {
   }
   const r = cfg.rates || {};
   set('rRGlass', r.glassPerSqft); set('rRBlock', r.blockPerPc); set('rRBlockStair', r.blockPerPc);
-  set('rRAnchor', r.anchorPerPc);
-  set('rRBend', r.modularBendPerPc); set('rR180', r.connector180PerPc); set('rREnd', r.endCapPerPc);
+  if($('rRAnchor'))$('rRAnchor').value=r.anchorPerPc??'';
   set('rRStud', r.studPerPc); set('rRStudStep', r.studPerPc); set('rRStudSide', r.studPerPc);
   set('rRBrail', r.bottomRailPerUnit); set('rRHrail', r.handrailPerUnit);
-  set('rRWall', r.wallConnectorPerPc);
   const ms = cfg.materialSelections || {};
   const pick = (selId, role) => {
     const el = $(selId); if (!el) return;
     const id = (ms[role] && ms[role].id) || ms[role] || '';
-    if (id) el.value = id;
+    selectSavedRailMaterial(el,id,(state.railingMaterials||[]).find(m=>m.id===id)?.name);
   };
   pick('rMatBottom', 'bottom_rail'); pick('rMatHand', 'handrail');
-  pick('rMatBlock', 'block'); pick('rMatAnchor', 'anchor');
+  pick('rMatBlock', ms.block ? 'block' : 'ss_pillar'); pick('rMatAnchor', 'anchor');
   pick('rMatBend', 'bend'); pick('rMat180', 'connector_180'); pick('rMatStud', 'stud'); pick('rMatEnd', 'end_cap'); pick('rMatWall', 'wall_connector');
   pick('rMatEpdmHand', 'epdm_handrail'); pick('rMatEpdmBottom', 'epdm_bottom');
-  set('rHandBarFt', cfg.handrailBarLengthFt || 16);
 
   if (cfg.bottomSize && $('rBottomSizePick')) $('rBottomSizePick').value = cfg.bottomSize;
   if (cfg.handrailSize && $('rHandSizePick')) $('rHandSizePick').value = cfg.handrailSize;
@@ -17698,8 +17785,9 @@ function railingMaterialSelections() {
   map.forEach(([role, eid]) => { const v = get(eid); if (v) out[role] = v; });
   const flags = railInstallFlags();
   if (flags.ssPillar && out.block) out.ss_pillar = out.block;
-  if (!flags.bottomRail) delete out.bottom_rail;
-  if (!flags.block && !flags.ssPillar) { delete out.block; delete out.ss_pillar; }
+  const legacy=state._railLegacySupport?.flags;
+  if (!flags.bottomRail && !legacy?.bottomRail) delete out.bottom_rail;
+  if (!flags.block && !flags.ssPillar && !legacy?.block && !legacy?.ssPillar) { delete out.block; delete out.ss_pillar; }
   return out;
 }
 function applyMatRateFromSelect(sel) {
@@ -17717,7 +17805,7 @@ function applyMatRateFromSelect(sel) {
   const fid = map[cat] || (String(sel.id || '').indexOf('Epdm') >= 0 ? 'rREpdm' : '');
   const explicitStockRate = String(item.id||'').startsWith('wrm_') && item.rateUnit;
   const explicitStockWeight = String(item.id||'').startsWith('wrm_') && item.weightUnit;
-  if (fid && $(fid) && item.rate != null && !explicitStockRate) $(fid).value = item.rate;
+  if (fid && $(fid) && item.rate != null && !explicitStockRate && !['anchor','bend','connector_180','end_cap','wall_connector'].includes(cat)) $(fid).value = item.rate;
   if (cat==='stud' && item.rate!=null && !explicitStockRate) for(const id of ['rRStudStep','rRStudSide']) if($(id))$(id).value=item.rate;
   if (item.sizeMm && (cat === 'handrail' || cat === 'bottom_rail' || cat === 'u_channel')) {
     if (cat === 'handrail') {
@@ -17732,8 +17820,9 @@ function applyMatRateFromSelect(sel) {
     if (cat === 'handrail' && $('rWHrail')) $('rWHrail').value = item.weightKgPerUnit;
     if ((cat === 'bottom_rail' || cat === 'u_channel') && $('rWBrail')) $('rWBrail').value = item.weightKgPerUnit;
   }
-  if (item.mountType && $('rMount') && item.mountType !== 'none') $('rMount').value = item.mountType;
-  if (item.color && $('rSysColor') && ($('rColorMode') && $('rColorMode').value) === 'global') {
+  const railProfile=['handrail','bottom_rail','u_channel'].includes(cat);
+  if (cat !== 'handrail' && item.mountType && $('rMount') && item.mountType !== 'none') $('rMount').value = item.mountType;
+  if (!railProfile && item.color && $('rSysColor') && ($('rColorMode') && $('rColorMode').value) === 'global') {
     $('rSysColor').value = item.color;
   }
 }
@@ -17798,15 +17887,16 @@ async function loadRailingMaterialsIntoTools() {
       const cur = el.value;
       const opts = ['<option value="">— rate field —</option>'];
       (state.railingMaterials || []).filter(m => cats.includes(m.category)).forEach(m => {
-        opts.push(`<option value="${esc(m.id)}">${esc(m.name)} · ${esc(m.rate ?? '—')}/${esc(m.unit)}${String(m.id||'').startsWith('wrm_')?' · company stock':''}</option>`);
+        opts.push(`<option value="${esc(m.id)}">${esc(m.name)}${m.model?' · '+esc(m.model):''} · ${esc(m.rate ?? '—')}/${esc(m.unit)}${String(m.id||'').startsWith('wrm_')?' · company stock':''}</option>`);
       });
+      const selectedText=el.selectedOptions[0]?.textContent;
       el.innerHTML = opts.join('');
-      if (cur) el.value = cur;
+      if (cur) selectSavedRailMaterial(el,cur,selectedText);
       el.onchange = () => { applyMatRateFromSelect(el); railingCalc(); };
     };
     fill('rMatBottom', ['bottom_rail', 'u_channel']);
     fill('rMatHand', ['handrail']);
-    fill('rMatBlock', ['block', 'ss_pillar']);
+    fill('rMatBlock', ['block', 'ss_pillar', 'wall_connector']);
     fill('rMatAnchor', ['anchor']);
     fill('rMatBend', ['bend']);
     fill('rMat180',['connector_180']);
@@ -17926,7 +18016,8 @@ function applyRailingStockTerms(cfg) {
     const keys=railStockRateKeys[role];
     if(!m||!keys)continue;
     if(m.rateUnit&&m.rate!=null){
-      if(!cfg.stockTermsOverride)delete cfg.rates[keys[0]];
+      const designFittingRate={anchor:'rRAnchor',bend:'rRBend',connector_180:'rR180',end_cap:'rREnd',wall_connector:'rRWall'}[role];
+      if(!cfg.stockTermsOverride && (!designFittingRate || railOptionalNumber(designFittingRate)===undefined))delete cfg.rates[keys[0]];
       terms.push(String(m.name||role)+' ₹'+m.rate+'/'+String(m.rateUnit));
     }
     if(m.weightUnit&&m.weightKgPerUnit!=null&&keys[1]&&!cfg.stockTermsOverride)delete cfg.rates[keys[1]];
@@ -17946,6 +18037,9 @@ function syncRailStockFormTerms(form) {
   const a=['sqft','sqm'].includes(e.namedItem('rateUnit').value)||['sqft','sqm'].includes(e.namedItem('weightUnit').value);
   $('railStockWidthRow').hidden=!a;
   e.namedItem('billableWidthMm').required=a;
+  const support=['block','ss_pillar','wall_connector'].includes(e.namedItem('category').value);
+  $('railStockAnchorsRow').hidden=!support;
+  e.namedItem('anchorsPerPiece').disabled=!support;
 }
 function setRailStockForm(stockItem) {
   const form=$('railStockForm');
@@ -17986,6 +18080,7 @@ async function saveRailStockItem(event) {
   const body=Object.fromEntries(new FormData(form).entries());
   body.name=body.name.trim();
   for(const key of ['rate','weightKgPerUnit','availableQty','stockLengthMm','billableWidthMm','anchorSpacingMm','widthMm','heightMm','depthMm'])body[key]=body[key]===''?null:Number(body[key]);
+  if(body.anchorsPerPiece!=null)body.anchorsPerPiece=body.anchorsPerPiece===''?null:Number(body.anchorsPerPiece);
   body.unit=body.rateUnit;
   if(!body.sizeMm.trim()&&body.widthMm>0&&body.heightMm>0)body.sizeMm=[body.widthMm,body.heightMm,body.depthMm].filter(n=>n>0).join(' × ');
   if(!body.name){$('railStockStatus').textContent='Enter a material name.';return;}
@@ -18053,7 +18148,8 @@ function applyRailHwPreset(p) {
   if (!p) return;
   const set = (id, v) => { if ($(id) && v != null && v !== '') $(id).value = v; };
   const r = p.rates || {};
-  set('rRGlass', r.glassPerSqft); set('rRBlock', r.blockPerPc); set('rRAnchor', r.anchorPerPc);
+  set('rRGlass', r.glassPerSqft); set('rRBlock', r.blockPerPc);
+  if($('rRAnchor'))$('rRAnchor').value=r.anchorPerPc??'';
   set('rRBend', r.modularBendPerPc); set('rR180', r.connector180PerPc); set('rREnd', r.endCapPerPc);
   set('rRStud', r.studPerPc); set('rRBrail', r.bottomRailPerUnit); set('rRHrail', r.handrailPerUnit);
   set('rRWall', r.wallConnectorPerPc);
@@ -18071,7 +18167,7 @@ function applyRailHwPreset(p) {
     anchor:'rMatAnchor', bend:'rMatBend', connector_180:'rMat180', stud:'rMatStud', end_cap:'rMatEnd', wall_connector:'rMatWall',
     epdm_handrail:'rMatEpdmHand', epdm_bottom:'rMatEpdmBottom' }).forEach(([role, eid]) => {
     const id = (ms[role] && ms[role].id) || ms[role];
-    if (id && $(eid)) $(eid).value = id;
+    selectSavedRailMaterial($(eid),id,(state.railingMaterials||[]).find(m=>m.id===id)?.name);
   });
 }
 const RAIL_MAX_GLASS_MM = 2440;
@@ -18529,7 +18625,10 @@ function railingConfig(){
     blocksPerGlass: contOnly ? 0 : (stairs ? 0 : num('rBlocks',2)),
     continuousRail: contOnly,
     pillarType: flags.ssPillar ? 'ss' : 'block',
-    anchorsPerPillar: num('rAnchPer',2),
+    anchorsPerPillar: railOptionalNumber('rAnchPer',true),
+    extraBlocksAbove4Ft: flags.block || flags.ssPillar ? railOptionalNumber('rExtraBlocksWide',true) : undefined,
+    fittingQuantities: captureRailFittingQuantities(),
+    handrailEnds: (!state._railLegacySupport || state._railHandrailEndsTouched) ? captureRailHandrailEnds() : undefined,
     saleUnit: ($('rSaleUnit')&&$('rSaleUnit').value)||'rft',
     mountType: inferRailingMountFromUi(),
     beamOverlapMm: beamOverlapAppliesUi()
@@ -18539,11 +18638,14 @@ function railingConfig(){
             : (($('rBeamOverlap') && $('rBeamOverlap').value) || 200)
         )
       : undefined,
+    supportSystem: stairs || state._railLegacySupport ? undefined : ({ss_pillar:'bracket',block:'block',continuous:'continuous'})[railBottomKind()],
     bottomKind: stairs ? undefined : railBottomKind(),
     bottomSize: ($('rBottomSize') && $('rBottomSize').value) || ($('rBottomSizePick') && $('rBottomSizePick').value) || ($('rPillarSize') && $('rPillarSize').value) || '',
     handrailSize: ($('rHandSize') && $('rHandSize').value) || ($('rHandSizePick') && $('rHandSizePick').value) || '',
-    handrailBarLengthFt: num('rHandBarFt', 16) || 16,
-    handrailMaxMm: (num('rHandBarFt', 16) || 16) * 304.8,
+    bottomRailStockLengthMm: flags.bottomRail ? railOptionalNumber('rBottomStockMm') : undefined,
+    handrailStockLengthMm: flags.handrail ? railOptionalNumber('rHandStockMm') : undefined,
+    handrailBarLengthFt: railOptionalNumber('rHandStockMm')===undefined ? state._railLegacyHandBarFt : undefined,
+    handrailMaxMm: railOptionalNumber('rHandStockMm')===undefined && state._railLegacyHandBarFt ? state._railLegacyHandBarFt * 304.8 : undefined,
     anchorSpacingFt: num('rAnchorSpacingMm', 0)>0 ? undefined : (num('rAnchorSpacingFt',0) || undefined),
     anchorSpacingMm: num('rAnchorSpacingMm',0) || undefined,
     stockTermsOverride: $('rStockOverride')?.checked === true,
@@ -18594,12 +18696,12 @@ function railingConfig(){
     glassPreset: ($('rGlassPreset')&&$('rGlassPreset').value) || '12_clear',
     colorMode: ($('rColorMode')&&$('rColorMode').value) || 'global',
     systemColor: ($('rSysColor')&&$('rSysColor').value) || '',
-    installComponents: flags,
+    installComponents: state._railLegacySupport?.flags ? {...state._railLegacySupport.flags,handrail:flags.handrail} : flags,
     materialSelections: railingMaterialSelections(),
     rates: {
       glassPerSqft: num('rRGlass',0),
       blockPerPc: blockRate,
-      anchorPerPc: num('rRAnchor',0),
+      anchorPerPc: railOptionalNumber('rRAnchor'),
       bottomRailPerUnit: num('rRBrail',0),
       bottomRailWeightPerUnit: (function(){
         const w = num('rWBrail',0); if (!w) return 0;
@@ -18611,14 +18713,21 @@ function railingConfig(){
         return (($('rWHrailUnit') && $('rWHrailUnit').value) === 'm') ? (w / 3.28084) : w;
       })(),
       epdmHandrailPerUnit: num('rREpdm',0), epdmBottomPerUnit: num('rREpdm',0),
-      wallConnectorPerPc: num('rRWall',0),
-      modularBendPerPc: num('rRBend',0), connector180PerPc: num('rR180',0),
-      endCapPerPc: num('rREnd',0), studPerPc: studRate,
+      wallConnectorPerPc: railOptionalNumber('rRWall'),
+      modularBendPerPc: railOptionalNumber('rRBend'), connector180PerPc: railOptionalNumber('rR180'),
+      endCapPerPc: railOptionalNumber('rREnd'), studPerPc: studRate,
     },
     extras: (num('rExtraAmt',0) > 0) ? [{ name: ($('rExtraName')&&$('rExtraName').value)||'Extra', amount: num('rExtraAmt',0) }] : [],
     manualRatePerUnit: ($('rManual')&&$('rManual').value!=='') ? +$('rManual').value : null,
     hardwareBrand: ($('rHwBrand') && $('rHwBrand').value.trim()) || undefined,
   };
+  if (state._railLegacySupport) {
+    const legacy=state._railLegacySupport;
+    if(legacy.bottomKind!==undefined)cfg.bottomKind=legacy.bottomKind;
+    if(legacy.continuousRail!==undefined)cfg.continuousRail=legacy.continuousRail;
+    if(legacy.pillarType!==undefined)cfg.pillarType=legacy.pillarType;
+    if(legacy.blocksPerGlass===0 && cfg.blocksPerGlass===2)cfg.blocksPerGlass=0;
+  }
   if (shape === 'polyline') {
     const segs = parseSegmentList($('rSegments') && $('rSegments').value);
     if (segs.length) cfg.segments = segs;
@@ -18731,6 +18840,7 @@ function renderRailingBom(q){
   const rows = (q.items||[]).map(it=>{
     const spec=it.sizeMm || ([it.widthMm,it.heightMm,it.depthMm].filter(n=>Number(n)>0).join(' × ') || '');
     const meta = [spec,it.model,it.partNumber,it.color,it.grade,it.mountType,it.glassType,
+      railStockPlanText(it),
       it.weightKg!=null ? Number(it.weightKg).toLocaleString('en-IN',{maximumFractionDigits:3})+' kg' : '',
       it.anchorSpacingMm>0 ? 'stock spacing '+Number(it.anchorSpacingMm)+' mm' : '',
     ].filter(Boolean).join(' · ');
@@ -23225,6 +23335,7 @@ if ($('btnRailPrev')) $('btnRailPrev').onclick = railWizardPrev;
 if ($('btnRailAddRun')) $('btnRailAddRun').onclick = () => addRailRun();
 document.querySelectorAll('#railModeBtns [data-mode]').forEach(btn => {
   btn.onclick = () => {
+    if (state.railMode !== btn.dataset.mode) state._railLegacySupport = null;
     state.railMode = btn.dataset.mode;
     state.railShape = state.railMode === 'staircase' ? 'staircase' : 'straight';
     state.railShowShapeTools = false;
@@ -23251,7 +23362,9 @@ document.querySelectorAll('#railShapeBtns [data-shape]').forEach(btn => {
 });
 document.querySelectorAll('#rBottomKindBtns [data-bottom]').forEach(btn => {
   btn.onclick = () => {
+    if (btn.dataset.bottom !== 'studs') state._railLegacySupport = null;
     state.railBottomKind = btn.dataset.bottom;
+    if (btn.dataset.bottom !== 'continuous' && $('rBlocks') && !Number($('rBlocks').value)) $('rBlocks').value='2';
     state.railMode = 'normal';
     syncRailWizardUi();
     railingCalc();
@@ -23304,8 +23417,13 @@ if ($('railStockForm')) {
     if(['category','rateUnit','weightUnit'].includes(e.target.name))syncRailStockFormTerms(e.currentTarget);
   });
 }
+if ($('railResetFittings')) $('railResetFittings').onclick=()=>{const wide=$('rExtraBlocksWide')?.value;restoreRailFittingFields({extraBlocksAbove4Ft:wide});restoreRailHandrailEnds({handrailEnds:{start:'auto',end:'auto'}});railingCalc();};
+for(const id of ['rHandEndStart','rHandEndEnd']){
+  if($(id))$(id).onchange=()=>{state._railHandrailEndsTouched=true;syncRailHandrailEnds();railingCalc();};
+}
 if ($('rStockOverride')) $('rStockOverride').onchange=railingCalc;
 if ($('rAnchorSpacingMm')) $('rAnchorSpacingMm').onchange=railingCalc;
+if($('rHandStockMm'))$('rHandStockMm').addEventListener('input',()=>{state._railLegacyHandBarFt=undefined;$('rHandStockMm').placeholder='Use stock / 16 ft';});
 if ($('btnRailHwSave')) $('btnRailHwSave').onclick=()=>saveRailWorkspacePreset(false);
 if ($('btnRailHwUpdate')) $('btnRailHwUpdate').onclick=()=>saveRailWorkspacePreset(true);
 if ($('btnRailHwLoad')) $('btnRailHwLoad').onclick=()=>{
@@ -23360,9 +23478,9 @@ try { refreshSeriesDesignSelect(); syncCurvedTopUi(); } catch (_) {}
  'rFloorH','rGlassH','rSheetW','rSheetH','rWastePct','rBasis','rOverhead','rMarkup','rInstall','rTransport',
  'rMount','rBeamOverlap','rBeamOverlapStair','rSpanPanels','rManual','rGlassThk','rGlassType','rGlassPreset','rColorMode','rSysColor',
  'rBottomSize','rBottomSizePick','rPillarSize','rHandSize','rHandSizePick','rStairPillarSize','rStudsPerGlassStep','rStudsPerGlassSide',
- 'rHandBarFt','rAnchorSpacingFt','rWHrail','rWBrail','rWHrailUnit','rWBrailUnit','rREpdm',
+ 'rHandStockMm','rBottomStockMm','rAnchorSpacingFt','rWHrail','rWBrail','rWHrailUnit','rWBrailUnit','rREpdm',
  'rRStudStep','rRStudSide','rRBlockStair','rQty','rQtyStair','rQtyLive','rGapLive',
- 'rRGlass','rRBlock','rRAnchor','rRBend','rR180','rREnd','rRStud','rRBrail','rRHrail','rRWall'].forEach(id => {
+ 'rEndQty','r90Qty','r180Qty','rExtraBlocksWide','rRGlass','rRBlock','rRAnchor','rRBend','rR180','rREnd','rRStud','rRBrail','rRHrail','rRWall'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => {
     if (['rHandrail','rHandrailStair','rGlassPreset'].includes(id)) syncRailWizardUi();

@@ -228,9 +228,9 @@ def _draw_straight(c, cfg, q, g, x, y, box_w, box_h) -> bool:
     glass_y1 = Hgt - hand_h
     n_block = 0 if continuous else _i(cfg.get("blocksPerGlass") or (segs[0].get("blocksPerGlass") if segs else 0), 0)
     n_studs = 0 if continuous else _i(cfg.get("studsPerGlass") or q.get("studsPerGlass"), 0)
-    if side_studs and n_studs <= 0:
+    if side_studs and n_studs <= 0 and not continuous:
         n_studs = max(_i(cfg.get("studsPerGlass") or cfg.get("blocksPerGlass"), 2), 0)
-    n_sup = n_studs if side_studs else n_block
+    block_counts = (segs[0].get("blockCountsPerPane") or []) if segs else []
     panel_start = _i((segs[0] if segs else {}).get("panelStartIndex"), 1)
 
     cursor = wall_gap if wall_left else 0.0
@@ -244,6 +244,9 @@ def _draw_straight(c, cfg, q, g, x, y, box_w, box_h) -> bool:
         c.setFillColorRGB(0.09, 0.23, 0.39)
         c.setFont("Helvetica-Bold", max(5.5, min(8.0, 7.0 * scale * 12)))
         c.drawCentredString(px((gx0 + gx1) / 2.0), py((glass_y0 + glass_y1) / 2.0) - 2.5, f"G{panel_start + i}")
+        n_sup = n_studs if side_studs else (
+            max(_i(block_counts[i], n_block), 0) if not continuous and i < len(block_counts) else n_block
+        )
         if spigots_on and n_sup:
             for bx in _pillar_positions_along(w, n_sup, edge_mm=PILLAR_EDGE_MM):
                 _draw_spigot_pdf(c, px, py, scale, gx0 + bx, 0.0, spigot, stroke, lw)
@@ -338,6 +341,12 @@ def _draw_multi_span(c, cfg, q, g, x, y, box_w, box_h) -> bool:
         "wallEnd": bool(best.get("wallEnd")),
     }
     fake_q = {**dict(q), "shape": "straight", "panelWidthsMm": best.get("panelWidthsMm") or q.get("panelWidthsMm")}
+    if q.get("bottomRailAnchorCount") is not None:
+        length = sum(_f(seg.get("lengthMm")) for seg in segs)
+        if length > 0:
+            prefix = sum(_f(seg.get("lengthMm")) for seg in segs[:segs.index(best)])
+            anchors = _i(q.get("bottomRailAnchorCount"))
+            fake_q["bottomRailAnchorCount"] = round(anchors * (prefix + _f(best.get("lengthMm"))) / length) - round(anchors * prefix / length)
     ok = _draw_straight(c, cfg, fake_q, fake_g, x, y, box_w, box_h)
     c.setFillColorRGB(0.20, 0.20, 0.22)
     c.setFont("Helvetica", 5.5)
