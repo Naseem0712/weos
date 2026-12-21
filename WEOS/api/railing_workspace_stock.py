@@ -137,6 +137,8 @@ class PresetConfig(BaseModel):
     stockTermsOverride: bool | None = None
     anchorSpacingMm: Dimension = None
     anchorSpacingFt: Dimension = None
+    bottomRailStockLengthMm: Dimension = None
+    handrailStockLengthMm: Dimension = None
     supportSystem: Literal["block", "bracket", "continuous"] | None = None
     blocksPerGlass: Annotated[int, Field(ge=0, le=20)] | None = None
     extraBlocksAbove4Ft: Annotated[int, Field(ge=0, le=20)] | None = None

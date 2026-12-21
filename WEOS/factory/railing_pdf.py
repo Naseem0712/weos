@@ -212,7 +212,7 @@ def _draw_straight(c, cfg, q, g, x, y, box_w, box_h) -> bool:
         c.rect(px(0), py(0), L * scale, rail_h * scale, fill=1, stroke=1)
         # Simple anchor ticks: 100 mm inset, then every 2 ft (or cfg spacing)
         spacing = continuous_rail_anchor_spacing_mm(cfg) or (2.0 * MM_PER_FT)
-        n_anc = continuous_rail_anchor_count(L, spacing)
+        n_anc = int(q.get("bottomRailAnchorCount")) if q.get("bottomRailAnchorCount") is not None else continuous_rail_anchor_count(L, spacing)
         if n_anc > 0:
             usable = max(L - 2.0 * ANCHOR_INSET_MM, 0.0)
             xs = [L / 2.0] if n_anc == 1 else (

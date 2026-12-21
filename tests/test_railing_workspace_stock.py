@@ -257,12 +257,14 @@ class TestRailWorkspaceStock(unittest.TestCase):
             ))["material"]
             cfg = dict(shape="straight", lengthMm=3000, heightMm=1000, panels=2, handrail=False,
                        supportSystem="bracket", extraBlocksAbove4Ft=1, blocksPerGlass=2,
+                       includeBaseAnchors=True, anchorsPerRft=2,
                        fittingQuantities={"endCap": 2, "connector90": 1, "connector180": 0},
                        rates={"endCapPerPc": 25, "modularBendPerPc": 60},
                        materialSelections={"ss_pillar": block["id"], "anchor": anchor["id"]})
             q = compute_railing(cfg)
             rows = {i["key"]:i for i in q["items"]}
             self.assertEqual(rows["blocks"]["qty"], 6)
+            self.assertTrue(rows["blocks"]["label"].startswith("Brackets"))
             self.assertEqual(q["segments"][0]["blockCountsPerPane"], [3, 3])
             from WEOS.factory.railing_engine import railing_quote_matches_cfg, railing_svg
             self.assertEqual(railing_svg(cfg, quote=q).count('data-spigot="1"'), 6)
@@ -279,3 +281,35 @@ class TestRailWorkspaceStock(unittest.TestCase):
             self.assertIn("bottomRail", parts)
             self.assertFalse({"blocks", "handrail"} & parts.keys())
             self.assertEqual(parts["bottomRail"]["lengthMm"], 3000)
+
+    def test_independent_rail_bars_and_new_continuous_anchor_default(self):
+        with scope("WORKSPACE_A"):
+            bottom = api.upsert_workspace_material(api.MaterialBody(
+                name="Bottom stock", category="bottom_rail", rate=60, stockLengthMm=2100,
+            ))["material"]
+            hand = api.upsert_workspace_material(api.MaterialBody(
+                name="Top stock", category="handrail", rate=90, stockLengthMm=3658,
+            ))["material"]
+            cfg = dict(shape="straight", lengthMm=3048, heightMm=1000, handrail=True,
+                       supportSystem="continuous", railingLengthMm=4000,
+                       materialSelections={"bottom_rail": bottom["id"], "handrail": hand["id"]})
+            q = compute_railing(cfg)
+            rows = {row["key"]: row for row in q["items"]}
+            self.assertEqual((rows["anchors"]["qty"], rows["anchors"]["rate"]), (10, 40))
+            self.assertEqual(q["bottomRailAnchorCount"], 10)
+            self.assertAlmostEqual(q["anchorSpacingMm"], 304.8)
+            self.assertEqual(rows["bottomRail"]["lengthMm"], 3048)
+            self.assertEqual(rows["handrail"]["lengthMm"], 3048)
+            self.assertEqual(rows["bottomRail"]["stockPieces"], 2)
+            self.assertTrue(rows["bottomRail"]["stockPlanning"]["requiresSpliceReview"])
+            self.assertEqual(rows["handrail"]["stockPieces"], 1)
+            self.assertFalse(rows["handrail"]["stockPlanning"]["requiresSpliceReview"])
+            manual = compute_railing({**cfg, "bottomRailStockLengthMm": 4000, "anchorSpacingFt": 2,
+                                      "rates": {"anchorPerPc": 0}})
+            rows = {row["key"]: row for row in manual["items"]}
+            self.assertEqual(rows["bottomRail"]["stockPieces"], 1)
+            self.assertEqual(rows["anchors"]["rate"], 0)
+            legacy = dict(cfg, bottomKind="continuous")
+            del legacy["supportSystem"]
+            rows = {row["key"]: row for row in compute_railing(legacy)["items"]}
+            self.assertEqual(rows["anchors"]["rate"], 50)

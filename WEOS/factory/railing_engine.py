@@ -477,7 +477,7 @@ def format_railing_description(
 
 
 def _explicit_railing_fitting_config(cfg):
-    out = {key: cfg[key] for key in ("supportSystem", "blocksPerGlass", "extraBlocksAbove4Ft", "fittingQuantities")
+    out = {key: cfg[key] for key in ("supportSystem", "blocksPerGlass", "extraBlocksAbove4Ft", "fittingQuantities", "bottomRailStockLengthMm", "handrailStockLengthMm")
            if key in cfg and cfg.get(key) not in (None, "")}
     rates = cfg.get("rates") or {}
     for key in ("endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc"):
@@ -495,7 +495,7 @@ def railing_quote_matches_cfg(q: Mapping[str, Any] | None, cfg: Mapping[str, Any
     c_shape = _shape(cfg) if cfg else q_shape
     if q_shape != c_shape:
         return False
-    if any(key in cfg for key in ("supportSystem", "fittingQuantities", "extraBlocksAbove4Ft")):
+    if any(key in cfg for key in ("supportSystem", "fittingQuantities", "extraBlocksAbove4Ft", "bottomRailStockLengthMm", "handrailStockLengthMm")):
         if q.get("explicitFittingConfig") != _explicit_railing_fitting_config(cfg):
             return False
     cfg_len = _length_mm(cfg) if cfg else 0.0
@@ -1321,6 +1321,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         gallery_meta = {}
 
     rates = dict(gallery_rates)
+    explicit_quote_fittings = bool(support or "fittingQuantities" in cfg)
     for k, v in dict(cfg.get("rates") or {}).items():
         # Explicit UI rates win when non-zero; zeros do not wipe gallery SKUs
         if v in (None, ""):
@@ -1329,7 +1330,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             fv = float(v)
         except (TypeError, ValueError):
             continue
-        if fv != 0.0 or k not in rates or k in {"endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc"}:
+        if fv != 0.0 or k not in rates or (explicit_quote_fittings and k in {"endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc", "anchorPerPc"}):
             rates[k] = fv
     quote_overrides = cfg.get("quoteRateOverrides")
     if not isinstance(quote_overrides, Mapping):
@@ -1356,7 +1357,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     r_glass = line_quote_rate("glass", "sqft", _f(rates.get("glassPerSqft") or cfg.get("glassRatePerSqft"), 200.0))
     r_block = _f(rates.get("blockPerPc"), 100.0)
-    r_anchor = _f(rates.get("anchorPerPc"), 50.0)
+    new_continuous = support == "continuous" and shape != "staircase"
+    r_anchor = _f(rates.get("anchorPerPc"), 40.0 if new_continuous else 50.0)
     r_brail = _f(rates.get("bottomRailPerUnit") or cfg.get("profileCostPerUnit"))
     w_brail = _f(rates.get("bottomRailWeightPerUnit"))
     r_hrail = _f(rates.get("handrailPerUnit"))
@@ -1790,19 +1792,22 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     anchors_per_rft = _f(cfg.get("anchorsPerRft"), 0.0)
     include_base = bool(cfg.get("includeBaseAnchors", False))
-    base_anchors = math.ceil(length_rft * anchors_per_rft) if (include_base and anchors_per_rft) else 0
+    base_anchors = math.ceil(length_rft * anchors_per_rft) if (include_base and anchors_per_rft and not (shape != "staircase" and support in {"block", "bracket"})) else 0
     anchor_count = pillar_anchors + base_anchors + stud_anchors + bracket_anchors
-    anchor_spacing_mm = stock_anchor_spacing_mm(cfg, gallery_meta) or continuous_rail_anchor_spacing_mm(cfg)
+    stock_spacing = stock_anchor_spacing_mm(cfg, gallery_meta)
+    has_input_spacing = any(_f(cfg.get(k)) > 0 for k in ("anchorSpacingMm", "anchorSpacingFt", "anchorsEveryFt"))
+    default_bottom_pitch = new_continuous and not stock_spacing and not has_input_spacing
+    anchor_spacing_mm = MM_PER_FT if default_bottom_pitch else (stock_spacing or continuous_rail_anchor_spacing_mm(cfg))
+    bottom_rail_anchor_count = None
     # Continuous bottom rail: 1 pc every 1 or 2 ft, first/last inset 100 mm. No pillars.
     if shape != "staircase" and str(cfg.get("bottomKind") or "").lower() == "continuous":
-        run_for_anchors = total_length_mm or (length_rft * MM_PER_FT)
+        run_for_anchors = physical_length_mm
+        estimated_count = (math.ceil(run_for_anchors / MM_PER_FT - 1e-9) if default_bottom_pitch
+                           else continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm))
+        bottom_rail_anchor_count = estimated_count
         if cfg.get("anchorCount") not in (None, ""):
-            try:
-                anchor_count = max(int(round(float(cfg.get("anchorCount")))), 0) + bracket_anchors
-            except (TypeError, ValueError):
-                anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm) + bracket_anchors
-        else:
-            anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm) + bracket_anchors
+            bottom_rail_anchor_count = max(_i(cfg.get("anchorCount"), estimated_count), 0)
+        anchor_count = bottom_rail_anchor_count + bracket_anchors
         pillar_count = 0
     elif anchor_count == 0 and not pillar_count and shape != "staircase" and not want_studs:
         anchor_count = math.ceil(length_rft * (anchors_per_rft or 1.0))
@@ -1939,7 +1944,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     pillar_type = str(cfg.get("pillarType") or ("ss" if want_ss else "block")).lower()
     block_mat = _mat_for("ss_pillar" if pillar_type in ("ss", "ss_pillar", "pillar") else "block", "block", "ss_pillar")
     if pillar_count and want_pillars:
-        label = f"Blocks / pillars ({pillar_type}) · {railing_mount_label(mount_hint)}"
+        support_label = {"block": "Blocks", "bracket": "Brackets"}.get(support) if shape != "staircase" else None
+        label = f"{support_label or f'Blocks / pillars ({pillar_type})'} · {railing_mount_label(mount_hint)}"
         if shape == "staircase":
             loc = "Step" if mount_hint == "step_mount" else ("Side" if mount_hint == "side_mount" else "Top")
             label = f"{loc}-mount pillars (every 3 steps · {pillar_type})"
@@ -1965,6 +1971,22 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     # Bill anchors whenever counted (continuous rail uses 1/2 ft spacing + 100 mm insets).
     if anchor_count:
         add("anchors", "Anchor bolts", anchor_count, "pc", r_anchor or 0.0, material=_mat_for("anchor"), color_role="anchor")
+    def _add_stock_plan(row, field, material):
+        stock_mm = _f(cfg.get(field), _f(material.get("stockLengthMm")))
+        if not math.isfinite(stock_mm) or stock_mm <= 0:
+            return
+        spans = [_f(x.get("lengthMm")) for x in segments if _f(x.get("lengthMm")) > 0]
+        if not spans or abs(sum(spans) - physical_length_mm) > 2:
+            spans = [physical_length_mm]
+        row["stockLengthMm"] = stock_mm
+        row["stockPieces"] = sum(math.ceil(length / stock_mm - 1e-9) for length in spans)
+        row["stockPlanning"] = {
+            "method": "whole_bars_per_span_no_offcut_reuse",
+            "spanLengthsMm": [round(x, 2) for x in spans],
+            "longestSpanMm": round(max(spans), 2),
+            "requiresSpliceReview": any(length > stock_mm + 1e-6 for length in spans),
+        }
+
     if want_bottom and run_len_mm:
         brail_mat = _mat_for("bottom_rail", "u_channel")
         br_label = "Bottom"
@@ -1978,6 +2000,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             items[-1]["sizeMm"] = str(cfg.get("bottomSize") or items[-1].get("sizeMm") or "")
             items[-1]["lengthMm"] = run_len_mm
             items[-1]["lengthRft"] = run_len_rft
+            _add_stock_plan(items[-1], "bottomRailStockLengthMm", brail_mat)
     if handrail_on and run_len_mm:
         hr_label = "Handrail"
         if cfg.get("handrailSize"):
@@ -1990,6 +2013,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             items[-1]["sizeMm"] = str(cfg.get("handrailSize") or items[-1].get("sizeMm") or "")
             items[-1]["lengthMm"] = run_len_mm
             items[-1]["lengthRft"] = run_len_rft
+            _add_stock_plan(items[-1], "handrailStockLengthMm", _mat_for("handrail"))
     # EPDM: 1 run = matching rail RFT (handrail and/or bottom continuous rail).
     epdm_hr_qty = run_len_rft if (handrail_on and total_length_mm) else 0.0
     epdm_br_qty = run_len_rft if (want_bottom and continuous_bottom and total_length_mm) else 0.0
@@ -2159,6 +2183,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "lengthMm": it.get("lengthMm"),
             "anchorsPerPiece": it.get("anchorsPerPiece"),
             "lengthRft": it.get("lengthRft"),
+            **{k: it[k] for k in ("stockLengthMm", "stockPieces", "stockPlanning") if k in it},
             "mountType": it.get("mountType") or (mount_hint if it.get("key") in ("blocks", "bottomRail") else None),
             "materialId": it.get("materialId"),
             **{k: it[k] for k in ("model", "partNumber", "widthMm", "heightMm", "depthMm", "rateUnit",
@@ -2257,6 +2282,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "wastageEnabled": apply_wastage,
         "pillarCount": pillar_count, "anchorsPerPillar": anchors_per_pillar,
         "anchorCount": anchor_count, "baseAnchorCount": base_anchors,
+        "bottomRailAnchorCount": bottom_rail_anchor_count,
         "anchorSpacingMm": round(anchor_spacing_mm, 2) if continuous_bottom else None,
         "anchorSpacingFt": round(anchor_spacing_mm / MM_PER_FT, 4) if continuous_bottom and anchor_spacing_mm else None,
         "handrailBarLengthFt": round(handrail_max / MM_PER_FT, 4) if handrail_on else None,
