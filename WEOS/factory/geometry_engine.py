@@ -112,16 +112,16 @@ def resolve_casement_mullion_seating(
 
 def _casement_cell_role(raw: Any, *, is_fixed: bool = False) -> str:
     t = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    # A mixed slider can be in the legacy non-hinged/fixed bitset.
+    # Its explicit role still owns the bay and must survive into the drawing.
+    if t in ("sliding", "slider", "slide"):
+        return "sliding"
     if is_fixed or t in _FIX_ROLES:
         return "fix"
     if t in _TOP_HUNG_ROLES:
         return "top_hung"
     if t in ("door", "doors", "side_hung_door", "casement_door"):
         return "door"
-    if t in ("sliding", "slider", "slide"):
-        # Sliding-in-casement: treat as fixed lite for geometry this pass;
-        # UI surfaces a compatibility note for a dedicated sliding product/track.
-        return "sliding"
     return "openable"
 
 
@@ -1349,7 +1349,7 @@ def compute_two_track_layout(
             mullion_gap=mull_gap,
             handle_level=h_level,
             handle_length=handle_length,
-            fixed_set=fixed_set,
+            fixed_set=set() if (casement_layout or casement_panels) else fixed_set,
             hinges_per_door=hq,
         )
     else:
@@ -1998,8 +1998,9 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
             # Body seats (wing inset) — visible band between overlapping sashes.
             if wing > 0.5 and m.height > 2.0 * wing + 1.0:
                 by0, by1 = m.y0 + wing, m.y1 - wing
-                model.add_segment(horizontal_segment(by0, m.x0, m.x1, layer="PROFILES", name=f"mullion_{mi+1}_body_B"))
-                model.add_segment(horizontal_segment(by1, m.x0, m.x1, layer="PROFILES", name=f"mullion_{mi+1}_body_T"))
+                for side, y, clipped in (("B", by0, hide_b), ("T", by1, hide_t)):
+                    for j, (a, b) in enumerate(subtract_intervals(m.x0, m.x1, subtract_intervals(m.x0, m.x1, clipped))):
+                        model.add_segment(horizontal_segment(y, a, b, layer="PROFILES", name=f"mullion_{mi+1}_body_{side}_{j}"))
             continue
         hide_l: list[tuple[float, float]] = []
         hide_r: list[tuple[float, float]] = []
@@ -2015,8 +2016,9 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
         # Body seats — the visible vertical face between door+door / divides.
         if wing > 0.5 and m.width > 2.0 * wing + 1.0:
             bx0, bx1 = m.x0 + wing, m.x1 - wing
-            model.add_segment(vertical_segment(bx0, m.y0, m.y1, layer="PROFILES", name=f"mullion_{mi+1}_body_L"))
-            model.add_segment(vertical_segment(bx1, m.y0, m.y1, layer="PROFILES", name=f"mullion_{mi+1}_body_R"))
+            for side, x, clipped in (("L", bx0, hide_l), ("R", bx1, hide_r)):
+                for j, (a, b) in enumerate(subtract_intervals(m.y0, m.y1, subtract_intervals(m.y0, m.y1, clipped))):
+                    model.add_segment(vertical_segment(x, a, b, layer="PROFILES", name=f"mullion_{mi+1}_body_{side}_{j}"))
 
     # Neighbours are only within the same height band (vertical mullion peers).
     by_band: dict[int, list[ShutterPanel]] = {}

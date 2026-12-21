@@ -142,20 +142,26 @@ def _panel_dict(raw: Any, *, index: int = 0) -> dict[str, Any]:
 
 
 def casement_panel_subdivision(panel: Any) -> dict[str, Any] | None:
-    """One local split per bay. Children are priced as doors or fixed lights."""
+    """One local split per bay, retaining dedicated sliding child setup."""
     split = panel.get("subdivision") if isinstance(panel, Mapping) else None
     if not isinstance(split, Mapping) or split.get("axis") not in ("vertical", "horizontal"):
         return None
     children = split.get("children")
     if not isinstance(children, (list, tuple)) or len(children) != 2:
         return None
-    return {
-        "axis": split["axis"],
-        "children": [{
-            "role": "door" if isinstance(ch, Mapping) and _casement_role(ch.get("role")) == "door" else "fix",
-            "handleSide": "left" if isinstance(ch, Mapping) and ch.get("handleSide") == "left" else "right",
-        } for ch in children],
-    }
+    normalized = []
+    for raw in children:
+        ch = raw if isinstance(raw, Mapping) else {}
+        role = _casement_role(ch.get("role"))
+        entry = {"role": role if role in ("door", "sliding") else "fix",
+                 "handleSide": "left" if ch.get("handleSide") == "left" else "right"}
+        if role == "sliding":
+            if ch.get("profileSeries"):
+                entry["profileSeries"] = ch["profileSeries"]
+            if isinstance(ch.get("sliding"), Mapping):
+                entry["sliding"] = dict(ch["sliding"])
+        normalized.append(entry)
+    return {"axis": split["axis"], "children": normalized}
 
 
 def normalize_casement_bands(

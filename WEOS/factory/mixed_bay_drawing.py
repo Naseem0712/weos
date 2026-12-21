@@ -21,14 +21,20 @@ def attach_nested_sliding_bays(drawing, bays, host, style):
         try:
             W, H = float(bay["widthMm"]), float(bay["heightMm"])
             x0, y0 = host.x0 + float(bay["xMm"]), host.y0 + float(bay["yMm"])
-            track = float(cfg.get("trackCount"))
+            from WEOS.factory.design_cost import resolve_costing_setup
+            from WEOS.factory.product_setup import defined_track_options
+            if not series:
+                continue
+            product = load_product(str(series))
+            setup = resolve_costing_setup({"product": str(series), "sectionSeries": str(series)}, product=product)
+            tracks = [float(t["trackCount"]) for t in defined_track_options(setup or {})]
+            track = float(cfg.get("trackCount") or (tracks[0] if len(tracks) == 1 else 0))
             count = int(cfg.get("glassShutters") or 2)
             face, depth = float(connector.get("faceMm") or 0), float(connector.get("depthMm") or 0)
             # An unknown adapter remains unverified; do not guess its face.
             reserve = face if face in (12, 25, 38) and depth in (75, 100) else 0.0
-            if not series or count not in (2, 3, 4):
+            if track not in tracks or count not in (2, 3, 4) or (count == 3 and track < 3):
                 continue
-            product = load_product(str(series))
             child = compute_two_track_layout(W-2*reserve, H-2*reserve, product["geometry"],
                                              track_count=track, glass_count=count, opening=cfg.get("opening"))
             model = build_drawing(child, product_name=str(series), parameters={}, style=style,

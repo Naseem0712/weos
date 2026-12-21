@@ -9767,8 +9767,9 @@ function casementPanelSubdivision(panel) {
   if (!split || !['vertical','horizontal'].includes(split.axis) ||
       !Array.isArray(split.children) || split.children.length !== 2) return undefined;
   return { axis:split.axis, children:split.children.map(child => ({
-    role:child?.role === 'door' ? 'door' : 'fix',
+    role:['door','sliding'].includes(child?.role) ? child.role : 'fix',
     handleSide:child?.handleSide === 'left' ? 'left' : 'right',
+    ...(child?.role === 'sliding' ? {profileSeries:child.profileSeries || '', sliding:copyCasementSlider(child.sliding)} : {}),
   })) };
 }
 
@@ -9872,7 +9873,8 @@ function flattenCasementLayout(layout) {
           handleSide: child?.handleSide === 'left' ? 'left' : 'right',
           widthMm: split?.axis === 'vertical' && w ? w / 2 : w,
           heightMm: split?.axis === 'horizontal' && h ? h / 2 : h,
-          profileSeries: p?.profileSeries || '',
+          profileSeries: child?.profileSeries || (!split ? p?.profileSeries : '') || '',
+          sliding: child?.role === 'sliding' ? copyCasementSlider(child.sliding) : undefined,
           doorSize: p?.doorSize || '',
         });
       }
@@ -10096,7 +10098,7 @@ function ensureCasementPanels({ render = true } = {}) {
   if (render && $('casementVSplit')) $('casementVSplit').value = String(Math.min(4, Math.max(1, selPanels.length)));
   state.draftCasementPanels = flattenCasementLayout(layout);
   if (render && $('lineGlassShutters')) $('lineGlassShutters').value = String(selPanels.length);
-  const fixIdx = state.draftCasementPanels.filter(p => p.role === 'fix' || p.role === 'sliding').map(p => p.index + 1);
+  const fixIdx = state.draftCasementPanels.filter(p => p.role === 'fix').map(p => p.index + 1);
   if (render && $('lineFixShutters')) $('lineFixShutters').value = fixIdx.join(',');
   state.draftHandleOverrides = state.draftHandleOverrides || {};
   state.draftCasementPanels.forEach((p, i) => {
@@ -10228,7 +10230,8 @@ function renderCasementPanelList() {
         <select data-cp-child="${i}:${j}" aria-label="${(split.axis === 'vertical' ? ['Left','Right'] : ['Top','Bottom'])[j]} bay role">
           <option value="fix"${child.role === 'fix' ? ' selected' : ''}>Fixed</option>
           <option value="door"${child.role === 'door' ? ' selected' : ''}>Door</option>
-        </select></label>`).join('') : ''}
+          <option value="sliding"${child.role === 'sliding' ? ' selected' : ''}>Sliding</option>
+        </select></label>${child.role === 'sliding' ? casementSlidingBayInputs(child, `${i}.${j}`) : ''}`).join('') : ''}
       ${split ? '<span class="muted" style="font-size:.68rem">Equal bays · estimate only; verify before making</span>' : ''}` : '';
     return `<div class="row" data-cp="${i}"${active} style="gap:.4rem;align-items:center;margin:.2rem 0;flex-wrap:wrap">
       <button type="button" class="btn ghost sm" data-cp-pick="${i}">${rowPrefix}${i + 1}</button>
@@ -10285,7 +10288,7 @@ function renderCasementPanelList() {
     el.onchange = () => {
       const [i,j] = el.dataset.cpChild.split(':').map(Number);
       const split = state.draftCasementLayout.bands[bi].panels[i].subdivision;
-      split.children[j].role = el.value === 'door' ? 'door' : 'fix';
+      split.children[j].role = ['door','sliding'].includes(el.value) ? el.value : 'fix';
       redrawDivision();
       host.querySelector(`[data-cp-child="${i}:${j}"]`)?.focus({preventScroll:true});
     };
@@ -10309,10 +10312,16 @@ function renderCasementPanelList() {
       scheduleLivePrice();
     };
   });
+  const sliderTarget = key => {
+    const [i, j] = key.split('.').map(Number);
+    const panel = state.draftCasementLayout.bands[bi].panels[i];
+    return j == null ? panel : panel?.subdivision?.children?.[j];
+  };
   host.querySelectorAll('[data-cp-slider]').forEach(el => {
     el.onchange = () => {
       const [index,key] = el.dataset.cpSlider.split(':');
-      const panel = state.draftCasementLayout.bands[bi].panels[+index];
+      const panel = sliderTarget(index);
+      if (panel?.role !== 'sliding') return;
       const cfg = panel.sliding ||= {};
       if (key === 'series') {
         panel.profileSeries = el.value;
@@ -10330,7 +10339,8 @@ function renderCasementPanelList() {
   host.querySelectorAll('[data-cp-tube]').forEach(el => {
     el.onchange = () => {
       const [index,key] = el.dataset.cpTube.split(':');
-      const panel = state.draftCasementLayout.bands[bi].panels[+index];
+      const panel = sliderTarget(index);
+      if (panel?.role !== 'sliding') return;
       const cfg = panel.sliding ||= {};
       (cfg.connector ||= {})[key] = el.value === '' ? undefined : +el.value;
       refreshPreview();

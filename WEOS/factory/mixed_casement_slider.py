@@ -6,12 +6,19 @@ from math import isfinite
 def has_sliding_bay(layout):
     if not isinstance(layout, Mapping):
         return False
-    return any(
-        str(p.get("role") if isinstance(p, Mapping) else p).lower().strip() in {"sliding", "slider", "slide"}
-        for b in layout.get("bands") or ({"panels": layout.get("panels")},)
-        if isinstance(b, Mapping)
-        for p in b.get("panels") or ()
-    )
+    from WEOS.factory.layout_options import casement_panel_subdivision
+
+    for b in layout.get("bands") or ({"panels": layout.get("panels")},):
+        if not isinstance(b, Mapping):
+            continue
+        for p in b.get("panels") or ():
+            split = casement_panel_subdivision(p)
+            cells = split["children"] if split else (p,)
+            for cell in cells:
+                role = cell.get("role") if isinstance(cell, Mapping) else cell
+                if str(role or "").strip().lower() in {"sliding", "slider", "slide"}:
+                    return True
+    return False
 
 
 def build_sliding_bay_materials(bays, line, *, colour, glass):

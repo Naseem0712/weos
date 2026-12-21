@@ -186,6 +186,19 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
                         f"90° / 90°; −{2 * bead_end:.2f} mm")
             panes.append(dict(position=f"{label} ({role})", widthMm=_out(gw, "1"), heightMm=_out(gh, "1"), qty=1))
 
+        def sized_bay(panel, x, y, w, h, label):
+            role = str(panel.get("role") or "").lower().strip()
+            if min(w, h) <= 0:
+                raise ValueError(f"{label}: insufficient room after the mullion deduction.")
+            if mixed_host and role in ("sliding", "slider", "slide"):
+                sliding_bays.append({**panel, "position": label, "xMm": _out(x), "yMm": _out(y),
+                                     "widthMm": _out(w), "heightMm": _out(h)})
+            else:
+                other = str(panel.get("profileSeries") or panel.get("fixedSeries") or series).lower()
+                if other != series:
+                    raise ValueError(f"{label}: mixed profile series needs its own cut rules.")
+                bay(panel, w, h, label)
+
         top = H - edge
         for i, (band, h) in enumerate(zip(bands, band_heights), 1):
             y = top - h
@@ -204,15 +217,6 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
                 left += w + face
                 if j > 1:
                     divider(f"{label} left mullion", h)
-                if mixed_host and str(p.get("role") or "").lower().strip() in {"sliding", "slider", "slide"}:
-                    if casement_panel_subdivision(p):
-                        raise ValueError(f"{label}: configure sliding in a whole host bay.")
-                    sliding_bays.append({**p, "position": label, "xMm": _out(x), "yMm": _out(y),
-                                         "widthMm": _out(w), "heightMm": _out(h)})
-                    continue
-                other = str(p.get("profileSeries") or p.get("fixedSeries") or series).lower()
-                if other != series:
-                    raise ValueError(f"{label}: mixed profile series needs its own cut rules.")
                 split = casement_panel_subdivision(p)
                 if split:
                     axis = split["axis"]
@@ -220,9 +224,11 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
                     cw = (w - face) / 2 if axis == "vertical" else w
                     ch = (h - face) / 2 if axis == "horizontal" else h
                     for k, child in enumerate(split["children"], 1):
-                        bay(child, cw, ch, f"{label}.{k}")
+                        cx = x + (cw + face if axis == "vertical" and k == 2 else 0)
+                        cy = y + (ch + face if axis == "horizontal" and k == 1 else 0)
+                        sized_bay(child, cx, cy, cw, ch, f"{label}.{k}")
                 else:
-                    bay(p, w, h, label)
+                    sized_bay(p, x, y, w, h, label)
         if values or any(p.get("doorSize") or p.get("mullionSize") for band in bands for p in (band.get("panels") or []) if isinstance(p, Mapping)):
             checks.append(f"Sizes are for the printed {model} profile set only, not for a generic Slim/Big substitute. Confirm section IDs against the job.")
         if sliding_bays:
