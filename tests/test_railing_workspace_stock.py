@@ -255,7 +255,8 @@ class TestRailWorkspaceStock(unittest.TestCase):
             anchor = api.upsert_workspace_material(api.MaterialBody(
                 name="Saved anchor", category="anchor", rate=11,
             ))["material"]
-            cfg = dict(shape="straight", lengthMm=3000, heightMm=1000, panels=2, handrail=False,
+            cfg = dict(shape="straight", lengthMm=3000, heightMm=1000, panels=2, handrail=True,
+                       wallStart=False, wallEnd=False,
                        supportSystem="bracket", extraBlocksAbove4Ft=1, blocksPerGlass=2,
                        includeBaseAnchors=True, anchorsPerRft=2,
                        fittingQuantities={"endCap": 2, "connector90": 1, "connector180": 0},
@@ -274,9 +275,9 @@ class TestRailWorkspaceStock(unittest.TestCase):
             self.assertEqual(rows["anchors"]["amount"], 198)
             self.assertEqual(rows["endCap"]["amount"], 50)
             self.assertEqual(rows["modularBend"]["amount"], 60)
-            self.assertFalse({"bottomRail", "handrail", "connector180"} & rows.keys())
+            self.assertFalse({"bottomRail", "connector180"} & rows.keys())
             self.assertEqual(get_material(block["id"])["anchorsPerPiece"], 3)
-            continuous = compute_railing({**cfg, "bottomKind": "block", "supportSystem": "continuous"})
+            continuous = compute_railing({**cfg, "bottomKind": "block", "supportSystem": "continuous", "handrail": False})
             parts = {i["key"]:i for i in continuous["items"]}
             self.assertIn("bottomRail", parts)
             self.assertFalse({"blocks", "handrail"} & parts.keys())
@@ -313,3 +314,18 @@ class TestRailWorkspaceStock(unittest.TestCase):
             del legacy["supportSystem"]
             rows = {row["key"]: row for row in compute_railing(legacy)["items"]}
             self.assertEqual(rows["anchors"]["rate"], 50)
+
+    def test_handrail_end_choices_and_stock_join_do_not_double_count_corners(self):
+        cfg = dict(shape="polyline", segments=[{"lengthMm": 5000, "turnDeg": 90}, {"lengthMm": 2000}],
+                   heightMm=1000, handrail=True, supportSystem="continuous",
+                   handrailStockLengthMm=3000, handrailEnds={"start": "end_cap", "end": "wall_connector"},
+                   fittingQuantities={"endCap": 10})
+        q = compute_railing(cfg)
+        self.assertEqual(q["handrailEnds"], {"start": "end_cap", "end": "wall_connector"})
+        self.assertEqual((q["endCapCount"], q["wallConnectors"]), (1, 1))
+        self.assertEqual((q["connector90Count"], q["connector180Count"], q["handrailStockJoinCount"]), (1, 1, 1))
+        handrail = next(i for i in q["items"] if i["key"] == "handrail")
+        self.assertEqual(handrail["stockPlanning"]["spanLengthsMm"], [5000, 2000])
+        disabled = compute_railing({**cfg, "handrail": False})
+        self.assertFalse({"endCap", "wallConnector", "modularBend", "connector180"} &
+                         {i["key"] for i in disabled["items"]})

@@ -477,10 +477,13 @@ def format_railing_description(
 
 
 def _explicit_railing_fitting_config(cfg):
-    out = {key: cfg[key] for key in ("supportSystem", "blocksPerGlass", "extraBlocksAbove4Ft", "fittingQuantities", "bottomRailStockLengthMm", "handrailStockLengthMm")
+    out = {key: cfg[key] for key in ("supportSystem", "blocksPerGlass", "extraBlocksAbove4Ft", "fittingQuantities", "bottomRailStockLengthMm", "handrailStockLengthMm", "handrailEnds")
            if key in cfg and cfg.get(key) not in (None, "")}
+    install = cfg.get("installComponents") or {}
+    if "handrail" in install or "handrail" in cfg:
+        out["handrail"] = bool(install.get("handrail", cfg.get("handrail")))
     rates = cfg.get("rates") or {}
-    for key in ("endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc"):
+    for key in ("endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc", "wallConnectorPerPc"):
         if rates.get(key) not in (None, ""):
             out[key] = rates[key]
     return out
@@ -495,7 +498,7 @@ def railing_quote_matches_cfg(q: Mapping[str, Any] | None, cfg: Mapping[str, Any
     c_shape = _shape(cfg) if cfg else q_shape
     if q_shape != c_shape:
         return False
-    if any(key in cfg for key in ("supportSystem", "fittingQuantities", "extraBlocksAbove4Ft", "bottomRailStockLengthMm", "handrailStockLengthMm")):
+    if any(key in cfg for key in ("supportSystem", "fittingQuantities", "extraBlocksAbove4Ft", "bottomRailStockLengthMm", "handrailStockLengthMm", "handrailEnds")):
         if q.get("explicitFittingConfig") != _explicit_railing_fitting_config(cfg):
             return False
     cfg_len = _length_mm(cfg) if cfg else 0.0
@@ -1330,7 +1333,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             fv = float(v)
         except (TypeError, ValueError):
             continue
-        if fv != 0.0 or k not in rates or (explicit_quote_fittings and k in {"endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc", "anchorPerPc"}):
+        if fv != 0.0 or k not in rates or (explicit_quote_fittings and k in {"endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc", "wallConnectorPerPc", "anchorPerPc"}):
             rates[k] = fv
     quote_overrides = cfg.get("quoteRateOverrides")
     if not isinstance(quote_overrides, Mapping):
@@ -1434,7 +1437,10 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         want_bottom = False
     pillar_edge = _f(cfg.get("pillarEdgeMm"), PILLAR_EDGE_MM)
     handrail_on = want_handrail
-    handrail_max = handrail_bar_length_mm(cfg)
+    new_handrail_options = support in {"block", "bracket", "continuous"} or "handrailEnds" in cfg
+    handrail_stock = _f(cfg.get("handrailStockLengthMm"), _f((gallery_meta.get("handrail") or {}).get("stockLengthMm")))
+    handrail_max = handrail_stock if new_handrail_options and handrail_stock > 0 and math.isfinite(handrail_stock) else (
+        DEFAULT_HANDRAIL_BAR_FT * MM_PER_FT if new_handrail_options else handrail_bar_length_mm(cfg))
     cfg["handrailMaxMm"] = handrail_max
     cfg["handrailBarLengthFt"] = handrail_bar_length_ft(cfg)
     continuous_rail = bool(cfg.get("continuousRail", blocks_per_glass == 0 or (want_bottom and not want_pillars)))
@@ -1734,9 +1740,52 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             return default
         return max(0, _i(fitting_counts[key], default))
 
-    end_caps = _count("endCap", end_caps)
-    bend_count = _count("connector90", bend_count)
-    connector_180 = _count("connector180", connector_180)
+    resolved_ends = {}
+    handrail_spans = []
+    handrail_stock_joins = 0
+    if new_handrail_options:
+        if not handrail_on:
+            end_caps = bend_count = connector_180 = wall_connectors = 0
+            resolved_ends = {"start": "none", "end": "none"}
+        else:
+            pending_length = 0.0
+            default_bends = u_turns = 0
+            for i, seg in enumerate(segments):
+                pending_length += max(_f(seg.get("lengthMm")), 0.)
+                turn = abs(_f(seg.get("turnDeg"))) if i < len(segments) - 1 else 0.0
+                corner = turn > 1.
+                if corner:
+                    if abs(turn - 180.) <= 1.:
+                        u_turns += 1
+                    else:
+                        default_bends += 1
+                if pending_length and (corner or i == len(segments) - 1):
+                    handrail_spans.append(pending_length)
+                    pending_length = 0.
+            handrail_stock_joins = sum(_handrail_connectors(span, handrail_max) for span in handrail_spans)
+            bend_count = _count("connector90", default_bends)
+            connector_180 = _count("connector180", u_turns + handrail_stock_joins)
+            requested_ends = cfg.get("handrailEnds") if isinstance(cfg.get("handrailEnds"), Mapping) else {}
+            auto_caps = []
+            for key, wall in (("start", wall_start), ("end", wall_end)):
+                choice = str(requested_ends.get(key) or "auto").strip().lower()
+                if choice not in {"end_cap", "wall_connector", "none"}:
+                    choice = "wall_connector" if wall else "end_cap"
+                    if choice == "end_cap":
+                        auto_caps.append(key)
+                resolved_ends[key] = choice
+            if fitting_counts.get("endCap") not in (None, ""):
+                explicit_caps = sum(choice == "end_cap" and key not in auto_caps
+                                    for key, choice in resolved_ends.items())
+                allowed_auto_caps = min(len(auto_caps), max(0, _count("endCap", 0) - explicit_caps))
+                for key in auto_caps[allowed_auto_caps:]:
+                    resolved_ends[key] = "none"
+            end_caps = sum(choice == "end_cap" for choice in resolved_ends.values())
+            wall_connectors = sum(choice == "wall_connector" for choice in resolved_ends.values())
+    else:
+        end_caps = _count("endCap", end_caps)
+        bend_count = _count("connector90", bend_count)
+        connector_180 = _count("connector180", connector_180)
     pillar_type = str(cfg.get("pillarType") or ("ss" if want_ss else "block")).lower()
     block_mat = _mat_for("ss_pillar" if pillar_type in ("ss", "ss_pillar", "pillar") else "block", "block", "ss_pillar")
     anchors_per_pillar = min(max(_i(cfg.get("anchorsPerPillar"), 1), 1), 2) if pillar_count else 0
@@ -1971,11 +2020,11 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     # Bill anchors whenever counted (continuous rail uses 1/2 ft spacing + 100 mm insets).
     if anchor_count:
         add("anchors", "Anchor bolts", anchor_count, "pc", r_anchor or 0.0, material=_mat_for("anchor"), color_role="anchor")
-    def _add_stock_plan(row, field, material):
-        stock_mm = _f(cfg.get(field), _f(material.get("stockLengthMm")))
+    def _add_stock_plan(row, field, material, spans_override=None, fallback=0.):
+        stock_mm = _f(cfg.get(field), _f(material.get("stockLengthMm"), fallback))
         if not math.isfinite(stock_mm) or stock_mm <= 0:
             return
-        spans = [_f(x.get("lengthMm")) for x in segments if _f(x.get("lengthMm")) > 0]
+        spans = spans_override or [_f(x.get("lengthMm")) for x in segments if _f(x.get("lengthMm")) > 0]
         if not spans or abs(sum(spans) - physical_length_mm) > 2:
             spans = [physical_length_mm]
         row["stockLengthMm"] = stock_mm
@@ -2013,7 +2062,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             items[-1]["sizeMm"] = str(cfg.get("handrailSize") or items[-1].get("sizeMm") or "")
             items[-1]["lengthMm"] = run_len_mm
             items[-1]["lengthRft"] = run_len_rft
-            _add_stock_plan(items[-1], "handrailStockLengthMm", _mat_for("handrail"))
+            _add_stock_plan(items[-1], "handrailStockLengthMm", _mat_for("handrail"),
+                            handrail_spans, handrail_max if new_handrail_options else 0.)
     # EPDM: 1 run = matching rail RFT (handrail and/or bottom continuous rail).
     epdm_hr_qty = run_len_rft if (handrail_on and total_length_mm) else 0.0
     epdm_br_qty = run_len_rft if (want_bottom and continuous_bottom and total_length_mm) else 0.0
@@ -2290,6 +2340,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "epdmHandrailRft": rft_n(epdm_hr_qty) if epdm_hr_qty else 0,
         "epdmBottomRft": rft_n(epdm_br_qty) if epdm_br_qty else 0,
         "handrail": handrail_on, "wallConnectors": wall_connectors,
+        "handrailEnds": resolved_ends or None,
+        "handrailStockJoinCount": handrail_stock_joins if new_handrail_options else None,
         "explicitFittingConfig": explicit_fittings,
         "bendCount": bend_count, "connector90Count": bend_count, "connector180Count": connector_180, "endCapCount": end_caps,
         "stairPillars": stair_pillars, "stairStuds": stair_studs,

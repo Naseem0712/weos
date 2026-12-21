@@ -139,6 +139,7 @@ class PresetConfig(BaseModel):
     anchorSpacingFt: Dimension = None
     bottomRailStockLengthMm: Dimension = None
     handrailStockLengthMm: Dimension = None
+    handrailEnds: dict[Literal["start", "end"], Literal["auto", "end_cap", "wall_connector", "none"]] | None = None
     supportSystem: Literal["block", "bracket", "continuous"] | None = None
     blocksPerGlass: Annotated[int, Field(ge=0, le=20)] | None = None
     extraBlocksAbove4Ft: Annotated[int, Field(ge=0, le=20)] | None = None
