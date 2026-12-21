@@ -2128,7 +2128,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">Print quote</a>
                 <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">Quote Excel</a>
                 <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">Factory Sheet (PDF)</a>
-                <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Materials + hardware list for products on this quote (catalogue names, customer, date, colour)">Materials list</button>
+                <button class="btn ghost sm" type="button" id="btnMaterialsList" title="Full stock, glass and hardware for purchasing">Order list</button>
+                <button class="btn ghost sm" type="button" id="btnMaterialsCuts" title="Per-item workshop drawing and cut sizes">Cutting list</button>
                 <button class="btn ghost sm" type="button" id="btnStockViewer" title="Reusable aluminium remnants / stock (series · section · colour · lengths &gt; ~3 ft)">Stock</button>
                 <button class="btn ghost sm" id="btnCalc" title="Recalculate and save quotation before export, if needed">Recalculate quote</button>
                   </div>
@@ -17308,7 +17309,7 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
     ['btnToggleQuoteLines', stage, null],
     ...[
       ['quoteMoreQuote',['btnQuoteLoadMore','btnPrintCopyToggle','btnOpenQuoteDecision','btnCalc']],
-      ['quoteMoreDesign',['btnPowderPalette','btnPrevDownload','btnToggleInspector','btnMaterialsList','btnStockViewer','btnSaveFactoryPdf']],
+      ['quoteMoreDesign',['btnPowderPalette','btnPrevDownload','btnToggleInspector','btnMaterialsList','btnMaterialsCuts','btnStockViewer','btnSaveFactoryPdf']],
       ['quoteMoreExport',['quotePdfRateDisplay','btnEmailQuote','linkCustPrint','linkCustXlsx','linkFact']]
     ].flatMap(([group, ids]) => ids.map(id => [id, $(group), null]))
   ].map(([id, target, before]) => {
@@ -24154,8 +24155,9 @@ function materialsProcessingTarget(tab, targetUrl, maxWaitMs = 12000) {
   });
 }
 
-if ($('btnMaterialsList')) {
-  const button = $('btnMaterialsList');
+for (const [buttonId, part] of [['btnMaterialsList', 'order'], ['btnMaterialsCuts', 'cuts']]) {
+  const button = $(buttonId);
+  if (!button) continue;
   button.onclick = async () => {
     if (state._materialsExportBusy) return;
     const lines = serializeCartLines((state.lines || []).filter(ln => ln && !isLineCancelled(ln)));
@@ -24178,6 +24180,7 @@ if ($('btnMaterialsList')) {
         projectName: projectNameForPayload(),
         projectId: state.projectId || '',
         quotationId: $('projQuoteNo')?.value.trim() || '',
+        part,
         lines,
       };
       const response = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});

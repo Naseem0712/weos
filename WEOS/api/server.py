@@ -5946,7 +5946,10 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
         quote_id=body.get("quotationId"),
         project_id=body.get("projectId"), include_elevations=True,
     )
-    html = await run_in_threadpool(render_workshop_export, pack)
+    part = body.get("part")
+    if part is not None and part not in ("order", "cuts"):
+        raise HTTPException(status_code=400, detail="Choose Order list or Cutting list")
+    html = await run_in_threadpool(render_workshop_export, pack, part=part)
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "private, no-store"})
 

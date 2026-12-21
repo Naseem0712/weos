@@ -230,6 +230,16 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                        for g in pack.get("glassPanes") or []]
     conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
                  if "stock." not in issue]
+    for row in lines:
+        if not _is_held(row):
+            continue
+        reasons = list(dict.fromkeys(str(issue) for issue in
+            (list(row.get("incomplete") or []) + list(row.get("costIssues") or [])) if issue))
+        conflicts.extend((row.get("serial"), issue) for issue in reasons)
+    pending_glass = [
+        [row.get("serial"), (row.get("glass") or {}).get("name")]
+        for row in lines if any(p.get("templateRequired") for p in (row.get("glass") or {}).get("panes") or [])
+    ]
     pending_stock = [[row.get("serial"), row.get("location"), row.get("c50CutPlan", {}).get("profileSet")]
                      for row in lines if row.get("stockPlanPending")]
     job_blocked = not pack.get("customer") or pack["customer"] == "—"
@@ -265,6 +275,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
         + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"
            + table(["Glass","Width × height (mm)","Pieces","Sq ft / piece","Total sq ft","Items"], panes_for_order,"") if panes_for_order else "")
+        + ("<h2>Glass sizes on hold</h2><p class='hold'>Area is for estimating only. Do not order these panes until the cut sizes or templates are confirmed.</p>"
+           + table(["Item", "Glass"], pending_glass, "") if pending_glass else "")
         + warehouse_detail
         + "<p>Confirm site fixings, plugs and sealant separately before ordering.</p>"
         + ("<h2>Designs and finishes by item</h2><div class='order-designs'>" + order_refs + "</div>" if order_refs else "")
@@ -357,7 +369,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
 body{font:16px/1.4 system-ui,sans-serif;max-width:1100px;margin:20px auto;padding:0 14px;color:#18252a}
 nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:1rem 0}button{min-height:44px;padding:.55em .8em;font:600 15px system-ui}
 h1{font-size:1.4rem;margin:1em 0 .4em}h2{font-size:1.08rem;margin:1em 0 .4em}p{margin:.35em 0 .55em}
-table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px solid #b5c9cb;text-align:left;padding:4px 6px;overflow-wrap:anywhere}th{background:#edf5f4}.short{white-space:nowrap}
+table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px solid #b5c9cb;text-align:left;padding:4px 6px;overflow-wrap:anywhere}th{background:#edf5f4;overflow-wrap:normal}.short{white-space:nowrap}
 h3{font-size:1rem;margin:.8em 0 .35em}
 .instruction,.item-facts{background:#eef6f4;border-left:3px solid #28685f;padding:.5em .7em;margin:.5em 0}
 .item-facts p{margin:.1em 0 .24em}.missing-drawing{font-size:.9em;color:#4e6065}
