@@ -6579,6 +6579,41 @@ def api_signup_code_confirm(body: SignupCodeConfirmBody, request: Request) -> di
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.post("/api/company/workspace/signup/link/request")
+def api_signup_link_request(body: SignupCodeRequestBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_mail import mail_configured
+    from WEOS.factory.vendor_registration import request_signup_link
+
+    _require_panel_write_origin(request)
+    _limit_pin_attempts(request, "signup", body.email.strip().casefold(), limit=5)
+    _limit_pin_attempts(request, "signup-global", "", limit=35)
+    if not mail_configured():
+        raise HTTPException(503, "Email verification is temporarily unavailable.")
+    try:
+        return request_signup_link(name=body.name, phone=body.phone, email=body.email, gst=body.gst)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, "Could not send the verification link. Please try again.") from exc
+
+
+class SignupLinkConfirmBody(BaseModel):
+    token: str = Field(max_length=43)
+    pin: str = Field(max_length=64)
+
+
+@app.post("/api/company/workspace/signup/link/confirm")
+def api_signup_link_confirm(body: SignupLinkConfirmBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.vendor_registration import confirm_signup_link
+
+    _require_panel_write_origin(request)
+    _limit_pin_attempts(request, "signup-confirm", "", limit=20)
+    try:
+        return confirm_signup_link(body.token, body.pin)
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.get("/activate-account")
 def activate_account_page(token: str = "") -> HTMLResponse:
     return _set_pin_page(token, activate=True)

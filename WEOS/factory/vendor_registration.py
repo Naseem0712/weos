@@ -203,6 +203,13 @@ def confirm_signup_code(challenge: str, code: str, pin: str) -> dict:
         raise ValueError(_SIGNUP_OTP_ERROR) from None
     if not verified:
         raise ValueError(_SIGNUP_OTP_ERROR)
+    _create_verified_workspace(verified, credential)
+    return {"ok": True}
+
+
+def _create_verified_workspace(verified: dict, credential: str) -> str:
+    from WEOS.factory.company_workspace import recovery_mobile
+
     gst = verified["gst"]
     profile = verified["profile"]
     email = profile["email"]
@@ -222,4 +229,75 @@ def confirm_signup_code(challenge: str, code: str, pin: str) -> dict:
         if not is_independent_workspace(workspace):
             raise ValueError("This account could not be created. Please contact CutList support.")
     save_company_by_gst(workspace, {**profile, "loginPin": credential}, create_only=True)
+    return gst or email
+
+
+_SIGNUP_LINK_TYPE = "vendor_signup_verify_link"
+_SIGNUP_LINK_ERROR = "This verification link is invalid, expired, or already used. Open Create account to request a new link, or sign in if your account is ready."
+
+
+def _signup_link_key(token: str) -> str:
+    return "vendor-signup-link:" + sha256(token.encode()).hexdigest()
+
+
+def request_signup_link(*, name: str, phone: str, email: str, gst: str = "") -> dict:
+    from WEOS.db.durable_store import delete_key
+    from WEOS.factory.company_mail import send_email
+    from WEOS.factory.company_workspace import recovery_mobile, validate_gstin_format
+
+    name, phone, email, gst = name.strip(), phone.strip(), email.strip().casefold(), gst.strip().upper()
+    if not name or not re.fullmatch(r"[+() .0-9-]{7,25}", phone) or not 7 <= len(recovery_mobile(phone)) <= 15:
+        raise ValueError("Enter your company name and a valid mobile number.")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise ValueError("Enter a valid email address.")
+    if gst and not validate_gstin_format(gst):
+        raise ValueError("Enter a valid GSTIN or choose Without GSTIN.")
+    token = secrets.token_urlsafe(32)
+    key = _signup_link_key(token)
+    if not put_json(key, _SIGNUP_LINK_TYPE, {
+        "expiresAt": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+        "gst": gst,
+        "profile": {"companyName": name, "phone": phone, "email": email},
+    }):
+        raise RuntimeError("Email signup is temporarily unavailable.")
+    # Only the verified mailbox can choose the credential. Opening or
+    # previewing a link must never activate anything: confirmation is a POST.
+    link = f"https://weos.allukraft.com/signup#verify-email={token}"
+    try:
+        sent = send_email(email, "Verify your email for CutList",
+                          "You entered this email address when creating a CutList account. "
+                          "Select Verify email to continue. This link expires in one hour.\n\n"
+                          f"Verify email: {link}\n\n"
+                          "If you didn’t request this, ignore this email. "
+                          "Your account won’t be activated unless you confirm.",
+                          purpose="vendor-activation")
+    except Exception:
+        sent = False
+    if not sent:
+        delete_key(key)
+        raise RuntimeError("Email signup is temporarily unavailable.")
     return {"ok": True}
+
+
+def confirm_signup_link(token: str, pin: str) -> dict:
+    if not _TOKEN_RE.fullmatch(token or ""):
+        raise ValueError(_SIGNUP_LINK_ERROR)
+    credential = validate_login_pin(pin)
+    verified = None
+
+    def consume(row, _session):
+        nonlocal verified
+        if (not isinstance(row, dict) or not isinstance(row.get("profile"), dict)
+                or row.get("expiresAt", "") <= datetime.now(timezone.utc).isoformat()):
+            return row
+        verified = row
+        return {"expiresAt": row["expiresAt"], "used": True}
+
+    try:
+        mutate_json(_signup_link_key(token), _SIGNUP_LINK_TYPE, consume)
+    except FileNotFoundError:
+        raise ValueError(_SIGNUP_LINK_ERROR) from None
+    if not verified:
+        raise ValueError(_SIGNUP_LINK_ERROR)
+    return {"ok": True, "identifier": _create_verified_workspace(verified, credential)}
+

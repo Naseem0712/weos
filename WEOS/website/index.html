@@ -1317,8 +1317,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #coLoginFold .co-signup-options label:has(:checked){background:#e5f4ec;border-color:#47816b;color:#123b2e}
 #coSignupVerify:not([hidden]),#coSignupNext:not([hidden]){display:block;padding:.75rem;margin:.55rem 0;border:1px solid #8cbda7;border-radius:10px;background:#eaf7f0;color:#123b2e;font-size:.88rem}
 #coSignupNext p,#coSignupVerify p{margin:.3rem 0 .35rem;line-height:1.4}
-#coSignupVerify label{margin-top:.5rem}
-#coSignupVerify input{width:100%;letter-spacing:.2em}
+#coSignupVerify{width:100%;box-sizing:border-box}
 #coSignupResend{min-height:44px;margin-top:.25rem}
 #coLoginFold[data-auth="guest"][data-mode="create"] #btnCoGstForgot{display:none}
 #coLoginFold[data-auth="guest"][data-mode="create"] #coCreateSubmit{width:100%}
@@ -4568,12 +4567,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email (required)</label><input id="coGstLoginEmail" type="email" placeholder="Enter company email" autocomplete="email" aria-describedby="coGstErr"/></div>
           <div class="co-login-detail" id="coGuestPhone" hidden><label class="l" for="coGstLoginPhone">Company mobile (for PIN recovery)</label><input id="coGstLoginPhone" type="tel" autocomplete="tel" placeholder="e.g. +91 9876543210"/></div>
           <div class="co-login-actions">
-          <div id="coSignupVerify" class="co-signup-next" hidden>
-              <strong>Step 2: Verify your email</strong>
-              <p id="coSignupCodeHint" role="status"></p>
-              <label class="l" for="coSignupOtp">6-digit email code</label>
-              <input id="coSignupOtp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="coSignupCodeHint coGstErr"/>
-              <button id="coSignupResend" class="btn ghost sm" type="button">Resend code</button>
+          <div id="coSignupVerify" class="co-signup-next" role="status" tabindex="-1" hidden>
+              <strong>Check your email</strong>
+              <p id="coSignupLinkHint"></p>
             </div>
             <div id="coCreateSubmit" hidden></div>
           <button class="btn ghost sm" id="coInstallShortcut" type="button" hidden aria-haspopup="dialog" aria-controls="cutlistInstallDialog">Add to Home Screen</button>
@@ -5547,10 +5543,11 @@ function setCompanyAuthMode(mode, focus = false) {
   paintCompanyAuthGreeting();
   if (focus) $('coAuthTitle')?.focus({preventScroll:true});
 }
-let signupChallenge = '';
+let signupLinkToken = '';
+let signupLinkSent = false;
 function clearSignupVerification() {
-  signupChallenge = '';
-  if ($('coSignupOtp')) $('coSignupOtp').value = '';
+  signupLinkToken = '';
+  signupLinkSent = false;
   if ($('coSignupVerify')) $('coSignupVerify').hidden = true;
 }
 function syncRegistrationMode() {
@@ -5558,13 +5555,20 @@ function syncRegistrationMode() {
   const noGst = !!$('coNoGst')?.checked;
   $('coSignupWithoutGst').checked = noGst;
   $('coSignupWithGst').checked = !noGst;
-  for (const [id, hide] of Object.entries({coNoGstWrap:!creating,coGuestTaxId:true,
-      coGstLoginField:creating && noGst,coGstPinField:false,coSignupVerify:!creating || !signupChallenge})) {
+  const verifying = creating && !!signupLinkToken;
+  const enteringDetails = creating && !verifying;
+  for (const [id, hide] of Object.entries({coNoGstWrap:!enteringDetails,coGuestTaxId:true,
+      coGuestName:!enteringDetails,coGuestEmail:!enteringDetails,coGuestPhone:!enteringDetails,
+      coGstLoginField:creating && (noGst || verifying),coGstPinField:enteringDetails,
+      coSignupVerify:!enteringDetails || !signupLinkSent})) {
     if ($(id)) $(id).hidden = hide;
   }
   if (creating) {
-    $('coLoginInstructions').textContent = 'Enter your company details and choose a PIN or password. Next, verify your email with a code.';
-    $('btnCoGstAuth').textContent = signupChallenge ? 'Verify and create account' : 'Send email code';
+    $('coLoginInstructions').textContent = verifying
+      ? 'Choose a PIN or password to confirm this email and finish creating your account.'
+      : 'Enter your company details. We’ll email you a link to verify your address and set your PIN or password.';
+    $('btnCoGstAuth').textContent = verifying ? 'Verify email and create account' :
+      (signupLinkSent ? 'Resend verification link' : 'Send verification link');
   }
   if ($('coInstallShortcut')) $('coInstallShortcut').hidden = true;
   const label = $('coGuestPhone')?.querySelector?.('label');
@@ -27047,19 +27051,13 @@ function showCompanyAuthFieldError(id, message) {
   field?.setAttribute('aria-invalid','true');
   field?.focus();
 }
-for (const id of ['coGstLogin','coGstPin','coCredentialMode','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) {
-  for (const event of ['input','change']) $(id)?.addEventListener(event, () => {
-    if (!signupChallenge || state.workspaceAuthMode !== 'create') return;
-    clearSignupVerification(); syncRegistrationMode();
+for (const id of ['coGstLogin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) {
+  $(id)?.addEventListener('input', () => {
+    if (!signupLinkSent || state.workspaceAuthMode !== 'create') return;
+    signupLinkSent = false;
+    syncRegistrationMode();
   });
 }
-$('coSignupOtp')?.addEventListener('input', e => { e.target.value = e.target.value.replace(/[^0-9]/g,'').slice(0,6); });
-$('coSignupOtp')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('btnCoGstAuth').click(); } });
-$('coSignupResend')?.addEventListener('click', () => {
-  if (state._companyAuthBusy || state.workspaceAuthMode !== 'create') return;
-  clearSignupVerification();
-  $('btnCoGstAuth').click();
-});
 if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   if ($('btnCoGstAuth').dataset.mode === 'logout') {
     logoutCompanyWorkspace();
@@ -27070,41 +27068,42 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
   for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) $(id)?.removeAttribute('aria-invalid');
   const wantCreate = state.workspaceAuthMode === 'create';
   if (wantCreate) {
+    const token = signupLinkToken;
     const name = $('coGstLoginName').value.trim(), phone = $('coGstLoginPhone').value.trim();
     const email = $('coGstLoginEmail').value.trim();
-    const gst = $('coNoGst').checked ? '' : $('coGstLogin').value.trim().toUpperCase();
-    const pin = $('coGstPin').value;
     const noGst = $('coNoGst').checked;
-    if (!noGst && !/^\d{2}[A-Z0-9]{13}$/.test(gst)) return showCompanyAuthFieldError('coGstLogin','Enter a valid 15-character GSTIN.');
-    if (!name) return showCompanyAuthFieldError('coGstLoginName','Enter the company name.');
-    if (!phone || !/^\d{7,15}$/.test(phone.replace(/[+(). -]/g,''))) return showCompanyAuthFieldError('coGstLoginPhone','Enter a valid mobile number.');
-    if (!email || !$('coGstLoginEmail').validity.valid) return showCompanyAuthFieldError('coGstLoginEmail','Enter a valid email address.');
-    const problem = credentialProblem(pin, $('coCredentialMode').value);
-    if (problem) return showCompanyAuthFieldError('coGstPin',problem);
-    const challenge = signupChallenge, code = $('coSignupOtp').value;
-    if (challenge && !/^\d{6}$/.test(code)) return showCompanyAuthFieldError('coSignupOtp','Enter the 6-digit code from your email.');
+    const gst = noGst ? '' : $('coGstLogin').value.trim().toUpperCase();
+    const pin = $('coGstPin').value;
+    if (token) {
+      const problem = credentialProblem(pin, $('coCredentialMode').value);
+      if (problem) return showCompanyAuthFieldError('coGstPin',problem);
+    } else {
+      if (!noGst && !/^\d{2}[A-Z0-9]{13}$/.test(gst)) return showCompanyAuthFieldError('coGstLogin','Enter a valid 15-character GSTIN.');
+      if (!name) return showCompanyAuthFieldError('coGstLoginName','Enter the company name.');
+      if (!phone || !/^\d{7,15}$/.test(phone.replace(/[+(). -]/g,''))) return showCompanyAuthFieldError('coGstLoginPhone','Enter a valid mobile number.');
+      if (!email || !$('coGstLoginEmail').validity.valid) return showCompanyAuthFieldError('coGstLoginEmail','Enter a valid email address.');
+    }
     state._companyAuthBusy = true;
-    setButtonBusy($('btnCoGstAuth'), true, challenge ? 'Verifying…' : 'Sending…');
+    setButtonBusy($('btnCoGstAuth'), true, token ? 'Verifying…' : 'Sending…');
     try {
-      if (challenge) {
-        await api('/api/company/workspace/signup/code/confirm', {method:'POST',body:{challenge,code,pin}});
+      if (token) {
+        const result = await api('/api/company/workspace/signup/link/confirm', {method:'POST',body:{token,pin}});
         setCompanyAuthMode('login');
         syncGuestAuthPath();
-        $('coGstLogin').value = gst || email;
+        $('coGstLogin').value = result.identifier || '';
         $('coGstStatus').textContent = '';
         $('coSignupNext').hidden = false;
         $('coSignupNext').focus();
       } else {
-        const result = await api('/api/company/workspace/signup/code/request', {method:'POST',body:{name,phone,email,gst}});
+        await api('/api/company/workspace/signup/link/request', {method:'POST',body:{name,phone,email,gst}});
         if (state.workspaceAuthMode !== 'create' || email !== $('coGstLoginEmail').value.trim() ||
-            pin !== $('coGstPin').value || name !== $('coGstLoginName').value.trim() ||
-            phone !== $('coGstLoginPhone').value.trim() || noGst !== $('coNoGst').checked ||
-            (!noGst && gst !== $('coGstLogin').value.trim().toUpperCase())) return;
-        signupChallenge = result.challenge || '';
-        if (!signupChallenge) throw new Error('Could not start verification. Please try again.');
-        $('coSignupCodeHint').textContent = 'We sent a code to ' + email + '. Check Spam or Junk if needed.';
+            name !== $('coGstLoginName').value.trim() || phone !== $('coGstLoginPhone').value.trim() ||
+            noGst !== $('coNoGst').checked || (!noGst && gst !== $('coGstLogin').value.trim().toUpperCase())) return;
+        signupLinkSent = true;
+        $('coSignupLinkHint').textContent = 'Open the Verify email link sent to ' + email +
+          '. Check Spam or Junk if it’s not in your inbox. If the address is wrong, correct it above and send a new link.';
         syncRegistrationMode();
-        $('coSignupOtp').focus();
+        $('coSignupVerify').focus();
       }
     } catch(e) {
       $('coGstErr').textContent = e.message;
@@ -30327,8 +30326,9 @@ navigator.serviceWorker?.addEventListener('message', event => {
   // Public signup has no dependency on browser storage, a workspace restore,
   // a service worker, or any dashboard data.
   const signupEntry = wantsGuestSignup(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
-  const newSignupGuest = signupEntry && !savedSessionToken();
-  if (newSignupGuest) showDirectSignup();
+  const verification = signupEntry ? takeSignupLink() : '';
+  const newSignupGuest = signupEntry && (verification || !savedSessionToken());
+  if (newSignupGuest) showDirectSignup(verification);
   prepareCutListOfflineShell();
   navigator.serviceWorker?.addEventListener('controllerchange', prepareCutListOfflineShell);
   const pill = $('enginePill');
@@ -30482,9 +30482,23 @@ function finishSignupLanding(created) {
   }
 }
 
-function showDirectSignup() {
+function takeSignupLink() {
+  if (!/^\/signup\/?$/.test(location.pathname)) return '';
+  const match = /^#verify-email=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  if (!match) return '';
+  // Keep the proof only in memory, not in history or browser storage.
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (_) {}
+  return match[1];
+}
+
+function showDirectSignup(verification = '') {
   setCompanyAuthMode('create');
   setView('company', {skipCompanyInit:true});
+  if (verification) {
+    signupLinkToken = verification;
+    $('coAuthTitle').textContent = 'Verify your email';
+    syncRegistrationMode();
+  }
 
   viewPersistenceReady = true;
   saveViewPosition();

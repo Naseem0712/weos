@@ -26,6 +26,14 @@ _MAIL_LOGO_URL = "https://weos.allukraft.com/static/cutlist-icon-192.png"
 
 
 def _mail_paragraph_text(paragraph: str) -> str:
+    verification = re.fullmatch(
+        r"Verify email: (https://weos\.allukraft\.com/signup#verify-email=[A-Za-z0-9_-]{43})",
+        paragraph.strip(),
+    )
+    if verification:
+        return (f'<a href="{escape(verification.group(1), quote=True)}" '
+                'style="display:inline-block;background:#0a5a48;color:#fff;padding:10px 18px;'
+                'border-radius:8px;text-decoration:none;font-weight:bold">Verify email</a>')
     safe = escape(paragraph)
     for label, url in (
         ("How to use CutList", "https://weos.allukraft.com/cutlist/guide"),
