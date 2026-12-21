@@ -124,6 +124,7 @@ def _customer_reportlab(payload: Mapping[str, Any]) -> bytes:
 
 
 def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
+    from datetime import datetime, timedelta, timezone
     from math import isfinite
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -137,8 +138,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
     width, height = A4
     left, right, bottom = 38, width - 38, 43
     y = height
-    page_items = 0
     current = ""
+    india = timezone(timedelta(hours=5, minutes=30))
     currency = re.compile(r"(?:₹|\bINR\b|\bRs\.?\s*(?=\d)|\$|€|£)\s*[-\d,.]+(?:\s*/\s*[A-Za-z]+)?", re.I)
     price_label = re.compile(r"\b(?:price|rate|cost|amount)\s*[:=]\s*[-\d,.]+(?:\s*/\s*[A-Za-z]+)?", re.I)
     at_rate = re.compile(r"\s+@\s*[-\d,.]+(?:\s*/\s*[A-Za-z]+)?(?:\s*=\s*[-\d,.]+)?")
@@ -169,32 +170,57 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
     def join(*pieces):
         return "  ·  ".join(str(x) for x in pieces if x is not None and x != "")
 
+    def date_label(value):
+        if not value:
+            return ""
+        try:
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            return (stamp.astimezone(india) if stamp.tzinfo else stamp).strftime("%d-%m-%Y")
+        except ValueError:
+            return desc(value)
+
+    order = desc(payload.get("orderNumber") or payload.get("orderNo"))
+    quote = desc(payload.get("quotationId") or payload.get("quoteNumber"))
+    order_date = date_label(payload.get("orderDate") or payload.get("approvedAt"))
+    quote_date = date_label(payload.get("quoteDate") or payload.get("createdAt"))
+    from WEOS.factory.ledger_store import CONFIRMED_STATUSES
+    approved = str(payload.get("status") or "").lower() in CONFIRMED_STATUSES
+    if order:
+        job_ref = f"Order no.: {order}"
+    elif approved and quote and quote.upper() != "DRAFT":
+        job_ref = f"Order reference (quote no.): {quote}"
+    else:
+        job_ref = f"Quote no.: {quote}" if quote and quote.upper() != "DRAFT" else "Draft - no order number"
+    printed = datetime.now(india).strftime("%d-%m-%Y")
+    date_text = (f"Order date: {order_date}" if order_date else f"Quote date: {quote_date}" if quote_date and quote.upper() != "DRAFT"
+                 else f"Print date: {printed}")
+    customer = desc(payload.get("customer"))
+    address = desc(payload.get("customerAddress"))
+
     def head():
-        nonlocal y, page_items
-        page_items = 0
+        nonlocal y
         c.setFont("Helvetica-Bold", 15)
         c.drawString(left, height - 32, "CutList - Factory Production Sheet")
-        c.setFont("Helvetica", 9)
-        c.drawString(left, height - 47, join(f"Quote: {desc(payload.get('quotationId') or payload.get('projectId'))}",
-                    "No commercial values"))
-        c.line(left, height - 53, right, height - 53)
-        y = height - 68
+        y = height - 49
+        paragraph(join(job_ref, date_text), font="Helvetica-Bold", size=10)
+        paragraph(f"Customer: {customer or 'Not recorded'}", size=9)
+        paragraph(f"Address: {address or 'Not recorded'}", size=9)
+        c.line(left, y + 3, right, y + 3)
+        y -= 12
 
     def page():
-        nonlocal page_items
         c.setFont("Helvetica", 7)
         c.drawRightString(right, 23, f"Page {c.getPageNumber()}")
         c.showPage()
         head()
         if current:
-            page_items = 1
             paragraph(current + " - continued", font="Helvetica-Bold", size=10)
 
     def room(required):
         if y - required < bottom:
             page()
 
-    def paragraph(text, *, font="Helvetica", size=8, indent=0):
+    def paragraph(text, *, font="Helvetica", size=9, indent=0):
         nonlocal y
         # Wrap measured text at the printable edge, including long section labels.
         max_width = right - left - indent
@@ -222,6 +248,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         for value in lines:
             room(size + 3)
             c.setFont(font, size)
+            c.setFillColorRGB(.52, .1, .08) if value.startswith("HOLD") else c.setFillColorRGB(.09, .13, .18)
             c.drawString(left + indent, y, value)
             y -= size + 3
 
@@ -233,17 +260,63 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         for value in data:
             paragraph(value, indent=10)
 
+    def identical_cuts(source, item_colour):
+        groups = {}
+        for shape in source:
+            role = desc(shape.get("use") or shape.get("role")).lower().replace("_", " ")
+            label = desc(shape.get("sides") or shape.get("roleLabel") or shape.get("position") or role).replace("_", " ")
+            side = sides.get(label.lower(), label)
+            profile = desc(shape.get("catalogueName") or shape.get("name") or shape.get("sectionId"))
+            cut = number(shape.get("lengthM"), by=1000)
+            span = number(shape.get("clearSpanMm"))
+            joint = desc(shape.get("ends") or shape.get("joint"))
+            stock = desc(shape.get("stock"))
+            module = desc(shape.get("module"))
+            basis = "Outer frame / tracks" if role.startswith(("track", "outer frame", "outer ")) or label.lower().startswith(("outer", "track")) else (
+                "Shutter frame" if role.startswith(("shutter", "sash", "door")) or " sash " in f" {label.lower()} " else "Other profiles")
+            label_key = side.lower()
+            if any(k in label_key for k in ("vertical", "jamb", "stile", "handle")):
+                member = "Vertical"
+            elif any(k in label_key for k in ("horizontal", "top", "bottom", "head", "sill")):
+                member = "Horizontal"
+            else:
+                member = side
+            try:
+                pcs = float(shape.get("pcs", shape.get("qty")))
+            except (TypeError, ValueError):
+                pcs = None
+            identity = (basis, module, member, profile, cut, span, joint, stock,
+                        desc(shape.get("sectionId")), desc(shape.get("colour")),
+                        # Accessories/unknown spans retain their distinct roles.
+                        side if not cut or basis == "Other profiles" or pcs is None else "")
+            entry = groups.setdefault(identity, [[], 0, False])
+            if side and side not in entry[0]:
+                entry[0].append(side)
+            if pcs is not None and isfinite(pcs):
+                entry[1] += pcs
+                entry[2] = True
+        sections = {name: [] for name in ("Outer frame / tracks", "Shutter frame", "Other profiles")}
+        for (basis, module, member, profile, cut, span, joint, stock, _id, _finish, _side), (labels, qty, has_qty) in groups.items():
+            qty_text = f"{number(qty)} pcs" if has_qty else "Qty not recorded"
+            side = " + ".join(labels) or member
+            measure = f"{cut} mm" if cut else f"{span} mm clear span (not saw length)" if span else "Cut length not verified"
+            colour_detail = desc(_finish).replace("_", " ")
+            if colour_detail.casefold() == item_colour.casefold():
+                colour_detail = ""
+            sections[basis].append(join(module, side, profile, f"{qty_text} x {measure}", joint,
+                                        f"Finish: {colour_detail}" if colour_detail else "", f"Stock: {stock}" if stock else ""))
+        return sections
+
     head()
-    paragraph(f"Project: {desc(project_print_name(payload))}", font="Helvetica-Bold", size=11)
-    if payload.get("customer"):
-        paragraph(f"Job: {desc(payload['customer'])}")
+    project = desc(project_print_name(payload))
+    if project and not is_placeholder_project_name(project):
+        paragraph(f"Project: {project}", font="Helvetica-Bold", size=10)
     sheet_lines = [ln for ln in rows(payload.get("lines")) if not is_line_cancelled(ln)]
     for index, line in enumerate(sheet_lines, 1):
         current = ""
-        room(185)
-        if page_items >= 2:
+        if index > 1:
             page()
-        page_items += 1
+        room(185)
         design = obj(line.get("designCost"))
         opts = obj(line.get("options"))
         serial = desc(line.get("serial") or line.get("serialLabel") or f"Item {index}")
@@ -256,18 +329,37 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         w = number(line.get("width"))
         h = number(line.get("height"))
         series = desc(line.get("sectionSeries") or opts.get("sectionSeries"))
-        paragraph(join(f"Opening {w} x {h} mm" if w and h else "Opening size unavailable",
-                       f"Qty {q}", f"Series: {series}" if series else ""))
+        world = line_world(line)
+        depth = number(line.get("depthMm") or opts.get("depthMm") or obj(line.get("pergola")).get("depth"))
+        area = None
+        if w and h and world in {"window", "other", "shower", "ventilator", "gate", "louver", "railing", "staircase_railing", "surface", "pergola"}:
+            plan_depth = depth if world == "pergola" else h
+            if plan_depth and float(w) > 0 and float(plan_depth) > 0:
+                area = float(w) * float(plan_depth) / 92903.04
+        # Return runs add to the face area; don't substitute glass billing area.
+        if world == "shower":
+            shower_quote = obj(opts.get("showerQuote"))
+            if shower_quote.get("showerRuns"):
+                run_areas = [(number(r.get("widthMm")), number(r.get("heightMm"))) for r in rows(shower_quote["showerRuns"])]
+                if len(run_areas) > 1 and all(rw and rh for rw, rh in run_areas):
+                    area = sum(float(rw)*float(rh) for rw,rh in run_areas)/92903.04
+        envelope = f"{w} W x {h} H mm" if w and h else "Opening size unavailable"
+        if world == "pergola" and w and depth and h:
+            envelope = f"{w} W x {depth} D x {h} H mm"
+        paragraph(join(f"Size: {envelope}", f"Qty: {q}", f"Series: {series}" if series else ""),
+                  font="Helvetica-Bold", size=10)
+        if area is not None:
+            paragraph(f"{'Roof plan area' if world == 'pergola' else 'Opening area'}: {area:.2f} sq ft each"
+                      f"   |   {area*float(q):.2f} sq ft total", size=10)
         from WEOS.factory.powder_finishes import line_powder
         selected_coat = line_powder(line)
         colour = selected_coat["shadeLabel"] if selected_coat else desc(line.get("colour") or opts.get("colour")).replace("_", " ")
         finish = selected_coat["finish"] if selected_coat else desc(design.get("coatingFinishFamily"))
         brand = desc(design.get("coatingBrand"))
         material = desc(line.get("frameMaterial") or opts.get("frameMaterial"))
-        if selected_coat:
-            paragraph(f"Colour: {colour}")
-        paragraph(join("" if selected_coat else f"Colour: {colour or 'Not specified'}", f"Finish: {finish}" if finish else "",
-                       f"Coating: {brand}" if brand else "", f"Frame material: {material}" if material else ""))
+        finish_details = join(f"Colour: {colour or 'Not specified'}", f"Finish: {finish}" if finish else "",
+                              f"Coating: {brand}" if brand else "", f"Frame material: {material}" if material else "")
+        paragraph("Design preview", font="Helvetica-Bold", size=10)
 
         if line_world(line) == "pergola":
             from WEOS.factory.pergola_engine import calculate, drawing
@@ -339,6 +431,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                     y -= drawing_h + 8
             else:
                 paragraph("Pergola drawing unavailable: " + "; ".join(pg.get("errors") or []))
+            paragraph(finish_details)
             section("Metal cuts (all quantities on this line)", [
                 join(desc(cut["role"]), desc(cut["name"]), f"{cut['pcs']} pcs x {number(cut['lengthMm'])} mm", "90 deg")
                 for cut in rows(pg.get("cuts"))
@@ -387,7 +480,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         if line_world(line) in {"window", "other"} and w and h:
             # The drawing backend reserves points for plan + three dimension tiers.
             # Give the physical frame its own useful height while retaining the aspect ratio.
-            elevation_h = min(150.0, (right - left - 71.0) * float(h) / float(w))
+            elevation_h = min(128.0, (right - left - 71.0) * float(h) / float(w))
             drawing_h = 101.0 + max(45.0, elevation_h)
             room(drawing_h + 13)
             try:
@@ -405,7 +498,51 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             else:
                 paragraph("Elevation unavailable for this item.")
         else:
-            paragraph("Window elevation unavailable for this product.")
+            # Prefer the same dimensioned model used by the canvas, not an
+            # uploaded reference photo, in this internal production sheet.
+            drawing_h = 190
+            room(drawing_h + 20)
+            try:
+                from WEOS.factory.marqt_pdf import draw_line_elevation
+                technical = {k:v for k,v in line.items() if k not in {"designPhoto","drawingPhoto","photo"}}
+                drawn = draw_line_elevation(c, technical, left, y-drawing_h-4, right-left, drawing_h)
+            except Exception:
+                _log.debug("Could not draw factory item preview", exc_info=True)
+                drawn = False
+            if drawn:
+                y -= drawing_h + 10
+            else:
+                paragraph("Design preview unavailable. Confirm the approved drawing before fabrication.")
+
+        paragraph(finish_details)
+        cfg = obj(opts.get("shower") or line.get("shower"))
+        if world == "shower" and cfg.get("showerDesigner") and not cfg.get("partitionConfig"):
+            try:
+                from WEOS.factory.shower_workshop import shower_workshop_row
+                shop = shower_workshop_row(line, cfg, include_elevations=False)
+            except (TypeError, ValueError, KeyError):
+                shop = {}
+            if shop:
+                if not shop.get("geometryVerified"):
+                    section("HOLD - do not cut", [desc(x) for x in shop.get("incomplete") or []] or ["Confirm workshop geometry."])
+                section("Profiles - cut list (for one opening)", [
+                    join(desc(m.get("position")), desc(m.get("role")), desc(m.get("name")),
+                         f"{number(m.get('pcs'))} pc x {number(m.get('lengthMm'))} mm" if m.get("cutVerified") else "HOLD - cut length not verified",
+                         desc(m.get("ends")))
+                    for m in rows(shop.get("materials"))
+                ] or ["No metal profiles required or recorded."])
+                glazing = obj(shop.get("glass"))
+                section("Glass - cut sizes (for one opening)", [
+                    desc(glazing.get("name")),
+                    *[join(desc(p.get("position")),
+                           "HOLD - verify pane template" if p.get("templateRequired") else
+                           f"{number(p.get('widthMm'))} x {number(p.get('heightMm'))} mm",
+                           f"{number(p.get('qty') or 1)} pc") for p in rows(glazing.get("panes"))],
+                ])
+                section("Hardware (for one opening)", [join(desc(x.get("name")), f"{number(x.get('qty'))} {desc(x.get('unit'))}")
+                                                      for x in rows(shop.get("hardware"))] or ["No hardware recorded."])
+                current = ""
+                continue
 
         from WEOS.factory.quote_item_snapshot import product_id_of
 
@@ -436,18 +573,9 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         partition_quote = obj(line_opts.get("showerQuote"))
         if partition_quote.get("customLayoutChecks"):
             paragraph("HOLD – custom divider dimensions and shaped glass need a confirmed workshop template.")
-        for shape in (c50["cuts"] if c50 else rows(design.get("profiles")) if verified_minimul else []):
-            source_side = desc(shape.get("sides") or shape.get("use") or shape.get("role")).replace("_", " ")
-            side = sides.get(source_side.lower(), source_side)
-            profile = desc(shape.get("catalogueName") or shape.get("name") or shape.get("sectionId"))
-            n = number(shape.get("pcs", shape.get("qty")))
-            cut = number(shape.get("lengthM"), by=1000)
-            stock = desc(shape.get("stock"))
-            span = number(shape.get("clearSpanMm"))
-            section_rows.append(join(side, profile, f"{n} pcs x {cut} mm" if n and cut else f"{n} pcs · {span} mm clear span (not saw length)" if span else "",
-                                     desc(shape.get("ends") or shape.get("joint")),
-                                     f"Stock: {stock}" if stock else ""))
-        if not section_rows and verified_minimul and not c50 and not (external_fixed or mixed_bay):
+        grouped_cuts = identical_cuts(c50["cuts"] if c50 else rows(design.get("profiles")) if verified_minimul else [], colour)
+        has_grouped_cuts = any(grouped_cuts.values())
+        if not has_grouped_cuts and verified_minimul and not c50 and not (external_fixed or mixed_bay):
             for cut in rows(line.get("cutList")):
                 n = number(cut.get("quantity", cut.get("qty")))
                 length = number(cut.get("length_mm", cut.get("lengthMm")))
@@ -460,11 +588,20 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                          "Projecting collar: square (90 deg)" if cut.get("collarSquare") else ""))
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
+        for issue in design.get("costIssues") or []:
+            if "bottom rail run length" in str(issue).lower():
+                paragraph("HOLD - bottom rail cut length needs confirmation.", font="Helvetica-Bold")
+                break
         if (external_fixed or mixed_bay) and not design.get("geometryVerified"):
             paragraph("DO NOT CUT - confirm the mixed modules, profiles and joining tube.")
             for issue in design.get("costIssues") or []:
                 paragraph(str(issue))
-        section("Section / side / cut size (per item)", section_rows or ["No verified section cuts available."])
+        if has_grouped_cuts:
+            paragraph("Profile cut list - quantities for one opening", font="Helvetica-Bold", size=10)
+            for title, specs in grouped_cuts.items():
+                section(title, specs)
+        else:
+            section("Profile cut list (as recorded)", section_rows or ["No verified section cuts available."])
 
         from WEOS.factory.workshop_export import pane_areas
         glass = obj(design.get("glass"))
@@ -536,10 +673,13 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             label = desc(item.get("catalogueName") or item.get("item") or item.get("label") or item.get("name") or item.get("key"))
             qty = number(item.get("qty", item.get("quantity")))
             size = desc(item.get("sizeMm") or item.get("size"))
-            hardware_rows.append(join(label, f"{qty} {desc(item.get('unit'))}".strip(), desc(item.get("brand")),
+            brand_name = desc(item.get("brand"))
+            if brand_name and label.casefold().startswith(brand_name.casefold() + " "):
+                brand_name = ""
+            hardware_rows.append(join(label, f"{qty} {desc(item.get('unit'))}".strip(), brand_name,
                                       f"Size: {size}" if size else "", desc(item.get("colour") or item.get("color")),
                                       desc(item.get("grade")), desc(item.get("remarks"))))
-        section("Hardware / materials (per item)" if design_hardware else "Hardware / materials (as listed)",
+        section("Hardware (for one opening)" if design_hardware else "Hardware / materials (as listed)",
                 hardware_rows or ["No hardware list recorded."])
         current = ""
 
@@ -559,7 +699,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
             for item in rows(opt.get("purchaseList"))
         ])
     wsum = obj(obj(payload.get("combined")).get("weight"))
-    if wsum:
+    pieces_kg = [float(number(wsum.get(k)) or 0) for k in ("aluminiumKg", "glassKg", "hardwareKg")]
+    if wsum and abs(sum(pieces_kg) - float(number(wsum.get("totalKg")) or 0)) <= .05:
         weights = []
         hardware = number(wsum.get("hardwareKg"))
         hardware_known = hardware not in ("", "0")

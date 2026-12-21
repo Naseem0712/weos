@@ -1130,6 +1130,13 @@ def _render_project_pdf(
         "unpublishedQuote": unpublished or not include_quote_qr,
         "removedLines": list(doc.get("removedLines") or []),
     }
+    if kind == "factory":
+        # Print only the selected job's address; never substitute another
+        # customer profile, company address, or an older bill-to.
+        payload["customerAddress"] = doc.get("customerAddress")
+        payload["orderNumber"] = doc.get("orderNumber") or doc.get("orderNo")
+        payload["orderDate"] = doc.get("orderDate") or doc.get("approvedAt")
+
     try:
         from WEOS.factory.quote_line_versions import line_key
 
