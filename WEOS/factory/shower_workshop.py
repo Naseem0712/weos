@@ -7,6 +7,28 @@ FT = 304.8
 KERF_MM = 3.0
 
 
+def _standard_mitre_cuts(panel, *, is_run=False):
+    """16 x 45 without an outer frame. Inputs are measured bay dimensions."""
+    role = panel["role"]
+    width, height = panel["widthMm"], panel["heightMm"]
+    if role == "openable":
+        sill = panel.get("sillMm", 0)
+        # An explicitly reserved 8 mm gap is already excluded from run height.
+        if sill and (not is_run or sill != 8):
+            return None
+        width -= 4 + 3
+        height -= (0 if sill else 8) + 3
+    elif role == "fix":
+        width -= 3
+        height -= 3
+    else:
+        return None
+    glass_w, glass_h = width - 20, height - 20
+    if min(glass_w, glass_h) <= 0:
+        raise ValueError("This 16 × 45 bay is too small after frame and glass deductions.")
+    return width, height, glass_w, glass_h
+
+
 def shower_workshop_row(line, cfg, *, include_elevations):
     from WEOS.factory.shower_engine import compute_shower, shower_svg
 
@@ -20,6 +42,9 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     panes = []
     components = []
     folding = q["operation"] == "folding"
+    profile_key = str(q.get("verticalProfile", "")).replace("×", "x").replace(" ", "").lower()
+    standard_section = profile_key in {"16x45", "16x45mm", "16x45slim", "16x45mmslim"}
+    verified_panels = 0
     runs = q.get("showerRuns") or []
     prefix = {"fix": "Fixed", "openable": "Hinged door", "sliding": "Sliding door",
               "folding": "Folding leaf"}
@@ -27,14 +52,14 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     if not isinstance(origins, dict):
         origins = {}
 
-    def section(key, spec, label, span, pcs, angle, pos):
+    def section(key, spec, label, span, pcs, angle, pos, *, cut_verified=False):
         src = sources.get(key)
         if not src or span <= 0 or pcs <= 0:
             return
         origin = str(origins.get(key) or q.get("profileOrigin") or cfg.get("profileOrigin") or "Origin not specified")
         row = dict(kind="profile_requirement", key=key, name=spec, role=label,
                    position=pos, lengthMm=span, pcs=pcs, ends=angle, colour=finish,
-                   origin=origin, stockLengthMm=(src.get("stockLengthFt") or 0)*FT)
+                   origin=origin, stockLengthMm=(src.get("stockLengthFt") or 0)*FT, cutVerified=cut_verified)
         sections.append(row)
 
     for i, p in enumerate(q["panels"], 1):
@@ -46,6 +71,20 @@ def shower_workshop_row(line, cfg, *, include_elevations):
             pos += f' · sill {p["sillMm"]:g} mm'
         if p.get("glassOverlapMm"):
             pos += f' · {p["glassOverlapMm"]:g} mm overlap'
+        run = next((r for r in runs if r.get("wall") == p.get("wall")), None)
+        has_chokhat = run["outerChokhat"] if run is not None else q.get("outerChokhat")
+        side_slides = bool(run.get("trackCount")) if run is not None else q["operation"] == "sliding"
+        exact = (_standard_mitre_cuts(p, is_run=run is not None)
+                 if standard_section and not q["frameless"] and not has_chokhat
+                 and not folding and not side_slides else None)
+        if exact:
+            cut_w, cut_h, glass_w, glass_h = exact
+            verified_panels += 1
+            panes.append(dict(position=pos, widthMm=glass_w, heightMm=glass_h, qty=1,
+                              templateRequired=False, cutVerified=True))
+            section("vertical", q["verticalProfile"], "Left / right stiles", cut_h, 2, "45° mitre", pos, cut_verified=True)
+            section("vertical", q["verticalProfile"], "Top / bottom", cut_w, 2, "45° mitre", pos, cut_verified=True)
+            continue
         panes.append(dict(position=pos, widthMm=p.get("glassWidthMm",w), heightMm=h, qty=1, templateRequired=True))
         if q["frameless"]:
             continue
@@ -110,14 +149,22 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     hardware_meta = " · ".join(filter(None,(q.get("hardwareBrand"),q.get("hardwareOrigin"))))
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])
                 for r in sources.values() if r.get("hardware")]
+    all_verified = 0 < verified_panels == len(panes) and bool(sections) and all(s["cutVerified"] for s in sections)
+    if verified_panels:
+        components.append("16 × 45, no outer frame: hinged width −7 mm, height −11 mm; fixed width and height −3 mm each; glass −20 mm on both frame dimensions.")
+    checks = [] if all_verified else ["Unverified members are marked as nominal. Confirm profile deductions and glass sizes before cutting."]
+    if q["outerChokhat"]:
+        checks.append("Outer door frame (chokhat) deductions pending.")
+    glass_area = sum(p["widthMm"] * p["heightMm"] for p in panes) if all_verified else None
     design = shower_svg(cfg, quote=q, for_pdf=True) if include_elevations else None
     return dict(product=f'Shower · {q["operation"]} · {"frameless" if q["frameless"] else "profile"}',
                 qty=q["qty"],colour=finish,materials=sections,hardware=hardware,
-                glass={"name":" · ".join(filter(None,(q["glassLabel"],q.get("glassOrigin")))),"areaSft":q["areaSqft"],
-                       "panes":panes,"glazingUnit":"Shower","glassKgPerWindow":q["glassWeightKg"]},
+                glass={"name":" · ".join(filter(None,(q["glassLabel"],q.get("glassOrigin")))),"areaSft":glass_area/FT**2 if glass_area is not None else q["areaSqft"],
+                       "panes":panes,"glazingUnit":"Shower",
+                       "glassKgPerWindow":glass_area*q["glassThicknessMm"]*2.5/1_000_000 if glass_area is not None else None},
                 elevationData=("data:image/svg+xml;base64,"+b64encode(design.encode()).decode()) if design else None,
                 showerWorkshop=True,showerSiteNotes=components,
-                geometryVerified=False,incomplete=["Nominal shower sizes: confirm site opening, system cuts, glass bite and hardware clearances."])
+                geometryVerified=all_verified,incomplete=checks)
 
 
 def shower_purchase_plan(rows):

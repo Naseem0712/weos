@@ -102,14 +102,79 @@ class ShowerWorkshopTest(TestCase):
             self.assertNotIn(bogus, html)
         self.assertIn("Shower profile purchase estimate", html)
         self.assertIn('class="shower-reuse"', html)
-        self.assertIn('data-label="Nominal pieces in cutting order"', html)
+        self.assertIn('data-label="Pieces in cutting order"', html)
         self.assertIn("Offcut left (mm)", html)
+
+    def test_no_chokhat_exact_hinge_and_fixed_profiles_and_glass(self):
+        for use_runs in (False, True):
+            with self.subTest(use_runs=use_runs):
+                line = shower(1)
+                line.update(width=1600, height=2100, qty=2)
+                cfg = line["options"]["shower"]
+                cfg.update(operation="hinged", doorWidthMm=800)
+                if use_runs:
+                    cfg["showerRuns"] = [{"panels": [{"role": "fix", "widthMm": 800},
+                                                   {"role": "openable", "widthMm": 800}]}]
+                pack = build_quote_materials_list([line], customer="Synthetic")
+                row = pack["lines"][0]
+                self.assertTrue(row["geometryVerified"])
+                self.assertEqual([2097, 797, 2089, 793], [m["lengthMm"] for m in row["materials"]])
+                self.assertTrue(all(m["cutVerified"] and m["pcs"] == 2 for m in row["materials"]))
+                self.assertEqual({(777, 2077, 2), (773, 2069, 2)},
+                                 {(p["widthMm"], p["heightMm"], p["pieces"]) for p in pack["glassPanes"]})
+                cuts = [c[2] for b in pack["showerPurchasePlan"][0]["allocations"] for c in b["cuts"]]
+                self.assertEqual(sorted([2097, 797, 2089, 793]*4), sorted(cuts))
+                report = render_workshop_export(pack)
+                self.assertIn("773 × 2069", report)
+                self.assertIn("777 × 2077", report)
+                self.assertNotIn("ESTIMATE ONLY", report)
+
+    def test_wall_sill_and_reserved_door_gap_are_not_double_deducted(self):
+        line = shower(1)
+        line.update(width=1600, height=2100)
+        cfg = line["options"]["shower"]
+        cfg["showerRuns"] = [{"panels": [{"role": "fix", "widthMm": 800, "baseMm": 1000},
+                                       {"role": "openable", "widthMm": 800, "baseMm": 8}]}]
+        pack = build_quote_materials_list([line], customer="Synthetic")
+        panes = pack["lines"][0]["glass"]["panes"]
+        self.assertEqual([(777, 1077), (773, 2069)], [(p["widthMm"], p["heightMm"]) for p in panes])
+
+    def test_clad_outer_frame_or_custom_profile_is_not_cut_ready(self):
+        for options in ({"outerChokhat": True}, {"verticalProfile": "20×55 mm custom"},
+                        {"frameKind": "frameless"}):
+            with self.subTest(options=options):
+                line = shower(1)
+                line.update(width=1600, height=2100)
+                line["options"]["shower"].update(operation="hinged", **options)
+                pack = build_quote_materials_list([line], customer="Synthetic")
+                self.assertFalse(pack["lines"][0]["geometryVerified"])
+                self.assertEqual([], pack["glassPanes"])
+                self.assertIn("ESTIMATE ONLY", render_workshop_export(pack))
+
+    def test_telescopic_saved_catalogue_dimensions_and_mixed_track_stock(self):
+        line = shower(1)
+        line.update(width=2200, height=2100, qty=2)
+        line["options"]["shower"] = {"partitionConfig": "1+2", "glassThicknessMm": 8}
+        pack = build_quote_materials_list([line], customer="Synthetic")
+        row = pack["lines"][0]
+        self.assertTrue(row["geometryVerified"])
+        p1 = [m for m in row["materials"] if m.get("sides") == "P1 · Fixed"]
+        self.assertEqual([(2006,2),(743,2)], [(round(m["cutLengthM"]*1000),m["pcs"]) for m in p1])
+        self.assertIn("projecting collar square (90°)", p1[1]["ends"])
+        self.assertEqual({(723,1958,6)}, {(p["widthMm"],p["heightMm"],p["pieces"]) for p in pack["glassPanes"]})
+        track_stock = [(m["stock"],m["pcs"]) for m in row["materials"]
+                       if m["kind"] == "section_total" and m["name"].startswith("Top track")]
+        self.assertEqual([("8 ft",1),("15 ft",1)], track_stock)
+        html = render_workshop_export(pack)
+        self.assertIn("723 × 1958", html)
+        self.assertIn("2200", html)
+        self.assertNotIn("Slim interlock", html)
 
     def test_generated_workshop_has_drawing_and_hardware_without_prices(self):
         line = shower(1)
         line.update(width=1600,height=2100)
         line["options"]["shower"].update(operation="hinged",halfWall=True,halfWallWidthMm=800,
-                                          halfWallHeightMm=1050,hingesPerDoor=5,hingeType="flap")
+                                          halfWallHeightMm=1050,hingesPerDoor=5,hingeType="flap",outerChokhat=True)
         pack=build_quote_materials_list([line],customer="Synthetic",include_elevations=True)
         self.assertTrue(pack["lines"][0]["glass"]["panes"][0]["templateRequired"])
         self.assertFalse(pack["lines"][0]["geometryVerified"])
@@ -119,7 +184,7 @@ class ShowerWorkshopTest(TestCase):
             self.assertNotIn("₹",body)
             self.assertIn("Flap hinge",body)
         self.assertIn("<td>5</td>",pages[1])
-        self.assertIn("Nominal span",pages[1])
+        self.assertIn("Cut / nominal span",pages[1])
         self.assertIn("sill 1050 mm",pages[1])
         self.assertIn("Shower bar reuse plan",pages[2])
         diagram=b64decode(re.search(r'data:image/svg\+xml;base64,([^"]+)',pages[1])[1]).decode()

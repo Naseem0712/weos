@@ -113,10 +113,10 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
            + table(["Item", "Location", "Profile set"], pending_stock, "") if pending_stock else "")
         + ("<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.") if bars or not shower_stock else "")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
-        + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The nominal plan allows 3 mm per cut. Verify actual profile deductions and physical stock before ordering; warehouse remnants are not reserved.</p>"
+        + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The plan allows 3 mm saw loss per cut. Verify any nominal spans and physical stock before ordering; warehouse remnants are not reserved.</p>"
            + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved across items"],shower_stock,"")
            + ("<h2>Shower bar reuse plan</h2><p>Later pieces on each bar use that bar’s remaining stock. Confirm measured dimensions and keep each bar identified.</p>"
-              + table(["Section","Finish","Items","Bar","Nominal pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True) if shower_bar_plan else "") if shower_stock else "")
+              + table(["Section","Finish","Items","Bar","Pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True) if shower_bar_plan else "") if shower_stock else "")
         + "<h2>Hardware requirements</h2>"
         + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
         + ("<h2>Floor allowances (area only)</h2>" + table(["Item","Floor finish","Size (mm)","Total sq ft"], floors,"") if floors else "")
@@ -139,7 +139,8 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         for m in row.get("materials") or []:
             if m.get("kind") == "profile_requirement":
                 shower_members.append([m.get("name"),m.get("origin"),m.get("position"),m.get("role"),
-                                       n(m.get("lengthMm")),n(float(m.get("pcs") or 0)*scale),m.get("ends")])
+                                       (n(m.get("lengthMm")) if m.get("cutVerified") else n(m.get("lengthMm")) + " · nominal"),
+                                       n(float(m.get("pcs") or 0)*scale),m.get("ends")])
                 continue
             if m.get("kind") != "profile" or not (m.get("cutLengthM") or m.get("clearSpanMm")):
                 continue
@@ -203,7 +204,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
             + ("<p>" + cell(" · ".join(map(str, checks))) + "</p>" if checks else "")
             + drawing_html
             + ("<p>" + cell(" · ".join(row.get("showerSiteNotes") or [])) + "</p>" if row.get("showerSiteNotes") else "")
-            + (table(["Profile","Origin","Position","Member","Nominal span (mm)","Pieces","Joint"],
+            + (table(["Profile","Origin","Position","Member","Cut / nominal span (mm)","Pieces","Joint"],
                      shower_members,"No metal profiles required.") if row.get("showerWorkshop")
                else table(["Profile","Side / member","Each cut (mm)","Pieces for this item","Joint"],profiles,"No section cuts listed."))
             + (table(["Position","Glass / infill","Size (mm)","Pieces for this item","Sq ft / piece","Total sq ft"],panes,"") if panes else "")

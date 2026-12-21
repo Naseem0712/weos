@@ -184,6 +184,8 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
 
     opts = line.get("options") or {}
     cfg = opts.get("shower") if isinstance(opts, Mapping) else None
+    if not isinstance(cfg, Mapping):
+        cfg = line.get("shower")
     if isinstance(cfg, Mapping) and cfg.get("showerDesigner") is True and not cfg.get("partitionConfig"):
         from WEOS.factory.shower_workshop import shower_workshop_row
         try:
@@ -203,16 +205,26 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
             return {"product": "Glass Partition Systems", "qty": _f(line.get("qty"), 1),
                     "geometryVerified": False, "incomplete": [str(exc)], "glass": {}}
         b = q["partitionSetup"]
-        mats = [{"kind": "profile", "name": c["profile"], "sides": c["panel"],
-                 "pcs": c["quantity"], "cutLengthM": c["length_mm"]/1000, "ends": c["angle"]}
+        roles = {panel["label"]: panel["role"].title() for panel in q["panels"]}
+        mats = [{"kind": "profile", "name": c["profile"],
+                 "sides": f'{c["panel"]} · {roles[c["panel"]]}' if c["panel"] in roles else c["panel"],
+                 "pcs": c["quantity"], "ends": c["angle"],
+                 **({"clearSpanMm": c["length_mm"]} if c.get("templateRequired")
+                    else {"cutLengthM": c["length_mm"]/1000})}
                 for c in q["cuts"]]
         for r in q["items"]:
-            if r["key"] in ("vertical", "horizontal", "divider", "custom_divider", "track"):
-                length = r["stockLengthFt"] if r["key"] == "track" else b["profileStockMm"] / 304.8
-                mats.append({"kind": "section_total", "name": r["label"],
-                             "stock": f"{length:g} ft",
-                             "pcs": r["stockCount"] if r["key"] == "track" else r["qty"], "partitionStock": True,
-                             "unit": "bars"})
+            stock = []
+            if r["key"] == "track":
+                by_length = {}
+                for bar in r.get("stockPlan") or []:
+                    ft = bar["stockLengthFt"]
+                    by_length[ft] = by_length.get(ft, 0) + 1
+                stock = sorted(by_length.items())
+            elif r["key"] in ("vertical", "horizontal", "divider", "custom_divider"):
+                stock = [(b["profileStockMm"]/304.8, r["qty"])]
+            for length, bars in stock:
+                mats.append({"kind": "section_total", "name": r["label"], "stock": f"{length:g} ft",
+                             "pcs": bars, "partitionStock": True, "unit": "bars"})
         draw = (("data:image/svg+xml;base64," + b64encode(partition_svg(q).encode()).decode())
                 if include_elevations else None)
         return {"product": f"Telescopic {q['partitionConfig']} · Glass Partition Systems",
@@ -780,7 +792,7 @@ def build_quote_materials_list(
             slot = glass_roll.setdefault(gname.lower(), {"name": gname, "areaSft": 0.0, "unit": "sft"})
             slot["areaSft"] = _f(slot["areaSft"]) + _f(g.get("areaSft")) * lq
             for pane in g.get("panes") or []:
-                if not isinstance(pane, Mapping):
+                if not isinstance(pane, Mapping) or pane.get("templateRequired"):
                     continue
                 w, h = _f(pane.get("widthMm")), _f(pane.get("heightMm"))
                 if not w or not h:
