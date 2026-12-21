@@ -1838,11 +1838,14 @@ def calculate_project(
     include_preview: bool = True,
 ) -> dict[str, Any]:
     """Full project calculation: each line → combine → material optimization."""
+    from WEOS.factory.railing_workspace_stock import project_line_stock
+
     lines = project.get("lines") or []
     results: list[dict[str, Any]] = []
     for idx, ln in enumerate(lines):
         try:
-            results.append(calculate_line(ln, include_preview=include_preview))
+            with project_line_stock(project, ln, idx):
+                results.append(calculate_line(ln, include_preview=include_preview))
         except Exception as exc:
             # One bad line must NEVER blank the whole quotation/PDF — log the real
             # traceback and keep the row with an error note so the rest render.

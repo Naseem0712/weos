@@ -299,6 +299,9 @@ def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str 
     updated_gst = _norm_company_gst(doc.get("companyGst"))
     if prior_gst and updated_gst != prior_gst:
         raise ValueError("A saved quote cannot move to a different company workspace.")
+    from WEOS.factory.railing_workspace_stock import freeze_project_stock
+
+    freeze_project_stock(doc, prev_doc)
     preserve = is_opaque_share_token(previous_token) and prior_gst == updated_gst
     if doc.get("offlineUnissued"):
         doc.pop("shareToken", None)

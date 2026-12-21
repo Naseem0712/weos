@@ -98,6 +98,7 @@ app.add_middleware(BlockRailwayDomainsMiddleware)
 async def bind_workspace(request: Request, call_next):
     from starlette.concurrency import run_in_threadpool
     from WEOS.factory.company_store import gst_for_session_token
+    from WEOS.factory.railing_workspace_stock import verified_stock_workspace
     from WEOS.factory.tenant_catalogue import http_request, vendor_gst
 
     anonymous_only = request.url.path.rstrip("/") in {
@@ -127,7 +128,7 @@ async def bind_workspace(request: Request, call_next):
     project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
     if project_id in {"import", "import-pack"} or (request.method == "POST" and path == "/api/projects/reuse-canvas"):
         project_id = None
-    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/advance-costs/")) or path in {
+    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/advance-costs/", "/api/railing/workspace-stock")) or path in {
         "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
     }
     shared_edit = write and path.startswith((
@@ -143,6 +144,11 @@ async def bind_workspace(request: Request, call_next):
         }
     )) or (
         path.startswith(("/api/quotes", "/api/auth/login"))
+    )
+    # Private stock may never be read on a public quote/scan path, even if the
+    # customer renderer temporarily chooses the project owner's catalogue.
+    rail_stock_scope = verified_stock_workspace.set(
+        gst if path.startswith("/api/") and not path.startswith("/api/public/") else None
     )
     try:
         if unavailable_edit:
@@ -195,6 +201,7 @@ async def bind_workspace(request: Request, call_next):
                     response.background = tasks
         return response
     finally:
+        verified_stock_workspace.reset(rail_stock_scope)
         vendor_gst.reset(scope)
         http_request.reset(request_scope)
 
@@ -4229,6 +4236,7 @@ def _public_quote_summary(record: dict[str, Any]) -> dict[str, Any]:
     clean.update(advances=[], advanceCount=0, totalAdvance=None, balance=None, balanceWithGst=None,
                  ledgerPdfUrl=None, ledgerHtmlUrl=None, customerAccountLocked=True)
     clean.pop("accessGrants", None)
+    clean.pop("_railingStockByLine", None)
     # Project pack may contain bills or other payment documents.
     clean["pack"] = {}
     clean["customerPdfUrl"] = f"/q/{clean['shareToken']}/all.pdf" if clean.get("shareToken") else None
@@ -8149,14 +8157,20 @@ def api_railing_materials_list(category: str | None = None) -> dict[str, Any]:
 @app.post("/api/railing/materials")
 def api_railing_materials_save(body: RailingMaterialBody) -> dict[str, Any]:
     from WEOS.factory.railing_materials import save_material
+    from WEOS.factory.railing_workspace_stock import is_private_material_id
 
+    if is_private_material_id(body.id or ""):
+        raise HTTPException(status_code=404, detail="Railing material not found.")
     return {"ok": True, "material": save_material(body.model_dump(exclude_none=True))}
 
 
 @app.delete("/api/railing/materials/{material_id}")
 def api_railing_materials_delete(material_id: str) -> dict[str, Any]:
     from WEOS.factory.railing_materials import delete_material
+    from WEOS.factory.railing_workspace_stock import is_private_material_id
 
+    if is_private_material_id(material_id):
+        raise HTTPException(status_code=404, detail="Railing material not found.")
     try:
         return delete_material(material_id)
     except FileNotFoundError as exc:
@@ -8536,6 +8550,10 @@ from WEOS.api.labour_portal import router as labour_portal_router
 
 app.include_router(advance_costs_router)
 app.include_router(labour_portal_router)
+
+from WEOS.api.railing_workspace_stock import router as railing_workspace_stock_router
+
+app.include_router(railing_workspace_stock_router)
 
 
 if WEBSITE_DIR.is_dir():

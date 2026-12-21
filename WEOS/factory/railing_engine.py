@@ -942,7 +942,7 @@ def compute_stair_glass_panels(
             "netGlassAreaSqFt": round(net_sqmm / SQMM_PER_SQFT, 4),
             "netGlassAreaSqM": round(net_sqmm / SQMM_PER_SQM, 6),
             "bboxWidthMm": round(each_h, 2),
-            "bboxHeightMm": round(max(left_h, right_h), 2),
+            "bboxHeightMm": round(max(left_h, right_h) + abs(each_h * math.tan(math.radians(angle))), 2),
         })
         cursor = end + gap
 
@@ -994,16 +994,42 @@ def nest_railing_glass(
     net_sqft = net_sqmm / SQMM_PER_SQFT if net_sqmm else 0.0
 
     pieces = []
+    slope_groups = {}
     for p in panels:
         w = _f(p.get("bboxWidthMm") or p.get("panelWidthHorizontal"))
         h = _f(p.get("bboxHeightMm") or max(_f(p.get("leftGlassHeight")), _f(p.get("rightGlassHeight"))))
         if w > 0 and h > 0:
-            pieces.append({
-                "widthMm": w,
-                "heightMm": h,
-                "label": f"G{p.get('index', '?')}",
-                "qty": 1,
-            })
+            angle = _f(p.get("bottomCutAngleVsHorizontal", p.get("bottomCutAngle")))
+            left, right = _f(p.get("leftGlassHeight")), _f(p.get("rightGlassHeight"))
+            top = _f(p.get("topCutAngleVsHorizontal", p.get("topCutAngle")), angle)
+            is_parallel = (p.get("kind") == "slope" and 0 < abs(angle) < 89 and
+                           abs(top - angle) < 1e-8 and left > 0 and left == right)
+            if is_parallel:
+                rise = abs(w * math.tan(math.radians(angle)))
+                # Include the whole physical pane, including its sloped rise.
+                h = max(h, left + rise)
+            piece = {"widthMm": w, "heightMm": h, "label": f"G{p.get('index', '?')}", "qty": 1}
+            pieces.append(piece)
+            if is_parallel:
+                slope_groups.setdefault((w, left, angle, h), []).append(piece)
+
+    paired = list(pieces)
+    pair_details = []
+    for (w, edge, angle, h), group in slope_groups.items():
+        # Same-profile panes can share an envelope. To keep the requested gap
+        # perpendicular to the sloping cut, shift vertically by gap/cos(angle).
+        offset = edge + max(gap_mm, 0.) / math.cos(math.radians(angle))
+        if h + offset >= 2 * h:
+            continue
+        for i in range(0, len(group) - 1, 2):
+            first, second = group[i:i+2]
+            label = first["label"] + " + " + second["label"]
+            pair_details.append({"label": label, "paneLabels": [first["label"], second["label"]],
+                                 "verticalOffsetMm": offset, "angleDeg": angle,
+                                 "widthMm": w, "heightMm": h + offset})
+            paired.remove(first)
+            paired.remove(second)
+            paired.append({"widthMm": w, "heightMm": h + offset, "label": label, "qty": 1})
 
     nesting: dict[str, Any] | None = None
     nesting_ok = False
@@ -1015,22 +1041,26 @@ def nest_railing_glass(
         try:
             from WEOS.factory.optimize_engine import GlassPiece, nest_glass_shelf
 
-            gp = [
-                GlassPiece(width_mm=_f(x["widthMm"]), height_mm=_f(x["heightMm"]),
-                           label=str(x.get("label") or ""), qty=1)
-                for x in pieces
-            ]
-            # Try both sheet orientations; keep lower purchased area.
             candidates: list[dict[str, Any]] = []
-            for sw, sh in ((sheet_w, sheet_h), (sheet_h, sheet_w)):
-                try:
-                    candidates.append(nest_glass_shelf(gp, sheet_w=sw, sheet_h=sh, gap_mm=gap_mm, allow_rotate=True))
-                except Exception:
-                    continue
+            layouts = [(pieces, [])]
+            if pair_details:
+                layouts.append((paired, pair_details))
+            for layout, pairs in layouts:
+                gp = [GlassPiece(width_mm=x["widthMm"], height_mm=x["heightMm"],
+                                 label=x["label"], qty=1) for x in layout]
+                for sw, sh in ((sheet_w, sheet_h), (sheet_h, sheet_w)):
+                    try:
+                        candidate = nest_glass_shelf(gp, sheet_w=sw, sheet_h=sh, gap_mm=gap_mm, allow_rotate=True)
+                        if pairs:
+                            candidate["pairedPaneEnvelopes"] = pairs
+                            candidate["pieceCount"] = len(pieces)
+                        candidates.append(candidate)
+                    except ValueError:
+                        continue
             if candidates:
                 best = min(
                     candidates,
-                    key=lambda c: (_f(c.get("totalSheetAreaMm2"), 1e18), _f(c.get("wastePercent"), 1e9)),
+                    key=lambda c: (_f(c.get("totalSheetAreaMm2"), 1e18), bool(c.get("pairedPaneEnvelopes"))),
                 )
                 nesting = best
                 nesting_ok = True

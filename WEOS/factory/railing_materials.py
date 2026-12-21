@@ -165,6 +165,10 @@ def list_materials(*, category: str | None = None, active_only: bool = True) -> 
 
 
 def get_material(material_id: str) -> dict[str, Any] | None:
+    from WEOS.factory.railing_workspace_stock import is_private_material_id, lookup_private_material
+
+    if is_private_material_id(material_id):
+        return lookup_private_material(material_id)
     if vendor_gst.get():
         row = read("railing", material_id)
         if row is not None:
