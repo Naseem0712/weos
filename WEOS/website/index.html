@@ -1709,6 +1709,36 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 @media(max-width:520px){.rail-stock-grid input,.rail-stock-grid select,.rail-stock-row select,.rail-stock-inline select,.rail-stock-inline input{font-size:16px;min-height:40px}}
 
 .rail-studio-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem;margin:.35rem 0}.rail-studio-metrics:empty{display:none}.rail-studio-metrics>div{padding:.3rem .35rem;border-radius:7px;border:1px solid var(--line);background:var(--card)}.rail-studio-metrics small,.rail-studio-metrics strong{display:block;font-size:.68rem;overflow-wrap:anywhere}.rail-studio-metrics small{color:var(--muted)}.rail-studio-panel-tag{display:block;padding:.18rem 0;line-height:1.3}
+
+#railTools.rail-workbench-v2{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+#railTools.rail-workbench-v2 .rail-studio-head{padding:.45rem .5rem;background:#eaf3ee;border-bottom:1px solid var(--line)}
+#railTools .rail-identity{display:grid;gap:.12rem}
+#railTools .rail-identity span{font-size:.58rem;font-weight:800;letter-spacing:.08em;color:var(--green)}
+#railTools .rail-identity strong{font-size:.94rem;line-height:1.05}
+#railTools.rail-workbench-v2 #railToolsBody{padding:.45rem}
+#railTools #railModeRow{margin:0 0 .32rem}
+#railTools .rail-layout-mode{display:flex;width:100%;gap:.18rem;border:1px solid var(--line);border-radius:9px;background:#f0f2ed;padding:.18rem}
+#railTools .rail-layout-mode button{flex:1;min-height:35px;border:0;background:transparent}
+#railTools .rail-layout-mode button.active{background:#fff;box-shadow:0 1px 3px #24423916;color:var(--green)}
+#railTools .rail-layout-section{flex:1;font-size:.78rem;color:var(--ink)}
+#railTools #wrapRailRuns>.rt-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.3rem}
+#railTools #wrapRailRuns>.rt-row input{width:100%!important}
+#railTools #wrapRailRuns>.rt-row>div{min-width:0}
+#railTools .rail-run{background:#fff;border:1px solid #dce6df;border-radius:10px;padding:.4rem .42rem!important;margin:.3rem 0!important}
+#railTools .rail-run-head{margin:0 0 .23rem;align-items:center}
+#railTools .rail-run-head strong{font-size:.77rem;color:var(--green)}
+#railTools .rail-run-measure{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.26rem;align-items:end}
+#railTools .rail-run-measure>div,#railTools .rail-run-method{min-width:0}
+#railTools .rail-run-method{grid-column:1/-1}
+#railTools .rail-run-measure input,#railTools .rail-run-measure select{width:100%!important;min-height:36px;margin:0;padding:.24rem .38rem}
+#railTools .rail-run-corner{margin:.32rem 0;padding:.3rem .34rem;border:1px solid #dfebe2;border-radius:7px;background:#f6faf7}
+#railTools .rail-run-corner summary{font-size:.72rem;cursor:pointer;color:var(--green);font-weight:650}
+#railTools .rail-band-row{margin:.25rem 0 0}
+#railTools .rail-div-chips:empty{display:none}
+#railTools .rail-run-tot{margin-top:.18rem;font-size:.67rem}
+#railTools #railLayoutExtras:not([open])>:not(summary){display:none}
+.rail-stock-grid [hidden]{display:none!important}
+@media(max-width:640px){#railTools .rail-run-measure input,#railTools .rail-run-measure select{font-size:16px}#railTools .rail-studio-tabs button{min-height:40px}}
 </style>
 </head>
 <body>
@@ -2836,9 +2866,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           </div>
           </div><!-- /#windowCartTools — hidden when product world is railing -->
 
-          <div id="railTools" class="rail-tools hidden">
+          <div id="railTools" class="rail-tools rail-workbench-v2 hidden">
             <div class="rt-head rail-studio-head">
-              <strong>Railing Designer</strong>
+              <div class="rail-identity"><span>WEOS DESIGNER</span><strong>Railing workshop</strong></div>
               <div class="rail-studio-actions">
                 <button class="btn ghost sm" type="button" id="btnRailCad" aria-haspopup="dialog">CAD views</button>
                 <button class="btn ghost sm" type="button" id="btnRailCalc" aria-label="Refresh railing preview" title="Refresh preview">↻</button>
@@ -2847,8 +2877,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
             <div class="rt-body" id="railToolsBody">
               <div class="rt-row" id="railModeRow" style="gap:.4rem;align-items:center">
-                <span class="l" style="margin:0">Type</span>
-                <div class="rt-shapes" id="railModeBtns">
+                <div class="rt-shapes rail-layout-mode" id="railModeBtns" role="group" aria-label="Railing layout type">
                   <button type="button" data-mode="normal" class="active">Balcony / floor</button>
                   <button type="button" data-mode="staircase">Staircase</button>
                 </div>
@@ -2857,6 +2886,20 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 
               <!-- 1 · Design / size (normal) or stair geometry -->
               <div class="rt-panel" data-rail-step="design">
+                <div id="wrapRailRuns" style="width:100%;margin-top:.35rem">
+                  <div class="rt-row" style="align-items:center;margin-top:0">
+                    <strong class="rail-layout-section" id="rRunRowsTitle">Spans</strong>
+                    <button class="btn ghost sm" type="button" id="btnRailAddRun">+ Add span</button>
+                    
+                    <div><label class="l">Gap mm</label><input id="rGapLive" type="number" value="12" style="width:52px"/></div>
+                    <div><label class="l">Qty</label><input id="rQtyLive" type="number" min="1" value="1" style="width:48px"/></div>
+                    <div id="railPlanHeadingWrap" hidden><label class="l" for="rPlanHeading">Plan direction °</label><input id="rPlanHeading" type="number" min="0" max="359" value="90" style="width:68px"/></div>
+                  </div>
+                  <div id="rRunRows"></div>
+                </div>
+                <details id="railLayoutExtras" class="rail-studio-disclosure">
+                  <summary>Layout options</summary>
+                  <button class="btn ghost sm" type="button" id="btnRailShapeToggle">Shape</button>
                 <div id="wrapRailDesignNormal">
                   <span class="l" id="railShapeLabel" style="width:100%;margin:0 0 .15rem">Advanced shape</span>
                   <div class="rt-shapes" id="railShapeBtns">
@@ -2914,23 +2957,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <div><label class="l">Riser mm</label><input id="rRise" type="number" value="180" style="width:56px"/></div>
                     <div><label class="l">Tread mm</label><input id="rRun" type="number" value="305" style="width:56px"/></div>
                     <div><label class="l">Steps</label><input id="rSteps" type="number" value="0" min="0" style="width:52px" title="0 = auto"/></div>
-                    <div><label class="l">Glass ht *</label><input id="rGlassH" type="number" value="900" style="width:56px"/></div>
+                    <div><label class="l">Visible glass *</label><input id="rGlassH" type="number" value="900" style="width:56px"/></div>
                     <div><label class="l">Panels</label><input id="rPanelsStair" type="number" min="1" value="4" style="width:52px"/></div>
                     <div><label class="l">Qty</label><input id="rQtyStair" type="number" min="1" value="1" style="width:44px"/></div>
                   </div>
                   <div id="rRiseWarn" class="rt-warn" style="display:none"></div>
                 </div>
-                <div id="wrapRailRuns" style="width:100%;margin-top:.35rem">
-                  <div class="rt-row" style="align-items:center;margin-top:0">
-                    <span class="l" style="margin:0" id="rRunRowsTitle">Spans</span>
-                    <button class="btn ghost sm" type="button" id="btnRailAddRun">+ Add span</button>
-                    <button class="btn ghost sm" type="button" id="btnRailShapeToggle">Shape</button>
-                    <div><label class="l">Gap mm</label><input id="rGapLive" type="number" value="12" style="width:52px"/></div>
-                    <div><label class="l">Qty</label><input id="rQtyLive" type="number" min="1" value="1" style="width:48px"/></div>
-                    <div id="railPlanHeadingWrap" hidden><label class="l" for="rPlanHeading">Plan direction °</label><input id="rPlanHeading" type="number" min="0" max="359" value="90" style="width:68px"/></div>
-                  </div>
-                  <div id="rRunRows"></div>
-                </div>
+                </details>
                 <div class="rail-studio-metrics" id="railStudioMetrics" aria-live="polite"></div>
                 <div id="rPanelPreview" class="rt-panel-preview">Panel sizes update live</div>
               </div>
@@ -3015,12 +3048,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                       </select>
                     </div>
                     <div><label class="l">Gallery</label><select id="rMatBottom" style="min-width:130px"><option value="">—</option></select></div>
-                    <div><label class="l">Anchors</label>
-                      <select id="rAnchorSpacingFt" style="width:88px" title="1 pc every 1 or 2 ft; 100 mm from each end">
-                        <option value="1">every 1 ft</option>
-                        <option value="2" selected>every 2 ft</option>
+                    <div><label class="l" for="rAnchorSpacingFt">Anchor spacing</label>
+                      <select id="rAnchorSpacingFt" style="width:108px">
+                        <option value="" selected>Use stock / default</option>
+                        <option value="1">Every 1 ft</option>
+                        <option value="2">Every 2 ft</option>
                       </select>
                     </div>
+                    <div><label class="l" for="rAnchorSpacingMm">Override spacing (mm)</label><input id="rAnchorSpacingMm" type="number" min="1" step=".1" placeholder="Optional" style="width:85px"/></div>
                   </div>
                   <div class="rt-row" id="wrapRailBottomPillar" style="display:none;margin-top:.35rem">
                     <div><label class="l">Size *</label><input id="rPillarSize" type="text" placeholder="e.g. 50 mm" style="width:90px"/></div>
@@ -3081,8 +3116,9 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     </div>
                     <div><label class="l">Stud ₹/pc *</label><input id="rRStudSide" type="number" value="80" min="0" style="width:72px"/></div>
                     <div id="wrapBeamOverlapStair">
-                      <label class="l">Beam overlap mm *</label>
+                      <label class="l" for="rBeamOverlapStair">Extra beam overlap (mm)</label>
                       <input id="rBeamOverlapStair" type="number" min="150" max="450" value="200" style="width:72px"/>
+                      <div class="muted" style="font-size:.69rem">Added below visible glass. Example: 900 + 200 = 1,100 mm cut.</div>
                     </div>
                   </div>
                 </div>
@@ -3190,6 +3226,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <summary>Company stock &amp; saved setups</summary>
                   <div class="rail-stock-inline">
                     <button class="btn ghost sm" type="button" id="btnRailStock" aria-haspopup="dialog">Manage stock</button>
+                    <label class="chk" style="display:flex;gap:.3rem;align-items:center;margin:.25rem 0"><input type="checkbox" id="rStockOverride"> Override stock rates / weights for this design</label>
+                    <p class="muted" id="railStockTermsHint" style="margin:.18rem 0;font-size:.72rem" role="status"></p>
                     <label class="l" for="rHwPreset">Saved fitting &amp; rate setup</label>
                     <select id="rHwPreset"><option value="">Choose setup…</option></select>
                     <label class="l" for="rHwPresetName">Setup name</label>
@@ -5116,9 +5154,16 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
       <label>Mount<select name="mountType"><option value="none">None</option><option value="top_mount">Top</option><option value="side_mount">Side</option><option value="base_channel">Base channel</option></select></label>
       <label>Colour / finish<input name="color" maxlength="80" placeholder="Natural"></label>
       <label>Grade<input name="grade" maxlength="80" placeholder="SS 304"></label>
-      <label>Unit<select name="unit"><option value="pc">Piece</option><option value="RFT">RFT</option><option value="RMT">RMT</option></select></label>
-      <label>Rate (₹ / unit)<input name="rate" type="number" min="0" step=".01"></label>
-      <label>Weight (kg / unit)<input name="weightKgPerUnit" type="number" min="0" step=".001"></label>
+      <label>Rate (₹)<input name="rate" type="number" min="0" step=".01"></label>
+      <label>Rate basis<select name="rateUnit"><option value="pc">Per piece</option><option value="RFT">Per running ft</option><option value="RMT">Per running m</option><option value="sqft">Per sq ft</option><option value="sqm">Per sq m</option></select></label>
+      <label>Weight (kg)<input name="weightKgPerUnit" type="number" min="0" step=".001"></label>
+      <label>Weight basis<select name="weightUnit"><option value="pc">Per piece</option><option value="RFT">Per running ft</option><option value="RMT">Per running m</option><option value="sqft">Per sq ft</option><option value="sqm">Per sq m</option></select></label>
+      <label id="railStockWidthRow" hidden>Billable width (mm)<input name="billableWidthMm" type="number" min="1" step=".1" placeholder="Required for area basis"></label>
+      <label>Anchor spacing (mm)<input name="anchorSpacingMm" type="number" min="1" step=".1" placeholder="Leave blank if not applicable"></label>
+      <label>Model number<input name="model" maxlength="80" placeholder="Bracket or profile model"></label>
+      <label>Width (mm)<input name="widthMm" type="number" min="0" step=".1"></label>
+      <label>Height (mm)<input name="heightMm" type="number" min="0" step=".1"></label>
+      <label>Depth (mm)<input name="depthMm" type="number" min="0" step=".1"></label>
       <label>Brand<input name="brand" maxlength="80"></label>
       <label>Stock qty<input name="availableQty" type="number" min="0" step=".01"></label>
       <label>Stock length (mm)<input name="stockLengthMm" type="number" min="0" step="1"></label>
@@ -14240,6 +14285,11 @@ function renderRailingLineSpecs(q, cfg) {
   ];
   const ov = (q && q.beamOverlapMm) || c.beamOverlapMm;
   if (ov) rows.splice(2, 0, ['Overlap', `${mm(ov)} mm over beam / slab`]);
+  if (shape==='staircase' && Number(q?.beamOverlapMm)>0 && q.stairMountType==='side') {
+    const visible=q.visibleGlassHeightMm != null ? mm(q.visibleGlassHeightMm)+' mm' : 'Varies by pane';
+    const cut=q.cutGlassHeightMm != null ? mm(q.cutGlassHeightMm)+' mm' : 'See pane cut sizes';
+    rows.splice(3,0,['Visible glass', visible],['Cut glass incl. overlap',cut]);
+  }
   const bk = String((q && q.bottomKind) || c.bottomKind || '');
   if (bk === 'continuous' || (q && q.continuousRail)) {
     rows.splice(2, 0, ['Bottom rail', `${(q && q.bottomSize) || c.bottomSize || '—'} · ${mm((q && (q.runLengthMm || q.lengthMm)) || c.lengthMm || 0)} mm · ${Number((q && (q.runLengthRft || q.lengthRft)) || 0).toFixed(2)} RFT`]);
@@ -14248,8 +14298,9 @@ function renderRailingLineSpecs(q, cfg) {
       rows.splice(3, 0, ['Handrail', `${(q && q.handrailSize) || c.handrailSize || '—'} · ${mm((q && (q.runLengthMm || q.lengthMm)) || 0)} mm · ${Number((q && (q.runLengthRft || q.lengthRft)) || 0).toFixed(2)} RFT · ${bar} ft bars`]);
     }
     const anc = (q && q.anchorCount) != null ? q.anchorCount : '—';
-    const sp = (q && q.anchorSpacingFt) || c.anchorSpacingFt || 2;
-    rows.splice((q && q.handrail) ? 4 : 3, 0, ['Anchors', `${anc} pc · every ${sp} ft · 100 mm inset`]);
+    const spMm = (q && q.anchorSpacingMm) || c.anchorSpacingMm;
+    const sp = spMm ? mm(spMm)+' mm' : ((q && q.anchorSpacingFt) || c.anchorSpacingFt || 2)+' ft';
+    rows.splice((q && q.handrail) ? 4 : 3, 0, ['Anchors', `${anc} pc · spacing ${sp} · 100 mm inset`]);
     const n180 = (q && q.connector180Count) || 0;
     rows.push(['180°', q && q.handrail ? `${n180} pc (handrail only)` : '—']);
     const eHr = (q && q.epdmHandrailRft) || 0;
@@ -17548,7 +17599,9 @@ function populateRailTools(cfg) {
   set('rBottomSize', cfg.bottomSize); set('rPillarSize', cfg.bottomSize);
   set('rHandSize', cfg.handrailSize); set('rStairPillarSize', cfg.bottomSize);
   set('rHandBarFt', cfg.handrailBarLengthFt || 16);
-  set('rAnchorSpacingFt', cfg.anchorSpacingFt || 2);
+  if ($('rAnchorSpacingFt')) $('rAnchorSpacingFt').value=cfg.anchorSpacingFt ?? '';
+  if ($('rAnchorSpacingMm')) $('rAnchorSpacingMm').value=cfg.anchorSpacingMm ?? '';
+  if ($('rStockOverride')) $('rStockOverride').checked=cfg.stockTermsOverride === true;
   if ($('rBottomSizePick') && cfg.bottomSize) $('rBottomSizePick').value = cfg.bottomSize;
   if ($('rHandSizePick') && cfg.handrailSize) $('rHandSizePick').value = cfg.handrailSize;
   if ($('rWallL')) $('rWallL').checked = !!(cfg.wallStart != null ? cfg.wallStart : cfg.wallLeft);
@@ -17593,7 +17646,7 @@ function populateRailTools(cfg) {
   pick('rMatBend', 'bend'); pick('rMat180', 'connector_180'); pick('rMatStud', 'stud'); pick('rMatEnd', 'end_cap'); pick('rMatWall', 'wall_connector');
   pick('rMatEpdmHand', 'epdm_handrail'); pick('rMatEpdmBottom', 'epdm_bottom');
   set('rHandBarFt', cfg.handrailBarLengthFt || 16);
-  set('rAnchorSpacingFt', cfg.anchorSpacingFt || 2);
+
   if (cfg.bottomSize && $('rBottomSizePick')) $('rBottomSizePick').value = cfg.bottomSize;
   if (cfg.handrailSize && $('rHandSizePick')) $('rHandSizePick').value = cfg.handrailSize;
   if (Array.isArray(cfg.runs) && cfg.runs.length) {
@@ -17640,8 +17693,10 @@ function applyMatRateFromSelect(sel) {
     epdm: 'rREpdm', epdm_handrail: 'rREpdm', epdm_bottom: 'rREpdm',
   };
   const fid = map[cat] || (String(sel.id || '').indexOf('Epdm') >= 0 ? 'rREpdm' : '');
-  if (fid && $(fid) && item.rate != null) $(fid).value = item.rate;
-  if (cat==='stud' && item.rate!=null) for(const id of ['rRStudStep','rRStudSide']) if($(id))$(id).value=item.rate;
+  const explicitStockRate = String(item.id||'').startsWith('wrm_') && item.rateUnit;
+  const explicitStockWeight = String(item.id||'').startsWith('wrm_') && item.weightUnit;
+  if (fid && $(fid) && item.rate != null && !explicitStockRate) $(fid).value = item.rate;
+  if (cat==='stud' && item.rate!=null && !explicitStockRate) for(const id of ['rRStudStep','rRStudSide']) if($(id))$(id).value=item.rate;
   if (item.sizeMm && (cat === 'handrail' || cat === 'bottom_rail' || cat === 'u_channel')) {
     if (cat === 'handrail') {
       if ($('rHandSize')) $('rHandSize').value = item.sizeMm;
@@ -17651,7 +17706,7 @@ function applyMatRateFromSelect(sel) {
       if ($('rBottomSizePick')) $('rBottomSizePick').value = item.sizeMm;
     }
   }
-  if (item.weightKgPerUnit != null) {
+  if (item.weightKgPerUnit != null && !explicitStockWeight) {
     if (cat === 'handrail' && $('rWHrail')) $('rWHrail').value = item.weightKgPerUnit;
     if ((cat === 'bottom_rail' || cat === 'u_channel') && $('rWBrail')) $('rWBrail').value = item.weightKgPerUnit;
   }
@@ -17827,20 +17882,62 @@ async function refreshRailHwPresetSelect(force=false) {
     if(status)status.textContent=err.message||'Stock unavailable. Try again.';
   }
 }
+
+const railStockRateKeys = {
+  bottom_rail:['bottomRailPerUnit','bottomRailWeightPerUnit'],
+  handrail:['handrailPerUnit','handrailWeightPerUnit'],
+  block:['blockPerPc'], ss_pillar:['blockPerPc'], anchor:['anchorPerPc'],
+  bend:['modularBendPerPc'],connector_180:['connector180PerPc'],
+  end_cap:['endCapPerPc'],wall_connector:['wallConnectorPerPc'],stud:['studPerPc'],
+  epdm_handrail:['epdmHandrailPerUnit'],epdm_bottom:['epdmBottomPerUnit'],
+};
+function normalizedRailStockUnit(x) {
+  const unit=String(x||'').trim().toLowerCase();
+  return ({pc:'pc',piece:'pc',rft:'RFT',rmt:'RMT',sqft:'sqft',sqm:'sqm'})[unit]||'pc';
+}
+function applyRailingStockTerms(cfg) {
+  const rows = state.railingMaterials || [];
+  const terms=[];
+  for(const [role,id] of Object.entries(cfg.materialSelections||{})) {
+    if(!String(id||'').startsWith('wrm_'))continue;
+    const m=rows.find(x=>x.id===id);
+    const keys=railStockRateKeys[role];
+    if(!m||!keys)continue;
+    if(m.rateUnit&&m.rate!=null){
+      if(!cfg.stockTermsOverride)delete cfg.rates[keys[0]];
+      terms.push(String(m.name||role)+' ₹'+m.rate+'/'+String(m.rateUnit));
+    }
+    if(m.weightUnit&&m.weightKgPerUnit!=null&&keys[1]&&!cfg.stockTermsOverride)delete cfg.rates[keys[1]];
+  }
+  const hint=$('railStockTermsHint');
+  if(hint)hint.textContent=!terms.length?'':(cfg.stockTermsOverride?'Manual override on. ':'Using company stock. ')+[...new Set(terms)].join(' · ');
+}
+function syncRailStockFormTerms(form) {
+  if(!form)return;
+  const e=form.elements;
+  const linear=['bottom_rail','handrail','u_channel','epdm','epdm_handrail','epdm_bottom'].includes(e.namedItem('category').value);
+  for(const key of ['rateUnit','weightUnit']){
+    const select=e.namedItem(key);
+    for(const opt of select.options)opt.disabled=linear?opt.value==='pc':opt.value!=='pc';
+    if(select.selectedOptions[0]?.disabled)select.value=linear?'RFT':'pc';
+  }
+  const a=['sqft','sqm'].includes(e.namedItem('rateUnit').value)||['sqft','sqm'].includes(e.namedItem('weightUnit').value);
+  $('railStockWidthRow').hidden=!a;
+  e.namedItem('billableWidthMm').required=a;
+}
 function setRailStockForm(stockItem) {
   const form=$('railStockForm');
   if(!form)return;
   form.reset();
   form.dataset.itemId=stockItem?.id||'';
-  if(!stockItem){$('railStockSelect').value='';return;}
+  if(!stockItem){$('railStockSelect').value='';syncRailStockFormTerms(form);return;}
   for(const field of form.elements){
     const key=field.name;
     if(!key)continue;
-    if(key==='unit'){
-      const value=String(stockItem.unit||'pc');
-      field.value=value.toLowerCase()==='pc'?'pc':value.toUpperCase();
-    }else if(stockItem[key]!=null)field.value=stockItem[key];
+    if(key==='rateUnit'||key==='weightUnit')field.value=normalizedRailStockUnit(stockItem[key]||stockItem.unit);
+    else if(stockItem[key]!=null)field.value=stockItem[key];
   }
+  syncRailStockFormTerms(form);
 }
 async function openRailStock() {
   if(!isCompanyLoggedIn()){toast('Sign in to manage company railing stock.');return;}
@@ -17866,11 +17963,13 @@ async function saveRailStockItem(event) {
   const old=currentRailWorkspaceStock()?.materials.find(m=>m.id===form.dataset.itemId);
   const body=Object.fromEntries(new FormData(form).entries());
   body.name=body.name.trim();
-  for(const key of ['rate','weightKgPerUnit','availableQty','stockLengthMm'])body[key]=body[key]===''?null:Number(body[key]);
+  for(const key of ['rate','weightKgPerUnit','availableQty','stockLengthMm','billableWidthMm','anchorSpacingMm','widthMm','heightMm','depthMm'])body[key]=body[key]===''?null:Number(body[key]);
+  body.unit=body.rateUnit;
+  if(!body.sizeMm.trim()&&body.widthMm>0&&body.heightMm>0)body.sizeMm=[body.widthMm,body.heightMm,body.depthMm].filter(n=>n>0).join(' × ');
   if(!body.name){$('railStockStatus').textContent='Enter a material name.';return;}
   if(old?.id){
     body.id=old.id;
-    for(const k of ['widthMm','heightMm','thicknessMm','diameterMm'])if(old[k]!=null)body[k]=old[k];
+    for(const k of ['thicknessMm','diameterMm'])if(old[k]!=null)body[k]=old[k];
   }
   $('railStockSave').disabled=true;
   try {
@@ -17924,6 +18023,8 @@ function captureRailHwPreset() {
     mountType: ($('rMount') && $('rMount').value) || '',
     saleUnit: num('rSaleUnit'), basis: num('rBasis'), installation: num('rInstall'), transport: num('rTransport'),
     hardwareBrand: num('rHwBrand'), manualRatePerUnit: num('rManual'),
+    anchorSpacingFt: num('rAnchorSpacingFt'), anchorSpacingMm: num('rAnchorSpacingMm'),
+    stockTermsOverride: $('rStockOverride')?.checked === true,
   };
 }
 function applyRailHwPreset(p) {
@@ -17939,6 +18040,9 @@ function applyRailHwPreset(p) {
   set('rOverhead', p.overheadPercent); set('rMarkup', p.markupPercent); set('rMount', p.mountType);
   set('rSaleUnit', p.saleUnit); set('rInstall',p.installation); set('rTransport',p.transport); set('rHwBrand',p.hardwareBrand);
   if ($('rManual')) $('rManual').value=p.manualRatePerUnit ?? '';
+  if ($('rAnchorSpacingFt')) $('rAnchorSpacingFt').value=p.anchorSpacingFt ?? '';
+  if ($('rAnchorSpacingMm')) $('rAnchorSpacingMm').value=p.anchorSpacingMm ?? '';
+  if ($('rStockOverride')) $('rStockOverride').checked=p.stockTermsOverride === true;
   if (p.basis) { set('rBasis',p.basis); state._railBasisTouched=true; }
   const ms = p.materialSelections || {};
   Object.entries({ bottom_rail:'rMatBottom', handrail:'rMatHand', block:'rMatBlock',
@@ -18150,7 +18254,7 @@ function railRunCardHtml(r, i, stairs) {
       : `<div><label class="l">Step depth mm *</label><input data-k="treadMm" type="number" value="${r.treadMm || 305}" style="width:80px"/></div>
          <div><label class="l">Step ht mm *</label><input data-k="riserMm" type="number" value="${r.riserMm || 180}" style="width:72px"/></div>
          <div><label class="l">Steps qty *</label><input data-k="steps" type="number" min="0" value="${r.steps || ''}" style="width:64px"/></div>`)
-    : `<div><label class="l">Size mm *</label><input data-k="lengthMm" type="number" value="${r.lengthMm || ''}" style="width:96px"/></div>`;
+    : `<div><label class="l">Length (mm)</label><input data-k="lengthMm" type="number" value="${r.lengthMm || ''}" style="width:96px"/></div>`;
   const turn = (r.turn || 'none').toLowerCase();
   const hasSide = turn === 'left' || turn === 'right';
   let degN = Math.round(+r.turnDeg || 0);
@@ -18160,8 +18264,10 @@ function railRunCardHtml(r, i, stairs) {
   const turnBlock = `
     <input type="hidden" data-k="turn" value="${hasSide ? turn : 'none'}"/>
     <input type="hidden" data-k="turnDeg" value="${degN}"/>
-    <div class="rt-row rail-band-row">
-      <span class="l" style="margin:0">${stairs ? 'Aage band (next floor)' : 'Aage band'}</span>
+    <details class="rail-run-corner"${hasSide ? ' open' : ''}>
+      <summary>${hasSide ? `Turn: ${degN}° ${turn}` : 'Add a turn or return'}</summary>
+      <div class="rt-row rail-band-row">
+      <span class="l" style="margin:0">${stairs ? 'Next flight' : 'Next span'}</span>
       <div class="rt-shapes rail-band-btns">
         <button type="button" data-band="turn" data-v="none" class="${!hasSide ? 'active' : ''}">End</button>
         <button type="button" data-band="turn" data-v="left" class="${turn === 'left' ? 'active' : ''}">Left</button>
@@ -18176,23 +18282,16 @@ function railRunCardHtml(r, i, stairs) {
       </div>
       ${stairs ? `<div><label class="l">Landing mm</label><input data-k="landingMm" type="number" min="0" value="${r.landingMm || ''}" placeholder="auto" style="width:72px"/></div>` : ''}
     </div>
-    <div class="muted" style="font-size:.68rem;margin-top:.15rem">${
-      hasSide
-        ? (stairs
-          ? `${degN}° ${turn} — next floor is taraf ghumegi. + Add floor dabao.`
-          : `${degN}° ${turn} — next span is taraf band.`)
-        : (stairs ? 'End = yahin khatam. Left / Right ke baad 45° / 90° / 180° / Custom.' : 'End = yahin khatam. Left / Right ke baad 45° / 90° / 180° / Custom.')
-    }</div>`;
+    </details>`;
   return `<div class="rail-run" data-idx="${i}">
     <div class="rail-run-head">
-      <strong style="font-size:.78rem">${stairs ? 'Floor' : 'Span'} ${stairs ? (i + 1) : String.fromCharCode(65 + i)}</strong>
+      <strong>${stairs ? 'Flight' : 'Span'} ${stairs ? (i + 1) : String.fromCharCode(65 + i)}</strong>
       ${i ? `<button class="btn ghost sm" type="button" data-del-run="${i}">Remove</button>` : ''}
     </div>
-    <div class="rt-row" style="margin-top:0">
-      ${methodSel}
+    <div class="rail-run-measure">${methodSel ? '<label class="rail-run-method"><span class="l">Measure by</span>'+methodSel+'</label>' : ''}
       ${sizeFields}
-      <div><label class="l">Glass ht mm *</label><input data-k="glassHeightMm" type="number" value="${r.glassHeightMm || (stairs ? 900 : 1000)}" style="width:72px"/></div>
-      <div><label class="l">Divide</label><input data-k="panels" type="number" min="0" value="${r.panels || ''}" placeholder="auto" style="width:56px"/></div>
+      <div><label class="l">${stairs ? 'Visible glass mm *' : 'Glass height mm *'}</label><input data-k="glassHeightMm" type="number" value="${r.glassHeightMm || (stairs ? 900 : 1000)}" style="width:72px"/></div>
+      <div><label class="l">Panels</label><input data-k="panels" type="number" min="0" value="${r.panels || ''}" placeholder="auto" style="width:56px"/></div>
     </div>
     ${turnBlock}
     ${tot ? `<div class="rail-run-tot">${tot}</div>` : ''}
@@ -18205,9 +18304,9 @@ function renderRailRunRows(force) {
   seedRailRuns();
   const stairs = railIsStairs();
   if ($('rRunRowsTitle')) $('rRunRowsTitle').textContent = stairs
-    ? 'Floors · size, divide, then aage band Left / Right'
-    : 'Spans · size, divide, then band left/right';
-  if ($('btnRailAddRun')) $('btnRailAddRun').textContent = stairs ? '+ Add floor' : '+ Add span';
+    ? 'Stair flights'
+    : 'Railing spans';
+  if ($('btnRailAddRun')) $('btnRailAddRun').textContent = stairs ? '+ Add flight' : '+ Add span';
   const mode = stairs ? 'stair' : 'normal';
   if (!force && host.dataset.mode === mode && host.querySelectorAll('.rail-run').length === state.railRuns.length) {
     refreshAllRailDivideChips();
@@ -18423,7 +18522,9 @@ function railingConfig(){
     handrailSize: ($('rHandSize') && $('rHandSize').value) || ($('rHandSizePick') && $('rHandSizePick').value) || '',
     handrailBarLengthFt: num('rHandBarFt', 16) || 16,
     handrailMaxMm: (num('rHandBarFt', 16) || 16) * 304.8,
-    anchorSpacingFt: num('rAnchorSpacingFt', 2) || 2,
+    anchorSpacingFt: num('rAnchorSpacingMm', 0)>0 ? undefined : (num('rAnchorSpacingFt',0) || undefined),
+    anchorSpacingMm: num('rAnchorSpacingMm',0) || undefined,
+    stockTermsOverride: $('rStockOverride')?.checked === true,
     legAMm: num('rLegA',0) || undefined,
     legBMm: num('rLegB',0) || undefined,
     legCMm: num('rLegC',0) || undefined,
@@ -18541,6 +18642,7 @@ function railingConfig(){
       }
     }
   }
+  applyRailingStockTerms(cfg);
   return cfg;
 }
 function renderRailingBom(q){
@@ -18552,7 +18654,11 @@ function renderRailingBom(q){
     ? ` · stairs pillars ${q.stairPillars||0} · studs ${q.stairStuds||0} (${q.studSizeMm||38}mm) · angle ${sg.stairAngleDeg||'—'}° / ${sg.complementaryAngleDeg||'—'}°`
     : '';
   const rows = (q.items||[]).map(it=>{
-    const meta = [it.sizeMm, it.color, it.grade, it.mountType, it.glassType].filter(Boolean).join(' · ');
+    const spec=it.sizeMm || ([it.widthMm,it.heightMm,it.depthMm].filter(n=>Number(n)>0).join(' × ') || '');
+    const meta = [spec,it.model,it.partNumber,it.color,it.grade,it.mountType,it.glassType,
+      it.weightKg!=null ? Number(it.weightKg).toLocaleString('en-IN',{maximumFractionDigits:3})+' kg' : '',
+      it.anchorSpacingMm>0 ? 'stock spacing '+Number(it.anchorSpacingMm)+' mm' : '',
+    ].filter(Boolean).join(' · ');
     return `<tr><td>${esc(it.label)}${meta?`<div class="muted" style="font-size:.65rem">${esc(meta)}</div>`:''}</td>
       <td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}<div class="muted" style="font-size:.65rem">@ ${esc(it.rate)}</div></td>
       <td style="text-align:right">${money0(it.amount)}</td></tr>`;
@@ -18620,7 +18726,9 @@ function renderRailingBom(q){
         const w = Number(p.panelWidthHorizontal)||0;
         const lh=Number(p.leftGlassHeight)||0, rh=Number(p.rightGlassHeight)||lh;
         const cut=p.bottomCutAngleVsHorizontal ?? p.bottomCutAngle;
-        return `<span class="rail-studio-panel-tag"><b>G${esc(p.index)}</b> ${w.toFixed(0)} mm wide · H ${lh.toFixed(0)}${lh!==rh?' / '+rh.toFixed(0):''} mm`
+        const ht = p.kind==='slope' ? 'cut H' : 'H';
+        return `<span class="rail-studio-panel-tag"><b>G${esc(p.index)}</b> ${w.toFixed(0)} mm wide · ${ht} ${lh.toFixed(0)}${lh!==rh?' / '+rh.toFixed(0):''} mm`
+          + (Number(p.beamOverlapMm)>0 ? ` (incl. ${esc(p.beamOverlapMm)} mm overlap)` : '')
           + ` · ${esc(fmtArea(p.netGlassAreaSqFt))}`
           + ` · slope ${cut==null?'—':esc(cut)+'°'}</span>`;
       }).join('');
@@ -23115,7 +23223,14 @@ if ($('btnRailStockFromSetup')) $('btnRailStockFromSetup').onclick=openRailStock
 if ($('railStockClose')) $('railStockClose').onclick=()=>$('railStockDialog').close();
 if ($('railStockNew')) $('railStockNew').onclick=()=>setRailStockForm(null);
 if ($('railStockSelect')) $('railStockSelect').onchange=()=>setRailStockForm(currentRailWorkspaceStock()?.materials.find(m=>m.id===$('railStockSelect').value));
-if ($('railStockForm')) $('railStockForm').onsubmit=saveRailStockItem;
+if ($('railStockForm')) {
+  $('railStockForm').onsubmit=saveRailStockItem;
+  $('railStockForm').addEventListener('change',e=>{
+    if(['category','rateUnit','weightUnit'].includes(e.target.name))syncRailStockFormTerms(e.currentTarget);
+  });
+}
+if ($('rStockOverride')) $('rStockOverride').onchange=railingCalc;
+if ($('rAnchorSpacingMm')) $('rAnchorSpacingMm').onchange=railingCalc;
 if ($('btnRailHwSave')) $('btnRailHwSave').onclick=()=>saveRailWorkspacePreset(false);
 if ($('btnRailHwUpdate')) $('btnRailHwUpdate').onclick=()=>saveRailWorkspacePreset(true);
 if ($('btnRailHwLoad')) $('btnRailHwLoad').onclick=()=>{

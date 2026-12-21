@@ -10,7 +10,9 @@ from pydantic import ValidationError
 from WEOS.api import railing_workspace_stock as api
 from WEOS.factory import railing_workspace_stock as stock
 from WEOS.factory.railing_engine import compute_railing
-from WEOS.factory.railing_materials import get_material
+from WEOS.factory.railing_materials import (
+    bom_stock_weight_kg, get_material, rates_from_selections, stock_anchor_spacing_mm,
+)
 from WEOS.factory.tenant_catalogue import vendor_gst
 
 
@@ -140,6 +142,76 @@ class TestRailWorkspaceStock(unittest.TestCase):
         with scope("WORKSPACE_A", verified=False):
             with stock.project_line_stock(doc, line, 0):
                 self.assertIsNone(get_material(first["id"]))
+
+    def test_independent_unit_conversion_and_billable_width(self):
+        with scope("WORKSPACE_A"):
+            rail = api.upsert_workspace_material(api.MaterialBody(
+                name="Area priced rail", category="handrail", unit="rft",
+                rate=100, rateUnit="sqft", billableWidthMm=50.8,
+                weightKgPerUnit=10, weightUnit="rmt",
+            ))["material"]
+            selected = {"handrail": rail["id"]}
+            converted = rates_from_selections(selected, rail_unit="rft")
+            self.assertAlmostEqual(converted["handrailPerUnit"], 100 / 6)
+            self.assertAlmostEqual(converted["handrailWeightPerUnit"], 3.048)
+            self.assertAlmostEqual(rates_from_selections(selected, rail_unit="rmt")["handrailWeightPerUnit"], 10)
+            self.assertAlmostEqual(bom_stock_weight_kg(rail, 10, "rft"), 30.48)
+        for fields in ({"rateUnit": "sqft", "widthMm": 50}, {"weightUnit": "sqm"}, {"weightUnit": "piece"}):
+            with self.assertRaises(ValidationError):
+                api.MaterialBody(name="Invalid rail", category="handrail", **fields)
+        with self.assertRaises(ValidationError):
+            api.MaterialBody(name="Invalid bracket", category="wall_connector", rateUnit="rmt")
+
+    def test_anchor_spacing_override_and_fitting_snapshot(self):
+        with scope("WORKSPACE_A"):
+            body = api.MaterialBody(name="Anchor bolt", category="anchor", anchorSpacingMm=450)
+            anchor = api.upsert_workspace_material(body)["material"]
+            bracket = api.upsert_workspace_material(api.MaterialBody(
+                name="GI bracket", category="wall_connector", model="L-100",
+                widthMm=100, heightMm=75, depthMm=75, thicknessMm=10,
+                unit="piece", rate=100, weightKgPerUnit=.7,
+            ))["material"]
+            selections = {"anchor": anchor["id"], "wall_connector": bracket["id"]}
+            line = {"lineId": "fittings", "options": {"railing": {"materialSelections": selections}}}
+            doc = {"companyGst": "WORKSPACE_A", "lines": [line]}
+            stock.freeze_project_stock(doc, None)
+            api.upsert_workspace_material(body.model_copy(update={"id": anchor["id"], "anchorSpacingMm": 850}))
+            with stock.project_line_stock(doc, line, 0):
+                saved = get_material(anchor["id"])
+                self.assertEqual(stock_anchor_spacing_mm({}, {"anchor": saved}), 450)
+                self.assertIsNone(stock_anchor_spacing_mm({"anchorSpacingFt": 1}, {"anchor": saved}))
+                self.assertIsNone(stock_anchor_spacing_mm({"anchorSpacingMm": 700}, {"anchor": saved}))
+                fitting = get_material(bracket["id"])
+                self.assertEqual((fitting["model"], fitting["depthMm"], fitting["rateUnit"]), ("L-100", 75, "pc"))
+                self.assertAlmostEqual(bom_stock_weight_kg(fitting, 3, "pc"), 2.1)
+            self.assertEqual(get_material(anchor["id"])["anchorSpacingMm"], 850)
+        with scope("WORKSPACE_B"):
+            with stock.project_line_stock(doc, line, 0):
+                self.assertIsNone(get_material(anchor["id"]))
+                self.assertIsNone(get_material(bracket["id"]))
+
+    def test_native_bom_uses_stock_terms_and_anchor_override(self):
+        with scope("WORKSPACE_A"):
+            rail = api.upsert_workspace_material(api.MaterialBody(
+                name="Measured top rail", category="handrail", unit="RMT", rate=100,
+                rateUnit="RMT", weightKgPerUnit=10, weightUnit="RMT",
+            ))["material"]
+            anchor = api.upsert_workspace_material(api.MaterialBody(
+                name="Spaced anchor", category="anchor", rate=50, rateUnit="pc",
+                weightKgPerUnit=.2, weightUnit="pc", anchorSpacingMm=450,
+            ))["material"]
+            cfg = {"shape": "straight", "lengthMm": 2000, "heightMm": 1000,
+                   "bottomKind": "continuous", "handrail": True,
+                   "materialSelections": {"handrail": rail["id"], "anchor": anchor["id"]}}
+            q = compute_railing(cfg)
+            hand = next(item for item in q["items"] if item["key"] == "handrail")
+            self.assertEqual((hand["unit"], hand["stockUnit"], hand["rate"]), ("rft", "RMT", 30.48))
+            self.assertAlmostEqual(hand["weightKg"], 20, delta=.025)
+            self.assertEqual((q["anchorSpacingMm"],q["anchorCount"]), (450,5))
+            explicit=compute_railing({**cfg,"anchorSpacingMm":700})
+            self.assertEqual((explicit["anchorSpacingMm"],explicit["anchorCount"]), (700,3))
+            anc=next(item for item in q["items"] if item["key"]=="anchors")
+            self.assertAlmostEqual(anc["weightKg"],1.0)
 
     def test_validation_rejects_unexpected_identity_or_bad_amount(self):
         for values in ({"name": "Rail", "companyGst": "B"}, {"name": " "},

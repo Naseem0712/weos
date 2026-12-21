@@ -6,10 +6,10 @@ import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from WEOS.factory import railing_workspace_stock as stock
-from WEOS.factory.railing_materials import RAILING_MATERIAL_CATEGORIES
+from WEOS.factory.railing_materials import RAILING_MATERIAL_CATEGORIES, LINEAR_STOCK_CATEGORIES, stock_amount_per_bom_unit
 
 router = APIRouter(prefix="/api/railing/workspace-stock", tags=["Railing workspace stock"])
 
@@ -50,7 +50,13 @@ class MaterialBody(BaseModel):
     color: Text = "natural"
     grade: Text = ""
     mountType: Literal["side_mount", "top_mount", "base_channel", "none"] = "none"
-    unit: str = "pc"
+    unit: str | None = None
+    rateUnit: str | None = None
+    weightUnit: str | None = None
+    billableWidthMm: Dimension = None
+    anchorSpacingMm: Dimension = None
+    depthMm: Dimension = None
+    model: Text = ""
     rate: Amount = None
     weightKgPerUnit: Amount = None
     brand: Text = ""
@@ -68,13 +74,36 @@ class MaterialBody(BaseModel):
             raise ValueError("Choose a railing component category.")
         return value
 
-    @field_validator("unit")
+    @field_validator("unit", "rateUnit", "weightUnit")
     @classmethod
-    def check_unit(cls, value: str) -> str:
-        unit = {"rft": "RFT", "rmt": "RMT", "pc": "pc", "sqft": "sqft"}.get(value.strip().lower())
+    def check_unit(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        unit = {"rft": "RFT", "rmt": "RMT", "pc": "pc", "piece": "pc",
+                "sqft": "sqft", "rsft": "sqft", "sqm": "sqm"}.get(value.strip().lower())
         if not unit:
-            raise ValueError("Choose RFT, RMT, pc or sqft.")
+            raise ValueError("Choose RFT, RMT, pc, sqft or sqm.")
         return unit
+
+    @model_validator(mode="after")
+    def check_material_basis(self) -> MaterialBody:
+        linear = self.category in LINEAR_STOCK_CATEGORIES
+        self.unit = self.unit or ("RFT" if linear else "pc")
+        self.rateUnit = self.rateUnit or self.unit
+        self.weightUnit = self.weightUnit or self.unit
+        for field, unit in (("rateUnit", self.rateUnit), ("weightUnit", self.weightUnit)):
+            if stock_amount_per_bom_unit(1.0, unit, "rft" if linear else "pc", self.billableWidthMm) is None:
+                if linear and unit in ("sqft", "sqm"):
+                    raise ValueError(f"{field}: enter a positive billable width for area pricing or weight.")
+                if linear:
+                    raise ValueError(f"{field}: choose a linear or area unit for this profile.")
+                raise ValueError(f"{field}: choose pc for this discrete fitting.")
+        if self.anchorSpacingMm is not None:
+            if self.category not in {"anchor", "bottom_rail", "u_channel", "wall_connector", "block", "stud"}:
+                raise ValueError("Anchor spacing applies only to anchors, bottom rails and mounting fittings.")
+            if not 10 <= self.anchorSpacingMm <= 30_000:
+                raise ValueError("Anchor spacing must be between 10 and 30000 mm.")
+        return self
 
 
 class MaterialRef(BaseModel):
@@ -102,6 +131,9 @@ class PresetConfig(BaseModel):
     installation: Amount = None
     transport: Amount = None
     hardwareBrand: Text = ""
+    stockTermsOverride: bool | None = None
+    anchorSpacingMm: Dimension = None
+    anchorSpacingFt: Dimension = None
 
     @field_validator("rates", "materialSelections")
     @classmethod

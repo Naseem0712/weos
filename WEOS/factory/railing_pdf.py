@@ -439,8 +439,8 @@ def _draw_staircase(c, cfg, q, g, x, y, box_w, box_h) -> bool:
         x1 = _f(panel.get("panelEndHorizontalPosition"))
         if x1 <= x0:
             continue
-        hl = _f(panel.get("leftGlassHeight"), guard)
-        hr = _f(panel.get("rightGlassHeight"), guard)
+        hl = _f(panel.get("visibleGlassHeightMm", panel.get("leftGlassHeight")), guard)
+        hr = _f(panel.get("visibleGlassHeightMm", panel.get("rightGlassHeight")), guard)
         y0 = nosing_y(x0)
         y1 = nosing_y(x1)
         y0b = y0 - overlap if overlap > 0 else y0

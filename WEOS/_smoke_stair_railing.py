@@ -73,7 +73,7 @@ def main() -> int:
         if not approx(p["panelWidthHorizontal"], each, 0.2):
             fails.append(f"panel width {p['panelWidthHorizontal']} != {each}")
         # Area = horizontal × vertical height (NOT sloping)
-        expect_area = each * 900
+        expect_area = each * 1100
         if not approx(p["netGlassAreaSqMm"], expect_area, 1.0):
             fails.append(f"panel area {p['netGlassAreaSqMm']} != {expect_area}")
         if not approx(p["bottomCutAngleVsHorizontal"], expected_angle, 1e-2):

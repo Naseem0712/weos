@@ -891,6 +891,8 @@ def compute_stair_glass_panels(
     glass_h = _f(cfg.get("glassHeightMm") or cfg.get("heightMm"), 0.0)
     if glass_h <= 0:
         glass_h = _height_mm(cfg) or 900.0
+    mount = str(cfg.get("stairMountType") or cfg.get("mountType") or "side").lower()
+    overlap = 0.0 if "step" in mount else clamp_beam_overlap_mm(cfg.get("beamOverlapMm"))
     gap = _f(cfg.get("gapMm"), DEFAULT_GLASS_GAP_MM)
     edge = _f(cfg.get("glassEdgeInsetMm"), GLASS_EDGE_INSET_MM)
     edge = min(edge, total_run / 2.0) if total_run > 0 else edge
@@ -920,8 +922,7 @@ def compute_stair_glass_panels(
         start = cursor
         end = start + each_h
         # Constant vertical height + slope-parallel cuts → parallelogram.
-        left_h = glass_h
-        right_h = glass_h
+        left_h = right_h = glass_h + overlap
         net_sqmm = ((left_h + right_h) / 2.0) * each_h
         panels.append({
             "index": i + 1,
@@ -930,6 +931,9 @@ def compute_stair_glass_panels(
             "panelEndHorizontalPosition": round(end, 2),
             "panelWidthHorizontal": round(each_h, 2),
             "panelSlopeLengthMm": round(each_h / max(math.cos(math.radians(angle)), 1e-9), 2),
+            "visibleGlassHeightMm": round(glass_h, 2),
+            "beamOverlapMm": round(overlap, 2),
+            "cutGlassHeightMm": round(left_h, 2),
             "leftGlassHeight": round(left_h, 2),
             "rightGlassHeight": round(right_h, 2),
             "bottomCutAngle": round(angle, 4),
@@ -961,6 +965,9 @@ def compute_stair_glass_panels(
                 "panelEndHorizontalPosition": round(end, 2),
                 "panelWidthHorizontal": round(land_each, 2),
                 "panelSlopeLengthMm": round(land_each, 2),
+                "visibleGlassHeightMm": round(glass_h, 2),
+                "beamOverlapMm": 0.0,
+                "cutGlassHeightMm": round(glass_h, 2),
                 "leftGlassHeight": round(glass_h, 2),
                 "rightGlassHeight": round(glass_h, 2),
                 "bottomCutAngle": 0.0,
@@ -976,6 +983,17 @@ def compute_stair_glass_panels(
                 "bboxHeightMm": round(glass_h, 2),
             })
     return panels
+
+
+def _uniform_stair_glass_heights(panels):
+    slopes = [p for p in panels if p.get("kind") == "slope"]
+    if not slopes:
+        return {}
+    out = {}
+    for key in ("visibleGlassHeightMm", "cutGlassHeightMm"):
+        values = {p.get(key) for p in slopes}
+        out[key] = next(iter(values)) if len(values) == 1 else None
+    return out
 
 
 def nest_railing_glass(
@@ -1262,14 +1280,20 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if str(cfg.get("saleUnit") or "").lower() in ("rft", "rmt") and not cfg.get("measurementBasis"):
         sale_unit = str(cfg.get("saleUnit")).lower()
 
+    from WEOS.factory.railing_materials import (
+        bom_stock_weight_kg, rates_from_selections, resolve_selections, stock_anchor_spacing_mm,
+    )
+
     # Gallery selections → rates (UI may still override rates explicitly)
     material_selections = cfg.get("materialSelections") or cfg.get("materials") or {}
     gallery_meta: dict[str, dict[str, Any]] = {}
     gallery_rates: dict[str, float] = {}
     try:
-        from WEOS.factory.railing_materials import rates_from_selections, resolve_selections
-
-        gallery_rates = rates_from_selections(material_selections if isinstance(material_selections, Mapping) else {})
+        stock_rail_unit = "rft" if shape != "staircase" and str(cfg.get("bottomKind") or "").lower() == "continuous" else sale_unit
+        gallery_rates = rates_from_selections(
+            material_selections if isinstance(material_selections, Mapping) else {},
+            rail_unit=stock_rail_unit,
+        )
         gallery_meta = resolve_selections(material_selections if isinstance(material_selections, Mapping) else {})
     except Exception:
         gallery_rates = {}
@@ -1681,7 +1705,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     include_base = bool(cfg.get("includeBaseAnchors", False))
     base_anchors = math.ceil(length_rft * anchors_per_rft) if (include_base and anchors_per_rft) else 0
     anchor_count = pillar_anchors + base_anchors + stair_stud_anchors + (normal_studs if want_studs else 0)
-    anchor_spacing_mm = continuous_rail_anchor_spacing_mm(cfg)
+    anchor_spacing_mm = stock_anchor_spacing_mm(cfg, gallery_meta) or continuous_rail_anchor_spacing_mm(cfg)
     # Continuous bottom rail: 1 pc every 1 or 2 ft, first/last inset 100 mm. No pillars.
     if shape != "staircase" and str(cfg.get("bottomKind") or "").lower() == "continuous":
         run_for_anchors = total_length_mm or (length_rft * MM_PER_FT)
@@ -1731,13 +1755,19 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "unit": unit,
             "rate": money_n(rate), "amount": amount,
         }
+        mat = material or {}
+        if weight is None and mat:
+            weight = bom_stock_weight_kg(mat, qty, unit)
         if weight is not None:
             row["weightKg"] = round(weight, 3)
-        mat = material or {}
         if mat:
             try:
                 from WEOS.factory.railing_materials import bom_meta_from_material
-                row.update(bom_meta_from_material(mat))
+                meta = bom_meta_from_material(mat)
+                stock_unit = meta.pop("unit", None)
+                row.update(meta)  # Keep computed BOM quantity, unit and rate together.
+                if stock_unit:
+                    row["stockUnit"] = stock_unit
             except Exception:
                 row["materialId"] = mat.get("id")
                 row["color"] = mat.get("color")
@@ -2051,6 +2081,9 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "lengthRft": it.get("lengthRft"),
             "mountType": it.get("mountType") or (mount_hint if it.get("key") in ("blocks", "bottomRail") else None),
             "materialId": it.get("materialId"),
+            **{k: it[k] for k in ("model", "partNumber", "widthMm", "heightMm", "depthMm", "rateUnit",
+                                 "weightUnit", "billableWidthMm", "anchorSpacingMm", "weightKg")
+               if it.get(k) not in (None, "")},
             "bends": bend_count if it.get("key") == "modularBend" else None,
             "anchors": anchor_count if it.get("key") == "anchors" else None,
             "endCaps": end_caps if it.get("key") == "endCap" else None,
@@ -2180,6 +2213,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "mountType": mount_hint,
         "mountLabel": railing_mount_label(mount_hint),
         "beamOverlapMm": beam_overlap_mm,
+        **_uniform_stair_glass_heights(stair_panels),
         "glassSupports": glass_supports,
         "materialSelections": {
             k: {"id": v.get("id"), "name": v.get("name"), "category": v.get("category")}
@@ -2937,8 +2971,8 @@ def _svg_staircase_multi(
         ))
         if _f(local1) <= _f(local0):
             continue
-        hl = _f(panel.get("leftGlassHeight"), _f(fl.get("glassHeightMm"), guard))
-        hr = _f(panel.get("rightGlassHeight"), hl)
+        hl = _f(panel.get("visibleGlassHeightMm", panel.get("leftGlassHeight")), _f(fl.get("glassHeightMm"), guard))
+        hr = _f(panel.get("visibleGlassHeightMm", panel.get("rightGlassHeight")), hl)
         wx0, wy0 = nosing(fl, _f(local0))
         wx1, wy1 = nosing(fl, _f(local1))
         y0b = wy0 - overlap if overlap > 0 else wy0
@@ -2955,7 +2989,7 @@ def _svg_staircase_multi(
         my = (wy0 + wy1) / 2 + (hl + hr) / 4
         pno = panel.get("index") or ""
         wmm = abs(_f(local1) - _f(local0))
-        label = f'G{pno} {wmm:.0f}×{max(hl, hr):.0f}'
+        label = f'G{pno} {wmm:.0f}×{max(hl, hr) + overlap:.0f}'
         p.append(f'<text x="{X(mx):.1f}" y="{Y(my):.1f}" text-anchor="middle" font-weight="700" font-size="{fs*0.85:.1f}" fill="#173a63">{escape(label)}</text>')
 
     mount_lbl = q.get("mountLabel") or railing_mount_label(q.get("mountType"))
@@ -3064,8 +3098,8 @@ def _svg_staircase_single(q: Mapping[str, Any], g: Mapping[str, Any]) -> str:
         x1 = _f(panel.get("panelEndHorizontalPosition"))
         if x1 <= x0:
             continue
-        hl = _f(panel.get("leftGlassHeight"), guard)
-        hr = _f(panel.get("rightGlassHeight"), guard)
+        hl = _f(panel.get("visibleGlassHeightMm", panel.get("leftGlassHeight")), guard)
+        hr = _f(panel.get("visibleGlassHeightMm", panel.get("rightGlassHeight")), guard)
         y0 = nosing_y_at(x0)
         y1 = nosing_y_at(x1)
         y0b = y0 - overlap if overlap > 0 else y0
@@ -3082,7 +3116,7 @@ def _svg_staircase_single(q: Mapping[str, Any], g: Mapping[str, Any]) -> str:
         mx = (x0 + x1) / 2
         my = nosing_y_at(mx) + (hl + hr) / 4
         pno = panel.get("index") or ""
-        label = f'G{pno} {(x1-x0):.0f}×{max(hl, hr):.0f}'
+        label = f'G{pno} {(x1-x0):.0f}×{max(hl, hr) + overlap:.0f}'
         p.append(f'<text x="{X(mx):.1f}" y="{Y(my):.1f}" text-anchor="middle" font-weight="700" font-size="{fs*0.9:.1f}" fill="#173a63">{escape(label)}</text>')
         n_studs = _i(panel.get("studs") or q.get("studsPerGlass"), 0)
         if n_studs:

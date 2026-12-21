@@ -565,7 +565,43 @@ def resolve_selections(selections: Mapping[str, Any] | None) -> dict[str, dict[s
     return out
 
 
-def rates_from_selections(selections: Mapping[str, Any] | None) -> dict[str, float]:
+LINEAR_STOCK_CATEGORIES = frozenset({
+    "bottom_rail", "handrail", "u_channel", "epdm", "epdm_handrail", "epdm_bottom",
+})
+
+
+def stock_amount_per_bom_unit(amount: Any, source_unit: Any, bom_unit: str,
+                              billable_width_mm: Any = None) -> float | None:
+    """Convert a vendor's independent price or kg basis to the actual BOM basis."""
+    if amount is None:
+        return None
+    source = str(source_unit or "").lower()
+    target = bom_unit.lower()
+    if source == "pc" and target == "pc":
+        return float(amount)
+    metres = {"rft": 0.3048, "rmt": 1.0}
+    if target not in metres:
+        return None
+    if source in metres:
+        return float(amount) * metres[target] / metres[source]
+    if source in {"sqft", "sqm"} and billable_width_mm and float(billable_width_mm) > 0:
+        sqm = float(billable_width_mm) / 1000 * metres[target]
+        return float(amount) * sqm / (0.09290304 if source == "sqft" else 1)
+    return None
+
+
+def bom_stock_weight_kg(material: Mapping[str, Any] | None, quantity: float,
+                        bom_unit: str) -> float | None:
+    if not material or not material.get("weightUnit"):
+        return None
+    per_unit = stock_amount_per_bom_unit(material.get("weightKgPerUnit"),
+                                         material["weightUnit"], bom_unit,
+                                         material.get("billableWidthMm"))
+    return float(quantity) * per_unit if per_unit is not None else None
+
+
+def rates_from_selections(selections: Mapping[str, Any] | None, *,
+                          rail_unit: str | None = None) -> dict[str, float]:
     """Build compute_railing ``rates`` dict from gallery selections."""
     resolved = resolve_selections(selections)
     rates: dict[str, float] = {}
@@ -584,10 +620,16 @@ def rates_from_selections(selections: Mapping[str, Any] | None) -> dict[str, flo
             key = CATEGORY_RATE_KEYS.get(cat)
         if not key:
             continue
+        bom_unit = ("rft" if key.startswith("epdm") else (rail_unit or "rft")
+                    if key in {"bottomRailPerUnit", "handrailPerUnit"} else "pc")
         rate = item.get("rate")
+        if item.get("rateUnit"):
+            rate = stock_amount_per_bom_unit(rate, item["rateUnit"], bom_unit, item.get("billableWidthMm"))
         if rate is not None:
             rates[key] = float(rate)
         w = item.get("weightKgPerUnit")
+        if item.get("weightUnit"):
+            w = stock_amount_per_bom_unit(w, item["weightUnit"], bom_unit, item.get("billableWidthMm"))
         if w is not None:
             if key == "bottomRailPerUnit":
                 weights["bottomRailWeightPerUnit"] = float(w)
@@ -612,4 +654,32 @@ def bom_meta_from_material(item: Mapping[str, Any] | None) -> dict[str, Any]:
         "diameterMm": item.get("diameterMm"),
         "mountType": item.get("mountType"),
         "unit": item.get("unit"),
+        **{key: item[key] for key in ("depthMm", "model", "partNumber", "rateUnit",
+                                     "weightUnit", "billableWidthMm", "anchorSpacingMm")
+           if item.get(key) not in (None, "")},
     }
+
+
+def stock_anchor_spacing_mm(cfg: Mapping[str, Any],
+                            materials: Mapping[str, Mapping[str, Any]]) -> float | None:
+    """Return a selected anchor's spacing only when no valid override was entered."""
+    def positive(value: Any) -> float | None:
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if 0 < number < float("inf") else None
+
+    if any(positive(cfg.get(key)) for key in ("anchorSpacingMm", "anchorSpacingFt", "anchorsEveryFt")):
+        return None
+    for roles in (("anchor",), ("bottom_rail", "u_channel"), ("wall_connector", "block", "stud")):
+        for role in roles:
+            direct = materials.get(role)
+            if direct and positive(direct.get("anchorSpacingMm")):
+                return positive(direct["anchorSpacingMm"])
+        for material in materials.values():
+            if material.get("category") in roles:
+                spacing = positive(material.get("anchorSpacingMm"))
+                if spacing:
+                    return spacing
+    return None
