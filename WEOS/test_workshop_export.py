@@ -30,6 +30,28 @@ class WorkshopExportTest(TestCase):
         self.assertNotIn("Demo Room 9", output)
         self.assertNotIn("₹", output)
 
+    def test_order_and_cut_prints_both_show_design_size_and_finish(self):
+        line = dict(opening(1), colour="brushed_gold", powderCoatName="Old name not selected")
+        pack = build_quote_materials_list([line], customer="Sample", include_elevations=True)
+        for part in ("order", "cuts"):
+            with self.subTest(part=part):
+                html = render_workshop_export(pack, part=part)
+                self.assertIn("Dimensioned quote design", html)
+                self.assertIn("1015 W × 1210 H mm", html)
+                self.assertIn("Finish / colour:", html)
+                self.assertIn("Brushed Gold", html)
+                self.assertNotIn("Old name not selected",html)
+                self.assertIn(f'body class="print-{part}"',html)
+                self.assertNotIn("₹", html)
+        order = render_workshop_export(pack, part="order")
+        self.assertIn("What to order", order)
+        self.assertIn("Designs and finishes by item", order)
+        self.assertNotIn("Profile cuts</h3>", order)
+        cuts = render_workshop_export(pack, part="cuts")
+        self.assertIn("What to cut", cuts)
+        self.assertIn("Profile cuts</h3>", cuts)
+        self.assertIn("Do not cut anything marked HOLD.", cuts)
+
     def test_long_track_cannot_be_ordered_as_a_short_bar(self):
         from WEOS.factory.design_cost import _purchase_list_from_nest, nest_cuts_by_section
 

@@ -101,9 +101,9 @@ class ShowerWorkshopTest(TestCase):
         for bogus in ("Slim interlock", "Glass reducer", "<h2>Profile stock</h2>"):
             self.assertNotIn(bogus, html)
         self.assertIn("Shower profile purchase estimate", html)
-        self.assertIn('class="shower-reuse"', html)
-        self.assertIn('data-label="Pieces in cutting order"', html)
-        self.assertIn("Offcut left (mm)", html)
+        self.assertIn('class="shower-reuse"', render_workshop_export(pack, part="cuts"))
+        self.assertIn('data-label="Pieces in cutting order"', render_workshop_export(pack, part='cuts'))
+        self.assertIn("Offcut left (mm)", render_workshop_export(pack, part="cuts"))
 
     def test_no_chokhat_exact_hinge_and_fixed_profiles_and_glass(self):
         for use_runs in (False, True):
@@ -264,7 +264,7 @@ class ShowerWorkshopTest(TestCase):
         self.assertIn("<td>5</td>",pages[1])
         self.assertIn("Cut / nominal span",pages[1])
         self.assertIn("sill 1050 mm",pages[1])
-        self.assertIn("Shower bar reuse plan",pages[2])
+        self.assertIn("Shower bar reuse plan",pages[1])
         diagram=b64decode(re.search(r'data:image/svg\+xml;base64,([^"]+)',pages[1])[1]).decode()
         self.assertIn('data-quote-view="plan"',diagram)
         self.assertIn('data-quote-view="side"',diagram)

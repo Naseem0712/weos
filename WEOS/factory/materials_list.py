@@ -69,7 +69,8 @@ def _product_label(line: Mapping[str, Any]) -> str:
     )
 
 
-def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, Any] | None = None,
+                            include_elevations: bool = False) -> dict[str, Any]:
     """Factory material list from gateQuote cuts + nests (used kg AND purchase kg)."""
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
     q = (opts or {}).get("gateQuote") if isinstance(opts, Mapping) else None
@@ -157,7 +158,19 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "amount": h.get("amount"),
             "remarks": "included in package" if h.get("includedInPackage") else h.get("qtyBasis"),
         })
+    elevation = None
+    if include_elevations and q.get("widthMm") and q.get("heightMm"):
+        from base64 import b64encode
+        from WEOS.factory.gate_engine import gate_svg
+        try:
+            config = opts.get("gate") if isinstance(opts.get("gate"), Mapping) else {}
+            drawing = gate_svg(config, quote=q)
+            if drawing:
+                elevation = "data:image/svg+xml;base64," + b64encode(drawing.encode()).decode()
+        except (AttributeError, TypeError, ValueError, KeyError, ZeroDivisionError):
+            pass
     return {
+        "elevationData": elevation,
         "lineId": _str(line.get("lineId") or line.get("id")),
         "product": _str((product or {}).get("displayName") or _product_label(line)),
         "productId": _str((product or {}).get("id") or line.get("product")),
@@ -262,13 +275,13 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         from WEOS.factory.line_kind import is_gate_cart_line
 
         if is_gate_cart_line(line):
-            return _materials_rows_for_gate(line, product=product)
+            return _materials_rows_for_gate(line, product=product, include_elevations=include_elevations)
     except Exception:
         pass
 
     from WEOS.factory.line_kind import is_pergola_cart_line
     if is_pergola_cart_line(line):
-        from WEOS.factory.pergola_engine import calculate
+        from WEOS.factory.pergola_engine import calculate, drawing
         pg = calculate(line)
         metals = [
             {**cut, "kind": "profile", "qty": cut["pcs"], "unit": "RM",
@@ -296,9 +309,19 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                                   depthMm=floor["depthMm"], remarks=f"Scope: {floor['scope']}"))
         fixes = [{"kind":"hardware", "name":" · ".join(filter(None, (f["name"],f.get("spec")))),
                   "qty":f["qty"], "unit":"PC"} for f in pg.get("fixings") or [] if f.get("qty") is not None]
+        elevation = None
+        if include_elevations and pg.get("width") and pg.get("depth") and pg.get("postHeight"):
+            from base64 import b64encode
+            try:
+                svg = drawing(pg, allow_draft=False)
+                if svg:
+                    elevation = "data:image/svg+xml;base64," + b64encode(svg.encode()).decode()
+            except (AttributeError, TypeError, ValueError, KeyError, ZeroDivisionError):
+                pass
         return {
             "lineId": line.get("lineId"), "product": _product_label(line), "productId": pid,
-            "qty": pg.get("qty"), "size": f"{pg['width']} × {pg['depth']} × {pg['postHeight']} mm",
+            "qty": pg.get("qty"), "size": f"{pg['width']} W × {pg['depth']} D × {pg['postHeight']} H mm",
+            "width": pg["width"], "depth": pg["depth"], "height": pg["postHeight"], "elevationData": elevation,
             "colour": _colour_label(line), "materials": metals + coverings, "hardware": fixes,
             "glass": {"name": "—", "areaSft": 0}, "designCost": pg["total"],
             "costBreakdown": pg["costs"], "weight": pg["weights"],
@@ -673,8 +696,8 @@ def build_quote_materials_list(
         if row["serial"] in unpriced:
             row["procurementIssues"].append("No priced product amount on the quote. Recheck the quote before releasing this item.")
         row["location"] = _str(ln.get("locationName") or ln.get("positionName"))
-        row["width"] = ln.get("width")
-        row["height"] = ln.get("height")
+        row["width"] = row.get("width") or ln.get("width")
+        row["height"] = row.get("height") or ln.get("height")
         rows.append(row)
     # Overlay quote-wide Al / balance / allocated wastage onto each printable row.
     for i, packed in packed_by_index.items():

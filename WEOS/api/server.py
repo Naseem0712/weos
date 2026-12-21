@@ -5862,7 +5862,7 @@ def api_saved_project_workshop(project_id: str, part: str, request: Request,
 
     if part not in {"order", "cuts"}:
         raise HTTPException(status_code=404, detail="Unknown workshop report")
-    _,_,_,pack = _saved_workshop_pack(project_id,request,quoteId,version,drawings=part=="cuts")
+    _,_,_,pack = _saved_workshop_pack(project_id,request,quoteId,version,drawings=True)
     if pack.get("showerWarehouseChecked"):
         report_base = "/api/projects/" + quote(project_id,safe="") + "/workshop/"
         pack["showerOffcutAction"] = report_base + "offcuts"
