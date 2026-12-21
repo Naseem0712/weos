@@ -34,6 +34,77 @@ class ShowerWorkshopTest(TestCase):
         self.assertTrue(any(len({c[0] for c in b["cuts"]})>1 for b in plan["allocations"]))
         self.assertTrue(all(b["left"]>=0 for b in plan["allocations"]))
 
+    def test_shower_never_enters_window_nesting_in_a_mixed_estimate(self):
+        shower_line = shower(1)
+        legacy = dict(lineId="old-shower", product="shower_partition", width=800, height=2000)
+        window = dict(product="window_2track", width=1200, height=1500, amount=40000)
+        window_cost = {"lineId": "L2", "cost": {"ok": True, "total": 123, "nestGroups": []}}
+        window_stock = dict(key="window_2track|interlock|black", sectionName="Slim interlock",
+                            stdLengthFt=16, bars=1)
+        with patch("WEOS.factory.design_cost.compute_quote_design_costs",
+                   return_value={"lines": [window_cost], "purchaseList": [window_stock]}) as nesting:
+            pack = build_quote_materials_list([shower_line, window, legacy], customer="Synthetic")
+            sent = nesting.call_args.args[0]
+            self.assertEqual([{**window, "lineId": "L2"}], sent)
+        shower_row, window_row, legacy_row = pack["lines"]
+        self.assertEqual(123, window_row["designCost"])
+        self.assertNotEqual(123, shower_row.get("designCost"))
+        self.assertFalse(legacy_row["geometryVerified"])
+        self.assertIn("Reopen this shower", legacy_row["procurementIssues"][0])
+        self.assertEqual([window_stock], pack["purchaseList"])
+        self.assertEqual(1, len(pack["showerPurchasePlan"]))
+
+    def test_specialty_line_cannot_use_stale_window_fallback(self):
+        from WEOS.factory.line_kind import specialty_materials_world
+        from WEOS.factory.design_cost import compute_design_cost, compute_quote_design_costs
+        for product in ("shower_partition", "iron_fabrication", "glass_pergola",
+                        "staircase_railing", "aluminium_louvers", "acp_cladding"):
+            with self.subTest(product=product):
+                line = {"product": product, "width": 900, "height": 2100, "system": "sliding",
+                        "sectionSeries": "s35_gulf"}
+                self.assertIsNotNone(specialty_materials_world(line))
+                cost = compute_design_cost(line)
+                self.assertEqual("specialty-materials", cost["reason"])
+                self.assertFalse(cost.get("cutSpecs"))
+                self.assertFalse(compute_quote_design_costs([line])["purchaseList"])
+        railing = dict(product="glass_railing", system="sliding", sectionSeries="s35_gulf",
+                       width=1000, height=1000, amount=10000)
+        with patch("WEOS.factory.design_cost.compute_quote_design_costs") as nesting, \
+                patch("WEOS.factory.design_cost.compute_design_cost") as compute:
+            pack = build_quote_materials_list([railing], customer="Synthetic")
+            nesting.assert_not_called()
+            compute.assert_not_called()
+        self.assertFalse(pack["purchaseList"])
+        self.assertIn("No verified material list", pack["lines"][0]["procurementIssues"][0])
+
+    def test_stale_window_series_does_not_change_shower_quote_price(self):
+        from WEOS.factory.project_engine import _shower_line_result
+        line = shower(1)
+        line["options"]["shower"].update(saleUnit="opening", sellingRate=12000)
+        clean = _shower_line_result(line, include_preview=False)
+        stale = _shower_line_result(dict(line, system="sliding", sectionSeries="s35_gulf",
+                                         trackCount=3), include_preview=False)
+        self.assertEqual(clean["price"], stale["price"])
+        self.assertGreater(stale["price"]["total"], 0)
+
+    def test_shower_only_export_uses_its_own_stock_and_wider_bar_plan(self):
+        a = shower(1)
+        a.update(width=1600,height=2100)
+        a["options"]["shower"].update(operation="hinged", halfWall=True,
+            halfWallWidthMm=800, halfWallHeightMm=1050, outerChokhat=True)
+        b = shower(2)
+        with patch("WEOS.factory.design_cost.compute_quote_design_costs") as nesting:
+            pack = build_quote_materials_list([a, b], customer="Synthetic")
+            nesting.assert_not_called()
+        html = render_workshop_export(pack, part="order")
+        self.assertFalse(pack["purchaseList"])
+        for bogus in ("Slim interlock", "Glass reducer", "<h2>Profile stock</h2>"):
+            self.assertNotIn(bogus, html)
+        self.assertIn("Shower profile purchase estimate", html)
+        self.assertIn('class="shower-reuse"', html)
+        self.assertIn('data-label="Nominal pieces in cutting order"', html)
+        self.assertIn("Offcut left (mm)", html)
+
     def test_generated_workshop_has_drawing_and_hardware_without_prices(self):
         line = shower(1)
         line.update(width=1600,height=2100)

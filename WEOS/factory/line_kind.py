@@ -209,6 +209,13 @@ def line_world(line: Mapping[str, Any] | None = None, *, product: Mapping[str, A
     return product_world(pt, category=cat, product_id=pid)
 
 
+def specialty_materials_world(line: Mapping[str, Any], *, product: Mapping[str, Any] | None = None) -> str | None:
+    """Worlds with dedicated material rules; never cost these as a window."""
+    world = line_world(line, product=product)
+    return world if world in {"shower", "gate", "pergola", "railing", "staircase_railing",
+                              "louver", "surface"} else None
+
+
 def product_world(product_type: Any = None, *, category: Any = None, product_id: Any = None) -> str:
     """High-level cart world: railing / staircase / shower / ventilator / window / other."""
     pt = normalize_product_type(product_type)

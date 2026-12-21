@@ -11,6 +11,8 @@ from math import isfinite
 import re
 from typing import Any, Mapping, Sequence
 
+from WEOS.factory.line_kind import specialty_materials_world
+
 
 def _str(v: Any) -> str:
     return str(v or "").strip()
@@ -226,6 +228,13 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
                 "elevationData": draw, "geometryVerified": not q["customLayoutChecks"],
                 "incomplete": q["customLayoutChecks"]}
 
+    specialty = specialty_materials_world(line)
+    if specialty == "shower":
+        # An old/incomplete shower must not fall back to a sliding window BOM.
+        return {"product": "Shower", "qty": _f(line.get("qty") or line.get("quantity"), 1),
+                "showerWorkshop": True, "geometryVerified": False, "glass": {},
+                "procurementWarnings": ["Reopen this shower in the Shower Designer and save its layout before ordering."]}
+
     product: dict[str, Any] = {}
     pid = product_id_of(line) if line else None
     if pid:
@@ -283,6 +292,14 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
             "costBreakdown": pg["costs"], "weight": pg["weights"],
             "incomplete": pg["errors"] + pg["missing"], "nests": {},
         }
+
+    if specialty:
+        # Fail closed when the dedicated material list isn't available. A saved
+        # window series/program on the line isn't evidence of a valid BOM.
+        return {"product": _product_label(line), "productId": pid,
+                "qty": _f(line.get("qty") or line.get("quantity"), 1),
+                "geometryVerified": False, "glass": {},
+                "procurementWarnings": ["No verified material list for this design. Generate its product-specific list before ordering."]}
 
     if design is None:
         design = compute_design_cost(line, product=product)
@@ -603,41 +620,41 @@ def build_quote_materials_list(
     are attached so the printable list matches quote costing (not isolated lines).
     """
     from WEOS.factory.line_addons import is_line_cancelled
-    from WEOS.factory.line_kind import design_serial_label
+    from WEOS.factory.line_kind import design_serial_label, is_gate_cart_line, is_pergola_cart_line
     from WEOS.factory.customer_line_view import unpriced_quote_lines
 
     active = [ln for ln in lines if isinstance(ln, Mapping) and not is_line_cancelled(ln)]
+    # Dedicated product lists bypass window nesting, so no window profiles
+    # can leak into estimates even if a saved line has a stale window series.
+    generic = [(i, ln if ln.get("lineId") or ln.get("id") else {**ln, "lineId": f"L{i+1}"})
+               for i, ln in enumerate(active) if not specialty_materials_world(ln)]
     quote_pack: dict[str, Any] = {}
-    cost_by_line: dict[str, Mapping[str, Any]] = {}
+    packed_by_index: dict[int, Mapping[str, Any]] = {}
     try:
         from WEOS.factory.design_cost import compute_quote_design_costs
 
-        quote_pack = compute_quote_design_costs(active, persist_remnants=False, use_approved_stock=False)
-        for item in quote_pack.get("lines") or []:
-            if not isinstance(item, Mapping):
-                continue
-            lid = _str(item.get("lineId"))
-            cost = item.get("cost") if isinstance(item.get("cost"), Mapping) else None
-            if lid and cost:
-                cost_by_line[lid] = cost
+        if generic:
+            quote_pack = compute_quote_design_costs([ln for _, ln in generic],
+                                                    persist_remnants=False, use_approved_stock=False)
+            for (idx, _), item in zip(generic, quote_pack.get("lines") or []):
+                if isinstance(item, Mapping):
+                    packed_by_index[idx] = item
     except Exception:
         quote_pack = {}
-        cost_by_line = {}
+        packed_by_index = {}
 
     unpriced = set(unpriced_quote_lines(active))
     rows = []
-    packed_lines = quote_pack.get("lines") or []
     for i, ln in enumerate(active):
-        packed = packed_lines[i] if i < len(packed_lines) else {}
+        packed = packed_by_index.get(i, {})
         lid = _str(ln.get("lineId") or ln.get("id"))
-        cost = cost_by_line.get(lid) or packed.get("cost")
+        cost = packed.get("cost")
         row = materials_rows_for_line(ln, design=cost if isinstance(cost, Mapping) else None,
                                       include_elevations=include_elevations)
-        from WEOS.factory.line_kind import is_gate_cart_line, is_pergola_cart_line
         row["lineId"] = row.get("lineId") or lid or packed.get("lineId") or f"L{i+1}"
         row["quantitiesAreLineTotals"] = is_pergola_cart_line(ln) or is_gate_cart_line(ln)
         row["serial"] = design_serial_label(i, ln).split(" · ", 1)[0]
-        row["procurementIssues"] = _selection_conflicts(ln, row)
+        row["procurementIssues"] = row.pop("procurementWarnings", []) + _selection_conflicts(ln, row)
         if row.get("c50CutPlan"):
             row["procurementIssues"].extend(row["c50CutPlan"]["checks"])
         if row["serial"] in unpriced:
@@ -647,15 +664,8 @@ def build_quote_materials_list(
         row["height"] = ln.get("height")
         rows.append(row)
     # Overlay quote-wide Al / balance / allocated wastage onto each printable row.
-    for i, ln in enumerate(active):
-        if i >= len(rows):
-            break
-        lid = _str(ln.get("lineId") or ln.get("id") or rows[i].get("lineId"))
-        cost = cost_by_line.get(lid)
-        if not cost and len(active) == len(quote_pack.get("lines") or []):
-            # Fall back to positional match when lines lack stable ids.
-            item = (quote_pack.get("lines") or [])[i]
-            cost = item.get("cost") if isinstance(item, Mapping) else None
+    for i, packed in packed_by_index.items():
+        cost = packed.get("cost")
         if not isinstance(cost, Mapping):
             continue
         rows[i]["purchasedMetres"] = cost.get("purchasedMetres")

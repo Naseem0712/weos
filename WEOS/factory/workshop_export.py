@@ -29,13 +29,20 @@ def cell(value):
     return escape(str(value if value not in (None, "") else "—"), quote=True)
 
 
-def table(headers, rows, empty):
+def table(headers, rows, empty, *, reuse=False):
     if not rows:
         return f"<p>{cell(empty)}</p>"
-    return ("<table><thead><tr>" + "".join(f"<th>{cell(x)}</th>" for x in headers)
+    css = ' class="shower-reuse"' if reuse else (' class="wide-table"' if len(headers) > 4 else "")
+    columns = "<colgroup>" + "<col>" * len(headers) + "</colgroup>" if reuse else ""
+    def row_cells(row):
+        if reuse:
+            return "".join(f'<td data-label="{cell(h)}">{cell(x)}</td>' for h, x in zip(headers, row))
+        return "".join(f"<td>{cell(x)}</td>" for x in row)
+    return (f'<div class="table-scroll"><table{css}>{columns}<thead><tr>'
+            + "".join(f'<th scope="col">{cell(x)}</th>' for x in headers)
             + "</tr></thead><tbody>" + "".join(
-                "<tr>" + "".join(f"<td>{cell(x)}</td>" for x in row) + "</tr>" for row in rows
-            ) + "</tbody></table>")
+                "<tr>" + row_cells(row) + "</tr>" for row in rows
+            ) + "</tbody></table></div>")
 
 
 def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
@@ -71,7 +78,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                              "HOLD" if plan.get("hold") else n(plan["bars"]),
                              "—" if plan.get("hold") else n(plan["standalone"]-plan["bars"])])
         for i, bar in enumerate(plan.get("allocations") or [], 1):
-            positions = "; ".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
+            positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
             shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], f"B{i}", positions, n(bar["left"])])
     special_bars = []
     for item in lines:
@@ -104,12 +111,12 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
         + ("<h2>Specification conflicts</h2>" + table(["Item", "Needs confirmation"], conflicts, "") if conflicts else "")
         + ("<h2>Stock plan pending</h2><p class='hold'>Do not order bars for these items from this report. Cut dimensions are separate from bar quantities. Confirm stock lengths and saw allowance.</p>"
            + table(["Item", "Location", "Profile set"], pending_stock, "") if pending_stock else "")
-        + "<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.")
+        + ("<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.") if bars or not shower_stock else "")
         + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
         + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The nominal plan allows 3 mm per cut. Verify actual profile deductions and physical stock before ordering; warehouse remnants are not reserved.</p>"
            + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved across items"],shower_stock,"")
            + ("<h2>Shower bar reuse plan</h2><p>Later pieces on each bar use that bar’s remaining stock. Confirm measured dimensions and keep each bar identified.</p>"
-              + table(["Section","Finish","Items","Bar","Nominal pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"") if shower_bar_plan else "") if shower_stock else "")
+              + table(["Section","Finish","Items","Bar","Nominal pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True) if shower_bar_plan else "") if shower_stock else "")
         + "<h2>Hardware requirements</h2>"
         + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
         + ("<h2>Floor allowances (area only)</h2>" + table(["Item","Floor finish","Size (mm)","Total sq ft"], floors,"") if floors else "")
@@ -208,10 +215,26 @@ body{font:16px/1.4 system-ui,sans-serif;max-width:1100px;margin:20px auto;paddin
 nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:1rem 0}button{min-height:44px;padding:.55em .8em;font:600 15px system-ui}
 h1{font-size:1.4rem;margin:1em 0 .4em}h2{font-size:1.08rem;margin:1em 0 .4em}p{margin:.35em 0 .55em}
 table{border-collapse:collapse;width:100%;margin:.4em 0 .7em}td,th{border:1px solid #b5c9cb;text-align:left;padding:4px 6px;overflow-wrap:anywhere}th{background:#edf5f4}
+.table-scroll{max-width:100%;overflow-x:auto}
+.shower-reuse{table-layout:fixed}
+.shower-reuse col:nth-child(1){width:16%}.shower-reuse col:nth-child(2){width:13%}
+.shower-reuse col:nth-child(3){width:10%}.shower-reuse col:nth-child(4){width:8%}
+.shower-reuse col:nth-child(5){width:40%}.shower-reuse col:nth-child(6){width:13%}
+.shower-reuse td:nth-child(5){white-space:pre-line}
+@media screen and (max-width:640px){
+.table-scroll .wide-table{min-width:420px}
+.shower-reuse,.shower-reuse tbody{display:block}
+.shower-reuse thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.shower-reuse colgroup{display:none}
+.shower-reuse tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid #b5c9cb;margin-bottom:.75em}
+.shower-reuse td{display:block;border:0;padding:5px 8px;min-width:0}
+.shower-reuse td:nth-child(5){grid-column:1/-1;background:#edf5f4}
+.shower-reuse td::before{content:attr(data-label);display:block;font-weight:650;white-space:normal}
+}
 .elevation{margin:.6em 0;break-inside:avoid}.elevation img{display:block;width:min(100%,165mm);height:auto;max-height:105mm;object-fit:contain;object-position:left}.elevation figcaption{font-size:.9em}
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
 @page{size:A4;margin:11mm}
-@media print{body{font-size:11pt;margin:0;padding:0}nav{display:none}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
+@media print{body{font-size:11pt;margin:0;padding:0}nav{display:none}.table-scroll{overflow:visible}tr{break-inside:avoid}thead{display:table-header-group}h2{break-after:avoid}
 body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
 </style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
     html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)

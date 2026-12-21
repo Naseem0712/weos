@@ -3148,6 +3148,12 @@ def compute_design_cost(
             product = load_product(product_id_of(line), strict=False)
         except Exception:
             product = {}
+    from WEOS.factory.line_kind import specialty_materials_world
+
+    specialty = specialty_materials_world(line, product=product)
+    if specialty:
+        return {"ok": False, "costEngine": "stub", "reason": "specialty-materials",
+                "materialWorld": specialty, "total": 0.0}
     opts = line.get("options") or {}
     parts = line.get("partitions") or opts.get("partitions")
     if parts:
