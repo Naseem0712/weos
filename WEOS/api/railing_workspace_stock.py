@@ -55,6 +55,7 @@ class MaterialBody(BaseModel):
     weightUnit: str | None = None
     billableWidthMm: Dimension = None
     anchorSpacingMm: Dimension = None
+    anchorsPerPiece: Annotated[int, Field(ge=0, le=20)] | None = None
     depthMm: Dimension = None
     model: Text = ""
     rate: Amount = None
@@ -103,6 +104,8 @@ class MaterialBody(BaseModel):
                 raise ValueError("Anchor spacing applies only to anchors, bottom rails and mounting fittings.")
             if not 10 <= self.anchorSpacingMm <= 30_000:
                 raise ValueError("Anchor spacing must be between 10 and 30000 mm.")
+        if self.anchorsPerPiece is not None and self.category not in {"block", "ss_pillar", "stud", "wall_connector"}:
+            raise ValueError("Anchors per piece applies only to discrete mounting fittings.")
         return self
 
 
@@ -134,6 +137,10 @@ class PresetConfig(BaseModel):
     stockTermsOverride: bool | None = None
     anchorSpacingMm: Dimension = None
     anchorSpacingFt: Dimension = None
+    supportSystem: Literal["block", "bracket", "continuous"] | None = None
+    blocksPerGlass: Annotated[int, Field(ge=0, le=20)] | None = None
+    extraBlocksAbove4Ft: Annotated[int, Field(ge=0, le=20)] | None = None
+    fittingQuantities: dict[Literal["endCap", "connector90", "connector180"], Annotated[int, Field(ge=0, le=10000)]] = Field(default_factory=dict)
 
     @field_validator("rates", "materialSelections")
     @classmethod

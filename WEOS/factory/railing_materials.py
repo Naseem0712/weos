@@ -617,7 +617,7 @@ def rates_from_selections(selections: Mapping[str, Any] | None, *,
             else:
                 key = "epdmPerUnit"
         else:
-            key = CATEGORY_RATE_KEYS.get(cat)
+            key = CATEGORY_RATE_KEYS.get(role_l) if role_l in {"block", "ss_pillar"} and cat == "wall_connector" else CATEGORY_RATE_KEYS.get(cat)
         if not key:
             continue
         bom_unit = ("rft" if key.startswith("epdm") else (rail_unit or "rft")
@@ -655,7 +655,7 @@ def bom_meta_from_material(item: Mapping[str, Any] | None) -> dict[str, Any]:
         "mountType": item.get("mountType"),
         "unit": item.get("unit"),
         **{key: item[key] for key in ("depthMm", "model", "partNumber", "rateUnit",
-                                     "weightUnit", "billableWidthMm", "anchorSpacingMm")
+                                     "weightUnit", "billableWidthMm", "anchorsPerPiece", "anchorSpacingMm")
            if item.get(key) not in (None, "")},
     }
 

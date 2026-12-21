@@ -476,15 +476,28 @@ def format_railing_description(
     return " · ".join(str(b) for b in bits if b not in (None, ""))
 
 
+def _explicit_railing_fitting_config(cfg):
+    out = {key: cfg[key] for key in ("supportSystem", "blocksPerGlass", "extraBlocksAbove4Ft", "fittingQuantities")
+           if key in cfg and cfg.get(key) not in (None, "")}
+    rates = cfg.get("rates") or {}
+    for key in ("endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc"):
+        if rates.get(key) not in (None, ""):
+            out[key] = rates[key]
+    return out
+
+
 def railing_quote_matches_cfg(q: Mapping[str, Any] | None, cfg: Mapping[str, Any] | None) -> bool:
     """True when a stored ``railingQuote`` still matches the designer cfg."""
     if not isinstance(q, Mapping) or not q:
         return False
     cfg = cfg if isinstance(cfg, Mapping) else {}
-    q_shape = str(q.get("shape") or "straight").strip().lower()
+    q_shape = _shape(q)
     c_shape = _shape(cfg) if cfg else q_shape
     if q_shape != c_shape:
         return False
+    if any(key in cfg for key in ("supportSystem", "fittingQuantities", "extraBlocksAbove4Ft")):
+        if q.get("explicitFittingConfig") != _explicit_railing_fitting_config(cfg):
+            return False
     cfg_len = _length_mm(cfg) if cfg else 0.0
     q_len = _f(q.get("lengthMm"))
     if cfg_len > 1.0 and q_len <= 1.0:
@@ -1176,6 +1189,7 @@ def compute_railing_cost_cascade(
 def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Compute quantities, BOM, per-RFT/RMT rate, and geometry for any shape."""
     cfg = dict(cfg or {})
+    explicit_fittings = _explicit_railing_fitting_config(cfg)
     shape = _shape(cfg)
     height_mm = _height_mm(cfg)
     glass_height_mm = _f(cfg.get("glassHeightMm"), height_mm)
@@ -1285,6 +1299,12 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         stock_amount_per_bom_unit,
     )
 
+    # An explicit system from the new designer is authoritative. Old snapshots
+    # still use their existing bottomKind/installComponents fields.
+    support = str(cfg.get("supportSystem") or "").strip().lower()
+    if shape != "staircase" and support in {"block", "bracket", "continuous"}:
+        cfg["bottomKind"] = "ss_pillar" if support == "bracket" else support
+
     # Gallery selections → rates (UI may still override rates explicitly)
     material_selections = cfg.get("materialSelections") or cfg.get("materials") or {}
     gallery_meta: dict[str, dict[str, Any]] = {}
@@ -1309,7 +1329,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             fv = float(v)
         except (TypeError, ValueError):
             continue
-        if fv != 0.0 or k not in rates:
+        if fv != 0.0 or k not in rates or k in {"endCapPerPc", "modularBendPerPc", "connector90PerPc", "connector180PerPc"}:
             rates[k] = fv
     quote_overrides = cfg.get("quoteRateOverrides")
     if not isinstance(quote_overrides, Mapping):
@@ -1344,7 +1364,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     r_epdm_hr = _f(rates.get("epdmHandrailPerUnit") or rates.get("epdmPerUnit"), 0.0)
     r_epdm_br = _f(rates.get("epdmBottomPerUnit") or rates.get("epdmPerUnit"), 0.0)
     r_wall = _f(rates.get("wallConnectorPerPc"))
-    r_bend = _f(rates.get("modularBendPerPc"), _f(rates.get("bendPerPc"), 0.0))
+    r_bend = _f(rates.get("connector90PerPc"), _f(rates.get("modularBendPerPc"), _f(rates.get("bendPerPc"), 0.0)))
     r_conn180 = _f(rates.get("connector180PerPc"), 0.0)
     r_endcap = _f(rates.get("endCapPerPc"), 0.0)
     r_stud = _f(rates.get("studPerPc"), 0.0)
@@ -1402,7 +1422,8 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         cfg["pillarType"] = cfg.get("pillarType") or "block"
 
     panels_cfg = max(_i(cfg.get("panels") or cfg.get("glassPanels"), 1), 1)
-    blocks_per_glass = max(_i(cfg.get("blocksPerGlass"), 0), 0)
+    blocks_per_glass = max(_i(cfg.get("blocksPerGlass"), 2 if want_pillars else 0), 0)
+    extra_wide = max(_i(cfg.get("extraBlocksAbove4Ft"), 0), 0)
     if not want_pillars or bottom_kind == "continuous":
         blocks_per_glass = 0
     if want_studs:
@@ -1517,13 +1538,22 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 wall_left=w_left, wall_right=w_right, explicit=seg_explicit,
             )
             all_panel_widths.extend(widths)
-            if seg_blocks > 0:
-                n_pillars = seg_blocks * len(widths)
+            per_pane_blocks = [seg_blocks + (extra_wide if w > 4 * MM_PER_FT else 0)
+                               if want_pillars and not want_studs and seg_blocks > 0 else 0 for w in widths]
+            if any(per_pane_blocks):
+                n_pillars = sum(per_pane_blocks)
             elif continuous_rail and seg_blocks == 0:
                 n_pillars = 0
             else:
                 n_pillars = max(_i(span_ov.get("pillarsPerSegment") or cfg.get("pillarsPerSegment"), 0), 0)
-            positions = _pillar_positions_along(L, n_pillars, edge_mm=pillar_edge)
+            if any(per_pane_blocks):
+                cursor = wall_gap if w_left else 0.0
+                positions = []
+                for width, count in zip(widths, per_pane_blocks):
+                    positions.extend(cursor + x for x in _pillar_positions_along(width, count, edge_mm=pillar_edge))
+                    cursor += width + gap
+            else:
+                positions = _pillar_positions_along(L, n_pillars, edge_mm=pillar_edge)
             pillar_count += len(positions)
             for px in positions:
                 pillar_positions_plan.append({"segment": si, "sMm": round(px, 1)})
@@ -1539,6 +1569,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 "panelWidthsMm": [int(round(w)) for w in widths],
                 "pillarPositionsMm": [int(round(p)) for p in positions],
                 "blocksPerGlass": seg_blocks,
+                "blockCountsPerPane": per_pane_blocks,
                 "wallStart": w_left,
                 "wallEnd": w_right,
                 "continuousRail": n_pillars == 0,
@@ -1685,8 +1716,40 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 stair_stud_anchors = 0
                 stud_stations = []
 
+    def _mat_for(*roles: str) -> dict[str, Any]:
+        for role in roles:
+            if role in gallery_meta:
+                return gallery_meta[role]
+            # also match by category
+            for m in gallery_meta.values():
+                if str(m.get("category") or "") == role:
+                    return m
+        return {}
+
+    fitting_counts = cfg.get("fittingQuantities") if isinstance(cfg.get("fittingQuantities"), Mapping) else {}
+    def _count(key, default):
+        if fitting_counts.get(key) in (None, ""):
+            return default
+        return max(0, _i(fitting_counts[key], default))
+
+    end_caps = _count("endCap", end_caps)
+    bend_count = _count("connector90", bend_count)
+    connector_180 = _count("connector180", connector_180)
+    pillar_type = str(cfg.get("pillarType") or ("ss" if want_ss else "block")).lower()
+    block_mat = _mat_for("ss_pillar" if pillar_type in ("ss", "ss_pillar", "pillar") else "block", "block", "ss_pillar")
     anchors_per_pillar = min(max(_i(cfg.get("anchorsPerPillar"), 1), 1), 2) if pillar_count else 0
+    if pillar_count and block_mat.get("anchorsPerPiece") is not None:
+        anchors_per_pillar = min(20, max(0, _i(block_mat["anchorsPerPiece"], anchors_per_pillar)))
     pillar_anchors = pillar_count * anchors_per_pillar
+    stud_units = stair_studs or (normal_studs if want_studs else 0)
+    stud_model = _mat_for("stud")
+    stud_anchors = stair_stud_anchors + (normal_studs if want_studs else 0)
+    if stud_units and stud_model.get("anchorsPerPiece") is not None:
+        stud_anchors = stud_units * min(20, max(0, _i(stud_model["anchorsPerPiece"], 0)))
+    bracket_model = gallery_meta.get("wall_connector") or {}
+    bracket_anchors = wall_connectors * min(20, max(0, _i(bracket_model.get("anchorsPerPiece"), 0)))
+
+    physical_length_mm = (_f(stair_geo.get("totalSlopeLengthMm")) if stair_geo else total_length_mm)
 
     # Commercial lengths (measurement basis)
     horiz_mm = _f(stair_geo.get("totalHorizontalRunMm")) if stair_geo else total_length_mm
@@ -1728,44 +1791,35 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     anchors_per_rft = _f(cfg.get("anchorsPerRft"), 0.0)
     include_base = bool(cfg.get("includeBaseAnchors", False))
     base_anchors = math.ceil(length_rft * anchors_per_rft) if (include_base and anchors_per_rft) else 0
-    anchor_count = pillar_anchors + base_anchors + stair_stud_anchors + (normal_studs if want_studs else 0)
+    anchor_count = pillar_anchors + base_anchors + stud_anchors + bracket_anchors
     anchor_spacing_mm = stock_anchor_spacing_mm(cfg, gallery_meta) or continuous_rail_anchor_spacing_mm(cfg)
     # Continuous bottom rail: 1 pc every 1 or 2 ft, first/last inset 100 mm. No pillars.
     if shape != "staircase" and str(cfg.get("bottomKind") or "").lower() == "continuous":
         run_for_anchors = total_length_mm or (length_rft * MM_PER_FT)
         if cfg.get("anchorCount") not in (None, ""):
             try:
-                anchor_count = max(int(round(float(cfg.get("anchorCount")))), 0)
+                anchor_count = max(int(round(float(cfg.get("anchorCount")))), 0) + bracket_anchors
             except (TypeError, ValueError):
-                anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm)
+                anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm) + bracket_anchors
         else:
-            anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm)
+            anchor_count = continuous_rail_anchor_count(run_for_anchors, anchor_spacing_mm) + bracket_anchors
         pillar_count = 0
     elif anchor_count == 0 and not pillar_count and shape != "staircase" and not want_studs:
         anchor_count = math.ceil(length_rft * (anchors_per_rft or 1.0))
 
     # One run length for handrail + continuous bottom rail (same mm / same RFT).
 
-    run_len_mm = mm_n(total_length_mm)
+    run_len_mm = mm_n(physical_length_mm)
     run_len_rft = rft_n(run_len_mm / MM_PER_FT if run_len_mm else length_rft)
     continuous_bottom = shape != "staircase" and str(cfg.get("bottomKind") or "").lower() == "continuous"
     if continuous_bottom:
         rail_unit_len = run_len_rft
         rail_bill_unit = "rft"
     else:
-        rail_unit_len = rft_n(width_unit) if sale_unit in ("rft", "rmt") else round(width_unit, 3)
+        rail_unit_len = rft_n(run_len_mm / (MM_PER_M if sale_unit == "rmt" else MM_PER_FT))
         rail_bill_unit = sale_unit
     items: list[dict[str, Any]] = []
 
-    def _mat_for(*roles: str) -> dict[str, Any]:
-        for role in roles:
-            if role in gallery_meta:
-                return gallery_meta[role]
-            # also match by category
-            for m in gallery_meta.values():
-                if str(m.get("category") or "") == role:
-                    return m
-        return {}
 
     def add(
         key: str, label: str, qty: float, unit: str, rate: float,
@@ -1911,7 +1965,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
     # Bill anchors whenever counted (continuous rail uses 1/2 ft spacing + 100 mm insets).
     if anchor_count:
         add("anchors", "Anchor bolts", anchor_count, "pc", r_anchor or 0.0, material=_mat_for("anchor"), color_role="anchor")
-    if want_bottom and total_length_mm:
+    if want_bottom and run_len_mm:
         brail_mat = _mat_for("bottom_rail", "u_channel")
         br_label = "Bottom"
         if mount_hint:
@@ -1924,7 +1978,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             items[-1]["sizeMm"] = str(cfg.get("bottomSize") or items[-1].get("sizeMm") or "")
             items[-1]["lengthMm"] = run_len_mm
             items[-1]["lengthRft"] = run_len_rft
-    if handrail_on and total_length_mm:
+    if handrail_on and run_len_mm:
         hr_label = "Handrail"
         if cfg.get("handrailSize"):
             hr_label += f" · {cfg.get('handrailSize')}"
@@ -1968,7 +2022,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         add("endCap", "End cap", end_caps, "pc", r_endcap, material=_mat_for("end_cap"), color_role="end_cap")
     if wall_connectors and (r_wall or True):
         add("wallConnector", "Wall connector", wall_connectors, "pc", r_wall,
-            material=_mat_for("wall_connector"), color_role="wall_connector")
+            material=bracket_model, color_role="wall_connector")
 
     extras_in = cfg.get("extras") if isinstance(cfg.get("extras"), (list, tuple)) else []
     extras: list[dict[str, Any]] = []
@@ -2103,6 +2157,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "grade": it.get("grade"),
             "sizeMm": it.get("sizeMm"),
             "lengthMm": it.get("lengthMm"),
+            "anchorsPerPiece": it.get("anchorsPerPiece"),
             "lengthRft": it.get("lengthRft"),
             "mountType": it.get("mountType") or (mount_hint if it.get("key") in ("blocks", "bottomRail") else None),
             "materialId": it.get("materialId"),
@@ -2209,6 +2264,7 @@ def compute_railing(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "epdmHandrailRft": rft_n(epdm_hr_qty) if epdm_hr_qty else 0,
         "epdmBottomRft": rft_n(epdm_br_qty) if epdm_br_qty else 0,
         "handrail": handrail_on, "wallConnectors": wall_connectors,
+        "explicitFittingConfig": explicit_fittings,
         "bendCount": bend_count, "connector90Count": bend_count, "connector180Count": connector_180, "endCapCount": end_caps,
         "stairPillars": stair_pillars, "stairStuds": stair_studs,
         "stairStudAnchors": stair_stud_anchors, "studSizeMm": stud_size,
@@ -2436,6 +2492,9 @@ def _svg_elevation_straight(cfg: Mapping[str, Any], q: Mapping[str, Any], g: Map
             p.append(f'<text x="{X(gx1 + gap/2):.1f}" y="{Y(glass_y1) - fs*0.3:.1f}" text-anchor="middle" '
                      f'font-size="{fs*0.65:.1f}" fill="#666">gap {gap:.0f}</text>')
         n_block = _i((cfg or {}).get("blocksPerGlass"), _i((segs[0] if segs else {}).get("blocksPerGlass"), 0))
+        pane_blocks = (segs[0].get("blockCountsPerPane") or []) if segs else []
+        if i < len(pane_blocks):
+            n_block = pane_blocks[i]
         n_studs = _i((cfg or {}).get("studsPerGlass") or (q.get("studsPerGlass")), 0)
         if continuous:
             n_block = 0
@@ -2504,11 +2563,11 @@ def _svg_elevation_span(
     *, L: float, Hgt: float, widths: list[float], gap: float, wall_gap: float,
     wall_left: bool, wall_right: bool, handrail: bool, blocks_per_glass: int,
     panel_start: int, title: str, ox: float, oy: float, scale: float = 1.0,
-    continuous: bool = False, pillar_size_mm: float = 50.0,
+    continuous: bool = False, pillar_size_mm: float = 50.0, block_counts: list[int] | None = None,
 ) -> tuple[list[str], float, float]:
     """Draw one span elevation into SVG fragments; returns (parts, width, height) in SVG units."""
     rail_h = max(min(Hgt * 0.06, 60.0), 25.0)
-    spigots_on = (not continuous) and blocks_per_glass > 0
+    spigots_on = (not continuous) and (any(block_counts) if block_counts is not None else blocks_per_glass > 0)
     hand_h = (24.0 if spigots_on else rail_h) if handrail else 0.0
     stroke, glass, glass_stroke, dim = "#14181c", "#e6eef6", "#14181c", "#8c1f18"
     sw = max(1.35, min(max(L, Hgt) / 1400.0, 2.40))
@@ -2554,7 +2613,8 @@ def _svg_elevation_span(
                 f'font-size="{fs*0.6:.1f}" fill="#666">{gap:.0f}</text>'
             )
         if spigots_on:
-            for bx in _pillar_positions_along(w, blocks_per_glass, edge_mm=PILLAR_EDGE_MM):
+            count = block_counts[i] if block_counts is not None and i < len(block_counts) else blocks_per_glass
+            for bx in _pillar_positions_along(w, count, edge_mm=PILLAR_EDGE_MM):
                 _draw_floor_spigot(parts, cx=gx0 + bx, X=X, Y=Y, dims=spigot, sw=sw, stroke=stroke)
         x = gx1 + gap
 
@@ -2615,6 +2675,7 @@ def _svg_shop_drawing_multi(cfg: Mapping[str, Any], q: Mapping[str, Any], g: Map
             wall_left=bool(seg.get("wallStart")), wall_right=bool(seg.get("wallEnd")),
             handrail=handrail, blocks_per_glass=0 if continuous else bpg, panel_start=pstart,
             title=title, ox=20.0, oy=elev_y, continuous=continuous,
+            block_counts=seg.get("blockCountsPerPane"),
             pillar_size_mm=_parse_section_mm(br_sz or q.get("pillarSize") or cfg.get("pillarSize"), 50.0),
         )
         elev_parts_all.extend(parts)

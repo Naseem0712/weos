@@ -20,7 +20,7 @@ _QUOTE_MATERIAL_FIELDS = (
     "id", "name", "category", "sizeMm", "widthMm", "heightMm", "thicknessMm",
     "diameterMm", "color", "grade", "mountType", "unit", "rate", "weightKgPerUnit",
     "brand", "partNumber", "stockLengthMm", "rateUnit", "weightUnit",
-    "billableWidthMm", "anchorSpacingMm", "depthMm", "model",
+    "billableWidthMm", "anchorsPerPiece", "anchorSpacingMm", "depthMm", "model",
 )
 _quote_stock: ContextVar[tuple[str, dict[str, dict[str, Any]]] | None] = ContextVar(
     "frozen_railing_stock", default=None,
@@ -103,7 +103,7 @@ def _save(collection: str, values: dict[str, Any]) -> dict[str, Any]:
 
             item = build_material({**values, "id": entry_id})
             for field in ("partNumber", "availableQty", "stockLengthMm", "unit", "rateUnit", "weightUnit",
-                          "billableWidthMm", "anchorSpacingMm", "depthMm", "model"):
+                          "billableWidthMm", "anchorsPerPiece", "anchorSpacingMm", "depthMm", "model"):
                 if values.get(field) is not None:
                     item[field] = values[field]
         else:

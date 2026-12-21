@@ -246,3 +246,36 @@ class TestRailWorkspaceStock(unittest.TestCase):
             with self.assertRaises(HTTPException) as err:
                 api.get_workspace_stock()
             self.assertEqual(err.exception.status_code, 503)
+
+    def test_design_fittings_and_wide_supports_use_private_stock(self):
+        with scope("WORKSPACE_A"):
+            block = api.upsert_workspace_material(api.MaterialBody(
+                name="Saved bracket", category="ss_pillar", rate=90, anchorsPerPiece=3,
+            ))["material"]
+            anchor = api.upsert_workspace_material(api.MaterialBody(
+                name="Saved anchor", category="anchor", rate=11,
+            ))["material"]
+            cfg = dict(shape="straight", lengthMm=3000, heightMm=1000, panels=2, handrail=False,
+                       supportSystem="bracket", extraBlocksAbove4Ft=1, blocksPerGlass=2,
+                       fittingQuantities={"endCap": 2, "connector90": 1, "connector180": 0},
+                       rates={"endCapPerPc": 25, "modularBendPerPc": 60},
+                       materialSelections={"ss_pillar": block["id"], "anchor": anchor["id"]})
+            q = compute_railing(cfg)
+            rows = {i["key"]:i for i in q["items"]}
+            self.assertEqual(rows["blocks"]["qty"], 6)
+            self.assertEqual(q["segments"][0]["blockCountsPerPane"], [3, 3])
+            from WEOS.factory.railing_engine import railing_quote_matches_cfg, railing_svg
+            self.assertEqual(railing_svg(cfg, quote=q).count('data-spigot="1"'), 6)
+            self.assertTrue(railing_quote_matches_cfg(q, cfg))
+            self.assertFalse(railing_quote_matches_cfg(q, {**cfg, "extraBlocksAbove4Ft": 2}))
+            self.assertEqual(rows["anchors"]["qty"], 18)
+            self.assertEqual(rows["anchors"]["amount"], 198)
+            self.assertEqual(rows["endCap"]["amount"], 50)
+            self.assertEqual(rows["modularBend"]["amount"], 60)
+            self.assertFalse({"bottomRail", "handrail", "connector180"} & rows.keys())
+            self.assertEqual(get_material(block["id"])["anchorsPerPiece"], 3)
+            continuous = compute_railing({**cfg, "bottomKind": "block", "supportSystem": "continuous"})
+            parts = {i["key"]:i for i in continuous["items"]}
+            self.assertIn("bottomRail", parts)
+            self.assertFalse({"blocks", "handrail"} & parts.keys())
+            self.assertEqual(parts["bottomRail"]["lengthMm"], 3000)
