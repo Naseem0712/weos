@@ -6075,6 +6075,8 @@ def api_company_workspace_open(body: CompanyWorkspaceOpenBody, request: Request,
     gst = dumped.pop("gstNo", None)
     # Default false — create:true is only for explicit first-time registration.
     create = bool(dumped.pop("create", False))
+    if create:
+        raise HTTPException(409, "Create your account at /signup and verify your email first.")
     pin = dumped.pop("pin", None)
     session_token = dumped.pop("sessionToken", None)
     login = dumped.pop("login", None)
@@ -6529,6 +6531,50 @@ def api_vendor_signup_confirm(body: CompanyPinResetConfirmBody, request: Request
     try:
         confirm_vendor_signup(body.token, body.pin)
         return {"ok": True}
+    except (ValueError, PermissionError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+
+class SignupCodeRequestBody(BaseModel):
+    name: str = Field(max_length=120)
+    phone: str = Field(max_length=25)
+    email: str = Field(max_length=254)
+    gst: str = Field("", max_length=15)
+
+
+class SignupCodeConfirmBody(BaseModel):
+    challenge: str = Field(max_length=43)
+    code: str = Field(max_length=6)
+    pin: str = Field(max_length=64)
+
+
+@app.post("/api/company/workspace/signup/code/request")
+def api_signup_code_request(body: SignupCodeRequestBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_mail import mail_configured
+    from WEOS.factory.vendor_registration import request_signup_code
+
+    _require_panel_write_origin(request)
+    _limit_pin_attempts(request, "signup", body.email.strip().casefold(), limit=5)
+    _limit_pin_attempts(request, "signup-global", "", limit=35)
+    if not mail_configured():
+        raise HTTPException(503, "Email verification is temporarily unavailable.")
+    try:
+        return request_signup_code(name=body.name, phone=body.phone, email=body.email, gst=body.gst)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, "Could not send the verification code. Please try again.") from exc
+
+
+@app.post("/api/company/workspace/signup/code/confirm")
+def api_signup_code_confirm(body: SignupCodeConfirmBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.vendor_registration import confirm_signup_code
+
+    _require_panel_write_origin(request)
+    _limit_pin_attempts(request, "signup-confirm", "", limit=20)
+    try:
+        return confirm_signup_code(body.challenge, body.code, body.pin)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(400, str(exc)) from exc
 

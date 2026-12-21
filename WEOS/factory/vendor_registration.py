@@ -124,3 +124,102 @@ def confirm_vendor_signup(token: str, pin: str) -> dict:
     from WEOS.db.durable_store import delete_key
     delete_key(_activation_key(token))
     return {"ok": True}
+
+
+# Shared signup for GST and non-GST accounts. Existing activation links retain
+# their original handler. A pending signup never stores the chosen credential.
+_SIGNUP_OTP_TYPE = "vendor_signup_code"
+_SIGNUP_OTP_ERROR = "The code is invalid or expired. Request a new code and try again."
+
+
+def _code_key(challenge: str) -> str:
+    return "vendor-code:" + sha256(challenge.encode()).hexdigest()
+
+
+def _code_digest(challenge: str, code: str) -> str:
+    from hmac import digest
+    return digest(challenge.encode(), code.encode(), "sha256").hex()
+
+
+def request_signup_code(*, name: str, phone: str, email: str, gst: str = "") -> dict:
+    from WEOS.db.durable_store import delete_key
+    from WEOS.factory.company_mail import send_email
+    from WEOS.factory.company_workspace import recovery_mobile, validate_gstin_format
+
+    name, phone, email, gst = name.strip(), phone.strip(), email.strip().casefold(), gst.strip().upper()
+    if not name or not re.fullmatch(r"[+() .0-9-]{7,25}", phone) or not 7 <= len(recovery_mobile(phone)) <= 15:
+        raise ValueError("Enter your company name and a valid mobile number.")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise ValueError("Enter a valid email address.")
+    if gst and not validate_gstin_format(gst):
+        raise ValueError("Enter a valid GSTIN or choose Without GSTIN.")
+    challenge = secrets.token_urlsafe(32)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    key = _code_key(challenge)
+    if not put_json(key, _SIGNUP_OTP_TYPE, {
+        "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+        "digest": _code_digest(challenge, code),
+        "attempts": 0,
+        "gst": gst,
+        "profile": {"companyName": name, "phone": phone, "email": email},
+    }):
+        raise RuntimeError("Email signup is temporarily unavailable.")
+    try:
+        sent = send_email(email, "Your CutList verification code",
+                          f"Your CutList verification code is {code}. Enter it on the same signup screen within 10 minutes.\n\n"
+                          "Ignore this email if you did not request an account.",
+                          purpose="vendor-activation")
+    except Exception:
+        sent = False
+    if not sent:
+        delete_key(key)
+        raise RuntimeError("Email signup is temporarily unavailable.")
+    return {"ok": True, "challenge": challenge}
+
+
+def confirm_signup_code(challenge: str, code: str, pin: str) -> dict:
+    from WEOS.factory.company_workspace import recovery_mobile
+
+    if not _TOKEN_RE.fullmatch(challenge or "") or not re.fullmatch(r"[0-9]{6}", code or ""):
+        raise ValueError(_SIGNUP_OTP_ERROR)
+    credential = validate_login_pin(pin)
+    key = _code_key(challenge)
+    verified = None
+
+    def consume(row, _session):
+        nonlocal verified
+        if (not isinstance(row, dict) or not row.get("digest") or
+                row.get("expiresAt", "") <= datetime.now(timezone.utc).isoformat() or
+                int(row.get("attempts", 0)) >= 5):
+            return row
+        if not secrets.compare_digest(row["digest"], _code_digest(challenge, code)):
+            return {**row, "attempts": int(row.get("attempts", 0)) + 1}
+        verified = row
+        return {"expiresAt": row["expiresAt"], "used": True}
+
+    try:
+        mutate_json(key, _SIGNUP_OTP_TYPE, consume)
+    except FileNotFoundError:
+        raise ValueError(_SIGNUP_OTP_ERROR) from None
+    if not verified:
+        raise ValueError(_SIGNUP_OTP_ERROR)
+    gst = verified["gst"]
+    profile = verified["profile"]
+    email = profile["email"]
+    mobile = recovery_mobile(profile["phone"])
+    if any(recovery_mobile(str(doc.get("phone") or "")) == mobile for doc in companies_for_email(email)):
+        raise ValueError("This company already has an account. Sign in or use Forgot PIN or password.")
+    if gst:
+        from WEOS.factory.platform_usage import owner_gst
+        if gst == owner_gst():
+            raise ValueError("This workspace must be set up by the operator.")
+        workspace = gst
+    else:
+        pair = mutate_json(_signup_pair_key(email, mobile), "vendor_signup_pair",
+                           lambda row, _session: row or {"workspace": "CLW" + secrets.token_hex(16).upper()},
+                           create=True)
+        workspace = pair["workspace"]
+        if not is_independent_workspace(workspace):
+            raise ValueError("This account could not be created. Please contact CutList support.")
+    save_company_by_gst(workspace, {**profile, "loginPin": credential}, create_only=True)
+    return {"ok": True}
