@@ -1310,6 +1310,13 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 #coLoginFold[data-auth="guest"] .co-login-actions{justify-content:flex-start;align-items:center;flex-wrap:wrap}
 #coLoginFold[data-auth="guest"] .co-login-primary>.btn{margin:0}
 #coLoginFold[data-auth="guest"] #btnCoGstAuth{width:100%;min-height:46px}
+#coLoginFold .co-signup-options:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;grid-column:1/-1;min-width:0;border:0;margin:0;padding:0}
+#coLoginFold .co-signup-options legend{font-size:.85rem;font-weight:700;margin-bottom:.35rem}
+#coLoginFold .co-signup-options label{display:flex;align-items:center;justify-content:center;gap:.35rem;min-height:44px;padding:.3rem .35rem;font-size:.8rem;font-weight:650;line-height:1.15;border:1px solid #b4c7bd;border-radius:8px;cursor:pointer}
+#coLoginFold .co-signup-options input[type="radio"]{flex:none;width:1rem;min-height:0;min-width:0;height:1rem;margin:0;padding:0;accent-color:#205647}
+#coLoginFold .co-signup-options label:has(:checked){background:#e5f4ec;border-color:#47816b;color:#123b2e}
+#coSignupNext:not([hidden]){display:block;padding:.75rem;margin:.55rem 0;border:1px solid #8cbda7;border-radius:10px;background:#eaf7f0;color:#123b2e;font-size:.88rem}
+#coSignupNext p{margin:.3rem 0 0;line-height:1.4}
 #coLoginFold[data-auth="guest"][data-mode="create"] #btnCoGstForgot{display:none}
 #coLoginFold[data-auth="guest"][data-mode="create"] #coCreateSubmit{width:100%}
 #coLoginFold[data-auth="guest"] input:not([type=checkbox]){font-size:16px;min-height:44px;padding:.65rem .7rem;
@@ -4526,7 +4533,18 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <div class="co-auth-form">
             <div class="co-auth-brand"><img src="/static/cutlist-icon-192.png" width="32" height="32" alt=""/> <span>CutList</span></div>
             <h2 class="co-auth-title" id="coAuthTitle" tabindex="-1">Sign in</h2>
+        <div id="coSignupNext" class="co-signup-next" role="status" tabindex="-1" hidden>
+          <strong>Next: check your email</strong>
+          <p id="coSignupDelivery"></p>
+          <p>Open the CutList activation link, then set your PIN or password. If you don't see the email, check Spam or Junk and confirm the address you entered.</p>
+        </div>
         <p class="muted co-login-help" id="coLoginInstructions">Use your GSTIN, company name or mobile number and your PIN or password.</p>
+          <input id="coNoGst" type="checkbox" hidden tabindex="-1" aria-hidden="true" checked/>
+          <fieldset id="coNoGstWrap" class="co-signup-options" hidden>
+            <legend>GSTIN is optional</legend>
+            <label><input id="coSignupWithoutGst" type="radio" name="coSignupGstMode" value="without" checked/> Without GSTIN</label>
+            <label><input id="coSignupWithGst" type="radio" name="coSignupGstMode" value="with"/> With GSTIN</label>
+          </fieldset>
         <div class="co-login-layout">
         <div class="co-login-primary" id="coLoginPrimary">
           <div id="coGstLoginField">
@@ -4545,7 +4563,6 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <button class="btn" id="btnCoGstAuth" type="button">Log in</button>
         </div>
         <div class="co-login-secondary">
-          <label id="coNoGstWrap" hidden><input id="coNoGst" type="checkbox" style="width:auto"/> I don’t have a GSTIN</label>
           <div class="co-login-detail" id="coGuestTaxId" hidden><label class="l" for="coGstLoginTaxId">Tax ID (optional)</label><input id="coGstLoginTaxId" maxlength="80" autocomplete="off"/></div>
           <div class="co-login-detail" id="coGuestName" hidden><label class="l" for="coGstLoginName">Company name (required)</label><input id="coGstLoginName" style="text-transform:uppercase" placeholder="Enter company name" autocomplete="organization" aria-describedby="coGstErr"/></div>
           <div class="co-login-detail" id="coGuestEmail" hidden><label class="l" for="coGstLoginEmail">Company email (required)</label><input id="coGstLoginEmail" type="email" placeholder="Enter company email" autocomplete="email" aria-describedby="coGstErr"/></div>
@@ -5507,6 +5524,7 @@ function setCompanyAuthMode(mode, focus = false) {
   }
   const submit = $('btnCoGstAuth'), createSlot = $('coCreateSubmit');
   if (createSlot) createSlot.hidden = !creating;
+  if ($('coSignupNext')) $('coSignupNext').hidden = true;
   if (submit) (creating ? createSlot : $('coLoginPrimary'))?.append?.(submit);
   for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone']) $(id)?.removeAttribute('aria-invalid');
   for (const id of ['coGuestName','coGuestEmail','coGuestPhone']) if ($(id)) $(id).hidden = !creating;
@@ -5527,13 +5545,15 @@ function setCompanyAuthMode(mode, focus = false) {
 function syncRegistrationMode() {
   const creating = state.workspaceAuthMode === 'create';
   const independent = creating && !!$('coNoGst')?.checked;
+  if ($('coSignupWithoutGst')) $('coSignupWithoutGst').checked = !!$('coNoGst')?.checked;
+  if ($('coSignupWithGst')) $('coSignupWithGst').checked = !$('coNoGst')?.checked;
   for (const [id, hide] of Object.entries({coNoGstWrap:!creating,coGuestTaxId:!independent,
       coGstLoginField:independent,coGstPinField:independent})) {
     const el = $(id);
     if (el) el.hidden = hide;
   }
   if (independent) {
-    $('coLoginInstructions').textContent = 'Use a different mobile for each company that shares an email. Open the activation link to choose a 4-digit PIN, 6-digit PIN, or password.';
+    $('coLoginInstructions').textContent = 'Enter your company name, mobile and email. Then open the activation link in your email to set your PIN or password.';
     $('btnCoGstAuth').textContent = 'Send activation link';
   } else if (creating) {
     $('coLoginInstructions').textContent = 'Enter your GSTIN, choose a PIN or password and add your company name and email.';
@@ -5662,7 +5682,15 @@ $('coGstPin')?.addEventListener('input', async event => {
     $('btnCoGstAuth')?.click();
   }
 });
-if ($('coNoGst')) $('coNoGst').onchange = () => setCompanyAuthMode('create');
+for (const [id, withoutGst] of [['coSignupWithoutGst',true],['coSignupWithGst',false]]) {
+  if ($(id)) $(id).onchange = () => {
+    if (!$(id).checked) return;
+    $('coNoGst').checked = withoutGst;
+    syncCompanyAuthButton();
+    syncRegistrationMode();
+    $('coGstErr').textContent = '';
+  };
+}
 $('coGstLoginName')?.addEventListener('input', paintCompanyAuthGreeting);
 for (const id of ['coGstLogin','coGstPin','coGstLoginName','coGstLoginEmail','coGstLoginPhone','coGstLoginTaxId']) {
   $(id)?.addEventListener('keydown', event => {
@@ -27032,8 +27060,10 @@ if ($('btnCoGstAuth')) $('btnCoGstAuth').onclick = async () => {
       setCompanyAuthMode('login');
       syncGuestAuthPath();
       $('coGstLogin').value = email;
-      $('coGstStatus').textContent = result.message;
-      toast(result.message);
+      $('coGstStatus').textContent = '';
+      $('coSignupDelivery').textContent = result.message || 'Check the inbox for the email address you entered.';
+      $('coSignupNext').hidden = false;
+      $('coSignupNext').focus();
     } catch(e) {
       $('coGstErr').textContent = e.message;
     } finally {
