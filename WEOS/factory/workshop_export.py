@@ -1,4 +1,6 @@
 """Compact print views of the existing material report; no new cut guesses."""
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from html import escape
 from math import isfinite
 from typing import Mapping
@@ -176,112 +178,99 @@ def shower_offcut_html(pack):
 
 def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
-    order_title = escape(export_stem("order", **title_args), quote=True)
+    order_title = escape(export_stem("order", customer=pack.get("customer")), quote=True)
     cuts_title = escape(export_stem("cutlist", **title_args), quote=True)
     sides = {"track vertical":"Track jambs (left/right)", "track top":"Top track",
              "track bottom":"Bottom track", "shutter handle":"Handle stile",
              "shutter top":"Shutter top", "shutter bottom":"Shutter bottom"}
     lines = pack.get("lines") or []
     held = sum(_is_held(row) for row in lines)
-    order_items = [[row.get("serial")," · ".join(str(x) for x in (item_name(row),row.get("location")) if x),
-                    item_sizes(row),finish_label(row.get("colour")),n(row.get("qty")),
-                    "HOLD" if _is_held(row) else "Check site sizes"] for row in lines]
-    order_refs = "".join("<section class='item-ref'><h3>"+cell(item_title(row))+"</h3>"+
-                         item_summary(row, order=True)+drawing_reference(row)+"</section>" for row in lines)
-    bars = []
-    held_stock = []
-    serials = {str(row.get("lineId")): row.get("serial") for row in lines if row.get("lineId")}
+    finishes = defaultdict(set)
+    for row in lines:
+        colour = finish_label(row.get("colourId") or row.get("colour"))
+        treatment = " · ".join(str(x) for x in (row.get("finishFamily"), row.get("coatingBrand")) if x)
+        if treatment:
+            finishes[colour].add(treatment)
+
+    def order_finish(raw):
+        value = finish_label(raw)
+        return " · ".join([value, *sorted(finishes[value])])
+
+    profiles = defaultdict(float)
+    profile_holds = set()
+    def add_bar(name, series, colour, length, qty, blocked=False):
+        label = str(name or "Profile")
+        key = (label or "Profile", str(series or ""), order_finish(colour), str(length or "Confirm"))
+        if blocked:
+            profile_holds.add(key)
+        else:
+            profiles[key] += float(qty or 0)
+
     for m in pack.get("purchaseList") or []:
         key = str(m.get("key") or "").split("|")
-        series = key[0] if len(key) == 3 else m.get("profileFamily")
-        finish = finish_label(key[-1] if len(key) == 3 else "")
-        blocked = bool(m.get("buyBlocked") or m.get("overlengthCuts"))
-        bars.append([m.get("sectionName"), series, finish, n(m.get("stdLengthFt")),
-                     "HOLD — cut too long" if blocked else n(m.get("bars")),
-                     "—" if blocked else n(m.get("purchaseKg"))])
-        for cut in m.get("overlengthCuts") or []:
-            held_stock.append([serials.get(str(cut.get("lineId"))) or "See cutting list", m.get("sectionName"),
-                               n(cut.get("cutLengthMm")), n(cut.get("pieces")),
-                               n(float(m.get("stdLengthM") or 0) * 1000)])
-    shower_stock = []
+        add_bar(m.get("sectionName"), key[0] if len(key) == 3 else m.get("profileFamily"),
+                key[-1] if len(key) == 3 else "", (n(m["stdLengthFt"])+" ft") if m.get("stdLengthFt") else "",
+                m.get("bars"), bool(m.get("buyBlocked") or m.get("overlengthCuts")))
     shower_bar_plan = []
     warehouse_detail = shower_offcut_html(pack)
     for plan in pack.get("showerPurchasePlan") or []:
-        shower_stock.append([plan["spec"], finish_label(plan["finish"]), plan["origin"], plan["items"],
-                             n(plan["stock"]) if plan["stock"] else "Confirm stock",
-                             "HOLD" if plan.get("hold") else n(plan["bars"]),
-                             "—" if plan.get("hold") else n(plan["standalone"]-plan["bars"])])
+        add_bar(plan["spec"], "" if plan["origin"] == "Origin not specified" else plan["origin"],
+                plan["finish"], (n(plan["stock"])+" mm") if plan["stock"] else "",
+                plan["bars"], bool(plan.get("hold")))
         for i, bar in enumerate(plan.get("allocations") or [], 1):
             positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
             offcut = bar.get("offcut")
             bar_label = f'Offcut {offcut["id"]} · {offcut["sourceQuote"]}' if offcut else f"B{i}"
             shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], bar_label, positions, n(bar["left"])])
-    special_bars = []
-    for item in lines:
-        for m in item.get("materials") or []:
-            if m.get("kind") == "section_total" and m.get("stock") and m.get("pcs"):
-                count = float(m["pcs"]) * float(item.get("qty") or 1) if m.get("partitionStock") else m["pcs"]
-                special_bars.append([item["serial"], m.get("name"), m["stock"], n(count), n(m.get("purchaseKg"))])
-    hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
-    glass = [[g.get("name"), n(g.get("areaSft"))] for g in pack.get("glassSummary") or []]
-    panes_for_order = [[g.get("name"), f"{n(g.get('widthMm'))} × {n(g.get('heightMm'))}",
-                        n(g.get("pieces")), *(n(a) for a in pane_areas(g.get("widthMm"),g.get("heightMm"),g.get("pieces"))),
-                        ", ".join(g.get("items") or [])]
-                       for g in pack.get("glassPanes") or []]
-    conflicts = [[row.get("serial"), issue] for row in lines for issue in row.get("procurementIssues") or []
-                 if "stock." not in issue]
+    other = defaultdict(float)
     for row in lines:
-        if not _is_held(row):
-            continue
-        reasons = list(dict.fromkeys(str(issue) for issue in
-            (list(row.get("incomplete") or []) + list(row.get("costIssues") or [])) if issue))
-        conflicts.extend((row.get("serial"), issue) for issue in reasons)
-    pending_glass = [
-        [row.get("serial"), (row.get("glass") or {}).get("name")]
-        for row in lines if any(p.get("templateRequired") for p in (row.get("glass") or {}).get("panes") or [])
-    ]
-    pending_stock = [[row.get("serial"), row.get("location"), row.get("c50CutPlan", {}).get("profileSet")]
-                     for row in lines if row.get("stockPlanPending")]
-    job_blocked = not pack.get("customer") or pack["customer"] == "—"
-    if job_blocked:
-        conflicts.insert(0, ("Job", "No customer attached. Verify the customer before issuing this document."))
-    floors = [[row.get("serial"), m.get("name"), f"{n(m.get('widthMm'))} × {n(m.get('depthMm'))}",
-               n(m.get("qty"))] for row in lines for m in row.get("materials") or [] if m.get("kind") == "floor"]
+        scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
+        for m in row.get("materials") or []:
+            kind = m.get("kind")
+            if kind == "section_total" and m.get("stock") and m.get("pcs"):
+                count = float(m["pcs"]) * scale if m.get("partitionStock") else m["pcs"]
+                add_bar(m.get("name"), m.get("origin"), m.get("colour") or row.get("colourId") or row.get("colour"), m["stock"], count)
+            elif kind in {"mesh", "roof_cover", "floor"} and m.get("name"):
+                quantity = (m.get("areaSft") if kind == "mesh" else m.get("pcs") or m.get("qty"))
+                if kind == "floor":
+                    quantity = quantity or m.get("areaSft")
+                if quantity:
+                    other[m["name"], "sq ft" if kind == "mesh" else m.get("unit") or "sq ft"] += float(quantity) * scale
+
+    profile_rows = [[(f"{name} · {series}" if series and series != name else name), finish, length,
+                     "HOLD" if (name,series,finish,length) in profile_holds else n(profiles[name,series,finish,length])]
+                    for name,series,finish,length in sorted(profiles.keys() | profile_holds)]
+    hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
+    glass = [[g.get("name"), n(g.get("areaSft")), "sq ft"] for g in pack.get("glassSummary") or [] if g.get("areaSft")]
     bar_plan = ("<h2>Shower bar reuse plan</h2><p>Read each bar row from top to bottom. Confirm offcut labels and sizes before using them.</p>"
                 + table(["Section","Finish","Items","Bar","Pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True)
                 if shower_bar_plan else "")
-    buy_tip = ("New bars shown already allow for listed offcuts. Check that the offcuts are available before buying."
-               if pack.get("showerWarehouseChecked") else "Buy full bars, not cut pieces. Only listed stock is counted.")
+    job_blocked = not pack.get("customer") or pack["customer"] == "—"
+    print_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+    supplier_held = held or profile_holds or any(row.get("stockPlanPending") for row in lines) or pack.get("showerWarehouseUnavailable")
     order = (
-        "<section id='order'><h1>Purchase estimate · What to order</h1>"
-        "<p class='instruction'><b>For the supplier:</b> " + buy_tip + "</p>"
-        + (f"<p class='hold'>{held} of {len(lines)} items are on hold due to unverified geometry, missing data or a specification conflict. Do not place a final order from this estimate.</p>" if held else "")
-        + ("<p class='hold'>Customer not identified. Do not issue this job to purchase or factory.</p>" if job_blocked else "")
-        + ("<h2>Items in this order</h2>" + table(["Item","Design / location","Overall size","Finish / colour","Qty","Check"],order_items,"") if order_items else "")
-        + ("<h2>Stock length blocks</h2><p class='hold'>No purchase quantity is issued for affected profiles. Confirm longer supplier stock or an approved joint plan; no splice has been assumed.</p>"
-           + table(["Item", "Section", "Required cut (mm)", "Pieces", "Available stock (mm)"], held_stock, "") if held_stock else "")
-        + ("<h2>Specification conflicts</h2>" + table(["Item", "Needs confirmation"], conflicts, "") if conflicts else "")
-        + ("<h2>Stock plan pending</h2><p class='hold'>Do not order bars for these items from this report. Cut dimensions are separate from bar quantities. Confirm stock lengths and saw allowance.</p>"
-           + table(["Item", "Location", "Profile set"], pending_stock, "") if pending_stock else "")
-        + ("<h2>Profile stock</h2>" + table(["Section","Series","Finish","Bar length (ft)","Buy bars","Purchase kg"],bars,"No quote-wide profile stock plan available.") if bars or not shower_stock else "")
-        + ("<h2>Specialty stock (per product)</h2>" + table(["Item","Section","Stock length","Buy bars","Purchase kg"],special_bars,"") if special_bars else "")
-        + ("<h2>Shower profile purchase estimate</h2><p>Compatible pieces share stock within this quote. The plan allows 3 mm saw loss per cut. Verify any nominal spans and physical stock before ordering; warehouse remnants are not reserved.</p>"
-           + table(["Section","Finish","Origin","Items","Stock (mm)","Estimated new bars","Bars saved incl. offcuts"],shower_stock,"")
-           + ("<p>The separate Cutting List has the cut order for each bar.</p>" if bar_plan else "") if shower_stock else "")
-        + "<h2>Hardware requirements</h2>"
-        + table(["Hardware","Required qty","Unit"],hardware,"No hardware requirements available.")
-        + ("<h2>Floor allowances (area only)</h2>" + table(["Item","Floor finish","Size (mm)","Total sq ft"], floors,"") if floors else "")
-        + "<h2>Glass area estimate</h2>"
-        + table(["Glass package","Total sq ft"],glass,"No glass area estimated.")
-        + ("<h2>Glass panes by size (estimate)</h2><p>Verify glass bite and clearance before ordering. This is not a glass cutting release.</p>"
-           + table(["Glass","Width × height (mm)","Pieces","Sq ft / piece","Total sq ft","Items"], panes_for_order,"") if panes_for_order else "")
-        + ("<h2>Glass sizes on hold</h2><p class='hold'>Area is for estimating only. Do not order these panes until the cut sizes or templates are confirmed.</p>"
-           + table(["Item", "Glass"], pending_glass, "") if pending_glass else "")
-        + warehouse_detail
-        + "<p>Confirm site fixings, plugs and sealant separately before ordering.</p>"
-        + ("<h2>Designs and finishes by item</h2><div class='order-designs'>" + order_refs + "</div>" if order_refs else "")
+        "<section id='order'><h1>Supplier Order List</h1>"
+        + "<p><b>Customer:</b> " + cell(pack.get("customer")) + " &nbsp; <b>Print date (IST):</b> "
+        + f'<time id="supplier-print-date" datetime="{print_date}">{print_date}</time></p>'
+        + ("<p class='hold'>HOLD: Add the customer name before sending.</p>" if job_blocked else "")
+        + ("<p class='hold'>HOLD: Do not order from this copy. Confirm pending specifications in the Cutting List.</p>" if supplier_held else "")
+        + ("<h2>Profiles / full stock</h2>" + table(["Profile","Colour / coating","Stock length","Full bars"],profile_rows,"") if profile_rows else "")
+        + ("<h2>Glass / by area only</h2>" + table(["Material","Quantity","Unit"],glass,"") if glass else "")
+        + ("<h2>Other materials</h2>" + table(["Material","Quantity","Unit"], [[name,n(qty),unit] for (name,unit),qty in sorted(other.items())],"") if other else "")
+        + ("<h2>Hardware</h2>" + table(["Hardware","Quantity","Unit"],hardware,"") if hardware else "")
         + "</section>"
     )
+    order_date_script = """<script>
+function updateSupplierPrintDate(){
+ const el=document.getElementById('supplier-print-date');
+ if(!el) return;
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const date=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+ el.dateTime=el.textContent=date.year+'-'+date.month+'-'+date.day;
+}
+window.addEventListener('beforeprint', updateSupplierPrintDate);
+updateSupplierPrintDate();
+</script>"""
     detail = []
     for row in lines:
         title = item_title(row)
@@ -399,8 +388,8 @@ h3{font-size:1rem;margin:.8em 0 .35em}
 article{border-top:2px solid #6c8d8e;padding:.4em 0;margin:.75em 0}.hold{color:#852319;font-weight:700}
 @page{size:A4;margin:11mm}
 @media print{body{font-size:11pt;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}nav,#shower-offcut-form{display:none}.table-scroll{overflow:visible}tr{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}
-body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
-</style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header><strong>WEOS workshop materials</strong><p>"""
+body.print-order #cuts,body.print-order .workshop-header,body.print-cuts #order{display:none}body:not(.print-order):not(.print-cuts) #cuts{break-before:page}}
+</style></head><body data-order-title="__ORDER_TITLE__" data-cutlist-title="__CUTLIST_TITLE__"><header class="workshop-header"><strong>WEOS workshop materials</strong><p>"""
     html = html.replace("__CUTLIST_TITLE__", cuts_title).replace("__ORDER_TITLE__", order_title)
     identity = " · ".join(label + ": " + cell(value) for label, value in (
         ("Customer", pack.get("customer")), ("Project", pack.get("projectName")),
@@ -415,6 +404,10 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
         section = order if part == "order" else (cut_heading + "".join(detail) + bar_plan + warehouse_detail + "</section>")
         standalone = html.replace("<title>WEOS Workshop Materials</title>", f"<title>{title}</title>").replace(
             "<body data-order-title=", f'<body class="print-{part}" data-order-title=', 1)
+        if part == "order":
+            standalone = standalone.split("<body ", 1)[0] + '<body class="print-order">'
+            return (standalone + '<nav><button type="button" onclick="updateSupplierPrintDate();window.print()">Print / Save as PDF</button></nav>'
+                    + order + order_date_script + "</body></html>")
         return (standalone
                 + identity + '</p></header><nav><button type="button" onclick="window.print()">Print / Save as PDF</button></nav>'
                 + section + "</body></html>")
@@ -422,13 +415,14 @@ body.print-order #cuts,body.print-cuts #order{display:none}body:not(.print-order
             """</p></header><nav><a href="#order">What to order</a><a href="#cuts">What to cut / for whom</a>
 <button type="button" onclick="printPart('order')">Print purchase estimate</button>
 <button type="button" onclick="printPart('cuts')">Print per-item cutting</button></nav>"""
-            + order + cut_heading + "".join(detail) + bar_plan + """</section><script>
+            + order + order_date_script + cut_heading + "".join(detail) + bar_plan + """</section><script>
 const reportTitle = document.title;
 function printPart(part){
   if (part !== 'order' && part !== 'cuts') return;
   document.body.classList.remove('print-order','print-cuts');
   document.body.classList.add('print-'+part);
   document.title = part === 'order' ? document.body.dataset.orderTitle : document.body.dataset.cutlistTitle;
+  if (part === 'order') updateSupplierPrintDate();
   window.print();
 }
 window.addEventListener('afterprint',()=>{
