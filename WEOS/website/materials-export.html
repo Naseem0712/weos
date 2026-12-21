@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Processing materials list | CutList</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f4f7fa;--card:#fff;--ink:#122437;--muted:#41566c;--line:#d8e2eb;--accent:#0c766e}
+  @media(prefers-color-scheme:dark){:root{--bg:#101a26;--card:#182737;--ink:#f0f5fa;--muted:#bdcbd8;--line:#35495b;--accent:#76dfce}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);font:16px/1.55 system-ui,sans-serif;color:var(--ink)}
+  main{width:min(100%,420px);padding:clamp(20px,6vw,34px);background:var(--card);border:1px solid var(--line);border-radius:18px}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}
+  .brand img{width:24px;height:24px}
+  .spinner{display:block;width:30px;height:30px;margin-top:25px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+  h1{margin:15px 0 3px;font-size:clamp(23px,6vw,29px);line-height:1.17}
+  p{margin:10px 0}
+  p,small{color:var(--muted)}
+  small{display:block}
+  .export-error .spinner{display:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+</style>
+</head>
+<body>
+<main id="materials-export-status" role="status" aria-live="polite" aria-busy="true">
+  <div class="brand"><img src="/favicon.ico" alt="" width="24" height="24">CutList</div>
+  <span class="spinner" aria-hidden="true"></span>
+  <h1>Processing…</h1>
+  <p>Preparing your purchase estimate and item-wise cutting list.</p>
+  <small>Your report will open here automatically.</small>
+</main>
+</body>
+</html>

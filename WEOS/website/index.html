@@ -24103,19 +24103,39 @@ if ($('btnAddPart')) {
 if ($('lineMullionGap')) {
   $('lineMullionGap').addEventListener('input', () => { $('lineMullionGap').dataset.userEdited = '1'; });
 }
+function materialsProcessingTarget(tab, targetUrl, maxWaitMs = 12000) {
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + maxWaitMs;
+    const check = () => {
+      if (tab.closed) { resolve(null); return; }
+      try {
+        if (tab.location.href === targetUrl) {
+          const status = tab.document.getElementById('materials-export-status');
+          if (status) { resolve(status); return; }
+        }
+      } catch (_) { /* Do not write a private export into an unrelated tab. */ }
+      if (Date.now() >= deadline) { reject(new Error('The processing page did not open. Return to CutList and try again.')); return; }
+      setTimeout(check, 60);
+    };
+    check();
+  });
+}
+
 if ($('btnMaterialsList')) {
   const button = $('btnMaterialsList');
   button.onclick = async () => {
     if (state._materialsExportBusy) return;
     const lines = serializeCartLines((state.lines || []).filter(ln => ln && !isLineCancelled(ln)));
     if (!lines.length) { toast('Add products to the quote first (Add to Quote)'); return; }
-    // Open synchronously so slow server work does not lose the user gesture.
-    const tab = window.open('', '_blank');
+    // A same-origin document provides a real CutList URL on iOS without
+    // losing the click gesture while the existing private export runs.
+    const targetUrl = new URL('/static/materials-export.html', window.location.origin).href;
+    const tab = window.open(targetUrl, '_blank');
     if (!tab) { toast('Allow pop-ups to open the materials list.'); return; }
     tab.opener = null;
-    tab.document.body.textContent = 'Preparing purchase estimate and item-wise cutting list…';
     state._materialsExportBusy = true;
-    setButtonBusy(button, true, 'Preparing materials…');
+    setButtonBusy(button, true, 'Processing…');
+    const processingPage = materialsProcessingTarget(tab, targetUrl).catch(() => null);
     try {
       const body = {
         customer: exportPartyName(),
@@ -24124,11 +24144,30 @@ if ($('btnMaterialsList')) {
         quotationId: $('projQuoteNo')?.value.trim() || '',
         lines,
       };
-      const html = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});
-      if (!tab.closed) { tab.document.open(); tab.document.write(await html.text()); tab.document.close(); }
+      const response = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});
+      if (tab.closed) return;
+      const html = await response.text();
+      const status = await processingPage;
+      if (tab.closed) return;
+      if (!status || tab.location.href !== targetUrl) throw new Error('The processing page did not open. Return to CutList and try again.');
+      if (status) {
+        tab.document.open();
+        tab.document.write(html);
+        tab.document.close();
+      }
     } catch (e) {
       const message = 'Materials list failed: ' + (e.message || e);
-      if (!tab.closed) tab.document.body.textContent = message;
+      try {
+        const status = await processingPage;
+        if (status && !tab.closed && tab.location.href === targetUrl) {
+          tab.document.body.classList.add('export-error');
+          status.setAttribute('aria-busy', 'false');
+          status.setAttribute('role', 'alert');
+          status.querySelector('h1').textContent = 'Could not prepare the materials list';
+          status.querySelector('p').textContent = message;
+          status.querySelector('small').textContent = 'Close this tab, return to CutList, and try again.';
+        }
+      } catch (_) { /* The original workspace still shows the error. */ }
       toast(message);
     } finally {
       state._materialsExportBusy = false;
