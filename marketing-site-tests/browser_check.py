@@ -48,7 +48,7 @@ with sync_playwright() as p:
    data=json.loads(page.locator('script[type="application/ld+json"]').text_content())
    assert data['@graph'][0]['url']=='https://weos.allukraft.com'+path
    # Try every interactive example.
-   form=page.locator('form[data-demo]');mode=form.get_attribute('data-demo')
+   form=page.locator('form[data-demo]');mode=form.get_attribute('data-demo') if form.count() else 'enquiry'
    cases={'cost':('markup','65','sale','₹21,450'),'design':('width','1000','size','1,000 × 2,100 mm'),'cut':('length','3000','per','1 piece'),'stock':('need','2000','decision','New stock'),'ledger':('advance','50000','balance','₹1,80,000'),'qr':('advance','70000','balance','₹30,000')}
    if mode in cases:
     field,val,result,expect=cases[mode]
@@ -57,8 +57,12 @@ with sync_playwright() as p:
    elif mode=='setup':
     form.locator('[name=currency]').select_option('USD')
     assert form.locator('[data-output=money]').text_content()=='$1,000.00'
-   page.locator('[data-install]').first.click()
-   assert page.locator('#install-help').get_attribute('open') is not None
+   if mode!='enquiry':
+    page.locator('[data-install]').first.click()
+    assert page.locator('#install-help').get_attribute('open') is not None
+   assert page.locator('form[data-enquiry]').count()==1
+   assert page.locator('[data-enquiry-preview]').is_visible()
+   assert page.locator('form[data-enquiry] button[type=submit]').is_disabled()
    if path=='/software':
     page.goto(origin+path,wait_until='networkidle');page.screenshot(path='/workspace/shared/WEOS-marketing-'+str(viewport['width'])+'.png',full_page=True)
    print('PASS',viewport['width'],path,mode,flush=True)

@@ -29,7 +29,10 @@ for route,f in paths.items():
  assert p.find('a',href=BASE+'/signup') and p.find('a',href=BASE+'/login')
  assert 'Free to use' in f.read_text()
  assert not ('WoodenMax' in f.read_text() or 'AlluKraft' in f.read_text()),route
- assert p.find('form') and p.find('button',**{'data-install':None})
+ assert p.find('form',**{'data-enquiry':None})
+ assert all(p.find('input',name=k) for k in ('name','email','phone','city','country','consent'))
+ assert p.find('textarea',name='message') and p.find('select',name='purpose')
+ if route!='/software/enquiry':assert p.find('button',**{'data-install':None}) and p.find('form')
  for href in set(a['href'] for a in p.find('a') if 'href' in a):
   if href.startswith('/software/assets/'):assert (ROOT/href.lstrip('/')).is_file(),href
   elif href.startswith('/'):assert href in paths,href

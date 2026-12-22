@@ -1,12 +1,14 @@
+import {handleEnquiry, pruneEnquiries, retryEnquiryNotifications} from './enquiry.mjs';
 // Optional same-host route adapter. Deploy only on narrowly scoped routes.
 // PAGES_ORIGIN must be a trusted Cloudflare Pages deployment origin.
 export function isMarketingPath(pathname) {
   return pathname === '/software' || pathname.startsWith('/software/') || pathname === '/sitemap.xml';
 }
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const live = new URL(request.url);
     if (!isMarketingPath(live.pathname)) return fetch(request);
+    if (live.pathname === '/software/enquiry' && request.method === 'POST') return handleEnquiry(request,env,ctx);
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', {status:405,headers:{Allow:'GET, HEAD'}});
     }
@@ -39,5 +41,6 @@ export default {
       headers.set('location',redirected.toString());
     }
     return new Response(request.method==='HEAD'?null:upstream.body,{status:upstream.status,headers});
-  }
+  },
+  async scheduled(_event,env,ctx) {ctx.waitUntil(pruneEnquiries(env).then(()=>retryEnquiryNotifications(env)));}
 };
