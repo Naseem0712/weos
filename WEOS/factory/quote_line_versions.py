@@ -469,6 +469,12 @@ def presentation_doc(doc: Mapping[str, Any]) -> dict[str, Any]:
     """Copy used by the public scanner: approved version when one is pinned."""
     out = dict(doc)
     lines = lines_for_commercial_display(doc)
+    if doc.get("technicalCorrections"):
+        from WEOS.factory.customer_line_view import customer_line_amount
+        current = _usable(doc.get("lines"))
+        if (line_signature(current) == line_signature(lines)
+                and [customer_line_amount(x) for x in current] == [customer_line_amount(x) for x in lines]):
+            lines = current
     out["lines"] = [dict(ln) for ln in lines]
     if str(out.get("status") or "").strip().lower() in _APPROVED and out.get("approvedVersion"):
         try:

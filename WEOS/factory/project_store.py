@@ -768,7 +768,7 @@ def load_project(project_id: str) -> dict[str, Any]:
     from WEOS.factory.approved_quote_guard import is_frozen
     if is_frozen(local_doc):
         durable = _db_get_project(project_id)
-        if isinstance(durable, dict) and durable.get("identityCorrections"):
+        if isinstance(durable, dict) and (durable.get("identityCorrections") or durable.get("technicalCorrections")):
             local_doc = durable
     if str(local_doc.get("status") or "").lower() in {"active", "draft", "unused"}:
         durable = _db_get_project(project_id)

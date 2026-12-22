@@ -2473,6 +2473,38 @@ def api_correct_approved_identity(project_id: str, body: ApprovedIdentityCorrect
         raise HTTPException(503, str(exc)) from exc
 
 
+class ApprovedDomalTechnicalBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expectedRevision: str = Field(min_length=1, max_length=100)
+    expectedQuoteId: str = Field(min_length=1, max_length=120)
+    indices: list[int] = Field(min_length=1, max_length=200)
+    finish: Literal["matt_black", "black_texture"]
+    description: str = Field(min_length=1, max_length=1200)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm: str = Field(max_length=40)
+
+
+@app.post("/api/projects/{project_id}/correct-domal-technical")
+def api_correct_approved_domal(project_id: str, body: ApprovedDomalTechnicalBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.approved_technical_correction import correct_approved_domal, CorrectionConflict
+
+    gst = require_company_gst(request)
+    try:
+        return correct_approved_domal(project_id, company_gst=gst,
+            expected_revision=body.expectedRevision, expected_quote_id=body.expectedQuoteId,
+            indices=body.indices, finish=body.finish, description=body.description,
+            reason=body.reason, confirm=body.confirm)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Project not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except CorrectionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
 @app.get("/api/ledger/master")
 def api_master_ledger_search(
     request: Request,

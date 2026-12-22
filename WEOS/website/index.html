@@ -9381,6 +9381,7 @@ function renderSavedProjectRow(p) {
           <div class="weos-project-overflow">
             ${p.customer?action('Customer ledger','ledger'):''}
             ${archived?'':action('Add outside quote','outside')}
+            ${isQuoteApprovedStatus(p.status)?action('Correct Domal technical specs','domal-technical'):''}
             ${action('Duplicate','duplicate')}
             ${action(archived?'Restore':'Archive','archive')}
             ${archived?'':action('Delete','delete')}
@@ -9434,6 +9435,30 @@ async function loadProjects(offset = 0) {
             projectId:p.projectId,quoteId:p.quotationId,advance:key==='advance'}});
         } else if (key === 'workshop-order' || key === 'workshop-cuts') {
           await openSavedWorkshop(p.projectId, p.quotationId, Number(p.version)||null, key.slice(9));
+        } else if (key === 'domal-technical') {
+          const doc = await api('/api/projects/'+pid);
+          if (!current() || !isQuoteApprovedStatus(doc.status) || doc.quotationId !== p.quotationId) return;
+          const eligible = (doc.lines||[]).map((line,i)=>({line,i})).filter(({line})=>
+            !line.cancelled && !line.isCancelled && (line.sectionSeries||line.options?.sectionSeries||line.product)==='27mm_domal' &&
+            (line.glass||line.options?.glass)==='5mm_clear_toughened');
+          if(!eligible.length){toast('No eligible regular Domal lines with 5mm clear toughened glass.');return;}
+          const numbers = prompt('Correct only these existing 5mm Domal lines: '+eligible.map(x=>'W'+(x.i+1)).join(', ')+'. Enter line numbers separated by commas.',eligible.map(x=>x.i+1).join(','));
+          if(numbers===null)return;
+          const indices = numbers.split(',').map(x=>Number(x.trim())-1);
+          if(indices.some(i=>!eligible.some(x=>x.i===i))){toast('Select valid listed line numbers.');return;}
+          const finish = prompt('Confirmed finish: matt_black or black_texture', 'matt_black');
+          if(finish===null)return;
+          const description = prompt('Confirmed technical description (existing approved amount stays fixed):',
+            'Regular 27mm Domal sliding windows, all-side shutter profile with separate L-type interlock patti. 5mm clear toughened glass, concealed single-point handle/lock and regular Domal wheels.');
+          if(description===null)return;
+          const reason = prompt('Reason for audited correction:', 'Correct stale technical notes; retain approved monetary amounts.');
+          if(reason===null)return;
+          const phrase = prompt(doc.quotationId+' · '+doc.customer+'\nThis amends specifications only. No rate, amount, approval, receipt or QR change. Type CORRECT TECHNICAL SPECS to save.');
+          if(phrase !== 'CORRECT TECHNICAL SPECS' || !current())return;
+          const corrected = await api('/api/projects/'+pid+'/correct-domal-technical',{method:'POST',body:{
+            expectedRevision:doc.updatedAt,expectedQuoteId:doc.quotationId,indices,finish,description,reason,confirm:phrase}});
+          toast('Technical specification saved for '+corrected.correctedLines+' line(s). Approved amount unchanged.');
+          loadProjects(); if(state.companyGst)refreshCompanyHub(state.companyGst);
         } else if (key === 'outside') await goAddOutsideQuote(p.projectId);
         else if (key === 'delete') {
           if (!await confirmPinDelete(p.projectId,(p.quotationId||p.projectId)+' / '+(p.customer||p.name||''))) return;

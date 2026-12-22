@@ -78,7 +78,7 @@ def item_summary(row, *, order=False):
     glass = (row.get("glass") or {}).get("name")
     profiles = list(dict.fromkeys(str(m["name"]) for m in row.get("materials") or []
                                   if m.get("name") and m.get("kind") in {"profile", "profile_requirement"}))
-    status = " · <strong class='hold'>HOLD</strong>" if _is_held(row) else ""
+    status = " · <strong class='hold'>GEOMETRY HOLD</strong>" if _is_cut_held(row) else (" · <strong>Hardware / order check</strong>" if _is_held(row) else "")
     return ("<div class='item-facts'><p><b>Overall size:</b> "+cell(item_sizes(row))
             + " &nbsp; <b>Qty:</b> " + cell(n(row.get("qty"))) + status
             + "</p><p><b>Finish / colour:</b> " + cell(finish_label(row.get("colour")))
@@ -89,6 +89,29 @@ def item_summary(row, *, order=False):
 
 def _is_held(row):
     return row.get("geometryVerified") is not True or any(row.get(k) for k in ("costIssues","incomplete","procurementIssues"))
+
+
+def _non_geometry_check(message):
+    """Commercial / hardware checks never invalidate independently verified cut geometry."""
+    text = str(message or "").casefold()
+    return (
+        text.startswith(("missing profile rate:", "missing profile weight:", "missing hardware rate:",
+                         "missing glass rate.", "no priced product amount", "verify the wheel rating",
+                         "specified lock is multipoint", "fixed and moving shutters share the hardware tally"))
+        or (text.startswith("line note says") and " mm glass; selected glass" in text)
+        or "sash weight" in text and ("wheel" in text or "roller" in text)
+    )
+
+
+def _is_cut_held(row):
+    # Unverified geometry is a real, independent production hold. Procurement
+    # warnings (such as missing rates, roller rating or old notes) do not
+    # block dimensions once the series-specific cut geometry is verified.
+    if row.get("geometryVerified") is not True:
+        return True
+    issues = [*(row.get("costIssues") or []), *(row.get("incomplete") or []),
+              *(row.get("procurementIssues") or [])]
+    return any(not _non_geometry_check(reason) for reason in issues)
 
 
 def drawing_reference(row):
@@ -274,7 +297,7 @@ updateSupplierPrintDate();
     detail = []
     for row in lines:
         title = item_title(row)
-        verified = not _is_held(row)
+        verified = not _is_cut_held(row)
         scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
         profiles = []
         shower_members = []
@@ -335,15 +358,21 @@ updateSupplierPrintDate();
                 panes.append(["Roof / mesh",m.get("name"),"Verify separately",n(m.get("pcs") or m.get("qty")),"",""])
         hw = [[h.get("name"), n(float(h.get("qty") or 0) * scale), h.get("unit")] for h in row.get("hardware") or [] if h.get("qty")]
         checks = list(row.get("costIssues") or []) + list(row.get("incomplete") or []) + list(row.get("procurementIssues") or [])
+        hardware_checks = [check for check in checks if _non_geometry_check(check)]
+        geometry_checks = [check for check in checks if not _non_geometry_check(check)]
+        if row.get("geometryVerified") is not True:
+            geometry_checks.insert(0, "Actual profile joint, shutter and glass deductions are not verified for this design. Dimensions below are indicative.")
+
         glass_kg = g.get("glassKgPerWindow")
         glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
                    f"{n(glass_kg * scale)} kg for this item (unpacked).</p>"
                    if glass_kg is not None and g.get("glazingUnit") else "")
         detail.append(
             "<article><h2>" + cell(title) + "</h2>" + item_summary(row)
-            + ("<p class='hold'>ESTIMATE ONLY — DO NOT CUT. Resolve the checks below first.</p>" if not verified or job_blocked
+            + ("<p class='hold'>GEOMETRY HOLD · ESTIMATE ONLY — DO NOT CUT. Confirm the cut dimensions below.</p>" if not verified or job_blocked
                else "<p>Confirm measurements, joint angles and hardware before cutting.</p>")
-            + ("<p>" + cell(" · ".join(map(str, checks))) + "</p>" if checks else "")
+            + ("<p><b>Geometry checks:</b> " + cell(" · ".join(map(str, geometry_checks))) + "</p>" if geometry_checks else "")
+            + ("<p><b>Hardware / specification / procurement checks (not a cut-size hold):</b> " + cell(" · ".join(map(str, hardware_checks))) + "</p>" if hardware_checks else "")
             + drawing_reference(row)
             + ("<p>" + cell(" · ".join(row.get("showerSiteNotes") or [])) + "</p>" if row.get("showerSiteNotes") else "")
             + "<h3>Profile cuts</h3>"

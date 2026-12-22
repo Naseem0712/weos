@@ -39,6 +39,7 @@ def enforce_write(previous: Mapping[str, Any] | None, incoming: dict[str, Any], 
     if not is_frozen(previous):
         # Lock marker is derived, not accepted as a caller-controlled bit.
         incoming.pop(LOCK_FIELD, None)
+        incoming.pop("technicalCorrections", None)
         if _state(incoming) in CONFIRMED_STATUSES:
             incoming[LOCK_FIELD] = True
         return
@@ -79,4 +80,9 @@ def enforce_write(previous: Mapping[str, Any] | None, incoming: dict[str, Any], 
     for key in ("approvedAmount", "includedGst"):
         if old_terms.get(key) != new_terms.get(key):
             raise ApprovedQuoteConflict("The approved amount is locked. Record an adjustment separately.")
+    # Audit history is server-generated; ordinary saves cannot rewrite it.
+    if previous.get("technicalCorrections"):
+        incoming["technicalCorrections"] = deepcopy(previous["technicalCorrections"])
+    else:
+        incoming.pop("technicalCorrections", None)
     incoming[LOCK_FIELD] = True
