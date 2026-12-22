@@ -938,16 +938,34 @@ def update_structural_section(section_id: str, patch: Mapping[str, Any]) -> dict
     return card
 
 
+def _with_declared_rectangular_profile(pack: dict[str, Any]) -> dict[str, Any]:
+    """Nominal geometry from workshop owner, not a supplier catalogue or rate."""
+    sid = "al_rect_63x38x1_2"
+    if any(row.get("sectionId") == sid for row in pack["sections"]):
+        return pack
+    card = _base_card(section_id=sid, code="AL-RHS-63-38-1.2",
+                      name="Al Rectangular tube 63x38x1.2", material="aluminium",
+                      grade=None, shape="hollow_rect", width_mm=63.0, height_mm=38.0,
+                      thickness_mm=1.2, weight_kg_m=None, supplier="User specified",
+                      source={"type":"workshop_declared_dimensions"},
+                      notes="Nominal dimensions only; verify actual supplier weight and purchase rate.")
+    card.update(stockLengthFt=16.0, stockLengthMm=4876.8,
+                purchaseRateUnit="full_length")
+    sections = [*pack["sections"], _tag_section(card)]
+    return {**pack, "sections": sections, "sectionCount": len(sections),
+            "facets": section_facets(sections)}
+
+
 def _load_shared_structural_catalogue() -> dict[str, Any]:
     path = structural_catalogue_path()
     if path.is_file():
         try:
             pack = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(pack, Mapping) and pack.get("sections"):
-                return pack
+                return _with_declared_rectangular_profile(pack)
         except Exception:
             pass
-    return build_structural_catalogue(persist=True)
+    return _with_declared_rectangular_profile(build_structural_catalogue(persist=True))
 
 
 def load_structural_catalogue() -> dict[str, Any]:

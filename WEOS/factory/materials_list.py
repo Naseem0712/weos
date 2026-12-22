@@ -121,6 +121,21 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "colour": _colour_label(line),
             "remarks": cut.get("note") or cut.get("joint") or "",
         })
+    if q.get("fixedFrameThrough"):
+        # Gate cuts are per opening while gate nests are already line totals.
+        # Group identical pieces and apply item quantity once before printing.
+        scale = max(_f(line.get("qty") or line.get("quantity") or q.get("qty"), 1), 1)
+        grouped = {}
+        for m in materials:
+            key = (m["sectionId"], m["role"], m["cutLengthM"])
+            if key not in grouped:
+                grouped[key] = dict(m, pcs=0, qty=0, lengthM=0,
+                                    sides=m["roleLabel"], ends="90° / 90°")
+            dest = grouped[key]
+            dest["pcs"] += m["pcs"] * scale
+            dest["qty"] += m["qty"] * scale
+            dest["lengthM"] += _f(m["lengthM"]) * scale
+        materials = list(grouped.values())
     # Section roll-up rows for factory (used kg + purchase kg)
     for sid, nest in nests.items():
         if not isinstance(nest, Mapping):
@@ -172,7 +187,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
     return {
         "elevationData": elevation,
         "lineId": _str(line.get("lineId") or line.get("id")),
-        "product": _str((product or {}).get("displayName") or _product_label(line)),
+        "product": "Aluminium vertical louvers" if q.get("fixedFrameThrough") else _str((product or {}).get("displayName") or _product_label(line)),
         "productId": _str((product or {}).get("id") or line.get("product")),
         "qty": _f(line.get("qty") or line.get("quantity"), 1),
         "size": f"{_f(line.get('width') or q.get('widthMm')):g} × {_f(line.get('height') or q.get('heightMm')):g} mm",
@@ -185,7 +200,13 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
         "nests": nests,
         "weight": q.get("weight"),
         "coating": q.get("coating"),
-        "incomplete": q.get("incomplete") or [],
+        "incomplete": [msg for msg in (q.get("incomplete") or [])
+                       if not (q.get("geometryVerified") is True and str(msg).endswith(("weightKgPerM", "purchase rate")))],
+        **({"geometryVerified": q.get("geometryVerified") is True,
+            "procurementWarnings": [
+                ("Missing profile weight: " if str(msg).endswith("weightKgPerM") else "Missing profile rate: ") + str(msg)
+                for msg in (q.get("incomplete") or []) if str(msg).endswith(("weightKgPerM", "purchase rate"))]}
+           if q.get("fixedFrameThrough") else {}),
     }
 
 

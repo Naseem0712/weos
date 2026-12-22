@@ -1327,7 +1327,7 @@ def _louver_fill_cuts(
         rod_count = max(int(math.floor(span_for_rods / max(rod_spacing, 1.0))), 1)
         if span_for_rods >= 800:
             rod_count = max(rod_count, 2)
-    if patterned_grill:
+    if patterned_grill or cfg.get("omitSupportRods"):
         rod_count = 0
     rod_cut = (clear_w if orient == "vertical" else clear_h) + 2.0 * insertion
     for i in range(rod_count):
@@ -1672,6 +1672,15 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     H = _f(c["heightMm"])
     qty = max(_i(c.get("qty"), 1), 1)
     bay_type = normalize_bay_type(c.get("bayType"))
+    opening_w, opening_h = W, H
+    through_fixed = bay_type == "fixed_louvers" and bool(c.get("fixedFrameThrough"))
+    if through_fixed:
+        deduction = _f(c.get("fixedFitDeductionMm"), 5.0)
+        if not math.isfinite(deduction) or deduction < 0 or deduction >= min(W,H):
+            raise ValueError("Enter a valid total fixed frame fitting deduction.")
+        W, H = W - deduction, H - deduction
+        c.update(mitreOuter=False, supportRodCount=0, omitSupportRods=True,
+                 midPillarEnabled=False, hardwareUsePackage=False)
     deductions = c.get("deductions") if isinstance(c.get("deductions"), Mapping) else {}
     # Never silently zero missing deductions as factory-ready
     for key in ("wallClearanceMm", "meetingClearanceMm", "bottomClearanceMm", "topClearanceMm"):
@@ -1738,6 +1747,8 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     post_face = _section_face(wall_post_sec, face)
     handle_face = _section_face(handle_sec, HANDLE_FACE_MM)
     fixed = bay_type in ("fixed_grill", "fixed_louvers")
+    if through_fixed and (min(W,H) <= 2*face or not frame.get("sectionId") or not louver_sec.get("sectionId")):
+        raise ValueError("The specified frame leaves no clear opening.")
     mixed = bay_type == "sliding_swing_gate"
     folding = bay_type.startswith("folding")
     new_mode = _s(c.get("louverSpacingMode") or c.get("spacingMode")).lower() in ("pattern_fit", "custom_members", "cross_grid", "blade_count_fit")
@@ -2032,7 +2043,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         for idx, panel_w in enumerate(fixed_widths):
             bay_id = f"bay-{idx+1}"
             for role, length, pcs in (
-                ("outer_jamb", H, 2),
+                ("outer_jamb", H - 2 * face if through_fixed else H, 2),
                 ("outer_head", panel_w, 1),
                 ("outer_sill", panel_w, 1),
             ):
@@ -2455,6 +2466,14 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "widthFt": round(W / MM_PER_FT, 3),
         "heightFt": round(H / MM_PER_FT, 3),
         "areaSft": round(area_sft, 3),
+        **({"openingWidthMm": opening_w, "openingHeightMm": opening_h,
+            "saleAreaSft": opening_w * opening_h / SQMM_PER_SQFT,
+            "fixedFrameThrough": True, "fixedFitDeductionMm": deduction,
+            "geometryVerified": not pattern_warnings and all(
+                _f(cut.get("cutLengthMm")) > 0 for cut in cuts if cut.get("pieces")) and
+                _s(frame.get("sectionId")) == _s(c.get("frameSectionId")) and
+                _s(louver_sec.get("sectionId")) == _s(c.get("louverSectionId"))
+           } if through_fixed else {}),
         "qty": qty,
         "foldLeft": left_n,
         "foldRight": right_n,
@@ -3499,7 +3518,9 @@ def gate_customer_spec_rows(
         size_bits.append(f"leaves {q.get('foldLeft') or 0}+{q.get('foldRight') or 0}")
     if q.get("areaSft"):
         size_bits.append(f"{q.get('areaSft')} Sq.Ft.")
-    if size_bits:
+    if q.get("fixedFrameThrough"):
+        rows.append(("SIZE", f"Opening {mm_n(q.get('openingWidthMm'))} × {mm_n(q.get('openingHeightMm'))} mm · Frame {mm_n(W)} × {mm_n(H)} mm"))
+    elif size_bits:
         rows.append(("SIZE", " · ".join(size_bits)))
     if kind in ("folding_door", "folding_privacy") and q.get("leaves"):
         rows.append(("PANELS", " · ".join(
@@ -3622,7 +3643,9 @@ def gate_customer_spec_rows(
         )
     if wt.get("totalKg") is not None:
         wt_parts.append(f"Total {wt.get('totalKg')} kg")
-    if wt_parts:
+    if q.get("fixedFrameThrough") and not wt.get("complete"):
+        rows.append(("WEIGHT", "Supplier profile weight pending verification"))
+    elif wt_parts:
         rows.append(("WEIGHT", " · ".join(p.strip(" ·") for p in wt_parts if p.strip(" ·"))))
 
     # Finish / coating / brand

@@ -71,7 +71,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
         cost = quote.get("cost") or {}
         total_cost = _num(cost.get("total"))
         complete = bool(cost.get("factoryReady", quote.get("ok", False)))
-        area = _num(quote.get("areaSft"))
+        area = _num(quote.get("saleAreaSft") if quote.get("fixedFrameThrough") else quote.get("areaSft"))
         package = 0
     else:
         if partition:

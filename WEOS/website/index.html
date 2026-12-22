@@ -3843,6 +3843,10 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l" id="gtHeightLbl">H</label><input id="gtHeight" type="number" step="any" value="2438.4" style="width:72px"/></div>
                 <div class="gate-size-qty"><label class="l" for="gtQty">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
               </div>
+              <div class="rt-row" id="gtFixedFrameFitFields" style="display:none">
+                <label class="l"><input type="checkbox" id="gtFixedFrameThrough"> Full-width top/bottom; verticals inside (no support rods)</label>
+                <div><label class="l" for="gtFixedFitDeduction">Total fitting deduction W/H (mm)</label><input id="gtFixedFitDeduction" type="number" min="0" step="any" value="5" style="width:70px"></div>
+              </div>
               <div class="rt-row">
                 <div id="gtLeftGateField"><label class="l" id="gtLeftGateLbl" for="gtLeftGate">Left gate</label><input id="gtLeftGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Left bay clear size (priority). Walls/pillar are preview only."/></div>
                 <div id="gtRightGateField"><label class="l" id="gtRightGateLbl" for="gtRightGate">Right gate</label><input id="gtRightGate" type="number" step="any" min="0" value="" placeholder="auto" style="width:72px" title="Right bay clear size (priority)."/></div>
@@ -20022,7 +20026,7 @@ function refreshGateSectionPicker(sel) {
   const sec = all.find(s => String(s.sectionId || s.id) === String(sel.value || ''));
   if (sel._secPicker.btn) sel._secPicker.btn.textContent = _secLabel(sec) || (sel.value || 'Select section…');
 }
-const gateSectionsCacheKey = () => 'weos.gateSecs.v2:' + (savedCompanyGst() || 'public');
+const gateSectionsCacheKey = () => 'weos.gateSecs.v3:' + (savedCompanyGst() || 'public');
 function _mountGateSectionPickers(all) {
   const rows = all || [];
   const msRound = rows.filter(s => _secMatFamily(s) === 'iron' && _secShape(s) === 'solid_round');
@@ -20118,6 +20122,8 @@ function populateGateTools(cfg) {
   const toDisp = (mm) => (mm != null && Number.isFinite(Number(mm))) ? gateFromMm(Number(mm), u) : '';
   state._gateSizeUnit = u;
   set('gtBayType', cfg.skylight ? 'iron_skylight' : cfg.bayType);
+  $('gtFixedFrameThrough').checked = cfg.fixedFrameThrough === true;
+  set('gtFixedFitDeduction', cfg.fixedFitDeductionMm ?? 5);
   if (cfg.skylight) restoreSkyGlass(cfg.skylight);
   set('gtInfill', cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill' ? 'grill' : 'louvers');
   set('gtDirection', (cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill'
@@ -20590,6 +20596,7 @@ function syncGateUiRows() {
   show('gtDirectionField', !diagonal && !custom);
   show('gtChokhatField', !fixed);
   show('gtFrameSectionField', fixed || chokhat);
+  show('gtFixedFrameFitFields', bay === 'fixed_louvers' && !state._woodenmaxPreset);
   show('gtPostField', !fixed && $('gtChokhat').value === '0');
   show('gtSwingSideField', mixed);
   show('gtHingesField', !fixed && (!sliding || mixed));
@@ -20690,6 +20697,8 @@ function gateCfgFromUi() {
   const handleSide = s('gtHandleSideAll') || s('gtHandleSide') || 'R';
   return {
     bayType: bay,
+    fixedFrameThrough: bay === 'fixed_louvers' && !state._woodenmaxPreset && $('gtFixedFrameThrough').checked,
+    fixedFitDeductionMm: n('gtFixedFitDeduction', 5),
     skylight: roof ? readSkyGlass() : undefined,
     foldLeft: leftCount,
     foldRight: rightCount,
@@ -20921,7 +20930,7 @@ async function gateAdd(opts) {
   const descBits = [];
   if (q.description) descBits.push(q.description);
   else descBits.push((q.bayType || 'gate').replace(/_/g, ' '));
-  if (q.weight) {
+  if (q.weight && !(q.fixedFrameThrough && !q.weight.complete)) {
     if (q.weight.ironKg != null) descBits.push('Fe ' + q.weight.ironKg + ' kg');
     if (q.weight.aluminiumKg != null) descBits.push('Al ' + q.weight.aluminiumKg + ' kg');
   }
@@ -20931,9 +20940,9 @@ async function gateAdd(opts) {
     productId: 'gates_privacy',
     productType: 'gate',
     category: q.skylight ? 'Iron fabrication' : 'Gates',
-    displayName: q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : 'Gate / Privacy screen',
-    width: q.widthMm,
-    height: q.heightMm,
+    displayName: q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : q.fixedFrameThrough ? 'Aluminium vertical louvers' : 'Gate / Privacy screen',
+    width: q.openingWidthMm ?? q.widthMm,
+    height: q.openingHeightMm ?? q.heightMm,
     qty: cfg.qty || 1,
     colour: cfg.finish || (q.skylight ? 'black_texture' : 'wood_finish'),
     description: descBits.join(' · '),
@@ -23341,7 +23350,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtFixedFrameThrough','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
