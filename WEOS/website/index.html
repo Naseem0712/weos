@@ -2125,6 +2125,8 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                     <div class="quote-more-group" id="quoteMoreExport" role="group" aria-label="Export and share"><span class="quote-more-heading" aria-hidden="true">Export &amp; share</span></div>
                 <button class="btn ghost sm" type="button" id="btnQuoteLoadMore" aria-haspopup="dialog" aria-controls="cartContextDialog">Load saved quote</button>
                 <button class="btn ghost sm" id="btnEmailQuote" type="button" title="Email the customer quote PDF to your registered company email">Email PDF to me</button>
+                <button class="btn ghost sm" id="btnEmailQuoteParty" type="button">Email PDF to party</button>
+                <button class="btn ghost sm" id="btnAutoDocumentMail" type="button" title="Choose whether new final quote PDFs and slips are copied to your registered company email">Auto-email PDFs setting</button>
                 <a class="btn ghost sm" id="linkCustPrint" href="#" title="Open quote PDF for printing">Print quote</a>
                 <a class="btn ghost sm" id="linkCustXlsx" href="#" title="Download quote as Excel">Quote Excel</a>
                 <a class="btn sec sm" id="linkFact" href="#" title="Factory production sheet: panel schedule, glass sizes, hardware BOM, cut list, weights. No customer pricing.">Factory Sheet (PDF)</a>
@@ -4418,6 +4420,30 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
           <label>Find account <input id="labourAccountSearch" type="search" placeholder="Name or phone" /></label>
           <button class="btn ghost sm" id="labourAccountRefresh" type="button">Refresh accounts</button>
         </div>
+        <details>
+          <summary>Default workers / suppliers</summary>
+          <p class="muted">Choose the usual counterparty. You can override it for each quote. This never creates a cost or payment by itself.</p>
+          <form id="counterpartyDefaultsForm" class="cp-cost-grid">
+            <label>Iron work<select name="iron"></select></label>
+            <label>Aluminium work<select name="aluminium"></select></label>
+            <label>Glass supply<select name="glass"></select></label>
+            <button class="btn sm" type="submit">Save defaults</button>
+          </form>
+        </details>
+        <details>
+          <summary>Independent payments (not allocated to a project)</summary>
+          <p class="muted">Record payments not yet assigned to a quote here. These are shown separately and do not increase project costs or reduce a specific project balance. Do not enter the same payment again under a quote.</p>
+          <form id="counterpartyPaymentForm" class="cp-cost-grid">
+            <label>Account<select name="workerId" required></select></label>
+            <label>Date<input name="date" type="date" required /></label>
+            <label>Amount<input name="amount" type="number" min=".01" step=".01" required /></label>
+            <label>Mode<select name="mode"><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
+            <label>Payment reference / reason<input name="note" maxlength="500" required/></label>
+            <button class="btn sm" type="submit">Record independent payment</button>
+          </form>
+          <p id="counterpartyPaymentList" class="muted"></p>
+        </details>
+        <p id="counterpartyStatus" aria-live="polite"></p>
         <div id="labourAccountList"></div>
       </details>
       <div class="two">
@@ -4624,6 +4650,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <button class="btn ghost sm" id="cpCostAddRow" type="button">Add another item</button>
                 </div>
                 <div class="cp-cost-grid" data-cost-kinds="labour-deal" hidden>
+                  <label>Work / supply type<select name="counterpartyCategory"><option value="">Choose type (optional)</option><option value="iron">Iron work</option><option value="aluminium">Aluminium work</option><option value="glass">Glass supply</option></select></label>
                   <label>Saved labour account<select name="workerId" required><option value="">Choose labour account</option></select></label>
                   <button class="btn ghost sm" id="cpCostCreateLabour" type="button">Create a labour account</button>
                   <label>Work description<input name="work" maxlength="120" required placeholder="e.g. Fabricate and weld gates" /></label>
@@ -17422,7 +17449,7 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
     ...[
       ['quoteMoreQuote',['btnQuoteLoadMore','btnPrintCopyToggle','btnOpenQuoteDecision','btnCalc']],
       ['quoteMoreDesign',['btnPowderPalette','btnPrevDownload','btnToggleInspector','btnMaterialsList','btnMaterialsCuts','btnStockViewer','btnSaveFactoryPdf']],
-      ['quoteMoreExport',['quotePdfRateDisplay','btnEmailQuote','linkCustPrint','linkCustXlsx','linkFact']]
+      ['quoteMoreExport',['quotePdfRateDisplay','btnEmailQuote','btnEmailQuoteParty','btnAutoDocumentMail','linkCustPrint','linkCustXlsx','linkFact']]
     ].flatMap(([group, ids]) => ids.map(id => [id, $(group), null]))
   ].map(([id, target, before]) => {
     const node = $(id);
@@ -25681,6 +25708,11 @@ async function openProjectPdf(kind, opts = {}) {
   }
   if (kind === 'factory') pdfMachineFactoryURL = url;
   finishPdfMachine(url, label, !!opts.print && !warnings, downloadName, revision);
+  if(kind==='customer' && body.sourceProjectId && body.sourceProjectRevision && !warnings) {
+    api('/api/quote/email-copy',{method:'POST',body:{...body,deliveryMode:'auto'},timeoutMs:90000})
+      .then(res=>{if(session===savedSessionToken()&&!res.disabled)toast(res.message||'PDF mail status unavailable.');})
+      .catch(err=>{if(session===savedSessionToken())toast('PDF ready. Automatic email not confirmed: '+(err.message||'check inbox.'));});
+  }
   if (typeof pdfMachineRevision === 'undefined' || revision === pdfMachineRevision) showQuoteProfileWarnings(warnings, scanStatus);
   return url;
 }
@@ -25707,6 +25739,40 @@ $('btnEmailQuote')?.addEventListener('click', async () => {
     setButtonBusy(button, false);
   }
 });
+$('btnAutoDocumentMail')?.addEventListener('click',async()=>{
+  const scope=savedSessionToken();
+  if(!scope){toast('Log in to your company workspace first.');return;}
+  try {
+    const current=await api('/api/advance-costs/document-mail-settings');
+    if(scope!==savedSessionToken())return;
+    const enable=!current.enabled;
+    if(!window.confirm((enable?'Enable':'Disable')+' automatic email of final saved quote PDFs and customer payment receipts to your registered company email? No automatic mail will go to parties.'))return;
+    const res=await api('/api/advance-costs/document-mail-settings',{method:'PUT',body:{enabled:enable}});
+    if(scope===savedSessionToken())toast('Automatic company PDF mail '+(res.enabled?'enabled.':'disabled.'));
+  } catch(e){toast(e.message||'Document mail settings unavailable.');}
+});
+$('btnEmailQuoteParty')?.addEventListener('click',async()=>{
+  if(state._quoteEmailBusy)return;
+  const body=currentQuotePdfBody(),scope=savedSessionToken();
+  if(!scope||!body.sourceProjectId||!body.sourceProjectRevision){toast('Save the current quote before emailing it to the party.');return;}
+  try {
+    const draft=await api('/api/projects/'+encodeURIComponent(body.sourceProjectId)+'/document-email-preview');
+    if(scope!==savedSessionToken())return;
+    if(!window.confirm('To: '+draft.recipient+'\nSubject: '+draft.subject+'\n\n'+draft.message+'\n\nAttach saved quotation PDF and send?'))return;
+    state._quoteEmailBusy=true;
+    const result=await api('/api/quote/email-copy',{method:'POST',body:{...body,deliveryMode:'party',confirmationEmail:draft.recipient,reviewedRevision:draft.revision},timeoutMs:90000});
+    if(scope===savedSessionToken())toast(result.message);
+  } catch(e){if(scope===savedSessionToken())toast(e.message||'Party email not confirmed.');}
+  finally {state._quoteEmailBusy=false;}
+});
+function sendAutomaticReceipt(customer,id) {
+  const session=savedSessionToken();
+  if(!session||!id)return;
+  api('/api/customers/'+encodeURIComponent(customer)+'/advances/'+encodeURIComponent(id)+'/slip-email',
+      {method:'POST',body:{deliveryMode:'auto'},timeoutMs:90000})
+      .then(res=>{if(session===savedSessionToken()&&!res.disabled)toast(res.message||'Receipt mail status unavailable.');})
+      .catch(e=>{if(session===savedSessionToken())toast('Payment saved. Automatic receipt email not confirmed: '+(e.message||'check inbox.'));});
+}
 function confirmPdfPrintUnits() {
   const dialog = $('pdfUnitDialog');
   if (!dialog?.showModal) return Promise.resolve({});
@@ -28825,6 +28891,66 @@ function installLabourAccounts() {
   if (!panel || !form || !keyEl || !list) return empty;
   const path = '/api/advance-costs/labour-accounts';
   const subscribers = new Set(), requests = new Map();
+  const cpDefaults = $('counterpartyDefaultsForm'), cpPayments = $('counterpartyPaymentForm'),
+        cpStatus = $('counterpartyStatus'), cpHistory = $('counterpartyPaymentList');
+  const counterpartyPath = '/api/advance-costs/counterparties';
+  let cpCache = null, cpSaving = false, pendingPayment = null;
+  const cpMsg = message => { cpStatus.textContent = message; };
+  function cpOptions(field, accounts, value) {
+    field.innerHTML = '<option value="">Choose account / none</option>' + accounts.map(a =>
+      '<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join('');
+    if (accounts.some(a=>a.id===value)) field.value=value;
+  }
+  function cpRender() {
+    const accounts = selectList(), current = cpCache?.scope === workspace() && cpCache?.value;
+    [cpDefaults,cpPayments].forEach(f=>Array.from(f.elements).forEach(e=>e.disabled=!current||cpSaving));
+    if (!current) {cpHistory.textContent='Account preferences unavailable. Refresh accounts.';return;}
+    for (const c of ['iron','aluminium','glass']) cpOptions(cpDefaults.elements.namedItem(c),accounts,current.defaults?.[c]);
+    const paymentField = cpPayments.elements.namedItem('workerId');
+    cpOptions(paymentField,accounts,paymentField.value);
+    const date=cpPayments.elements.namedItem('date');
+    if (!date.value) { const d=new Date();date.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+    cpHistory.replaceChildren(...Object.entries(current.independentTotals||{}).flatMap(([id,byCurrency]) =>
+      Object.entries(byCurrency).map(([cur,total]) => {
+        const el=document.createElement('p');
+        el.textContent=(accounts.find(a=>a.id===id)?.name || 'Account')+' · Independent paid '+money(total,cur);return el;
+      })),...(current.independentPayments||[]).slice(0,100).map(payment => {
+        const el=document.createElement('p');
+        el.textContent=payment.worker+' · '+payment.date+' · '+money(payment.amount,payment.currency)+' · '+payment.mode.toUpperCase()+' · '+payment.note;return el;
+      }));
+    if (!(current.independentPayments||[]).length) cpHistory.textContent='No independent payments recorded.';
+  }
+  cpDefaults.onsubmit = async e => {
+    e.preventDefault(); const scope=workspace();
+    if (!active(scope)||cpSaving||cpCache?.scope!==scope) return;
+    const body=Object.fromEntries(['iron','aluminium','glass'].map(c=>[c,cpDefaults.elements.namedItem(c).value||null]));
+    cpSaving=true; cpRender(); cpMsg('Saving defaults…');
+    try {
+      const value=await api(counterpartyPath,{method:'PUT',body});
+      if(active(scope)){cpCache={scope,value};cpMsg('Defaults saved.'); for(const cb of subscribers)cb(selectList());}
+    } catch(e) {if(active(scope))cpMsg(e.message||'Defaults not confirmed. Refresh to review.');}
+    finally {cpSaving=false;if(active(scope))cpRender();}
+  };
+  cpPayments.onsubmit = async e => {
+    e.preventDefault();const scope=workspace();
+    if(!active(scope)||cpSaving||cpCache?.scope!==scope) return;
+    const field=k=>cpPayments.elements.namedItem(k).value;
+    const currency=String(state.company?.currency||state.company?.currencyCode||state.workspace?.company?.currency||'').toUpperCase();
+    if(!currency){cpMsg('Company currency unavailable; refresh company settings.');return;}
+    if(pendingPayment && pendingPayment.scope!==scope){cpMsg('An earlier payment needs confirmation in its own workspace.');return;}
+    const body=pendingPayment?.body || {workerId:field('workerId'),date:field('date'),amount:field('amount'),mode:field('mode'),note:field('note'),currency,requestId:crypto.randomUUID()};
+    if(!pendingPayment && !window.confirm('Record '+money(Number(body.amount),currency)+' as an independent payment? This will not reduce a specific quote balance.'))return;
+    pendingPayment={scope,body};cpSaving=true;cpRender();cpMsg('Saving payment…');
+    try {
+      const value=await api(counterpartyPath+'/payments',{method:'POST',body});
+      pendingPayment=null;
+      if(active(scope)){cpCache={scope,value};cpPayments.reset();cpMsg('Independent payment recorded.');}
+    } catch(e) {
+      const code=Number(e.httpStatus||e.status||0);
+      if(code>=400&&code<500&&![408,429].includes(code))pendingPayment=null;
+      if(active(scope))cpMsg(pendingPayment?'Save not confirmed. Retry the same payment; do not add it again.':(e.message||'Payment not recorded.'));
+    } finally {cpSaving=false;if(active(scope))cpRender();}
+  };
   let cache = null, round = 0, saving = false, formScope = null;
   const workspace = () => state.companyGst || savedCompanyGst() || '';
   const active = scope => !!scope && workspace() === scope && state.view === 'customers';
@@ -28922,12 +29048,15 @@ function installLabourAccounts() {
     const token=++round;
     const accountsRequest=api(path);
     const workerRequest = rollup ? api('/api/advance-costs/workers').catch(()=>null) : null;
+    const counterpartiesRequest=api(counterpartyPath).catch(()=>null);
     try {
-      const [response,results] = await Promise.all([accountsRequest,workerRequest]);
+      const [response,results,cpValue] = await Promise.all([accountsRequest,workerRequest,counterpartiesRequest]);
       if (token!==round || !active(scope)) return;
       if (!Array.isArray(response?.accounts)) throw new Error('Could not load labour accounts.');
       const oldWorkers = cache?.scope === scope ? cache.workers : null;
       cache={scope,accounts:response.accounts,workers:rollup ? (Array.isArray(results?.workers) ? results.workers : null) : (oldWorkers ?? null)};
+      cpCache=cpValue?{scope,value:cpValue}:null;
+      cpRender();
       for (const cb of subscribers) cb(cache.accounts);
       if (panel.open) {
         paint();
@@ -28975,7 +29104,8 @@ function installLabourAccounts() {
   $('labourAccountSearch').addEventListener('input',paint);
   panel.addEventListener('toggle',()=>{ if (panel.open) refresh(true); sync(); });
   sync();
-  return {open,list:selectList,subscribe(cb){subscribers.add(cb);},refresh,refreshTotals(){if(panel.open)refresh(true);},workspace};
+  return {open,list:selectList,subscribe(cb){subscribers.add(cb);},refresh,refreshTotals(){if(panel.open)refresh(true);},workspace,
+    defaultFor(category){return cpCache?.scope===workspace()?cpCache.value.defaults?.[category]||'':'';}};
 }
 const privateLabourAccounts = installLabourAccounts();
 function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, refresh:async()=>{},refreshTotals(){}}) {
@@ -29088,6 +29218,10 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     field.innerHTML = '<option value="">Choose labour account</option>' + accounts.map(a=>
       `<option value="${esc(a.id)}">${esc(a.name)}${a.phone ? ' · '+esc(a.phone) : ''}</option>`).join('');
     if (keep && accounts.some(a=>String(a.id)===keep)) field.value=keep;
+    else {
+      const preferred=labour.defaultFor?.(input('counterpartyCategory').value);
+      if(preferred&&accounts.some(a=>String(a.id)===preferred))field.value=preferred;
+    }
     syncForm();
   }
   function refreshAccountOptions() {
@@ -29166,6 +29300,8 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       if (e) printOrder(e,data,t);
     }; });
     paintDeals(data);
+    if(!input('counterpartyCategory').value && data.suggestedCounterpartyCategory)input('counterpartyCategory').value=data.suggestedCounterpartyCategory;
+    paintAccountOptions();
     box.querySelectorAll('[data-cost-pay]').forEach(b => { b.onclick = () => {
       if (!same(t,current()) || saving || attempts.has(cacheKey(t))) return;
       input('kind').value='labour-payment';
@@ -29314,6 +29450,11 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   };
   form.addEventListener('change',e=>{
     if (e.target===input('kind') && input('kind').value==='labour-deal') refreshAccountOptions();
+    if(e.target===input('counterpartyCategory')) {
+      const preferred=labour.defaultFor?.(e.target.value);
+      if(preferred && labour.list().some(a=>a.id===preferred))input('workerId').value=preferred;
+      else input('workerId').value='';
+    }
     syncForm();
   });
   form.addEventListener('input',syncForm);
@@ -29591,11 +29732,31 @@ function renderAdvances(rows) {
         <a class="btn sm" href="${slipBase}.pdf" target="_blank" title="Generate advance slip PDF">Slip PDF</a>
         <a class="btn ghost sm" href="${slipBase}.pdf" target="_blank" title="Print advance slip">Print</a>
         <a class="btn ghost sm" href="${slipBase}.xlsx" title="Advance slip Excel">Excel</a>
+        ${!isRefund ? '<button class="btn ghost sm" type="button" data-slip-email="'+a.id+'">Email party</button><button class="btn ghost sm" type="button" data-slip-email-company="'+a.id+'">Email me</button>' : ''}
       </td>
       <td><button class="btn ghost sm" data-del-adv="${a.id}" type="button">✕</button></td>
     </tr>`;
     }).join('')
   }</tbody></table>`;
+  $('cpAdvances').querySelectorAll('[data-slip-email],[data-slip-email-company]').forEach(b=>b.onclick=async()=>{
+    const scope=savedSessionToken(), name=state.selectedCustomer;
+    if(!scope||!name)return;
+    const party=!!b.dataset.slipEmail,id=b.dataset.slipEmail||b.dataset.slipEmailCompany;
+    const url='/api/customers/'+encodeURIComponent(name)+'/advances/'+encodeURIComponent(id)+'/slip-email';
+    b.disabled=true;
+    try {
+      let email=String(state.company?.email||'').trim(),reviewedRevision='';
+      if(party){
+        const draft=await api(url);
+        if(scope!==savedSessionToken()||name!==state.selectedCustomer)return;
+        email=draft.recipient;reviewedRevision=draft.revision;
+        if(!window.confirm('To: '+email+'\nSubject: '+draft.subject+'\n\n'+draft.message+'\n\nAttach payment receipt and send?'))return;
+      } else if(!email||!window.confirm('Email the saved payment receipt to '+email+'?'))return;
+      const res=await api(url,{method:'POST',body:{deliveryMode:party?'party':'company',confirmationEmail:email,reviewedRevision},timeoutMs:90000});
+      if(scope===savedSessionToken())toast(res.message);
+    }catch(e){if(scope===savedSessionToken())toast(e.message||'Receipt email not confirmed.');}
+    finally{b.disabled=false;}
+  });
   $('cpAdvances').querySelectorAll('[data-del-adv]').forEach(b => b.onclick = async () => {
     if (!state.selectedCustomer) return;
     try {
@@ -29906,6 +30067,7 @@ if ($('btnCpAdvAdd')) $('btnCpAdvAdd').onclick = async () => {
     if ($('cpAdvPurpose')) $('cpAdvPurpose').value = '';
     const advId = created && (created.id || (created.advance && created.advance.id));
     const wantSlip = $('cpAdvSlipNow') && $('cpAdvSlipNow').checked;
+    if(advId)sendAutomaticReceipt(name,advId);
     if (advId && wantSlip) {
       const slip = API_BASE + '/api/customers/' + encodeURIComponent(name) + '/advances/' + advId + '/slip.pdf';
       toast('Advance saved — slip opened. You can generate it again from the table anytime.');

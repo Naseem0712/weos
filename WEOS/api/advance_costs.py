@@ -119,3 +119,44 @@ def change_labour_account_contacts(request: Request, body: LabourAccountContacts
     company = require_company_gst(request)
     return _invoke(lambda: costing.update_labour_account(company, str(UUID(worker_id)),
                                                          body.model_dump(exclude_none=True)))
+
+class CounterpartyDefaults(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    iron: str | None = Field(default=None, pattern=UUID_TEXT)
+    aluminium: str | None = Field(default=None, pattern=UUID_TEXT)
+    glass: str | None = Field(default=None, pattern=UUID_TEXT)
+
+
+class IndependentPayment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    requestId: str = Field(pattern=UUID_TEXT)
+    workerId: str = Field(pattern=UUID_TEXT)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    amount: MoneyInput
+    currency: str = Field(pattern=r"^[A-Za-z]{3}$")
+    mode: Literal["cash", "bank", "upi", "cheque", "other"]
+    note: str = Field(min_length=1, max_length=500)
+
+
+@router.get("/api/advance-costs/counterparties")
+def get_counterparties(request: Request):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.counterparty_accounts import settings
+    company = require_company_gst(request)
+    return _invoke(lambda: settings(company))
+
+
+@router.put("/api/advance-costs/counterparties")
+def set_counterparties(request: Request, body: CounterpartyDefaults):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.counterparty_accounts import save_defaults
+    company = require_company_gst(request)
+    return _invoke(lambda: save_defaults(company, body.model_dump()))
+
+
+@router.post("/api/advance-costs/counterparties/payments")
+def add_counterparty_independent_payment(request: Request, body: IndependentPayment):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.counterparty_accounts import add_independent_payment
+    company = require_company_gst(request)
+    return _invoke(lambda: add_independent_payment(company, body.model_dump()))

@@ -507,6 +507,25 @@ def _quote_area(doc):
     return result if 0 < result <= float(_MAX) else None
 
 
+def suggested_counterparty_category(doc):
+    """Suggest only obvious homogeneous jobs. Mixed/ambiguous materials need selection."""
+    categories = set()
+    for line in doc.get("lines") or []:
+        if not isinstance(line, Mapping) or line.get("cancelled"):
+            continue
+        raw = line.get("options")
+        opts = raw if isinstance(raw, Mapping) else {}
+        product = str(line.get("productType") or opts.get("productType") or line.get("product") or "").casefold()
+        material = str(line.get("frameMaterial") or opts.get("frameMaterial") or "").casefold()
+        if product == "iron_fabrication" or material in {"iron","ms","mild steel","mild_steel"}:
+            categories.add("iron")
+        elif material in {"aluminium","aluminum"} or any(k in product for k in ("casement","sliding","telescopic","window","minimul","domal")):
+            categories.add("aluminium")
+        else:
+            categories.add("")
+    return next(iter(categories)) if len(categories)==1 else ""
+
+
 def quote_costs(company, doc, selected, *, entries=None):
     qid = _check_quote(doc, selected)
     currency = _currency(company, doc)
@@ -529,7 +548,7 @@ def quote_costs(company, doc, selected, *, entries=None):
     profit = revenue - total_cost if revenue is not None and not uncertain_labour else None
     return {"quoteId":qid, "projectId":doc["projectId"], "approved":approved, "basis":"ex-GST", "currency":currency,
             "projectName":_text(doc.get("name")), "customer":_text(doc.get("customer")),
-            "quoteArea":_quote_area(doc), "handedOverDue":handover_due, **_payment_totals(history),
+            "quoteArea":_quote_area(doc), "suggestedCounterpartyCategory":suggested_counterparty_category(doc), "handedOverDue":handover_due, **_payment_totals(history),
             "revenue":None if revenue is None else _n(revenue),
             "baseRevenue":None if base_revenue is None else _n(base_revenue),
             "adjustments":_n(customer_adjustments+internal), "customerAdjustments":_n(customer_adjustments), "orderAdjustments":_n(customer_adjustments),

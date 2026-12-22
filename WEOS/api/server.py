@@ -4015,50 +4015,134 @@ def api_get_quote_pdf_job(export_id: str, request: Request):
 
 class QuoteEmailBody(CartPdfExportBody):
     # The browser displays this address before sending. It cannot override To.
-    confirmationEmail: str = Field(max_length=254)
+    confirmationEmail: str = Field("",max_length=254)
+    deliveryMode: Literal["company", "auto", "party"] = "company"
+    reviewedRevision: str = Field("",max_length=64)
+
+
+class DocumentMailSetting(BaseModel):
+    enabled: bool
+
+
+class ReceiptMailBody(BaseModel):
+    deliveryMode: Literal["company", "auto", "party"] = "company"
+    confirmationEmail: str = Field("",max_length=254)
+    reviewedRevision: str = Field("",max_length=64)
+
+
+def _saved_document_party(scope, doc):
+    from WEOS.factory.document_mail import valid_address
+    from WEOS.factory.customer_store import load_customer_profile
+    from WEOS.factory.company_workspace import recovery_mobile
+    email = valid_address(doc.get("customerEmail"))
+    if not email and doc.get("customer"):
+        profile = load_customer_profile(str(doc["customer"]), company_gst=scope) or {}
+        phone = recovery_mobile(doc.get("customerMobile"))
+        if phone and phone == recovery_mobile(profile.get("phone")):
+            email = valid_address(profile.get("email"))
+    if not email:
+        raise HTTPException(409,"Save the party's correct email on the quote/customer profile first.")
+    return email
+
+
+def _document_company(scope):
+    from WEOS.factory.company_store import load_company_by_gst
+    company = load_company_by_gst(scope,strict=True)
+    if not company:
+        raise HTTPException(503,"Company settings unavailable.")
+    return company
+
+
+def _document_draft(scope, doc, *, party, receipt=None):
+    from WEOS.factory.document_mail import draft, valid_address
+    from WEOS.factory.currency import resolve_currency
+    company = _document_company(scope)
+    email = _saved_document_party(scope,doc) if party else valid_address(company.get("email"))
+    if not email:
+        raise HTTPException(409,"Save your registered company email before sending.")
+    from hashlib import sha256
+    message=draft(company,doc,recipient=email,party=party,currency=resolve_currency(doc,company),**(receipt or {}))
+    message["revision"]=sha256(json.dumps([scope,doc.get("projectId"),doc.get("updatedAt"),message],sort_keys=True).encode()).hexdigest()
+    return message
+
+
+@app.get("/api/advance-costs/document-mail-settings")
+def api_document_mail_settings(request: Request):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.document_mail import copy_enabled
+    return {"enabled":copy_enabled(require_company_gst(request))}
+
+
+@app.put("/api/advance-costs/document-mail-settings")
+def api_set_document_mail_settings(body: DocumentMailSetting,request: Request):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.document_mail import set_enabled
+    return set_enabled(require_company_gst(request),body.enabled)
+
+
+@app.get("/api/projects/{project_id}/document-email-preview")
+def api_quote_document_preview(project_id: str,request: Request):
+    scope,doc=_require_owned_project(project_id,request)
+    return _document_draft(scope,doc,party=True)
+
+
+def _document_email_attachment(pdf):
+    from email.message import Message
+    if not pdf.body.startswith(b"%PDF-"):
+        raise HTTPException(502,"The PDF could not be generated. No email was sent.")
+    if len(pdf.body)>12*1024*1024:
+        raise HTTPException(413,"PDF too large to email here. Download it instead.")
+    hdr=Message()
+    hdr["Content-Disposition"]=pdf.headers.get("Content-Disposition","attachment")
+    filename=re.sub(r"[/\\\x00-\x1f]"," ",hdr.get_filename() or "WEOS document.pdf").strip()[:140]
+    if not filename.lower().endswith(".pdf"):filename+=".pdf"
+    return filename,pdf.body
 
 
 @app.post("/api/quote/email-copy")
 def api_email_quote_copy(body: QuoteEmailBody, request: Request) -> dict[str, Any]:
-    """Email the current customer quotation only to this workspace's address."""
-    import re
-    from email.message import Message
-    from WEOS.factory.company_mail import mail_configured, send_email
-    from WEOS.factory.company_store import load_company_by_gst
+    """Automatic company copies only for unchanged saved final PDFs.
+    A customer PDF is sent only after explicit review of the saved contact.
+    """
     from WEOS.factory.company_workspace import require_company_gst
-
-    scope = require_company_gst(request)
-    company = load_company_by_gst(scope) or {}
-    email = str(company.get("email") or "").strip()
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-        raise HTTPException(409, detail="Add your company email in Company Settings first.")
-    if body.confirmationEmail.strip().casefold() != email.casefold():
-        raise HTTPException(409, detail="Your registered email changed. Reload the workspace before emailing this quote.")
+    from WEOS.factory.document_mail import copy_enabled,send_once
+    from WEOS.factory.document_mail import draft as make_draft,valid_address
+    from WEOS.factory.company_mail import send_email,mail_configured
+    scope=require_company_gst(request)
+    auto=body.deliveryMode=="auto"
+    party=body.deliveryMode=="party"
+    if auto and not copy_enabled(scope):
+        return {"sent":False,"disabled":True}
+    doc={}
+    if body.sourceProjectId:
+        _,doc=_require_owned_project(body.sourceProjectId,request)
+    if auto or party:
+        if not doc or not body.sourceProjectRevision or str(doc.get("updatedAt") or "")!=body.sourceProjectRevision:
+            raise HTTPException(409,"Save and refresh the quote before emailing the final PDF.")
+        message=_document_draft(scope,doc,party=party)
+    else:
+        company=_document_company(scope)
+        email=valid_address(company.get("email"))
+        if not email: raise HTTPException(409,"Save your registered company email before sending.")
+        message=make_draft(company,doc,recipient=email)
+    if body.deliveryMode=="party" and body.reviewedRevision!=message.get("revision"):
+        raise HTTPException(409,"Saved document or draft changed. Review it again before sending.")
+    if not auto and body.confirmationEmail.strip().casefold()!=message["recipient"].casefold():
+        raise HTTPException(409,"The email changed. Review the recipient again before sending.")
     if not mail_configured():
-        raise HTTPException(503, detail="Quote email is temporarily unavailable. You can still download the PDF.")
-    _limit_pin_attempts(request, "email-quote", scope, limit=8,
-                        message="Too many quote emails. Wait five minutes or download the PDF.")
-    pdf = api_cart_pdf("customer", body, request)
-    if not pdf.body.startswith(b"%PDF-"):
-        raise HTTPException(502, detail="The quote PDF could not be generated. No email was sent.")
-    if len(pdf.body) > 12 * 1024 * 1024:
-        raise HTTPException(413, detail="This PDF is too large to email here. Use Quote PDF to download it.")
-    headers = Message()
-    headers["Content-Disposition"] = pdf.headers.get("Content-Disposition", "attachment")
-    filename = re.sub(r"[/\\\x00-\x1f]", " ", headers.get_filename() or "CutList Quote.pdf").strip()[:140]
-    if not filename.lower().endswith(".pdf"):
-        filename = filename + ".pdf"
-    vendor = " ".join(str(company.get("companyName") or "Your company").split())[:95]
-    details = [" ".join(str(company.get(field) or "").split())[:240]
-               for field in ("address", "phone", "website")]
-    contact = " · ".join(value for value in details if value)
-    notice = f"Hello {vendor},\n\nHere is the quotation PDF you requested from CutList."
-    notice += "\n\n" + f"Prepared by: {vendor}" + (f"\n{contact}" if contact else "")
-    notice += "\n\nThis copy was sent only to your registered company email."
-    if not send_email(email, f"Quotation from {vendor} | CutList", notice,
-                      purpose="quote-pdf", attachment=(filename, pdf.body), vendor=vendor):
-        raise HTTPException(502, detail="The mail service did not confirm sending. Download the PDF or check your inbox before trying again.")
-    return {"ok": True, "message": "Quote PDF sent to your registered company email."}
+        raise HTTPException(503,"Quote email unavailable. The PDF is still downloadable.")
+    _limit_pin_attempts(request,"email-quote",scope,limit=12,message="Too many quote emails. Wait five minutes.")
+    pdf=api_cart_pdf("customer",body,request)
+    attachment=_document_email_attachment(pdf)
+    if auto or party:
+        # Saved revision + export settings distinguish actual final documents.
+        event=["quote",body.sourceProjectId,body.sourceProjectRevision,
+               body.pdfPriceDisplay,body.pdfLineUnits,body.includeQuoteQr,body.brand]
+        return send_once(scope,event,message,attachment)
+    if not send_email(message["recipient"],message["subject"],message["message"],purpose="quote-pdf",attachment=attachment,vendor=message["vendor"]):
+        raise HTTPException(502,"Mail not confirmed; check the inbox before retrying.")
+    return {"sent":True,"message":"Quote PDF sent to your registered company email."}
+
 
 @app.get("/api/projects/{project_id}/customer-pdf")
 def api_customer_pdf(
@@ -7473,6 +7557,18 @@ def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Re
         project_id=str(adv.get("projectId") or "") or None,
         quote_id=str(adv.get("quoteId") or adv.get("quotationId") or "") or None,
     )
+    pid=str(adv.get("projectId") or "")
+    if pid and adv.get("quoteId"):
+        try:
+            _,doc=_require_owned_project(pid,request)
+            if str(doc.get("quotationId") or "")==str(adv["quoteId"]):
+                account=_project_order_account(doc,strict_quote=True)
+                if account["approved"] and account["total"]>0:
+                    ledger["totals"].update(value=account["total"],billed=account["total"],
+                        advances=account["paid"],totalAdvances=account["paid"],balance=account["balance"])
+        except HTTPException:
+            # Older linked records may no longer have a current project.
+            pass
     pdf = render_advance_slip_pdf(adv, company=co, ledger=ledger, customer=customer, stamp_gst=gst)
     fname = advance_slip_filename(customer, adv)
     return Response(
@@ -7480,6 +7576,53 @@ def api_advance_slip_pdf(customer: str, advance_id: int, request: Request) -> Re
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{fname}"', "Cache-Control":"private, no-store"},
     )
+
+
+def _linked_receipt_document(customer, advance_id, request):
+    from WEOS.factory.company_workspace import require_company_gst
+    gst=require_company_gst(request)
+    try:
+        adv=_find_advance(customer,advance_id,gst)
+    except FileNotFoundError as exc:
+        raise HTTPException(404,"Payment receipt not found.") from exc
+    pid=str(adv.get("projectId") or "")
+    if not pid or float(adv.get("amount") or 0)<=0 or str(adv.get("entryType") or "")=="refund":
+        raise HTTPException(409,"Only a recorded positive payment linked to a quote can be emailed here.")
+    _,doc=_require_owned_project(pid,request)
+    qid=str(doc.get("quotationId") or doc.get("quoteNumber") or "")
+    if qid != str(adv.get("recordedQuoteId") or adv.get("quoteId") or ""):
+        raise HTTPException(409,"Receipt quote linkage requires review before emailing.")
+    account=_project_order_account(doc,strict_quote=True)
+    payments=account.get("payments") or []
+    last=max(payments,key=lambda p:(str(p.get("date") or p.get("paidAt") or ""),int(p.get("id") or 0)),default={})
+    final=bool(account["approved"] and account["total"]>0 and abs(account["balance"])<.005
+               and str(last.get("id"))==str(advance_id))
+    return gst,doc,adv,{"receipt_id":advance_id,"amount":float(adv["amount"]),"final":final}
+
+
+@app.get("/api/customers/{customer}/advances/{advance_id}/slip-email")
+def api_receipt_email_preview(customer: str,advance_id: int,request: Request):
+    gst,doc,adv,receipt=_linked_receipt_document(customer,advance_id,request)
+    return _document_draft(gst,doc,party=True,receipt=receipt)
+
+
+@app.post("/api/customers/{customer}/advances/{advance_id}/slip-email")
+def api_receipt_email(customer: str,advance_id: int,body: ReceiptMailBody,request: Request):
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.document_mail import copy_enabled,send_once
+    scope=require_company_gst(request)
+    auto=body.deliveryMode=="auto"
+    if auto and not copy_enabled(scope):
+        return {"sent":False,"disabled":True}
+    gst,doc,adv,receipt=_linked_receipt_document(customer,advance_id,request)
+    message=_document_draft(gst,doc,party=body.deliveryMode=="party",receipt=receipt)
+    if body.deliveryMode=="party" and body.reviewedRevision!=message.get("revision"):
+        raise HTTPException(409,"Saved document or draft changed. Review it again before sending.")
+    if not auto and body.confirmationEmail.strip().casefold()!=message["recipient"].casefold():
+        raise HTTPException(409,"The email changed. Review the recipient before sending.")
+    _limit_pin_attempts(request,"email-receipt",scope,limit=12,message="Too many receipt emails. Wait five minutes.")
+    pdf=api_advance_slip_pdf(customer,advance_id,request)
+    return send_once(scope,["receipt",advance_id,doc.get("projectId")],message,_document_email_attachment(pdf))
 
 
 @app.get("/api/customers/{customer}/advances/{advance_id}/slip.xlsx")
