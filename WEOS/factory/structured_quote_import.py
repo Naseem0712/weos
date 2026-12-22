@@ -47,6 +47,11 @@ def header_field(v):
       "height":{"height","height mm","height ft","h"}}
     return next((k for k,vs in groups.items() if h in vs),None)
 
+def _formula_text(v):
+    # openpyxl ArrayFormula exposes the exact source expression as .text.
+    # Never serialize object repr (contains process-specific memory address).
+    return text(v) if isinstance(v,str) else text(getattr(v,"text",None))
+
 def _metadata_field(v):
     h=label(v)
     groups={"subtotal":{"subtotal","sub total","taxable","taxable amount","total taxable","basic amount","net taxable amount"},
@@ -56,7 +61,7 @@ def _metadata_field(v):
       "description":{"project description","scope of work","project specifications","technical specifications"},
       "terms":{"terms","terms conditions","terms and conditions","payment terms","terms of payment"},
       "currency":{"currency","currency code"},"gstMode":{"gst mode","tax mode"}}
-    return next((k for k,vs in groups.items() if h in vs),"gstAmount" if re.fullmatch(r"gst \d+(?: \d+)?\s*%?",h) else None)
+    return next((k for k,vs in groups.items() if h in vs),"gstAmount" if re.fullmatch(r"(?:gst \d+(?: \d+)?\s*%?|\d+(?: \d+)?\s*%\s*gst(?: amount)?)",h) else None)
 
 def _candidate(name):
     return {"sheet":name,"quotationId":"","description":"","terms":"","currency":"","gstMode":"",
@@ -75,7 +80,9 @@ def _sheet_candidate(formula_sheet,value_sheet):
             source_cell=f"{get_column_letter(c)}{r}";raw=fc.value
             if fc.data_type=="f":
                 cached=vc.value;cache=number(cached) if vc.data_type!="e" else ""
-                formulas[c-1]={"cell":source_cell,"formula":text(raw),"cachedValue":cache or None}
+                expression=_formula_text(raw)
+                formulas[c-1]={"cell":source_cell,"formula":expression,"cachedValue":cache or None}
+                if not expression:issues.append(f"{source_cell}: formula expression not readable; review original workbook.")
                 if not cache:issues.append(f"{source_cell}: formula has no readable numeric cached value; verify from original workbook.")
                 vals.append(cached if cache else None)
             else:vals.append(raw)
@@ -104,12 +111,23 @@ def _sheet_candidate(formula_sheet,value_sheet):
         nonempty=[(i,v) for i,v in enumerate(vals) if text(v)]
         first_idx,first=nonempty[0] if nonempty else (0,"")
         explicit=_metadata_field(first)
+        # Standalone reference is only inferred from a quote-like identifier before the
+        # table, not from item names, URLs, dates, or signatures.
+        if not found_header and not out["quotationId"] and len(nonempty)==1 and re.fullmatch(r"[A-Za-z]{1,12}\d{2,8}/\d{2,12}[A-Za-z]{0,4}",text(first)):
+            out["quotationId"]=text(first);continue
+        if re.fullmatch(r"(?:client|customer|buyer|company|authori[sz]ed|supplier)(?: (?:client|customer|buyer|company|supplier|signature|signatory|stamp|seal|representative|name)){0,4}",label(first)):
+            # Signature/footer labels are not products, even if an adjacent date or
+            # amount happens to appear in a quantity/rate column.
+            if found_header:active_text=None;continue
+        if re.search(r"\bafter (?:the )?(?:advance|payment|deposit)\b",label(first)):
+            issues.append(f"Row {r}: '{text(first)[:80]}' is a post-payment amount, not the original quoted total; review original subtotal, GST and grand total.")
+            active_text=None;continue
         if explicit:
             rest=[(i,v) for i,v in nonempty if i>first_idx]
             if explicit in {"subtotal","gstAmount","totalGrand"}:
                 nums=[number(v) for i,v in rest if number(v)]
                 if len(nums)==1:
-                    if out[explicit] and out[explicit]!=nums[0]:issues.append(f"Row {r}: conflicting {explicit}; review source.")
+                    if out[explicit] and (out[explicit]!=nums[0] or explicit=="gstAmount"):issues.append(f"Row {r}: repeated or conflicting {explicit}; verify whether this is a tax component, duplicated tax or total.")
                     else:out[explicit]=nums[0]
                 else:issues.append(f"Row {r}: {explicit} is missing or ambiguous.")
                 active_text=None

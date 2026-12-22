@@ -25,7 +25,40 @@ def fixture(cached=True):
             out.writestr(entry,raw)
     return patched.getvalue()
 
+def test_array_formula_and_footer():
+    from openpyxl import Workbook
+    from openpyxl.worksheet.formula import ArrayFormula
+    from WEOS.factory.structured_quote_import import parse_upload
+    for tax_label in ("18% GST","09% GST"):
+        wb=Workbook();ws=wb.active
+        ws.append(["TEST2026/54321A"])
+        ws.append(["Currency","INR"])
+        ws.append(["Item name","Description","Qty","Rate","Amount"])
+        ws.append(["Custom item A","Source detail",2,100,ArrayFormula(ref="E4",text="=C4*D4")])
+        ws.append(["Subtotal",200]);ws.append([tax_label,36 if tax_label=="18% GST" else 18])
+        ws.append(["Grand Total",236 if tax_label=="18% GST" else 218])
+        ws.append(["After advance",100]);ws.append(["Client / Company","Signature",42])
+        raw=BytesIO();wb.save(raw);out=BytesIO()
+        with ZipFile(BytesIO(raw.getvalue())) as src, ZipFile(out,"w") as dest:
+            for entry in src.infolist():
+                data=src.read(entry.filename)
+                if entry.filename=="xl/worksheets/sheet1.xml":
+                    assert b'<f t="array" ref="E4">C4*D4</f><v></v>' in data
+                    data=data.replace(b'<f t="array" ref="E4">C4*D4</f><v></v>',b'<f t="array" ref="E4">C4*D4</f><v>200</v>')
+                dest.writestr(entry,data)
+        candidate=parse_upload("sample.xlsx",out.getvalue())["sheets"][0]
+        assert candidate["quotationId"]=="TEST2026/54321A",candidate
+        assert candidate["subtotal"]=="200"
+        assert candidate["gstAmount"]==("36" if tax_label=="18% GST" else "18")
+        assert candidate["totalGrand"]==("236" if tax_label=="18% GST" else "218")
+        assert len(candidate["items"])==1,candidate
+        assert candidate["items"][0]["formulas"]["amount"]=={"cell":"E4","formula":"=C4*D4","cachedValue":"200"}
+        assert "ArrayFormula object" not in candidate["sourceText"]
+        assert any("post-payment amount" in x for x in candidate["issues"])
+    print("PASS exact array formula text/cache, GST labels, standalone reference, signature and advance rows")
+
 def run():
+    test_array_formula_and_footer()
     import json
     from fastapi.testclient import TestClient
     from pypdf import PdfReader
