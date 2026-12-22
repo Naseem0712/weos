@@ -43,6 +43,10 @@ def render_outside_quote_pdf(doc,packages,company,*,project_summary=True,qr_payl
            para("WEOS quote: "+str(doc.get("quotationId") or doc.get("quoteNumber") or "")),para("Customer: "+str(doc.get("customer") or ""))]
     for field,label in (("customerAddress","Address"),("customerMobile","Phone"),("customerEmail","Email")):
         if doc.get(field):story.append(para(label+": "+str(doc[field]),small))
+    if doc.get("architectContact"):
+        story.append(para("Architect / contact: "+str(doc["architectContact"])))
+    if doc.get("identityCorrections"):
+        story.append(para("Bill-to / contact corrected by the authorized company. Original approval and financial contract retained.",small))
     story.append(Spacer(1,12))
     table_style=TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#dceae4")),("LINEBELOW",(0,0),(-1,0),.6,colors.HexColor("#78958b")),
         ("GRID",(0,1),(-1,-1),.2,colors.HexColor("#d4d4d4")),("VALIGN",(0,0),(-1,-1),"TOP"),

@@ -24,6 +24,7 @@ from WEOS.db.engine import db_available, init_db, session_scope
 
 _log = logging.getLogger("weos.ledger")
 
+PAYMENT_REFERENCE_MAX_LENGTH = 200  # CustomerAdvance.reference is VARCHAR(200).
 PAYMENT_MODES = ("cash", "cheque", "upi", "neft", "rtgs", "card", "other")
 
 # Project / quote statuses that count as a confirmed order on the company hub.
@@ -329,18 +330,25 @@ def add_advance(customer: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         qver_i = int(qver) if qver is not None and str(qver).strip() != "" else None
     except (TypeError, ValueError):
         qver_i = None
+    reference = str(payload.get("reference") or "").strip() or None
+    if reference and len(reference) > PAYMENT_REFERENCE_MAX_LENGTH:
+        raise ValueError(f"Payment reference must be at most {PAYMENT_REFERENCE_MAX_LENGTH} characters. "
+                         "Put longer payment details in the note instead.")
     note = str(payload.get("note") or "").strip() or None
     if entry_type == "refund" and not note:
         note = "Refund / reversal (advance returned)"
     with session_scope() as s:
         from WEOS.factory.customer_quote_delegate import lock_payment_project
-        lock_payment_project(s,pid)
+        locked = lock_payment_project(s,pid)
+        corrected = locked.payload if locked is not None and isinstance(locked.payload, dict) else {}
+        if corrected.get("identityCorrections") and (customer_key(name) != customer_key(str(corrected.get("customer") or "")) or str(payload.get("companyGst") or "").strip().upper() != str(corrected.get("companyGst") or "").strip().upper()):
+            raise ValueError("Bill-to identity changed. Reopen the corrected customer account before recording a payment.")
         row = CustomerAdvance(
             customer_key=customer_key(name),
             customer_name=name,
             amount=round(amount, 2),
             payment_mode=mode,
-            reference=(str(payload.get("reference") or "").strip() or None),
+            reference=reference,
             note=note,
             project_id=(str(payload.get("projectId") or "").strip() or None),
             quote_id=(str(payload.get("quoteId") or "").strip() or None),

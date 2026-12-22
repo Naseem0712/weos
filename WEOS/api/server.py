@@ -2440,6 +2440,39 @@ def api_update_project(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class ApprovedIdentityCorrectionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expectedRevision: str = Field(min_length=1, max_length=100)
+    expectedCustomer: str = Field(max_length=200)
+    expectedQuoteId: str = Field(min_length=1, max_length=120)
+    customer: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+    architectContact: str = Field(default="", max_length=120)
+    reason: str = Field(min_length=1, max_length=500)
+    confirm: str = Field(max_length=40)
+
+
+@app.post("/api/projects/{project_id}/correct-approved-identity")
+def api_correct_approved_identity(project_id: str, body: ApprovedIdentityCorrectionBody, request: Request) -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.approved_identity_correction import correct_approved_identity, CorrectionConflict
+
+    gst = require_company_gst(request)
+    try:
+        return correct_approved_identity(project_id, company_gst=gst,
+            expected_revision=body.expectedRevision, expected_customer=body.expectedCustomer,
+            expected_quote_id=body.expectedQuoteId, customer=body.customer, name=body.name,
+            architect=body.architectContact, reason=body.reason, confirm=body.confirm)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Project not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except CorrectionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
 @app.get("/api/ledger/master")
 def api_master_ledger_search(
     request: Request,

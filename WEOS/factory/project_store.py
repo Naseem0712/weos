@@ -762,6 +762,14 @@ def load_project(project_id: str) -> dict[str, Any]:
             dest.write_text(json.dumps(db_doc, indent=2), encoding="utf-8")
             path = dest
     local_doc = json.loads(path.read_text(encoding="utf-8"))
+    # Approved identity corrections commit atomically to durable storage. A
+    # different worker may retain the former approved file cache; use canonical
+    # corrected data rather than printing or recording advances under stale names.
+    from WEOS.factory.approved_quote_guard import is_frozen
+    if is_frozen(local_doc):
+        durable = _db_get_project(project_id)
+        if isinstance(durable, dict) and durable.get("identityCorrections"):
+            local_doc = durable
     if str(local_doc.get("status") or "").lower() in {"active", "draft", "unused"}:
         durable = _db_get_project(project_id)
         if isinstance(durable, dict) and (

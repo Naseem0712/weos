@@ -1473,6 +1473,49 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
  .weos-project-actions .btn,.weos-ledger-actions .btn{min-height:44px}
 }
 
+/* Ledger records fit their actual panel width (not the viewport width). On phones,
+   split desktop panels and landscape, each row becomes a fully labelled record.
+   Large panels retain a native table; action controls always wrap inside the cell. */
+:is(#view-customers,#view-master){min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+#view-customers > .two{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
+:is(#view-customers,#view-master) :is(.panel,#mlMatches,#mlBody,#cpAdvances,.ledger-table-wrap){min-width:0;max-width:100%}
+:is(#view-customers,#view-master) .panel{overflow-wrap:anywhere}
+.ledger-table-wrap{container-name:ledger-panel;container-type:inline-size;width:100%;max-width:100%;min-width:0;overflow:visible!important}
+.ledger-responsive-table,.ledger-responsive-table tbody{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0}
+.ledger-responsive-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ledger-responsive-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;
+  border:1px solid var(--line);border-radius:10px;padding:.65rem .75rem;gap:.5rem .8rem;margin:.4rem 0;background:var(--card)}
+.ledger-responsive-table tbody td{display:block;border:0;min-width:0;max-width:100%;padding:0;overflow-wrap:anywhere;white-space:normal}
+.ledger-responsive-table tbody td[data-label]::before{content:attr(data-label);display:block;margin-bottom:.16rem;
+  font-size:.68rem;font-weight:650;letter-spacing:.025em;color:var(--muted);text-transform:uppercase}
+.ledger-responsive-table tbody td[data-ledger-wide],.ledger-responsive-table tbody td[colspan]{grid-column:1/-1}
+.ledger-responsive-table tbody td[data-label="Date"]{font-variant-numeric:tabular-nums}
+.ledger-responsive-table .ledger-inline-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin-top:.1rem;min-width:0}
+.ledger-responsive-table .btn{display:inline-flex;justify-content:center;align-items:center;text-align:center;box-sizing:border-box;
+  min-height:40px;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;margin:.1rem 0}
+.ledger-responsive-table .ledger-inline-tools .btn{flex:0 1 auto;margin:0}
+.ledger-responsive-table [data-del-adv]{color:#a63527}
+@container ledger-panel (min-width: 961px){
+  .ledger-responsive-table{display:table;table-layout:fixed;border-collapse:collapse}
+  .ledger-responsive-table thead{display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
+  .ledger-responsive-table tbody{display:table-row-group;width:auto}
+  .ledger-responsive-table tbody tr{display:table-row;border:0;border-radius:0;margin:0;padding:0;background:transparent}
+  .ledger-responsive-table tbody td,.ledger-responsive-table th{display:table-cell;padding:.48rem .35rem;vertical-align:top;
+    border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere;white-space:normal}
+  .ledger-responsive-table tbody td[data-label]::before{display:none}
+  .ledger-advance-table th:nth-child(1){width:10%}
+  .ledger-advance-table th:nth-child(2){width:12%}
+  .ledger-advance-table th:nth-child(3){width:8%}
+  .ledger-advance-table th:nth-child(4){width:14%}
+  .ledger-advance-table th:nth-child(5){width:12%}
+  .ledger-advance-table th:nth-child(6){width:20%}
+  .ledger-advance-table th:nth-child(7){width:24%}
+}
+@media(max-width:700px){
+  #view-customers > .two{grid-template-columns:minmax(0,1fr)!important}
+  .ledger-responsive-table .btn{min-height:44px}
+}
+
 /* Dashboard-only responsive tables. The global phone table minimum is for
    horizontally scrolled grids, not dashboard cards and summary amounts. */
 #view-dashboard{grid-template-columns:minmax(0,1fr);max-width:100%;min-width:0}
@@ -4560,7 +4603,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
             </div>
             <div class="ledger-field"><label class="l">Date</label><input id="cpAdvDate" type="date"/></div>
             <div class="ledger-field"><label class="l">Purpose / name</label><input id="cpAdvPurpose" placeholder="who paid / purpose"/></div>
-            <div class="ledger-field"><label class="l">Ref / note</label><input id="cpAdvRef" placeholder="cheque no / UTR / note"/></div>
+            <div class="ledger-field"><label class="l">Ref / note</label><input id="cpAdvRef" maxlength="200" placeholder="cheque no / UTR / note"/></div>
             <div class="ledger-actions">
               <label class="muted" style="font-size:.78rem;display:flex;align-items:center;gap:.35rem;margin:0">
                 <input id="cpAdvSlipNow" type="checkbox" style="width:auto"/> Also generate slip
@@ -25121,6 +25164,26 @@ function mlFmtDate(iso){
   if (!iso) return '—';
   try { return String(iso).slice(0,10); } catch(_) { return '—'; }
 }
+function makeLedgerTablesResponsive(root) {
+  if (!root) return;
+  root.querySelectorAll('table').forEach(table => {
+    table.classList.add('ledger-responsive-table');
+    table.parentElement.classList.add('ledger-table-wrap');
+    /* Keep explicit table roles for assistive technology when narrow rows use a grid. */
+    table.setAttribute('role','table');
+    const headings=Array.from(table.querySelectorAll('thead th'), th=>th.textContent.trim());
+    table.querySelectorAll('thead,tbody').forEach(section=>section.setAttribute('role','rowgroup'));
+    table.querySelectorAll('tr').forEach(row=>row.setAttribute('role','row'));
+    table.querySelectorAll('th').forEach(th=>{th.setAttribute('role','columnheader');th.scope='col';});
+    table.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((cell,index)=>{
+      cell.setAttribute('role','cell');
+      const label=headings[index] || (cell.querySelector('button,a') ? 'Actions' : '');
+      if (label) cell.dataset.label=label;
+      if (cell.colSpan>1 || /^(?:ref(?:erence)?(?: \/ note)?|project|quote no\. \/ project|slip|pdf \/ photos|actions)$/i.test(label))
+        cell.setAttribute('data-ledger-wide','');
+    }));
+  });
+}
 function renderMasterLedger(wrap){
   const body = $('mlBody');
   const matchesEl = $('mlMatches');
@@ -25138,6 +25201,7 @@ function renderMasterLedger(wrap){
           <td><button class="btn ghost sm" type="button" data-ml-open="${esc(h.projectId)}">Open</button></td>
         </tr>`).join('')
       }</tbody></table>`;
+      makeLedgerTablesResponsive(matchesEl);
       matchesEl.querySelectorAll('[data-ml-open]').forEach(b => {
         b.onclick = () => loadMasterLedger({ projectId: b.dataset.mlOpen });
       });
@@ -25327,7 +25391,7 @@ function renderMasterLedger(wrap){
       </div>
       <div class="ledger-field"><label class="l">Date</label><input id="mlAdvDate" type="date"/></div>
       <div class="ledger-field"><label class="l">Purpose / name</label><input id="mlAdvPurpose" placeholder="who paid / purpose"/></div>
-      <div class="ledger-field"><label class="l">Ref / note</label><input id="mlAdvRef" placeholder="cheque / UTR / note"/></div>
+      <div class="ledger-field"><label class="l">Ref / note</label><input id="mlAdvRef" maxlength="200" placeholder="cheque / UTR / note"/></div>
       <div class="ledger-actions">
         <button class="btn sm" id="btnMlAdvAdd" type="button">Add advance</button>
         <button class="btn sm sec" id="btnMlApprove" type="button">Approve quote</button>
@@ -25354,6 +25418,7 @@ function renderMasterLedger(wrap){
         }).join('')
       }</tbody></table>` : '<p class="muted" style="font-size:.8rem">No advances on this job yet</p>'
     }</div>`;
+  makeLedgerTablesResponsive(body);
   if ($('mlAdvDate') && !$('mlAdvDate').value) {
     try { $('mlAdvDate').value = new Date().toISOString().slice(0,10); } catch(_){}
   }
@@ -29837,7 +29902,7 @@ function renderAdvances(rows) {
     return;
   }
   const cust = encodeURIComponent(state.selectedCustomer || '');
-  $('cpAdvances').innerHTML = `<table><thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Project</th><th>Quote / version</th><th>Ref / note</th><th>Slip</th><th></th></tr></thead><tbody>${
+  $('cpAdvances').innerHTML = `<table class="ledger-advance-table" aria-label="Customer advances and payment receipts"><thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Project</th><th>Quote / version</th><th>Ref / note</th><th>Slip</th></tr></thead><tbody>${
     rows.map(a => {
       const linked = a.linkedQuote || {};
       const qid = a.quoteId || linked.quotationId || a.projectId || '—';
@@ -29854,16 +29919,17 @@ function renderAdvances(rows) {
       <td>${esc(projName)}</td>
       <td>${qLabel}${rej?' <span class="muted">· rejected</span>':''}</td>
       <td>${esc([a.reference,a.note].filter(Boolean).join(' · ')||'—')}</td>
-      <td style="white-space:nowrap">
+      <td><div class="ledger-inline-tools">
         <a class="btn sm" href="${slipBase}.pdf" target="_blank" title="Generate advance slip PDF">Slip PDF</a>
         <a class="btn ghost sm" href="${slipBase}.pdf" target="_blank" title="Print advance slip">Print</a>
         <a class="btn ghost sm" href="${slipBase}.xlsx" title="Advance slip Excel">Excel</a>
         ${!isRefund ? '<button class="btn ghost sm" type="button" data-slip-email="'+a.id+'">Email party</button><button class="btn ghost sm" type="button" data-slip-email-company="'+a.id+'">Email me</button>' : ''}
-      </td>
-      <td><button class="btn ghost sm" data-del-adv="${a.id}" type="button">✕</button></td>
+        <button class="btn ghost sm" data-del-adv="${a.id}" type="button" aria-label="Remove advance" title="Remove advance">Remove</button>
+      </div></td>
     </tr>`;
     }).join('')
   }</tbody></table>`;
+  makeLedgerTablesResponsive($('cpAdvances'));
   $('cpAdvances').querySelectorAll('[data-slip-email],[data-slip-email-company]').forEach(b=>b.onclick=async()=>{
     const scope=savedSessionToken(), name=state.selectedCustomer;
     if(!scope||!name)return;
@@ -30346,6 +30412,7 @@ async function renderCustomerQuotes(quotes, scope) {
         </div>
         <div class="weos-ledger-actions">
           ${quoteCanBeDecided(st)?`<button class="btn ghost sm" data-decision-q="${esc(q.projectId)}" type="button">Approve / reject</button>`:''}
+          ${isQuoteApprovedStatus(st)?`<button class="btn ghost sm" data-correct-billto="${esc(q.projectId)}" type="button">Correct bill-to / contact</button>`:''}
           <button class="btn ghost sm" data-advance-q="${esc(q.projectId)}" data-advance-id="${esc(q.quotationId||'')}" type="button">Record advance</button>
           <button class="btn ghost sm" data-refund-q="${q.projectId}" data-refund-cust="${esc(state.selectedCustomer||'')}" data-refund-qid="${esc(q.quotationId||'')}" data-refund-ver="${q.version||1}" type="button">Record refund</button>
           ${isQuoteApprovedStatus(st) ? `<details class="weos-project-more"><summary class="btn ghost sm">Workshop</summary>
@@ -30399,6 +30466,33 @@ async function renderCustomerQuotes(quotes, scope) {
       allowed:() => customerViewCurrent(scope) && state.view === 'customers',
       updated:() => openCustomer(scope.name, {projectId:quote.projectId, quoteId:quote.quotationId}),
     });
+  });
+  $('cpQuotes').querySelectorAll('[data-correct-billto]').forEach(b => b.onclick = async () => {
+    if (!customerViewCurrent(scope) || b.disabled) return;
+    const original = quotes.find(q => q.projectId === b.dataset.correctBillto && isQuoteApprovedStatus(q.status));
+    if (!original) return;
+    b.disabled = true;
+    try {
+      const current = await api('/api/projects/'+encodeURIComponent(original.projectId));
+      if (!customerViewCurrent(scope) || current.customer !== original.customer || current.quotationId !== original.quotationId || !isQuoteApprovedStatus(current.status)) {
+        toast('The saved order changed. Refresh the customer first.'); return;
+      }
+      const customer = prompt('Correct bill-to customer for this APPROVED order only. No change to prices, approvals or payments.', current.customer || '');
+      if (customer === null) return;
+      const name = prompt('Correct project title (same quote number, same order):', current.name || '');
+      if (name === null) return;
+      const architect = prompt('Architect / contact person:', current.architectContact || '');
+      if (architect === null) return;
+      const reason = prompt('Reason for identity correction (saved in the order audit history):', 'Correct clerical bill-to / contact details');
+      if (reason === null) return;
+      const phrase = prompt('From: '+current.customer+'\nTo: '+customer+'\nProject: '+current.quotationId+'\nExisting linked receipts will follow this same order; no amounts or dates change. Type CORRECT BILL-TO to confirm.');
+      if (phrase !== 'CORRECT BILL-TO') return;
+      if (!customerViewCurrent(scope)) return;
+      const corrected = await api('/api/projects/'+encodeURIComponent(original.projectId)+'/correct-approved-identity', {method:'POST',body:{expectedRevision:current.updatedAt,expectedCustomer:current.customer,expectedQuoteId:current.quotationId,customer,name,architectContact:architect,reason,confirm:phrase}});
+      toast('Corrected bill-to / contact. '+corrected.receiptsUpdated+' linked receipt(s) retained.');
+      if (customerViewCurrent(scope)) await openCustomer(corrected.customer,{projectId:corrected.projectId,quoteId:corrected.quotationId,focus:true});
+      if (state.companyGst) refreshCompanyHub(state.companyGst);
+    } catch(e) { toast(e.message); } finally { b.disabled = false; }
   });
   $('cpQuotes').querySelectorAll('[data-workshop-pid]').forEach(b => b.onclick = () => {
     if (!customerViewCurrent(scope)) return;

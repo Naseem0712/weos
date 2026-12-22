@@ -106,7 +106,7 @@ def lock_payment_project(session, pid):
     key = _project_db_key(str(pid))
     if session.get_bind().dialect.name == "sqlite":
         session.execute(update(DurableRecord).where(DurableRecord.key==key).values(key=DurableRecord.key))
-    session.scalar(select(DurableRecord).where(DurableRecord.key==key).with_for_update())
+    return session.scalar(select(DurableRecord).where(DurableRecord.key==key).with_for_update())
 
 
 def _facts(doc, session, decision):
