@@ -974,8 +974,8 @@ def materials_list_html(pack: Mapping[str, Any]) -> str:
                 f"<p class=muted style=margin:.25rem 0 0>Interlocks: slim {esc(inter.get('slim'))}"
                 f" · renf {esc(inter.get('renf'))}"
                 f" · mesh slim {esc(inter.get('meshSlim'))}"
-                f" · glass reducer {esc(inter.get('glassReducerPcs'))} pcs"
-                f" ({esc(inter.get('rule'))})</p>"
+                + (f" · glass reducer {esc(inter.get('glassReducerPcs'))} pcs" if _f(inter.get("glassReducerPcs")) > 0 else "")
+                + f" ({esc(inter.get('rule'))})</p>"
             )
         purch_note = ""
         if ln.get("aluminiumCost") is not None or ln.get("usedAluminiumCost") is not None:

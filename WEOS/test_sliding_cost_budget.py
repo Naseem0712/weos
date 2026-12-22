@@ -13,6 +13,12 @@ class SlidingBudgetTests(TestCase):
                     trackCount=2, glassShutters=2, lookupSavedRate=False, sellingRate=1250,
                 ))
                 design, cost = result["designCost"], result["cost"]
+                self.assertNotIn("Glass reducer", design.get("missingMaterialRates", []))
+                if series == "40mm_prestige":
+                    # An absent (inapplicable) reducer cannot block the estimate.
+                    self.assertTrue(design["costComplete"])
+                    self.assertFalse(design["geometryVerified"])
+                    continue
                 self.assertTrue(design["blockedFinalCost"])
                 self.assertFalse(design["costComplete"])
                 self.assertGreater(cost["budgetEstimateTotal"], 0)
@@ -23,5 +29,5 @@ class SlidingBudgetTests(TestCase):
                     self.assertIn("bottom rail run length", " ".join(design["costIssues"]))
                     self.assertNotIn("Glass reducer", design.get("missingMaterialRates", []))
                 else:
-                    self.assertIn("Glass reducer", design.get("missingMaterialRates", []))
-                    self.assertIn("unpriced items", cost["budgetBasis"])
+                    self.assertIn("S35 cut geometry is not configured.", design["costIssues"])
+                    self.assertIn("pending", cost["budgetBasis"])

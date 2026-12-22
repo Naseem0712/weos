@@ -26888,11 +26888,12 @@ function renderSetup(){
       </div>`;
     if (sh.mode==='all_sides_same') {
       html += gallerySectionCard('Shutter — all sides same', 'sliding.shutters.allSides');
+      if (state.selectedProduct === '27mm_domal') html += gallerySectionCard('L-type interlock patti (one per shutter)', 'sliding.shutters.interlockSlim');
     } else {
       html += `<div class="two">${gallerySectionCard('Handle-side vertical','sliding.shutters.handleSide')}${gallerySectionCard('Slim interlock (1st shutter)','sliding.shutters.interlockSlim')}</div>`;
       html += gallerySectionCard('Reinforcement interlock (2nd shutter)', 'sliding.shutters.interlockRenf');
-      html += gallerySectionCard('Glass reducer (1 pc / interlock)', 'sliding.shutters.glassReducer');
-      html += `<p class="muted" style="font-size:.7rem;margin:.25rem 0">Interlock mix: 2 glass → 1 slim+1 renf · 3 → 1 slim+2 renf · 4 center → 2+2 · 4-track side → 1 slim+3 renf. Mesh shutters = slim only. Glass reducer = 1× every interlock.</p>`;
+      if (state.selectedProduct === '35mm_gulf') html += gallerySectionCard('Single-glass reducer clip (eligible glazing only)', 'sliding.shutters.glassReducer');
+      html += `<p class="muted" style="font-size:.7rem;margin:.25rem 0">Interlock mix: 2 glass → 1 slim+1 renf · 3 → 1 slim+2 renf · 4 center → 2+2 · 4-track side → 1 slim+3 renf. Mesh shutters = slim only. Glazing accessories depend on the selected series and glass make-up.</p>`;
       html += `<div class="two">${gallerySectionCard('Top horizontal','sliding.shutters.top')}${gallerySectionCard('Bottom horizontal','sliding.shutters.bottom')}</div>`;
     }
     html += `<h4 style="margin:.55rem 0 .2rem">Meeting section <span class="muted" style="font-weight:400;font-size:.72rem">— 4 glass shutters / center opening</span></h4>

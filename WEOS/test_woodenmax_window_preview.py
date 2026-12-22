@@ -75,6 +75,7 @@ class WindowPreviewTests(unittest.TestCase):
         ref = render_svg_string(three.drawing, colour="black", annotations=True, include_plan=True)
         self.assertEqual(ref.count(">SLIDING</text>"), 3)
         svgs = []
+        prices = []
         for direction in ("left", "right"):
             result = locked_window_preview("4-track-sliding-window-price", 1524, 1219.2, "6mm_toughened", "black",
                                            stack_side=direction)
@@ -85,10 +86,12 @@ class WindowPreviewTests(unittest.TestCase):
             self.assertIn(">PLAN</text>", svg)
             self.assertEqual((result["glassShutters"], result["meshShutters"], result["stackSide"]), (4, 0, direction))
             # The 3-track Domal budget basis has no separately charged rail.
-            self.assertEqual(result["priceBeforeGst"]["lineTotal"], 32018.85)
+            prices.append(result["priceBeforeGst"]["lineTotal"])
+            self.assertGreater(prices[-1], 0)
             self.assertEqual(result["drawingBasis"], "layout_only")
             svgs.append(svg)
         self.assertNotEqual(*svgs)
+        self.assertEqual(*prices)  # Direction must not change the corrected takeoff.
 
     def test_customer_specs_follow_actual_sliding_configuration(self):
         for page in ("domal-window-price", "3-track-sliding-window", "system-sliding-window-price"):

@@ -1025,7 +1025,7 @@ def _norm_sliding(raw: Any) -> dict[str, Any]:
             "interlockSide": normalize_section(sh.get("interlockSide")),  # slim (1st shutter)
             "interlockSlim": normalize_section(sh.get("interlockSlim") or sh.get("interlockSide")),
             "interlockRenf": normalize_section(sh.get("interlockRenf") or sh.get("reinforcement")),
-            # 1 pc per interlock (glass + mesh) — length = shutter height
+            # Optional glazing accessory; only the verified series-specific glazing rule may use it.
             "glassReducer": normalize_section(
                 sh.get("glassReducer") or sh.get("glass_reducer") or sh.get("reducer")
             ),
@@ -2360,7 +2360,7 @@ def setup_has_profile_rates(setup: Mapping[str, Any] | None) -> bool:
         return True
     sl = norm.get("sliding") if isinstance(norm.get("sliding"), Mapping) else {}
     shut = sl.get("shutters") if isinstance(sl.get("shutters"), Mapping) else {}
-    for key in ("allSides", "handleSide", "top", "bottom", "interlockSlim", "interlockRenf", "glassReducer"):
+    for key in ("allSides", "handleSide", "top", "bottom", "interlockSlim", "interlockRenf"):
         if section_has_profile_rates(shut.get(key)):
             return True
     cm = norm.get("casement") if isinstance(norm.get("casement"), Mapping) else {}
@@ -2445,7 +2445,7 @@ def assign_sliding_interlocks(
       - 3 shutters → 2 reinforcement + 1 slim
       - 4 + 4-track + side opening → 1 slim + 3 reinforcement
     Mesh: always slim only when series has slim interlock (never renf on mesh).
-    Glass reducer: 1 pc per interlock (glass + mesh).
+    Glazing accessories are not interlocks; no reducer is allocated here.
     """
     g = max(int(round(float(glass_count or 0))), 0)
     m = max(int(round(float(mesh_count or 0))), 0)
@@ -2499,14 +2499,13 @@ def assign_sliding_interlocks(
         "slimOnly": slim_only,
         "renf": renf,
         "meshSlim": mesh_slim,
-        "glassReducerPcs": total_interlocks,
+        "glassReducerPcs": 0,
         "totalInterlocks": total_interlocks,
         "rule": rule,
         "meshRule": "mesh_slim_only",
         "seriesHasSlim": bool(series_has_slim),
         "notes": (
-            "Mesh uses slim interlock only. "
-            "Glass reducer = 1 pc per interlock (glass + mesh)."
+            "Mesh uses slim interlock only."
         ),
     }
 
@@ -2518,6 +2517,7 @@ def derive_sliding_shutter_frame_cuts(
     height_mm: float,
     glass_count: float = 2.0,
     colour: str | None = None,
+    section_series: str | None = None,
 ) -> dict[str, Any]:
     """Shutter frame cuts from Excel V/H / V2 H2 on shutter sections.
 
@@ -2580,7 +2580,10 @@ def derive_sliding_shutter_frame_cuts(
         ns = normalize_section(sec if isinstance(sec, Mapping) else {})
         v = int(ns.get("pcsVertical") or 2)
         h = int(ns.get("pcsHorizontal") or 2)
-        _add(sec, handle_count, h_m, use="shutter_vertical", label="Shutter vertical")
+        # Regular 27 mm Domal uses a full four-sided shutter plus a separate L patti.
+        regular_domal = (section_series == "27mm_domal" or
+                         _str(ns.get("sectionId")).startswith("27mm_domal__"))
+        _add(sec, v * g if regular_domal else handle_count, h_m, use="shutter_vertical", label="Shutter vertical")
         _add(sec, h * g, leaf_w_m, use="shutter_horizontal", label="Shutter top/bottom")
     else:
         handle = sh.get("handleSide") or {}
@@ -2711,15 +2714,15 @@ def derive_sliding_interlock_cuts(
     track_count: float | None = None,
     colour: str | None = None,
     public_quote: bool = False,
+    section_series: str | None = None,
 ) -> dict[str, Any]:
-    """Profile cut lines for slim/renf/mesh interlocks + glass reducer (1/interlock)."""
+    """Profile cuts for interlocks only; never infer glazing accessories."""
     if not isinstance(setup, Mapping):
         return {"assignment": {}, "lines": [], "cutSpecs": []}
     sl = setup.get("sliding") if isinstance(setup.get("sliding"), Mapping) else {}
     sh = sl.get("shutters") if isinstance(sl.get("shutters"), Mapping) else {}
     slim_sec = normalize_section(sh.get("interlockSlim") or sh.get("interlockSide") or {})
     renf_sec = normalize_section(sh.get("interlockRenf") or {})
-    reducer_sec = normalize_section(sh.get("glassReducer") or {})
     series_has_slim = bool(
         _str(slim_sec.get("name"))
         or _num(slim_sec.get("rate"))
@@ -2770,35 +2773,32 @@ def derive_sliding_interlock_cuts(
     def _usable(sec: Mapping[str, Any]) -> bool:
         return bool(_str(sec.get("name")) or _num(sec.get("rate")) or _num(sec.get("weightKgPerM")))
 
-    # Leave an explicit unpriced part if the catalogue has no required slim card.
-    # Never substitute a heavy interlock below the height threshold (or on mesh).
-    _add(slim_sec, assign["slim"], use="interlock_slim", label="Slim interlock")
-    # Empty renf card must fall back to slim — `{}` is truthy in Python.
-    renf_use = renf_sec if _usable(renf_sec) else slim_sec
-    if _usable(renf_sec) or public_quote:
-        _add(renf_use, assign["renf"], use="interlock_renf", label="Reinforcement interlock")
+    # Ordinary Domal: a separate centre-facing L patti, not a reinforced
+    # interlock which substitutes one of the two shutter verticals.
+    regular_domal = (section_series == "27mm_domal" or
+                     _str(slim_sec.get("sectionId")).startswith("27mm_domal__"))
+    if regular_domal and sh.get("mode") == "all_sides_same":
+        assign.update(slim=int(assign["glassCount"]) if assign["glassCount"] > 1 else 0,
+                      renf=0, rule="domal_separate_l_patti")
+        assign["totalInterlocks"] = assign["slim"] + assign["meshSlim"]
+        assign["notes"] = "Separate L-type patti on the centre-facing shutter vertical."
+        _add(slim_sec, assign["slim"], use="interlock_slim", label="L-type interlock patti")
     else:
-        _add(renf_use, assign["renf"], use="interlock_slim", label="Slim interlock")
-        assign["slim"] += assign["renf"]
-        assign["renf"] = 0
+        # Keep other series' existing verified slim/reinforced assignment.
+        _add(slim_sec, assign["slim"], use="interlock_slim", label="Slim interlock")
+        renf_use = renf_sec if _usable(renf_sec) else slim_sec
+        if _usable(renf_sec) or public_quote:
+            _add(renf_use, assign["renf"], use="interlock_renf", label="Reinforcement interlock")
+        else:
+            _add(renf_use, assign["renf"], use="interlock_slim", label="Slim interlock")
+            assign["slim"] += assign["renf"]
+            assign["renf"] = 0
     if assign["meshSlim"] > 0:
         dedicated_mesh_slim = (sl.get("mesh") or {}).get("interlockSlim") or {}
         mesh_slim = dedicated_mesh_slim if _usable(dedicated_mesh_slim) else (
             renf_sec if public_quote and not _usable(slim_sec) else slim_sec
         )
         _add(mesh_slim, assign["meshSlim"], use="interlock_mesh_slim", label="Mesh slim interlock")
-
-    reducer_pcs = float(assign.get("glassReducerPcs") or 0)
-    if reducer_pcs > 0:
-        if not _str(reducer_sec.get("name")) and not _num(reducer_sec.get("rate")):
-            try:
-                for sec in flatten_setup_sections(setup):
-                    if "reducer" in _str(sec.get("name")).lower():
-                        reducer_sec = normalize_section(sec)
-                        break
-            except Exception:
-                pass
-        _add(reducer_sec, reducer_pcs, use="glass_reducer", label="Glass reducer")
 
     return {
         "assignment": assign,
@@ -3850,6 +3850,7 @@ def apply_setup_bom(
             height_mm=height_mm,
             glass_count=shutters,
             colour=colour_ctx,
+            section_series=_str(context.get("sectionSeries")),
         )
         mesh_frames = derive_sliding_mesh_shutter_cuts(
             setup,
@@ -3869,6 +3870,7 @@ def apply_setup_bom(
             track_count=float(track_c) if track_c not in (None, "") else None,
             colour=colour_ctx,
             public_quote=public_quote,
+            section_series=_str(context.get("sectionSeries")),
         )
         pack_hw = derive_sliding_hardware_lines(
             setup,

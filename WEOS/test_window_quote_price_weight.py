@@ -27,7 +27,7 @@ class WindowQuotePricingTest(TestCase):
         self.assertEqual(supply["designCost"]["windowUnitWeight"], installed["designCost"]["windowUnitWeight"])
         self.assertEqual(supply["designCost"]["windowUnitWeight"]["hardwareKg"], 2)
 
-    def test_missing_25mm_reducer_keeps_known_weight_usable_and_does_not_fake_total(self):
+    def test_25mm_inapplicable_reducer_no_longer_blocks_known_weight(self):
         client = TestClient(app)
         payload = dict(product="25mm_prestige", sectionSeries="25mm_prestige",
                        width=1200, height=1200, system="sliding", trackCount=2,
@@ -38,15 +38,14 @@ class WindowQuotePricingTest(TestCase):
             return response.json()["designCost"]
         design = calc(1)
         weight = design["windowUnitWeight"]
-        self.assertIn("Glass reducer", weight["missingComponents"])
-        self.assertIsNone(weight["totalKg"])
-        self.assertGreater(weight["knownAluminiumKg"], 0)
-        self.assertAlmostEqual(weight["knownSubtotalKg"], weight["knownAluminiumKg"] + weight["glassKg"] + 2, places=2)
+        self.assertNotIn("Glass reducer", weight.get("missingComponents", []))
+        self.assertGreater(weight["aluminiumKg"], 0)
+        self.assertAlmostEqual(weight["totalKg"], weight["aluminiumKg"] + weight["glassKg"] + 2, places=2)
         self.assertEqual(calc(3)["windowUnitWeight"], weight)
         import fitz
         pdf = render_marqt_pdf({}, {"customer": "Fixture", "lines": [{**payload, "sellingRate":800, "designCost":design}]})
         with fitz.open(stream=pdf, filetype="pdf") as doc:
-            self.assertIn("Unit weight: ≥", "".join(p.get_text() for p in doc))
+            self.assertIn("Unit weight:", "".join(p.get_text() for p in doc))
 
     def test_per_unit_mass_uses_cut_panes_and_used_profile_and_not_stock(self):
         panes = [{"widthMm":1000, "heightMm":1000}, {"widthMm":500, "heightMm":1000}]
@@ -98,7 +97,7 @@ class WindowQuotePricingTest(TestCase):
             self.assertIn("Unit weight: 28.27 kg · Total weight: 1,017.72 kg", printed)
             self.assertIn("Unit weight: ≥10.91 kg · Total weight: ≥109.10 kg", printed)
             self.assertNotIn("Total weight: 15,000.00 kg", printed)
-            self.assertIn("Total weight (unpacked): ≥1,126.82 kg", printed)
+            self.assertIn("Total weight (unpacked): ≥1,126.82 kg", " ".join(printed.split()))
             self.assertNotIn("Weight data incomplete", printed)
 
 

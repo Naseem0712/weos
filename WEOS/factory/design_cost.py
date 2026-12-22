@@ -2294,7 +2294,7 @@ def compute_sliding_design_cost(
             spec = get_glass(_str(line.get("glass")))
             makeup = _str(spec.get("makeup")).lower()
             glazing = "dgu" if makeup == "dgu" else "laminated" if makeup == "laminated" else "sgu"
-            if gulf_workshop:
+            if series_id == "35mm_gulf":
                 glazing = {"single": "sgu", "sgu": "sgu", "dgu": "dgu",
                            "laminated": "laminated", "laminated_dgu": "dgu"}.get(makeup, "")
                 thickness = _f(spec.get("thicknessMm") or spec.get("overallMm"))
@@ -2492,7 +2492,11 @@ def compute_sliding_design_cost(
             if Lm <= 0:
                 Lm = H / 1000.0
             use_tag = _str(il.get("use") or default_use)
-            if gulf_workshop and use_tag == "glass_reducer" and default_use == "interlock":
+            reducer_identity = "reducer" in " ".join(
+                _str(v).lower() for v in (use_tag, s.get("sectionId"), s.get("name"), il.get("name"))
+            )
+            if reducer_identity and not (series_id == "35mm_gulf" and
+                                         use_tag == "glass_reducer" and default_use == "s35_glazing"):
                 continue
             if gulf_mesh and use_tag == "mesh_adapter" and not verified_cuts:
                 continue
@@ -2584,7 +2588,7 @@ def compute_sliding_design_cost(
     mesh_shutter_pack = bom.get("meshShutters") if isinstance(bom.get("meshShutters"), Mapping) else {}
     _append_bom_profile_lines(mesh_shutter_pack.get("lines") or [], default_use="mesh_shutter")
 
-    # Other series retain the legacy one-per-interlock reducer.
+    # Interlock rows never infer reducers; only the S35 Gulf glazing rule owns them.
     inter_pack = bom.get("interlocks") if isinstance(bom.get("interlocks"), Mapping) else {}
     _append_bom_profile_lines(inter_pack.get("lines") or [], default_use="interlock")
     if gulf_reducer and verified_cuts:
@@ -2600,6 +2604,26 @@ def compute_sliding_design_cost(
                                         ("horizontal", "innerSashWidthMm"))
             ], default_use="s35_glazing")
 
+    elif public_quote and gulf_reducer:
+        # Public previews use a conservative gross sash perimeter allowance,
+        # never a workshop cut dimension. The selected Gulf SGU is the only
+        # public configuration that receives this accessory.
+        reducer_section = (sl.get("shutters") or {}).get("glassReducer") or {}
+        if _str(reducer_section.get("name")):
+            _append_bom_profile_lines([
+                {"section": reducer_section, "use": "glass_reducer", "qty": 2 * shutters,
+                 "lengthM": length, "sides": side, "remarks": "Indicative SGU glazing allowance; not a cut size"}
+                for side, length in (("vertical", H / 1000), ("horizontal", W / (1000 * shutters)))
+            ], default_use="s35_glazing")
+        else:
+            fabrication_issues.append("Missing S35 Gulf single-glass reducer in the profile catalogue.")
+
+    # Report the actual number of glazing-reducer cuts (not the count of interlocks).
+    if isinstance(inter_pack.get("assignment"), dict):
+        inter_pack["assignment"]["glassReducerPcs"] = sum(
+            int(row.get("pcs") or 0) for row in profile_lines if row.get("use") == "glass_reducer"
+        )
+
     # 4-glass centre meeting vertical
     meeting_pack = bom.get("meeting") if isinstance(bom.get("meeting"), Mapping) else {}
     _append_bom_profile_lines(meeting_pack.get("lines") or [], default_use="meeting")
@@ -2609,6 +2633,8 @@ def compute_sliding_design_cost(
     for m in bom.get("members") or []:
         role = _str(m.get("role")).lower()
         name = _str(m.get("name")).lower()
+        if "reducer" in role or "reducer" in name:
+            continue  # Old generic member templates must never add a glazing reducer.
         if not public_quote and (role in {"interlock", "meeting"} or "interlock" in name or "meeting section" in name):
             continue
         metres = _f(m.get("metres"))

@@ -91,15 +91,15 @@ def main() -> None:
 
     # ── Interlock assignment ─────────────────────────────────────────
     a2 = assign_sliding_interlocks(glass_count=2)
-    _ok(a2["slim"] == 1 and a2["renf"] == 1 and a2["glassReducerPcs"] == 2, f"2 glass {a2}")
+    _ok(a2["slim"] == 1 and a2["renf"] == 1 and a2["glassReducerPcs"] == 0, f"2 glass {a2}")
     a3 = assign_sliding_interlocks(glass_count=3)
-    _ok(a3["slim"] == 2 and a3["renf"] == 2 and a3["glassReducerPcs"] == 4, f"3 glass {a3}")
+    _ok(a3["slim"] == 2 and a3["renf"] == 2 and a3["glassReducerPcs"] == 0, f"3 glass {a3}")
     a4c = assign_sliding_interlocks(glass_count=4, opening="center")
     _ok(a4c["slim"] == 2 and a4c["renf"] == 2, f"4 center {a4c}")
     a4s = assign_sliding_interlocks(glass_count=4, opening="side", track_count=4)
     _ok(a4s["slim"] == 1 and a4s["renf"] == 3, f"4-track side {a4s}")
     am = assign_sliding_interlocks(glass_count=2, mesh_count=1)
-    _ok(am["meshSlim"] == 1 and am["renf"] == 1 and am["glassReducerPcs"] == 3, f"mesh slim only {am}")
+    _ok(am["meshSlim"] == 1 and am["renf"] == 1 and am["glassReducerPcs"] == 0, f"mesh slim only {am}")
 
     # ── Live casement cost ───────────────────────────────────────────
     case = load_product("40mm_casement_standard", strict=False)
@@ -148,10 +148,10 @@ def main() -> None:
     _ok(scost.get("ok") and scost.get("costEngine") == "live", f"sliding live total={scost.get('total')}")
     inter = scost.get("interlocks") or {}
     _ok(inter.get("slim") == 1 and inter.get("renf") == 1 and inter.get("meshSlim") == 1, f"sliding interlocks {inter}")
-    _ok(inter.get("glassReducerPcs") == 3, f"glass reducer pcs {inter.get('glassReducerPcs')}")
+    _ok(inter.get("glassReducerPcs") == 0, f"glass reducer pcs {inter.get('glassReducerPcs')}")
     uses = {str(p.get("use")) for p in (scost.get("profiles") or [])}
     _ok("interlock_slim" in uses or any("interlock" in u for u in uses), f"interlock profiles {uses}")
-    _ok("glass_reducer" in uses, f"glass reducer in profiles {uses}")
+    _ok("glass_reducer" not in uses, f"glass reducer in profiles {uses}")
     sbr = scost.get("breakdown") or {}
     _ok(sbr.get("aluminium", 0) > 0 and sbr.get("coating", 0) > 0, f"sliding Al/coat {sbr}")
     _ok(sbr.get("hardware", 0) > 0, f"sliding HW {sbr.get('hardware')}")

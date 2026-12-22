@@ -439,6 +439,7 @@ def generate_job(
         resolved = derive_sliding_interlock_cuts(
             selected_setup, width_mm=layout.module_outer.width, height_mm=layout.module_outer.height, glass_count=layout.glass_count,
             mesh_count=layout.mesh_count, opening=layout.opening, track_count=mesh_res["trackCount"],
+            section_series=section_series or str(product.get("id") or ""),
         )
         interlock_cards = {
             name: next((row for row in resolved.get("lines", []) if row.get("use") == "interlock_" + name), {})
