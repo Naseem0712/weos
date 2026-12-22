@@ -38,7 +38,7 @@ def order_date(value: Any) -> date | None:
 def quote_values(doc: Mapping[str, Any]) -> dict[str, float]:
     from WEOS.factory.company_store import workspace_gst_percent
     gst_rate = workspace_gst_percent(doc.get("companyGst"))
-    if doc.get("quoteCharges"):
+    if doc.get("quoteCharges") or doc.get("packageQuotes"):
         # Charges can change on a saved draft before the next calculation.
         # Use the very same commercial value as the saved customer quote.
         from WEOS.factory.project_store import live_quote_money

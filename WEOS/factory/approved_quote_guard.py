@@ -12,7 +12,7 @@ CANCELLED = {"cancelled", "canceled"}
 CONTENT_FIELDS = (
     "projectId", "quotationId", "quoteNumber", "quoteId", "companyGst", "masterJobId",
     "customer", "customerMobile", "customerAddress", "customerEmail", "customerGst", "architectContact",
-    "name", "description", "terms", "lines", "quoteKind", "quoteDiscount", "groupDiscounts",
+    "name", "description", "terms", "lines", "packageQuotes", "quoteKind", "quoteDiscount", "groupDiscounts",
     "cartQuoteGroups", "activeQuoteGroup", "quoteCharges", "currency", "gstPercent", "gstRate", "taxInclusive",
     "discount", "profitPercent", "totalTaxable", "totalGst", "totalGrand", "amount",
     "approvedAt", "approval", "approvalSource", "approvedBy", "approvedByMobile", "approvedVersion",
@@ -61,6 +61,16 @@ def enforce_write(previous: Mapping[str, Any] | None, incoming: dict[str, Any], 
             left, right = normalize_quote_charges(left), normalize_quote_charges(right)
         if key == "lines":
             left, right = line_contract(left), line_contract(right)
+        if key == "packageQuotes":
+            # Attachments may be added; original approved commercial content may not.
+            from WEOS.factory.package_quote import normalize_package_quotes
+            pid=str(previous.get("projectId") or "")
+            def contract(rows):
+                return [{k:v for k,v in q.items() if k not in {"attachments","attachmentName","attachmentKey"}}
+                        for q in normalize_package_quotes(rows,project_id=pid)]
+            if contract(left)!=contract(right):
+                raise ApprovedQuoteConflict("Approved outside quote details are locked. Use verified source enrichment for original item details.")
+            continue
         if left != right:
             raise ApprovedQuoteConflict("Approved quote details are locked. Create a new quote for revisions.")
         if key in previous:

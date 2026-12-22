@@ -1055,6 +1055,12 @@ def _render_project_pdf(
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             except Exception:
                 _log.exception("pdf-flush save failed for %s; continuing with in-memory lines", project_id)
+    outside_packages=list(doc.get("packageQuotes") or []) if kind=="customer" else []
+    if outside_packages and not any(isinstance(row,Mapping) and not row.get("cancelled") and not row.get("isCancelled") for row in doc.get("lines") or []):
+        pdf=_render_outside_pdf(doc,outside_packages,request=request,include_quote_qr=include_quote_qr and not unpublished)
+        name=_pdf_filename(doc.get("quotationId"),doc.get("customer"),project_id,kind,doc.get("name"))
+        return Response(content=pdf,media_type="application/pdf",headers={"Content-Disposition":_pdf_disposition("inline" if inline else "attachment",name),
+            "Cache-Control":"private,no-store","X-Quote-Profile-Warnings":"0"})
     src_n = len(doc.get("lines") or [])
     calc_start = monotonic()
     try:
@@ -1355,6 +1361,12 @@ def _render_project_pdf(
             pdf = build_factory_unavailable_pdf(payload)
         else:
             pdf = _minimal_text_pdf(f"CutList {kind.title()} PDF", payload)
+    if outside_packages:
+        from io import BytesIO
+        from pypdf import PdfWriter
+        writer=PdfWriter();writer.append(BytesIO(pdf))
+        writer.append(BytesIO(_render_outside_pdf(doc,outside_packages,request=request)))
+        stream=BytesIO();writer.write(stream);pdf=stream.getvalue()
     render_ms = (monotonic() - render_start) * 1000
     if not read_only and overlay and overlay.get("persist"):
         try:
@@ -2648,6 +2660,134 @@ def api_project_master_ledger(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
+@app.post("/api/projects/{project_id}/package-quotes/structured-preview")
+async def api_structured_outside_preview(project_id: str, request: Request, file: UploadFile=File(...)):
+    """Review only: no quote, attachment or payment writes."""
+    from starlette.concurrency import run_in_threadpool
+    from WEOS.factory.structured_quote_import import parse_upload, MAX_FILE_BYTES
+    try:_require_owned_project(project_id,request)
+    except FileNotFoundError as exc:raise HTTPException(404,"Project not found.") from exc
+    raw=await file.read(MAX_FILE_BYTES+1)
+    try:return await run_in_threadpool(parse_upload,file.filename,raw)
+    except Exception as exc:raise HTTPException(400,"Cannot read quote source: "+str(exc)[:250]) from exc
+
+
+@app.post("/api/projects/{project_id}/package-quotes/structured-import")
+async def api_structured_outside_commit(project_id: str,request: Request,file: UploadFile=File(...), reviewed: str=Form(...)):
+    from starlette.concurrency import run_in_threadpool
+    from WEOS.factory.structured_quote_import import parse_upload,reviewed_quote,MAX_FILE_BYTES
+    from WEOS.factory.package_quote import normalize_package_quote,apply_package_fields,store_package_file,MAX_QUOTES
+    from WEOS.factory.approved_quote_guard import is_frozen
+    from WEOS.factory.currency import resolve_currency
+    from WEOS.factory.company_store import load_company_by_gst
+    try:scope,doc=_require_owned_project(project_id,request)
+    except FileNotFoundError as exc:raise HTTPException(404,"Project not found.") from exc
+    if is_frozen(doc):raise HTTPException(409,"This quote is locked. Create a separate quote for imported work.")
+    if len(reviewed)>300000:raise HTTPException(400,"Review is too large.")
+    raw=await file.read(MAX_FILE_BYTES+1)
+    try:
+        review=json.loads(reviewed)
+        if not isinstance(review,dict):raise ValueError("Review must be an object.")
+        preview=await run_in_threadpool(parse_upload,file.filename,raw)
+        company=load_company_by_gst(scope,strict=True) or {}
+        incoming=reviewed_quote(preview,review,resolve_currency(doc,company))
+    except (ValueError,TypeError,KeyError) as exc:raise HTTPException(400,str(exc)) from exc
+    except Exception as exc:raise HTTPException(400,"Could not verify source document.") from exc
+    _,doc=_require_owned_project(project_id,request)
+    if is_frozen(doc):raise HTTPException(409,"Quote locked during review. Create a separate quote.")
+    quotes=list(doc.get("packageQuotes") or [])
+    if len(quotes)>=MAX_QUOTES:raise HTTPException(409,"Outside quote limit reached.")
+    if any(isinstance(q.get("structuredImport"),dict) and q["structuredImport"].get("sourceHash")==preview["sha256"] and
+           q["structuredImport"].get("sourceSheet")==incoming.get("sheetName") for q in quotes if isinstance(q,dict)):
+        raise HTTPException(409,"This source and sheet were already imported. No duplicate saved.")
+    q=normalize_package_quote(incoming,index=len(quotes),project_id=project_id)
+    if not q:raise HTTPException(400,"No confirmed item rows.")
+    attachment=store_package_file(project_id=project_id,quote_id=q["id"],raw=raw,filename=preview["filename"],content_type=file.content_type)
+    q["attachments"]=[attachment];q["attachmentName"]=attachment["filename"];q["attachmentKey"]=attachment["key"]
+    apply_package_fields(doc,{"packageQuotes":[*quotes,q],"masterJobId":doc.get("masterJobId") or project_id})
+    saved=save_project(doc,action="structured_outside_quote_import")
+    result=next((x for x in saved.get("packageQuotes") or [] if x.get("id")==q["id"]),None)
+    if not result:raise HTTPException(503,"Import save not confirmed. Refresh before retrying.")
+    return {"ok":True,"quote":result,"project":saved}
+
+
+def _render_outside_pdf(doc,packages,*,request=None,include_quote_qr=False):
+    from WEOS.factory.company_store import load_company_by_gst,company_branding
+    from WEOS.factory.outside_quote_pdf import render_outside_quote_pdf
+    from WEOS.factory.outside_quote_enrichment import presentation_quote
+    scope=str(doc.get("companyGst") or "")
+    if not scope:raise HTTPException(409,"Quote company unavailable.")
+    company=load_company_by_gst(scope) or {}
+    if not company:raise HTTPException(503,"Company letterhead unavailable.")
+    branding=company_branding(gst=scope);qr_payload=None
+    if include_quote_qr:
+        from WEOS.factory.quote_share import is_opaque_share_token,find_project_by_share_token
+        token=str(doc.get("shareToken") or doc.get("quoteShareToken") or "")
+        bound=find_project_by_share_token(token) if is_opaque_share_token(token) else None
+        if bound and bound.get("projectId")==doc.get("projectId") and bound.get("companyGst")==scope:
+            qr_payload={"shareToken":token,"publicBaseUrl":_public_base_url(request)}
+    try:visible=[presentation_quote(scope,doc["projectId"],q) for q in packages]
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    return render_outside_quote_pdf(doc,visible,{**company,**branding},qr_payload=qr_payload)
+
+
+@app.get("/api/projects/{project_id}/package-quotes/{quote_id}/structured-enrichment")
+def api_outside_enrichment_get(project_id: str,quote_id: str,request: Request):
+    from WEOS.factory.outside_quote_enrichment import presentation_quote
+    doc,q=_owned_package_quote(project_id,quote_id,request)
+    try:visible=presentation_quote(doc["companyGst"],project_id,q)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    return {"enriched":bool(visible.get("enrichedOriginal")),"quote":visible}
+
+
+@app.post("/api/projects/{project_id}/package-quotes/{quote_id}/structured-enrichment")
+async def api_outside_enrichment_save(project_id: str,quote_id: str,request: Request,file: UploadFile=File(...),reviewed: str=Form(...)):
+    from starlette.concurrency import run_in_threadpool
+    from WEOS.factory.structured_quote_import import parse_upload,reviewed_quote,MAX_FILE_BYTES
+    from WEOS.factory.outside_quote_enrichment import save_enrichment,presentation_quote
+    from WEOS.factory.currency import resolve_currency
+    from WEOS.factory.company_store import load_company_by_gst
+    doc,old=_owned_package_quote(project_id,quote_id,request)
+    if old.get("structuredImport"):raise HTTPException(409,"Quote already has reviewed source items.")
+    if len(reviewed)>300000:raise HTTPException(400,"Review is too large.")
+    raw=await file.read(MAX_FILE_BYTES+1)
+    try:
+        review=json.loads(reviewed)
+        if not isinstance(review,dict):raise ValueError("Review must be an object.")
+        preview=await run_in_threadpool(parse_upload,file.filename,raw)
+        company=load_company_by_gst(doc["companyGst"],strict=True) or {}
+        verified=reviewed_quote(preview,review,resolve_currency(doc,company))
+        doc,old=_owned_package_quote(project_id,quote_id,request)
+        if old.get("structuredImport"):raise HTTPException(409,"Quote now has reviewed source items.")
+        save_enrichment(doc["companyGst"],project_id,old,verified,raw,preview["filename"],file.content_type)
+        visible=presentation_quote(doc["companyGst"],project_id,old)
+    except HTTPException:raise
+    except (ValueError,TypeError,KeyError) as exc:raise HTTPException(409,str(exc)) from exc
+    return {"ok":True,"enriched":True,"quote":visible}
+
+
+@app.get("/api/projects/{project_id}/package-quotes/{quote_id}/structured-enrichment/source")
+def api_outside_enrichment_source(project_id: str,quote_id: str,request: Request):
+    from WEOS.factory.outside_quote_enrichment import get_enrichment
+    from WEOS.factory.package_quote import load_package_file
+    doc,q=_owned_package_quote(project_id,quote_id,request)
+    try:record=get_enrichment(doc["companyGst"],project_id,q)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    if not record:raise HTTPException(404,"Reviewed source not found.")
+    attached=record["sourceAttachment"];raw,_,name=load_package_file(project_id,quote_id,attached["id"])
+    if raw is None:raise HTTPException(404,"Reviewed source attachment not found.")
+    return Response(content=raw,media_type="application/octet-stream",headers={"Content-Disposition":_pdf_disposition("attachment",name or attached["filename"]),
+        "X-Content-Type-Options":"nosniff","Cache-Control":"private,no-store"})
+
+
+@app.get("/api/projects/{project_id}/package-quotes/{quote_id}/pdf")
+def api_outside_quote_pdf(project_id: str,quote_id: str,request: Request):
+    doc,package=_owned_package_quote(project_id,quote_id,request)
+    pdf=_render_outside_pdf(doc,[package],request=request)
+    name=_pdf_filename(package.get("quotationId") or quote_id,doc.get("customer"),project_id,"customer",doc.get("name"))
+    return Response(content=pdf,media_type="application/pdf",headers={"Content-Disposition":_pdf_disposition("attachment",name),"Cache-Control":"private,no-store"})
+
+
 @app.post("/api/projects/{project_id}/package-quotes")
 def api_append_package_quote(
     project_id: str,
@@ -3914,7 +4054,7 @@ def api_cart_pdf(kind: str, body: CartPdfExportBody, request: Request) -> Respon
             raise HTTPException(409, detail="Add a real bill-to and use Save Quote before exporting this draft.")
 
     if existing and kind == "customer":
-        if not has_products(existing.get("lines")):
+        if not has_products(existing.get("lines")) and not existing.get("packageQuotes"):
             raise HTTPException(400, "The saved quote has no products to export.")
         # A QR identifies only the committed quote. Never attach it to unsaved
         # cart lines, a changed bill-to, or terms sent by the caller.

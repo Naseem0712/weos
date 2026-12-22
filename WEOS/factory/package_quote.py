@@ -86,6 +86,9 @@ def quote_stage_key(raw: Mapping[str, Any] | None) -> str:
     """Stable sheet/stage identity — not the shared PI / quote number."""
     if not isinstance(raw, Mapping):
         return ""
+    structured=raw.get("structuredImport")
+    if isinstance(structured,Mapping) and structured.get("sourceHash"):
+        return "reviewed:"+hashlib.sha256((str(structured["sourceHash"])+"|"+str(structured.get("sourceSheet") or "")).encode()).hexdigest()[:40]
     sheet = _norm_key(raw.get("sheetName") or raw.get("sourceSheet"))
     sheet = re.sub(r"\s*-\s*35\s*mm.*$", "", sheet).strip(" -")
     note = _norm_key(raw.get("note") or raw.get("title") or raw.get("stageKey"))
@@ -114,6 +117,7 @@ def quote_fingerprint(raw: Mapping[str, Any] | None) -> str:
                 round(float(it.get("rate") or 0), 2),
                 round(float(it.get("amount") or 0), 2),
                 _norm_key(it.get("note")),
+                *([_norm_key(it.get("name")), _norm_key(it.get("description")), it.get("area"), _norm_key(it.get("unit"))] if raw.get("structuredImport") else []),
             ]
         )
     rows.sort(key=lambda r: (r[6], r[5], r[0]))
@@ -396,7 +400,7 @@ def normalize_package_item(raw: Mapping[str, Any] | None, *, index: int = 0) -> 
     size = str(raw.get("size") or raw.get("sizeText") or "").strip() or None
     note = str(raw.get("note") or raw.get("label") or "").strip() or None
     rate = _money(raw.get("rate")) if raw.get("rate") not in (None, "") else None
-    if amount <= 0 and not qty and not size and not note:
+    if amount <= 0 and not qty and not size and not note and not raw.get("name"):
         return None
     out = {
         "id": item_id[:24],
@@ -411,6 +415,15 @@ def normalize_package_item(raw: Mapping[str, Any] | None, *, index: int = 0) -> 
     }
     if rate and rate > 0:
         out["rate"] = rate
+    if raw.get("name") is not None or raw.get("sourceRow") is not None or raw.get("sourceFormulas") is not None:
+        for key in ("name","description","width","height","qtyText","areaText","rateText"):
+            if raw.get(key) is not None:out[key]=str(raw[key])
+        out["unit"]=str(raw.get("unit") or "")
+        if raw.get("qty") is not None:out["qty"]=raw["qty"]
+        if raw.get("area") is not None:out["area"]=raw["area"]
+        if raw.get("rate") is not None:out["rate"]=raw["rate"]
+        out["sourceRow"]=raw.get("sourceRow")
+        if isinstance(raw.get("sourceFormulas"),Mapping):out["sourceFormulas"]=dict(raw["sourceFormulas"])
     return out
 
 
@@ -469,6 +482,13 @@ def normalize_package_quote(
         "attachmentKey": (first or {}).get("key") or (str(raw.get("attachmentKey") or "").strip() or None),
         **split,
     }
+    for field in ("description","terms"):
+        if field in raw:out[field]=str(raw.get(field) or "")
+    if isinstance(raw.get("structuredImport"),Mapping):
+        out["structuredImport"]=dict(raw["structuredImport"])
+        if raw.get("originalSubtotal") is not None:
+            out["originalSubtotal"]=_money(raw["originalSubtotal"])
+            out["totalTaxable"]=out["originalSubtotal"]
     if raw.get("sheetName") or raw.get("sourceSheet"):
         out["sheetName"] = str(raw.get("sheetName") or raw.get("sourceSheet") or "").strip() or None
     if raw.get("sourceFile"):

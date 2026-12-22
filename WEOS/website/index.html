@@ -2027,8 +2027,34 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
         <p class="muted" style="margin:.2rem 0 .55rem;font-size:.78rem">CutList quotes stay on this job. Add any <strong>outside finalized quote</strong> here (windows, louvers, vents, railing, fabrication, gates…). All quote totals become this project’s value. An advance on Master Ledger reduces this project’s balance and this client’s total business.</p>
         <div class="pkg-tabs" id="pkgQuoteTabs"></div>
         <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.4rem">
-          <button class="btn sm" id="btnPkgAddQuote" type="button">Add outside quote to this project</button>
+          <button class="btn sm" id="btnPkgAddQuote" type="button">Add outside quote manually</button>
+          <label class="btn sm" style="margin:0">Import full outside quote<input id="structuredOutsideFile" type="file" accept=".xlsx,.xlsm,.pdf,.jpg,.jpeg,.png,.webp" hidden/></label>
         </div>
+        <dialog id="structuredOutsideDialog" style="width:min(960px,95vw);max-height:90vh;padding:1rem;overflow:auto" aria-labelledby="structuredOutsideTitle">
+          <div class="row" style="justify-content:space-between;align-items:center"><h3 id="structuredOutsideTitle">Review imported quote</h3><button type="button" id="structuredOutsideClose" class="btn ghost sm">Close</button></div>
+          <p class="muted">Original file remains unchanged. Verify exact item names, amounts, units, descriptions and terms against it. Formulas are not recalculated.</p>
+          <label>Worksheet/document<select id="structuredOutsideSheet"></select></label>
+          <details><summary>Extracted source, warnings and formula cells</summary><p id="structuredOutsideWarnings" class="muted"></p><pre id="structuredOutsideSource" style="white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.76rem"></pre></details>
+          <form id="structuredOutsideForm">
+            <div class="cp-cost-grid">
+              <label>Original quote reference<input name="quotationId" maxlength="180"/></label>
+              <label>Confirmed currency code<input name="currency" maxlength="3" placeholder="INR / USD / ..." required/></label>
+              <label>Original project description<textarea name="description" rows="3"></textarea></label>
+              <label>Original terms<textarea name="terms" rows="3"></textarea></label>
+            </div><div id="structuredOutsideRows"></div>
+            <button class="btn ghost sm" id="structuredOutsideAddRow" type="button">Add source item row</button>
+            <div class="cp-cost-grid" style="margin-top:.6rem">
+              <label>Original subtotal before GST<input name="subtotal" inputmode="decimal" required/></label>
+              <label>Original GST amount (0 if none)<input name="gstAmount" inputmode="decimal" required/></label>
+              <label>Original quoted grand total<input name="totalGrand" inputmode="decimal" required/></label>
+              <label>Original GST treatment<select name="gstMode" required><option value="">Confirm</option><option value="exclude">Line amounts exclude GST</option><option value="include">Line amounts include GST</option><option value="off">No GST</option></select></label>
+            </div>
+            <p class="muted">The negotiated amount is recorded separately in approval. Do not replace original total here.</p>
+            <label><input type="checkbox" name="confirmed" required/> I reviewed the original and confirmed these exact item values, currency, taxes and totals.</label>
+            <p id="structuredOutsideStatus" role="status" aria-live="polite"></p>
+            <button class="btn sm" id="structuredOutsideSave" type="submit">Confirm &amp; save original quotation</button>
+          </form>
+        </dialog>
         <div id="pkgQuoteEditor"></div>
         <div id="pkgJobTotals" class="row" style="gap:.7rem;flex-wrap:wrap;margin:.55rem 0 .15rem"></div>
         <div id="pkgLedgerStrip" class="row" style="gap:.7rem;flex-wrap:wrap;margin:.15rem 0 .35rem"></div>
@@ -15305,6 +15331,8 @@ const PKG_UNITS = {
   railing:['rft','sft','pcs'], iron_fabrication:['kg','sft','pcs'],
   gate:['pcs','sft'], grill:['pcs','sft','rft'], pergola:['sft','pcs'], other:['pcs','sft','kg','rft'],
 };
+var outsideEnrichmentCache=new Map();
+function outsideEnrichmentKey(pid,qid){ return [savedSessionToken(),pid,qid].join('|');}
 function _pkgId(prefix){ return prefix + Math.random().toString(36).slice(2,10); }
 function emptyPkgItem(){ return { id:_pkgId('pi'), category:'window', qty:'', size:'', unit:'sft', amount:'', note:'', rate:'' }; }
 function emptyPkgQuote(){ return { id:_pkgId('pq'), quotationId:'', gstMode:state.company?.withoutGst ? 'off' : 'exclude', gstPercent:state.company?.withoutGst ? 0 : 18, items:[emptyPkgItem()], note:'', attachmentName:'', attachments:[] }; }
@@ -15547,6 +15575,7 @@ function pkgGstSplit(itemsTotal, mode, percent){
   return { itemsSubtotal:sub, totalTaxable:sub, gstAmount:gst, projectValue:Math.round((sub+gst)*100)/100 };
 }
 function pkgQuoteTotals(q){
+  if(q?.structuredImport)return {itemsSubtotal:q.itemsSubtotal,totalTaxable:q.originalSubtotal??q.totalTaxable,gstAmount:q.gstAmount,projectValue:q.totalGrand};
   const items = (q && q.items) || [];
   const sum = items.reduce((s,it)=>s+(Number(it.amount)||0),0);
   const t = pkgGstSplit(sum, q && q.gstMode, q && q.gstPercent);
@@ -15565,7 +15594,7 @@ function adoptPackageQuotes(doc){
   if (doc.masterJobId) state.masterJobId = doc.masterJobId;
   else if (doc.projectId && !state.masterJobId) state.masterJobId = doc.projectId;
   if (Array.isArray(doc.packageQuotes)) {
-    state.packageQuotes = doc.packageQuotes.length ? doc.packageQuotes.map(q => ({
+    state.packageQuotes = doc.packageQuotes.length ? doc.packageQuotes.map(q => q.structuredImport ? {...q} : ({
       id: q.id || _pkgId('pq'),
       quotationId: q.quotationId || '',
       gstMode: q.gstMode || 'exclude',
@@ -15597,7 +15626,7 @@ function adoptPackageQuotes(doc){
   }
 }
 function packageQuotesPayload(){
-  return (state.packageQuotes || []).map((q, i) => ({
+  return (state.packageQuotes || []).map((q, i) => q.structuredImport ? {...q,index:i} : ({
     id: q.id,
     quotationId: (q.quotationId || '').trim() || undefined,
     gstMode: q.gstMode || 'exclude',
@@ -15681,13 +15710,18 @@ document.addEventListener('click', async event => {
   } catch (error) { toast(error.message || 'Could not download file'); }
   finally { button.disabled = false; }
 });
+function outsideQuotePDFButton(pid,q){
+  if(!pid||!q?.id||!(q.items||[]).some(it=>Number(it.amount)>0))return '';
+  const url='/api/projects/'+encodeURIComponent(pid)+'/package-quotes/'+encodeURIComponent(q.id)+'/pdf';
+  return '<button type="button" class="btn ghost sm" data-pkg-download="'+esc(url)+'" data-pkg-name="'+esc((q.quotationId||'Outside quotation')+'.pdf')+'">WEOS quote PDF</button>';
+}
 function pkgAttachListHtml(q){
   const files = (q && q.attachments) || [];
   const pid = state.projectId || '';
   if (files.length) {
     return files.map(a => {
 
-      const label = (a.kind==='photo'?'Photo':'Quote PDF') + ' · ' + (a.filename||'file');
+      const label = (q.structuredImport?'Original source':(a.kind==='photo'?'Photo':'Quote file')) + ' · ' + (a.filename||'file');
       return packageFileButton(pid, q.id, a.id, a.filename, label);
     }).join(' · ');
   }
@@ -15718,7 +15752,16 @@ function renderPackageQuotes(){
   if (!ed) return;
   const list = ensurePkgQuotes();
   const qi = state.packageQuoteIndex;
-  const q = list[qi];
+  const original=list[qi],pidNow=String(state.projectId||''),sessionNow=savedSessionToken(),enrichmentKey=outsideEnrichmentKey(pidNow,original.id);
+  let q=original;const cached=outsideEnrichmentCache.get(enrichmentKey);
+  if(!original.structuredImport&&cached?.enriched)q=cached.quote;
+  else if(!original.structuredImport&&pidNow&&sessionNow&&!outsideEnrichmentCache.has(enrichmentKey)){
+    outsideEnrichmentCache.set(enrichmentKey,{pending:true});
+    api('/api/projects/'+encodeURIComponent(pidNow)+'/package-quotes/'+encodeURIComponent(original.id)+'/structured-enrichment')
+      .then(res=>{if(sessionNow!==savedSessionToken()||pidNow!==String(state.projectId||''))return;
+        outsideEnrichmentCache.set(enrichmentKey,res);if(res.enriched&&ensurePkgQuotes()[state.packageQuoteIndex]?.id===original.id)renderPackageQuotes();
+      }).catch(()=>outsideEnrichmentCache.set(enrichmentKey,{enriched:false}));
+  }
   if (tabs) {
     tabs.innerHTML = list.map((row, i) =>
       `<button type="button" class="${i===qi?'active':''}" data-pkg-tab="${i}">Quote ${i+1}${row.quotationId?(' · '+esc(row.quotationId)):''}</button>`
@@ -15728,6 +15771,20 @@ function renderPackageQuotes(){
     });
   }
   const t = pkgQuoteTotals(q);
+  if(q.structuredImport){
+    ed.innerHTML = `<div class="row" style="flex-wrap:wrap;gap:.5rem"><strong>Reviewed source: ${esc(q.structuredImport.sourceFile||q.sourceFile||'')} · ${esc(q.structuredImport.sourceSheet||q.sheetName||'')}</strong>${outsideQuotePDFButton(state.projectId,q)}</div>
+      <p class="muted">Original source values retained. For additional work, add a separate quote.</p>
+      ${q.description?'<details><summary>Original description</summary><p style="white-space:pre-wrap">'+esc(q.description)+'</p></details>':''}
+      <div style="overflow:auto"><table><thead><tr><th>Item / description</th><th>Dimensions</th><th>Qty</th><th>Area / unit</th><th>Rate</th><th>Amount</th></tr></thead><tbody>
+      ${(q.items||[]).map(it=>`<tr><td>${esc(it.name||'')}${it.description?'<p style="white-space:pre-wrap">'+esc(it.description)+'</p>':''}</td>
+      <td>${esc([it.size,it.width,it.height].filter(Boolean).join(' · '))}</td><td>${esc(it.qtyText??it.qty??'')}</td>
+      <td>${esc([it.areaText??it.area,it.unit].filter(x=>x!=null&&x!=='').join(' '))}</td><td>${esc(it.rateText??it.rate??'')}</td><td>${money(it.amount,q.structuredImport.currency)}</td></tr>`).join('')}</tbody></table></div>
+      <p><strong>Original subtotal:</strong> ${money(t.totalTaxable,q.structuredImport.currency)} · GST ${money(t.gstAmount,q.structuredImport.currency)} · <strong>Original total: ${money(t.projectValue,q.structuredImport.currency)}</strong></p>
+      ${q.terms?'<details><summary>Original terms</summary><p style="white-space:pre-wrap">'+esc(q.terms)+'</p></details>':''}
+      <details><summary>Source formulas and original file</summary><pre style="white-space:pre-wrap;max-height:180px;overflow:auto">${esc((q.structuredImport.sourceCells||[]).map(x=>x.cell+': '+x.formula+' [cached '+(x.cachedValue??'missing')+']').join('\n'))}</pre>
+      ${pkgAttachListHtml(q)}${q.enrichedOriginal&&q.sourceAttachment?'<button type="button" class="btn ghost sm" data-pkg-download="'+esc('/api/projects/'+encodeURIComponent(state.projectId)+'/package-quotes/'+encodeURIComponent(q.id)+'/structured-enrichment/source')+'" data-pkg-name="'+esc(q.sourceAttachment.filename)+'">Download original reviewed source</button>':''}</details>`;
+    renderPkgTotalsOnly();return;
+  }
   const unitsFor = (cat) => PKG_UNITS[cat] || ['pcs'];
   ed.innerHTML = `
     <div class="row" style="flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end;margin-bottom:.4rem">
@@ -15759,7 +15816,9 @@ function renderPackageQuotes(){
     </div>
     <div class="row" style="flex-wrap:wrap;gap:.45rem;align-items:center;margin:.35rem 0">
       <span class="muted" style="font-size:.8rem">This quote: items ${money(t.itemsSubtotal)} · GST ${money(t.gstAmount)} · value ${money(t.projectValue)}</span>
-      <label class="btn ghost sm" style="margin:0">Upload quote PDF<input id="pkgFile" type="file" accept=".pdf,application/pdf" hidden/></label>
+      ${outsideQuotePDFButton(state.projectId,q)}
+      <label class="btn ghost sm" style="margin:0">Match original file to this saved quote<input data-outside-enrich="${esc(q.id)}" type="file" accept=".xlsx,.xlsm,.pdf,.jpg,.jpeg,.png,.webp" hidden/></label>
+      <label class="btn ghost sm" style="margin:0">Attach original PDF only<input id="pkgFile" type="file" accept=".pdf,application/pdf" hidden/></label>
       <label class="btn ghost sm" style="margin:0">Upload photos<input id="pkgPhotos" type="file" accept="image/*" multiple hidden/></label>
     </div>
     <div class="muted" style="font-size:.75rem" id="pkgFileName">${pkgAttachListHtml(q) || 'No PDF / photos yet'}</div>`;
@@ -15863,6 +15922,71 @@ function renderPackageQuotes(){
   renderPkgTotalsOnly();
 }
 
+(function setupStructuredOutsideImport(){
+  const fileInput=$('structuredOutsideFile'),dialog=$('structuredOutsideDialog'),form=$('structuredOutsideForm'),rows=$('structuredOutsideRows');
+  if(!fileInput||!dialog||!form)return;
+  let active=null;const status=$('structuredOutsideStatus'),sheetSelect=$('structuredOutsideSheet');
+  const field=name=>form.elements.namedItem(name);
+  const stillCurrent=()=>active&&savedSessionToken()===active.session&&String(state.projectId||'')===active.pid;
+  const labels={name:'Original item name',description:'Item description',qty:'Qty',area:'Area / weight / measurement',unit:'Source unit',rate:'Rate',amount:'Exact line amount',size:'Size',width:'Width',height:'Height'};
+  function addRow(data={}){
+    const box=document.createElement('div');box.className='panel';box.style.margin='.45rem 0';box.dataset.sourceRow=data.sourceRow??'';
+    const grid=document.createElement('div');grid.className='cp-cost-grid';
+    for(const [key,labelText] of Object.entries(labels)){
+      const label=document.createElement('label');label.textContent=labelText;
+      const el=key==='description'?document.createElement('textarea'):document.createElement('input');if(key==='description')el.rows=2;
+      el.value=data[key]??'';el.dataset.importField=key;if(['qty','area','rate','amount'].includes(key))el.inputMode='decimal';
+      if(key==='name'||key==='amount')el.required=true;label.append(el);grid.append(label);
+    }
+    const del=document.createElement('button');del.type='button';del.className='btn ghost sm';del.textContent='Remove row';del.onclick=()=>box.remove();grid.append(del);
+    if(data.formulas&&Object.keys(data.formulas).length){const hint=document.createElement('p');hint.className='muted';hint.textContent=Object.entries(data.formulas).map(([k,v])=>k+': '+v.formula+' (cached '+(v.cachedValue??'missing')+')').join(' · ');grid.append(hint);}
+    box.append(grid);rows.append(box);
+  }
+  function loadSheet(){
+    if(!stillCurrent())return;const q=active.preview.sheets[Number(sheetSelect.value)||0];if(!q)return;
+    form.reset();rows.replaceChildren();
+    for(const key of ['quotationId','description','terms','currency','subtotal','gstAmount','totalGrand','gstMode']){const value=q[key]??'';field(key).value=key==='gstMode'?String(value).toLowerCase():value;}
+    $('structuredOutsideSource').textContent=q.sourceText||'No readable source text; refer to selected original file.';
+    $('structuredOutsideWarnings').textContent=(q.issues||[]).join(' · ');
+    for(const row of q.items||[])addRow(row);if(!rows.children.length)addRow();status.textContent='';
+  }
+  async function openFile(file,target=null){
+    fileInput.value='';const pid=String(state.projectId||''),session=savedSessionToken();if(!file)return;
+    if(!pid||!session){toast('Save and open the project setup before importing an outside quote.');return;}
+    const fd=new FormData();fd.append('file',file);fileInput.disabled=true;
+    try{const preview=await api('/api/projects/'+encodeURIComponent(pid)+'/package-quotes/structured-preview',{method:'POST',body:fd,timeoutMs:90000});
+      if(session!==savedSessionToken()||pid!==String(state.projectId||''))return;
+      if(!Array.isArray(preview.sheets)||!preview.sheets.length)throw new Error('No source sheets found.');
+      active={file,pid,session,preview,target};
+      $('structuredOutsideTitle').textContent=target?'Match source to existing quotation':'Review imported quote';
+      $('structuredOutsideSave').textContent=target?'Confirm matching source details':'Confirm & save original quotation';
+      sheetSelect.replaceChildren(...preview.sheets.map((q,i)=>new Option(q.sheet,i)));loadSheet();if(!dialog.open)dialog.showModal();
+    }catch(e){toast(e.message||'Quote source could not be read.');}finally{fileInput.disabled=false;}
+  }
+  fileInput.onchange=()=>openFile(fileInput.files?.[0]);
+  document.addEventListener('change',e=>{const input=e.target.closest?.('[data-outside-enrich]');if(!input)return;const file=input.files?.[0],target=input.dataset.outsideEnrich;input.value='';if(file&&target)openFile(file,target);});
+  sheetSelect.onchange=loadSheet;$('structuredOutsideAddRow').onclick=()=>addRow();
+  $('structuredOutsideClose').onclick=()=>{dialog.close();active=null;rows.replaceChildren();};
+  dialog.addEventListener('close',()=>{active=null;rows.replaceChildren();});
+  form.onsubmit=async event=>{
+    event.preventDefault();if(!stillCurrent()){status.textContent='Project/customer changed. Close and preview correct source.';return;}
+    if(!field('confirmed').checked){status.textContent='Review and confirm original values first.';return;}
+    const current=active,selected=current.preview.sheets[Number(sheetSelect.value)||0],button=$('structuredOutsideSave');
+    const keys=['quotationId','description','terms','currency','subtotal','gstAmount','totalGrand','gstMode'];
+    const review=Object.fromEntries(keys.map(k=>[k,field(k).value]));review.currency=review.currency.toUpperCase();review.confirmed=true;review.sheet=selected.sheet;review.sourceHash=current.preview.sha256;
+    review.items=[...rows.children].map(row=>({...Object.fromEntries([...row.querySelectorAll('[data-import-field]')].map(el=>[el.dataset.importField,el.value])),sourceRow:row.dataset.sourceRow?Number(row.dataset.sourceRow):null}));
+    const fd=new FormData();fd.append('file',current.file);fd.append('reviewed',JSON.stringify(review));
+    button.disabled=true;status.textContent='Saving reviewed quotation…';
+    try{
+      const endpoint='/api/projects/'+encodeURIComponent(current.pid)+'/package-quotes/'+(current.target?encodeURIComponent(current.target)+'/structured-enrichment':'structured-import');
+      const response=await api(endpoint,{method:'POST',body:fd,timeoutMs:120000});
+      if(!stillCurrent()||active!==current)return;if(!response?.quote?.id)throw new Error('Save not confirmed. Refresh before retrying.');
+      if(current.target){outsideEnrichmentCache.set(outsideEnrichmentKey(current.pid,current.target),response);state.packageQuoteIndex=state.packageQuotes.findIndex(q=>q.id===current.target);}
+      else{adoptPackageQuotes(response.project);state.packageQuoteIndex=state.packageQuotes.findIndex(q=>q.id===response.quote.id);}
+      renderPackageQuotes();dialog.close();toast(current.target?'Matching source detail saved. Existing approved amount, payments and quote unchanged.':'Original quote and reviewed items saved. Use WEOS quote PDF.');
+    }catch(e){if(active===current)status.textContent=e.message||'Save not confirmed; refresh before retrying.';}finally{button.disabled=false;}
+  };
+})();
 function cutListOfflineProductSnapshot() {
   const products = state.products || [];
   return products.flatMap(product => {
@@ -25053,17 +25177,18 @@ function renderMasterLedger(wrap){
   function mlFiles(q){
     const files = (q && q.attachments) || [];
     const qpid = q.projectId || pid;
+    const print=q.kind==='package'?outsideQuotePDFButton(qpid,q):'';
     if (files.length) {
-      return files.map(a => {
+      return print+'<br/>'+files.map(a => {
 
-        const label = (a.kind==='photo'?'Photo':'PDF') + ' · ' + (a.filename||'file');
+        const label = (a.kind==='photo'?'Photo':'Original file') + ' · ' + (a.filename||'file');
       return packageFileButton(qpid, q.id, a.id, a.filename, label);
       }).join('<br/>');
     }
     if (q && q.attachmentName && q.kind !== 'weos' && qpid) {
-    return packageFileButton(qpid, q.id, null, q.attachmentName, q.attachmentName);
+    return print+'<br/>'+packageFileButton(qpid, q.id, null, q.attachmentName, q.attachmentName);
     }
-    return '—';
+    return print || '—';
   }
   const kpiLabel = scope === 'client' ? 'Client total' : 'This project';
   const clientStrip = (scope === 'project' && clientT) ? `
@@ -25178,7 +25303,7 @@ function renderMasterLedger(wrap){
     <p class="muted" style="margin:.15rem 0 .35rem;font-size:.75rem">${scope==='client'?'Client total = every project. Select a project for that job’s quotes and running balance.':'CutList + outside quotes on this quote number. Discount applies to this project value.'}</p>
     <div style="overflow:auto;margin:.35rem 0 .8rem"><table><thead><tr><th>Quote</th><th>Kind</th><th>Taxable</th><th>GST</th><th>Value</th><th>PDF / photos</th></tr></thead><tbody>${
       quotes.some(q=>q.kind!=='version') ? quotes.filter(q=>q.kind!=='version').map(q => `<tr>
-        <td>${esc(q.quotationId||q.id||'—')}${q.projectId?`<div class="muted" style="font-size:.72rem">${esc(q.projectId)}</div>`:''}${q.items&&q.items.length?`<div class="muted" style="font-size:.72rem">${q.items.map(it=>esc((it.categoryLabel||it.category||'')+' '+(it.qty||'')+(it.size?(' · '+it.size):'')+' · '+money(it.amount))).join('<br/>')}</div>`:''}</td>
+        <td>${esc(q.quotationId||q.id||'—')}${q.projectId?`<div class="muted" style="font-size:.72rem">${esc(q.projectId)}</div>`:''}${q.items&&q.items.length?`<div class="muted" style="font-size:.72rem">${q.items.map(it=>esc((it.name||it.categoryLabel||it.category||'')+' '+(it.qtyText??it.qty??'')+(it.size?(' · '+it.size):'')+' · '+money(it.amount))).join('<br/>')}</div>`:''}</td>
         <td>${q.kind==='version'?'Saved version':(q.kind==='weos'?'CutList quote':'Outside quote')}</td>
         <td>${money(q.totalTaxable)}</td>
         <td>${money(q.gstAmount)}</td>
@@ -25670,8 +25795,8 @@ async function fetchCustomerQuotePdf(body, cacheKey, revision, lineCount) {
 async function openProjectPdf(kind, opts = {}) {
   const label = opts.label || (kind === 'factory' ? 'Factory PDF' : 'Quote PDF');
   if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
-    toast('Add products to the cart before exporting.');
-    return;
+    if(kind!=='customer'||!packageQuotesPayload().length){toast('Add products to the cart before exporting.');return;}
+    if(!confirmedQuoteSaveForExport()){toast('Reopen or save the outside quote before exporting the full project.');return;}
   }
   const body = currentQuotePdfBody(kind, opts.includeQuoteQr);
   const cacheKey = JSON.stringify([savedSessionToken(), kind, body]);
@@ -25720,7 +25845,8 @@ $('btnEmailQuote')?.addEventListener('click', async () => {
   if (state._quoteEmailBusy) return;
   if (!isCompanyLoggedIn()) { toast('Log in to your company workspace first.'); return; }
   if (!(state.lines || []).some(ln => ln && !isLineCancelled(ln))) {
-    toast('Add products to the quote first.'); return;
+    if(!packageQuotesPayload().length){toast('Add products to the quote first.');return;}
+    if(!confirmedQuoteSaveForExport()){toast('Reopen or save outside quote before emailing full project.');return;}
   }
   const email = String(state.company?.email || '').trim();
   if (!email) { toast('Add your email in Company Settings first.'); return; }
