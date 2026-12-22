@@ -1,0 +1,3 @@
+# This redirect only applies on the separate Cloudflare Pages preview hostname.
+# Do NOT route the existing production app root through Pages.
+/ /software 302

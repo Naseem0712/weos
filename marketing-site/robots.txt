@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /software
+Sitemap: https://weos.allukraft.com/sitemap.xml

@@ -1,0 +1,16 @@
+import worker,{isMarketingPath} from './worker.mjs';
+import assert from 'node:assert/strict';
+for(const p of ['/software','/software/','/software/window-quotation','/software/assets/style.css','/sitemap.xml'])assert(isMarketingPath(p));
+for(const p of ['/','/signup','/login','/cutlist','/api/projects','/static/cutlist.webmanifest','/software2','/software-foo','/robots.txt'])assert(!isMarketingPath(p));
+const origin='https://example.pages.dev';
+let called;
+globalThis.fetch=async(input,opts)=>{called={input,opts};return new Response('ok',{status:200,headers:{'X-Robots-Tag':'noindex','Set-Cookie':'bad=1'}});};
+const req=new Request('https://weos.allukraft.com/software?secret=1',{headers:{Cookie:'session=bad',Authorization:'Bearer bad','X-WEOS-Session':'bad','Accept':'text/html'}});
+let response=await worker.fetch(req,{PAGES_ORIGIN:origin});assert.equal(response.status,200);assert.equal(called.input.toString(),origin+'/software');assert.equal(called.opts.headers.get('accept'),'text/html');for(const name of ['cookie','authorization','x-weos-session'])assert.equal(called.opts.headers.get(name),null);assert.equal(response.headers.get('set-cookie'),null);assert.equal(response.headers.get('x-robots-tag'),null);
+const privateReq=new Request('https://weos.allukraft.com/api/projects',{headers:{Authorization:'Bearer existing'}});await worker.fetch(privateReq,{PAGES_ORIGIN:origin});assert.equal(called.input,privateReq);
+assert.equal((await worker.fetch(new Request('https://weos.allukraft.com/software',{method:'POST'}),{PAGES_ORIGIN:origin})).status,405);
+assert.equal((await worker.fetch(req,{PAGES_ORIGIN:'https://weos.allukraft.com'})).status,503);
+globalThis.fetch=async()=>new Response('Not Found',{status:404});assert.equal((await worker.fetch(req,{PAGES_ORIGIN:origin})).status,404);
+globalThis.fetch=async()=>new Response(null,{status:308,headers:{Location:origin+'/software/'}});response=await worker.fetch(req,{PAGES_ORIGIN:origin});assert.equal(response.headers.get('location'),'https://weos.allukraft.com/software/');
+globalThis.fetch=async()=>new Response(null,{status:302,headers:{Location:'https://unknown.example/'}});assert.equal((await worker.fetch(req,{PAGES_ORIGIN:origin})).status,502);
+console.log('PASS router allowlist, app passthrough, no private headers, no query forwarding, method guard, 404 and redirect safety');

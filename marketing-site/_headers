@@ -1,0 +1,10 @@
+# The direct Pages preview is not the canonical site. The optional path Worker
+# removes X-Robots-Tag only on marketing URLs when serving the real WEOS origin.
+/*
+  X-Robots-Tag: noindex
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+/software/assets/*
+  Cache-Control: public, max-age=3600
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8

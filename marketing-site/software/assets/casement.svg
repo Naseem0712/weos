@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1935.0" height="2408.2" data-weos-window-joinery="v1" viewBox="0 0 1935.0 2408.2" data-model-minx="-435.000" data-model-maxy="1808.250" data-weos-dimension-style="cad-arrows-v1" data-elevation-box="435.000 308.250 1200.000 1500.000" data-model-system="casement" data-visual-profile-mm="50.0" data-visual-series="casement50" data-shutters="0;30.0;586.5;30.0;1470.0;50.0;566.5|1;613.5;1170.0;30.0;1470.0;633.5;1150.0" data-pivot-layout="w0 465.00000 1021.50000 338.25000 1778.25000 L|w1 1048.50000 1605.00000 338.25000 1778.25000 L" data-pivot-scale="1.00000000 1.00000000" data-pivot-plan-y="2127.30000" data-motion-apertures="w0 532.82609 406.07609 953.67391 1710.42391|w1 1116.32609 406.07609 1537.17391 1710.42391" data-motion-profiles="w0 58.50000 338.25000 1778.25000|w1 58.50000 338.25000 1778.25000">
+<title>1200×1500</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<defs><marker id="slideArrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#0b3d7a"/></marker><pattern id="meshWire" patternUnits="userSpaceOnUse" width="36.00" height="36.00"><path d="M0,0 L36.00,36.00 M36.00,0 L0,36.00" stroke="#2a2a2a" stroke-width="0.48" stroke-opacity="0.55"/></pattern></defs>
+<g data-motion-reveal="1" visibility="hidden" pointer-events="none">
+<rect x="485.00" y="358.25" width="1100.00" height="1400.00" fill="none" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<rect x="1001.50" y="358.25" width="67.00" height="1400.00" fill="none" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w0">
+<g data-motion-infill="1">
+<polygon points="532.83,1710.42 953.67,1710.42 953.67,406.08 532.83,406.08" fill="rgba(186, 214, 235, 0.28)" stroke="#111111" stroke-width="2.37" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+</g>
+<g data-motion-part="w1">
+<g data-motion-infill="1">
+<polygon points="1116.33,1710.42 1537.17,1710.42 1537.17,406.08 1116.33,406.08" fill="rgba(186, 214, 235, 0.28)" stroke="#111111" stroke-width="2.37" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+</g>
+<polygon points="435.00,1808.25 1635.00,1808.25 1635.00,308.25 435.00,308.25" fill="none" stroke="#111111" stroke-width="3.40" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<g data-motion-part="w0">
+<polygon points="465.00,1778.25 1021.50,1778.25 1021.50,338.25 465.00,338.25" fill="none" stroke="#111111" stroke-width="3.40" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w1">
+<polygon points="1048.50,1778.25 1605.00,1778.25 1605.00,338.25 1048.50,338.25" fill="none" stroke="#111111" stroke-width="3.40" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<line x1="435.00" y1="1808.25" x2="485.00" y2="1758.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1635.00" y1="1808.25" x2="1585.00" y2="1758.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1635.00" y1="308.25" x2="1585.00" y2="358.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="435.00" y1="308.25" x2="485.00" y2="358.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1021.30" y1="358.25" x2="1048.70" y2="358.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1021.30" y1="1758.25" x2="1048.70" y2="1758.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1021.50" y1="1758.25" x2="1021.50" y2="358.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<line x1="1048.50" y1="1758.25" x2="1048.50" y2="358.25" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+<g data-motion-part="w0">
+<line x1="465.00" y1="1778.25" x2="532.83" y2="1710.42" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w0">
+<line x1="1021.50" y1="1778.25" x2="953.67" y2="1710.42" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w0">
+<line x1="1021.50" y1="338.25" x2="953.67" y2="406.08" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w0">
+<line x1="465.00" y1="338.25" x2="532.83" y2="406.08" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w1">
+<line x1="1048.50" y1="1778.25" x2="1116.33" y2="1710.42" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w1">
+<line x1="1605.00" y1="1778.25" x2="1537.17" y2="1710.42" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w1">
+<line x1="1605.00" y1="338.25" x2="1537.17" y2="406.08" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<g data-motion-part="w1">
+<line x1="1048.50" y1="338.25" x2="1116.33" y2="406.08" stroke="#111111" stroke-width="2.79" stroke-dasharray="none" stroke-linecap="square" stroke-linejoin="miter"/>
+</g>
+<rect x="450.00" y="1618.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="450.00" y1="1658.25" x2="480.00" y2="1658.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="450.00" y1="1698.25" x2="480.00" y2="1698.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="450.00" y="998.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="450.00" y1="1038.25" x2="480.00" y2="1038.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="450.00" y1="1078.25" x2="480.00" y2="1078.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="450.00" y="378.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="450.00" y1="418.25" x2="480.00" y2="418.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="450.00" y1="458.25" x2="480.00" y2="458.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="1033.50" y="1618.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="1033.50" y1="1658.25" x2="1063.50" y2="1658.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="1033.50" y1="1698.25" x2="1063.50" y2="1698.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="1033.50" y="998.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="1033.50" y1="1038.25" x2="1063.50" y2="1038.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="1033.50" y1="1078.25" x2="1063.50" y2="1078.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="1033.50" y="378.25" width="30.00" height="120.00" rx="14.70" fill="#f3f2ee" stroke="#1c1f24" stroke-width="0.57" data-hinge="1" data-hinge-split="h" data-hinge-segments="3"/><line x1="1033.50" y1="418.25" x2="1063.50" y2="418.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="1"/><line x1="1033.50" y1="458.25" x2="1063.50" y2="458.25" stroke="#1c1f24" stroke-width="0.40" data-hinge-split="h" data-hinge-bar="2"/>
+<g data-motion-part="w0">
+<g class="weos-handle" data-handle-symbol="casement-lever" data-handle-revision="lever-100-v1" data-casement-plate="casement-plate-v2" data-handle="0" style="cursor:grab"><g transform="translate(987.59 1058.25) rotate(0) scale(1.00000 1.00000)" stroke="#1c1f24" fill="#fff" stroke-width="1.45"><rect x="-15.0" y="-57.5" width="30.0" height="115.0" rx="7.0"/><path d="M-115,-4.8 H-.2 Q2.1,-4.8 2.1,-2.5 V2.5 Q2.1,4.8 -.2,4.8 H-115 Z" transform="translate(0 0.0)"/></g></g>
+</g>
+<g data-motion-part="w1">
+<g class="weos-handle" data-handle-symbol="casement-lever" data-handle-revision="lever-100-v1" data-casement-plate="casement-plate-v2" data-handle="1" style="cursor:grab"><g transform="translate(1571.09 1058.25) rotate(0) scale(1.00000 1.00000)" stroke="#1c1f24" fill="#fff" stroke-width="1.45"><rect x="-15.0" y="-57.5" width="30.0" height="115.0" rx="7.0"/><path d="M-115,-4.8 H-.2 Q2.1,-4.8 2.1,-2.5 V2.5 Q2.1,4.8 -.2,4.8 H-115 Z" transform="translate(0 0.0)"/></g></g>
+</g>
+<g data-motion-part="w0">
+<rect x="683.25" y="613.86" width="120.00" height="54.00" rx="4.5" fill="#fff" fill-opacity="0.95" stroke="#333" stroke-width="0.60"/>
+<text x="743.25" y="653.34" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="39" font-weight="700" fill="#111">A2</text>
+<text x="743.25" y="1437.12" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="33" font-weight="600" fill="#0b3d7a">OPENABLE</text>
+</g>
+<g data-motion-part="w1">
+<rect x="1266.75" y="613.86" width="120.00" height="54.00" rx="4.5" fill="#fff" fill-opacity="0.95" stroke="#333" stroke-width="0.60"/>
+<text x="1326.75" y="653.34" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="39" font-weight="700" fill="#111">A1</text>
+<text x="1326.75" y="1437.12" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="33" font-weight="600" fill="#0b3d7a">OPENABLE</text>
+</g>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="1.57" stroke-linejoin="round"><line x1="352.50" y1="1808.25" x2="352.50" y2="308.25"/>
+<polyline points="362.61,1780.17 352.50,1808.25 342.39,1780.17"/>
+<polyline points="362.61,336.33 352.50,308.25 342.39,336.33"/>
+<line x1="348.22" y1="1808.25" x2="371.94" y2="1808.25"/>
+<line x1="348.22" y1="308.25" x2="371.94" y2="308.25"/>
+</g>
+<text x="303.90" y="1077.15" text-anchor="middle" transform="rotate(-90 312.00 1058.25)" font-family="Segoe UI, Arial, sans-serif" font-size="54" fill="#8b1e1a">1500</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="1.57" stroke-linejoin="round"><line x1="435.00" y1="1950.75" x2="1635.00" y2="1950.75"/>
+<polyline points="463.08,1960.86 435.00,1950.75 463.08,1940.64"/>
+<polyline points="1606.92,1960.86 1635.00,1950.75 1606.92,1940.64"/>
+<line x1="435.00" y1="1955.03" x2="435.00" y2="1931.31"/>
+<line x1="1635.00" y1="1955.03" x2="1635.00" y2="1931.31"/>
+</g>
+<text x="1035.00" y="2010.15" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="54" fill="#8b1e1a">1200</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="1.28" stroke-linejoin="round"><line x1="485.00" y1="1871.25" x2="1001.50" y2="1871.25"/>
+<polyline points="508.03,1879.54 485.00,1871.25 508.03,1862.96"/>
+<polyline points="978.47,1879.54 1001.50,1871.25 978.47,1862.96"/>
+<line x1="485.00" y1="1874.76" x2="485.00" y2="1855.31"/>
+<line x1="1001.50" y1="1874.76" x2="1001.50" y2="1855.31"/>
+</g>
+<text x="743.25" y="1919.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="44" fill="#8b1e1a">516</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="1.28" stroke-linejoin="round"><line x1="1068.50" y1="1871.25" x2="1585.00" y2="1871.25"/>
+<polyline points="1091.53,1879.54 1068.50,1871.25 1091.53,1862.96"/>
+<polyline points="1561.97,1879.54 1585.00,1871.25 1561.97,1862.96"/>
+<line x1="1068.50" y1="1874.76" x2="1068.50" y2="1855.31"/>
+<line x1="1585.00" y1="1874.76" x2="1585.00" y2="1855.31"/>
+</g>
+<text x="1326.75" y="1919.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="44" fill="#8b1e1a">516</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="1.28" stroke-linejoin="round"><line x1="1707.00" y1="1758.25" x2="1707.00" y2="358.25"/>
+<polyline points="1715.29,1735.22 1707.00,1758.25 1698.71,1735.22"/>
+<polyline points="1715.29,381.28 1707.00,358.25 1698.71,381.28"/>
+<line x1="1710.51" y1="1758.25" x2="1691.06" y2="1758.25"/>
+<line x1="1710.51" y1="358.25" x2="1691.06" y2="358.25"/>
+</g>
+<text x="1745.36" y="1073.75" text-anchor="middle" transform="rotate(-90 1752.00 1058.25)" font-family="Segoe UI, Arial, sans-serif" font-size="44" fill="#8b1e1a">1400</text>
+<g data-motion-fold-static="1">
+<rect data-plan-module="main" x="435.00" y="2051.25" width="1200.00" height="117.00" fill="none" stroke="#111" stroke-width="1.98"/>
+<text x="1035.00" y="2188.65" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="700" fill="#222">PLAN</text>
+<rect x="465.00" y="2092.20" width="556.50" height="35.10" fill="none" stroke="#173a63" stroke-width="1.47"/>
+<rect x="469.00" y="2099.92" width="548.50" height="19.66" fill="none" stroke="#173a63" stroke-width="1.10"/>
+<line x1="465.00" y1="2109.75" x2="743.25" y2="2064.12" stroke="#8b1e1a" stroke-width="1.02"/>
+<rect x="1048.50" y="2092.20" width="556.50" height="35.10" fill="none" stroke="#173a63" stroke-width="1.47"/>
+<rect x="1052.50" y="2099.92" width="548.50" height="19.66" fill="none" stroke="#173a63" stroke-width="1.10"/>
+<line x1="1048.50" y1="2109.75" x2="1326.75" y2="2064.12" stroke="#8b1e1a" stroke-width="1.02"/>
+<text x="1035.00" y="2158.89" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#173a63">OPENABLE · hinge side</text>
+</g>
+</svg>
