@@ -85,16 +85,30 @@ class QuoteScopeTest(TestCase):
                 patch("WEOS.api.server.load_project", side_effect=lambda _: deepcopy(doc)), \
                 patch("WEOS.api.server.save_project") as save:
             base = "/api/projects/X/workshop/"
-            for part, present, absent in (("order", "Purchase estimate", "Window-wise cutting"),
-                                          ("cuts", "Window-wise cutting", "Purchase estimate")):
+            # The supplier is given only the customer, date and verified material
+            # list, not internal quote metadata or workshop cuts. The factory
+            # copy retains exact order identity/version. Neither is allowed to
+            # expose a different quote or accept an unapproved version.
+            for part in ("order", "cuts"):
                 report = client.get(base+part+"?quoteId=Q-X&version=3", headers=headers)
                 self.assertEqual(report.status_code, 200, report.text)
-                self.assertIn("Quote: Q-X", report.text)
-                self.assertIn("Version: 3", report.text)
-                self.assertIn(present, report.text)
-                self.assertNotIn(absent, report.text)
+                if part == "order":
+                    self.assertIn("Supplier Order List", report.text)
+                    self.assertIn("Sample Buyer", report.text)
+                    self.assertIn("Print date (IST)", report.text)
+                    self.assertIn("HOLD: Do not order", report.text)
+                    self.assertNotIn("Q-X", report.text)
+                    self.assertNotIn("Version: 3", report.text)
+                    self.assertNotIn("id='cuts'", report.text)
+                else:
+                    self.assertIn("Quote: Q-X", report.text)
+                    self.assertIn("Version: 3", report.text)
+                    self.assertIn("DO NOT CUT", report.text)
+                    self.assertNotIn("id='order'", report.text)
                 self.assertIn("Print / Save as PDF", report.text)
                 self.assertEqual(report.headers["cache-control"], "private, no-store")
+                self.assertEqual(client.get(base+part+"?quoteId=OTHER", headers=headers).status_code, 409)
+                self.assertEqual(client.get(base+part+"?version=2", headers=headers).status_code, 409)
             self.assertEqual(client.get(base+"cuts?quoteId=OTHER", headers=headers).status_code, 409)
             self.assertEqual(client.get(base+"cuts?version=2", headers=headers).status_code, 409)
             self.assertEqual(client.get(base+"cuts").status_code, 401)

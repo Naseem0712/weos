@@ -37,66 +37,26 @@ def normalise_mobile(mobile: str) -> str:
 
 
 def _ensure_quote_share_schema() -> None:
-    """Add share_token / company_gst on existing DBs (create_all does not ALTER)."""
-    try:
-        from sqlalchemy import text
+    from WEOS.db.engine import ensure_legacy_columns
 
-        from WEOS.db.engine import get_engine
-
-        eng = get_engine()
-        if eng is None:
-            return
-        stmts = (
-            "ALTER TABLE quotes ADD COLUMN IF NOT EXISTS share_token VARCHAR(80)",
-            "ALTER TABLE quotes ADD COLUMN IF NOT EXISTS company_gst VARCHAR(40)",
-        )
-        with eng.begin() as conn:
-            for sql in stmts:
-                try:
-                    conn.execute(text(sql))
-                except Exception:
-                    pass
-            try:
-                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_quotes_share_token ON quotes (share_token)"))
-            except Exception:
-                pass
-            try:
-                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quotes_company_gst ON quotes (company_gst)"))
-            except Exception:
-                pass
-    except Exception:
-        pass
+    ensure_legacy_columns("quotes", {"share_token": "VARCHAR(80)", "company_gst": "VARCHAR(40)"}, (
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_quotes_share_token ON quotes (share_token)",
+        "CREATE INDEX IF NOT EXISTS ix_quotes_company_gst ON quotes (company_gst)",
+    ))
 
 
 def _ensure_quote_item_snapshot_schema() -> None:
-    """Add item_snapshot on existing DBs (create_all does not ALTER)."""
-    try:
-        from sqlalchemy import text
+    from WEOS.db.engine import ensure_legacy_columns
 
-        from WEOS.db.engine import get_engine
-
-        eng = get_engine()
-        if eng is None:
-            return
-        with eng.begin() as conn:
-            try:
-                conn.execute(text("ALTER TABLE quote_items ADD COLUMN IF NOT EXISTS item_snapshot JSON"))
-            except Exception:
-                try:
-                    conn.execute(text("ALTER TABLE quote_items ADD COLUMN item_snapshot JSON"))
-                except Exception:
-                    pass
-    except Exception:
-        pass
+    ensure_legacy_columns("quote_items", {"item_snapshot": "JSON"})
 
 
 def _ensure_ready() -> None:
-    if not db_available():
+    if not init_db().get("ok"):
         raise RuntimeError(
             "Database unavailable — server persistence is offline. "
             "Set DATABASE_URL (PostgreSQL) on Railway. Quotes are never stored in the browser."
         )
-    init_db()
     _ensure_quote_share_schema()
     _ensure_quote_item_snapshot_schema()
 
@@ -502,9 +462,9 @@ def get_quote_by_ref(ref: str) -> dict[str, Any] | None:
                 q = s.execute(
                     select(Quote).where((Quote.quote_id == ref) | (Quote.quote_number == ref))
                 ).scalars().first()
-            if q is None:
+            if q is None and ref.isascii() and ref.isdecimal() and len(ref) <= 9:
                 q = s.execute(
-                    select(Quote).where(Quote.project_id == ref).order_by(Quote.id.desc())
+                    select(Quote).where(Quote.project_id == int(ref)).order_by(Quote.id.desc())
                 ).scalars().first()
             return q.to_dict(include_children=True) if q is not None else None
     except Exception:
@@ -514,7 +474,7 @@ def get_quote_by_ref(ref: str) -> dict[str, Any] | None:
 def get_project_quote(project_id: str, company_gst: str | None) -> dict[str, Any] | None:
     """Live quote mirror for an exact project and seller, never a quote number."""
     from sqlalchemy import select, func
-    from WEOS.db.models import Quote
+    from WEOS.db.models import Project, Quote
 
     pid = str(project_id or "").strip()
     gst = str(company_gst or "").strip().upper()
@@ -522,8 +482,10 @@ def get_project_quote(project_id: str, company_gst: str | None) -> dict[str, Any
         return None
     _ensure_ready()
     with session_scope() as session:
-        row = session.scalars(select(Quote).where(
-            Quote.project_id == pid, func.upper(Quote.company_gst) == gst
+        criterion = (Project.id == int(pid) if pid.isascii() and pid.isdecimal() and len(pid) <= 9
+                     else Project.project_number == pid)
+        row = session.scalars(select(Quote).join(Project, Quote.project_id == Project.id).where(
+            criterion, func.upper(Quote.company_gst) == gst
         ).order_by(Quote.id.desc())).first()
         return row.to_dict(include_children=True) if row else None
 

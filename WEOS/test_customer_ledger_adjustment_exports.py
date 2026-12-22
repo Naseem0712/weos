@@ -13,9 +13,11 @@ def main():
     from WEOS.api.server import app
 
     owner, other = [TestClient(app,base_url="https://testserver") for _ in range(2)]
+    from WEOS.factory.company_store import save_company_by_gst
     for i,client in enumerate((owner,other)):
-        session=client.post("/api/company/workspace/open",json={"gstNo":("22BBBBB0000B1Z5","22CCCCC0000C1Z5")[i],
-                   "create":True,"pin":"8671","companyName":f"Ledger fixture {i}"})
+        gst=("22BBBBB0000B1Z5","22CCCCC0000C1Z5")[i]
+        save_company_by_gst(gst,{"gstNo":gst,"companyName":f"Ledger fixture {i}","email":f"owner{i}@example.test","loginPin":"8671","address":"Test Workshop","currency":"INR"},create_only=True)
+        session=client.post("/api/company/workspace/open",json={"gstNo":gst,"pin":"8671"})
         assert session.is_success,session.text
         client.headers["X-WEOS-Session"]=session.json()["sessionToken"]
     buyer="Sample Ledger Buyer"

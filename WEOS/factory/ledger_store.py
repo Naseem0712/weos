@@ -88,63 +88,12 @@ def quote_money_parts(
 
 
 def _ensure_advance_schema() -> None:
-    """Add quote_version on existing DBs (create_all does not ALTER)."""
-    try:
-        from sqlalchemy import text
+    """Migrate old stores once rather than locking advances on every request."""
+    from WEOS.db.engine import ensure_legacy_columns
 
-        from WEOS.db.engine import get_engine
-
-        eng = get_engine()
-        if eng is None:
-            return
-        with eng.begin() as conn:
-            conn.execute(
-                text("ALTER TABLE customer_advances ADD COLUMN IF NOT EXISTS quote_version INTEGER")
-            )
-            conn.execute(
-                text("ALTER TABLE customer_advances ADD COLUMN IF NOT EXISTS entry_type VARCHAR(20)")
-            )
-            conn.execute(
-                text("ALTER TABLE customer_advances ADD COLUMN IF NOT EXISTS company_gst VARCHAR(40)")
-            )
-    except Exception:
-        # SQLite < 3.35 / some drivers lack IF NOT EXISTS on ADD COLUMN — try bare add.
-        try:
-            from sqlalchemy import text
-
-            from WEOS.db.engine import get_engine
-
-            eng = get_engine()
-            if eng is None:
-                return
-            with eng.begin() as conn:
-                conn.execute(text("ALTER TABLE customer_advances ADD COLUMN quote_version INTEGER"))
-        except Exception:
-            pass
-    try:
-        from sqlalchemy import text
-
-        from WEOS.db.engine import get_engine
-
-        eng = get_engine()
-        if eng is None:
-            return
-        with eng.begin() as conn:
-            conn.execute(text("ALTER TABLE customer_advances ADD COLUMN entry_type VARCHAR(20)"))
-    except Exception:
-        pass
-    try:
-        from sqlalchemy import text
-
-        from WEOS.db.engine import get_engine
-
-        eng = get_engine()
-        if eng is None:
-            return
-        with eng.begin() as conn:
-            conn.execute(text("ALTER TABLE customer_advances ADD COLUMN company_gst VARCHAR(40)"))
-    except Exception:
-        pass
+    ensure_legacy_columns("customer_advances", {
+        "quote_version": "INTEGER", "entry_type": "VARCHAR(20)", "company_gst": "VARCHAR(40)",
+    })
 
 
 def _slug(name: str) -> str:
@@ -184,11 +133,10 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 def _ensure_ready() -> None:
-    if not db_available():
+    if not init_db().get("ok"):
         raise RuntimeError(
             "Database unavailable — ledger advances require DATABASE_URL (PostgreSQL)."
         )
-    init_db()
     _ensure_advance_schema()
 
 

@@ -27,9 +27,8 @@ def db_ready() -> bool:
 
 def put_json(key: str, kind: str, payload: dict[str, Any] | list[Any] | None) -> bool:
     """Upsert a JSON payload under ``key``. Returns False if DB unavailable."""
-    if not db_ready() or not (key or "").strip():
+    if not (key or "").strip() or not init_db().get("ok"):
         return False
-    init_db()
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
@@ -53,7 +52,7 @@ def put_json(key: str, kind: str, payload: dict[str, Any] | list[Any] | None) ->
 def get_json(key: str, *, strict: bool = False) -> dict[str, Any] | list[Any] | None:
     if not (key or "").strip():
         return None
-    if not db_ready() or not init_db().get("ok"):
+    if not init_db().get("ok"):
         if strict:
             raise ConnectionError("Workspace storage unavailable")
         return None
@@ -113,9 +112,8 @@ def put_blob(
     filename: str | None = None,
     payload: dict[str, Any] | None = None,
 ) -> bool:
-    if not db_ready() or not (key or "").strip():
+    if not (key or "").strip() or not init_db().get("ok"):
         return False
-    init_db()
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
@@ -142,9 +140,8 @@ def put_blob(
 
 def get_blob(key: str) -> tuple[bytes | None, str | None, str | None]:
     """Return ``(bytes, content_type, filename)`` or ``(None, None, None)``."""
-    if not db_ready() or not (key or "").strip():
+    if not (key or "").strip() or not init_db().get("ok"):
         return None, None, None
-    init_db()
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
@@ -163,9 +160,8 @@ def get_blob(key: str) -> tuple[bytes | None, str | None, str | None]:
 
 
 def delete_key(key: str) -> bool:
-    if not db_ready() or not (key or "").strip():
+    if not (key or "").strip() or not init_db().get("ok"):
         return False
-    init_db()
     from sqlalchemy import delete
 
     from WEOS.db.models import DurableRecord
@@ -180,9 +176,8 @@ def delete_key(key: str) -> bool:
 
 
 def list_keys(kind: str | None = None, *, prefix: str | None = None) -> list[str]:
-    if not db_ready():
+    if not init_db().get("ok"):
         return []
-    init_db()
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
@@ -202,9 +197,8 @@ def list_keys(kind: str | None = None, *, prefix: str | None = None) -> list[str
 
 def list_payloads(kind: str | None = None, *, prefix: str | None = None) -> list[dict[str, Any]]:
     """Return ``[{key, kind, payload, updatedAt}, ...]``."""
-    if not db_ready():
+    if not init_db().get("ok"):
         return []
-    init_db()
     from sqlalchemy import select
 
     from WEOS.db.models import DurableRecord
