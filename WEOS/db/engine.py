@@ -211,6 +211,37 @@ def init_db() -> dict[str, Any]:
             return {"ok": False, "error": str(exc), "backend": _backend}
 
 
+# Legacy table migrations must not run in normal request paths after success.
+_legacy_migration_engines: dict[str, Any] = {}
+
+
+def ensure_legacy_columns(table: str, columns: dict[str, str], indexes: tuple[str, ...] = ()) -> None:
+    """Ensure known legacy columns/indexes once per process and engine.
+
+    Only trusted, code-defined SQL identifiers are accepted by callers. On
+    PostgreSQL an advisory transaction lock serializes first boot across workers.
+    A failed migration is never cached, so the next request can retry safely.
+    """
+    if _sa is None:
+        raise RuntimeError(_SA_IMPORT_ERROR or "SQLAlchemy not installed")
+    with _lock:
+        engine = get_engine()
+        if _legacy_migration_engines.get(table) is engine:
+            return
+        with engine.begin() as conn:
+            pg = engine.dialect.name == "postgresql"
+            if pg:
+                conn.execute(_sa.text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": "weos-legacy-" + table})
+            existing = {c["name"] for c in _sa.inspect(conn).get_columns(table)}
+            for name, sql_type in columns.items():
+                if name not in existing:
+                    optional = " IF NOT EXISTS" if pg else ""
+                    conn.execute(_sa.text(f"ALTER TABLE {table} ADD COLUMN{optional} {name} {sql_type}"))
+            for sql in indexes:
+                conn.execute(_sa.text(sql))
+        _legacy_migration_engines[table] = engine
+
+
 def _safe_url() -> str | None:
     """URL with credentials stripped, for diagnostics."""
     if not _resolved_url:
