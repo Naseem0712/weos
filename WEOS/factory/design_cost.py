@@ -135,7 +135,7 @@ def _apply_sliding_wheel_clarity(
         height_mm=height_mm,
         shutter_count=shutters,
     )
-    if exact_pane:
+    if exact_pane and gw.get("weightKg", 0) > 0:
         from WEOS.factory.glass_catalogue import get_glass, glass_weight
         spec = get_glass(glass_id)
         pw, ph = exact_pane["glassWidthMm"], exact_pane["glassHeightMm"]
@@ -2335,13 +2335,34 @@ def compute_sliding_design_cost(
             geometry_warning = str(exc)
     elif gulf_workshop:
         geometry_warning = "S35 Gulf workshop cuts are not verified for this track, shutter, mesh or fixed-panel layout."
+    # Owner-confirmed regular Domal 27 mm, 2 equal glass shutters. This
+    # is deliberately not shared with high-end Domal or other series.
+    domal_workshop = series_id == "27mm_domal" and not public_quote
+    domal_mesh = domal_workshop and tracks == 3 and mesh_n in (1, 2) and is_intrack_mesh(line)
+    from WEOS.factory.window_specs import sliding_fixed_indices
+    if (domal_workshop and tracks in (2, 3) and shutters == 2
+            and (not mesh_n or domal_mesh) and not _line_opt(line, "partitions")
+            and not sliding_fixed_indices(line, 2)
+            and (norm.get("sliding") or {}).get("shutters", {}).get("mode") == "all_sides_same"
+            and (norm.get("sliding") or {}).get("trackMode") == "all_sides_same"):
+        from WEOS.factory.domal_cut_geometry import regular_domal_cuts
+        try:
+            verified_cuts = regular_domal_cuts(W, H)
+        except ValueError as exc:
+            geometry_warning = str(exc)
+    elif domal_workshop:
+        geometry_warning = "Regular Domal workshop cuts not verified for this track, shutter or partition layout."
     order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm)
     if verified_cuts:
         gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
         order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(int(shutters))],
                      paneCount=int(shutters), paneWidthMm=gw, paneHeightMm=gh,
                      areaSft=shutters*gw*gh/92903.04, perimeterM=2*shutters*(gw+gh)/1000,
-                     basis="verified S35 cut geometry")
+                     basis="verified regular 27mm Domal cut geometry" if domal_workshop else "verified S35 cut geometry")
+        if domal_workshop:
+            order["leafSizes"] = [
+                {**leaf, "widthMm": verified_cuts["sashHorizontalMm"], "heightMm": verified_cuts["sashVerticalMm"],
+                 "glazingWidthMm": gw, "glazingHeightMm": gh} for leaf in order["leafSizes"]]
     # Glass weight → suggest/filter wheels; mesh shutters → regular mesh wheels
     norm, wheel_meta = _apply_sliding_wheel_clarity(
         norm,
@@ -2350,7 +2371,7 @@ def compute_sliding_design_cost(
         height_mm=H,
         shutters=shutters,
         mesh_n=mesh_n,
-        exact_pane=verified_cuts if gulf_workshop else None,
+        exact_pane=verified_cuts if gulf_workshop or domal_workshop else None,
     )
     glass_kg_total = _f(wheel_meta.get("totalGlassKg"))
     if public_quote and series_id == "35mm_gulf":
@@ -2790,6 +2811,12 @@ def compute_sliding_design_cost(
     glass = _glass_cost(line, width_mm=W, height_mm=H, qty=1.0, order=order)
     glass_amt = _f(glass.get("amount"))
     mesh_line = line
+    if verified_cuts and domal_mesh:
+        # Fabric purchase allowance: owner permits 50 mm extra on each dimension.
+        fabric = {"widthMm": verified_cuts["sashHorizontalMm"] + 50,
+                  "heightMm": verified_cuts["sashVerticalMm"] + 50}
+        mesh_line = dict(line, meshShutters=int(mesh_n),
+                         meshFabricCutsMm=[fabric for _ in range(int(mesh_n))])
     if verified_cuts and gulf_mesh:
         extra = geometry_config["meshFabricExtraMm"]
         fabric = {"widthMm": verified_cuts["glassWidthMm"] + extra,

@@ -2688,7 +2688,10 @@ def derive_sliding_mesh_shutter_cuts(
                 "colour": _str(colour),
             })
 
-    _add(m if shared else v * m, h_m, ns, use="mesh_shutter_vertical", label="Mesh shutter vertical")
+    # Regular Domal glass and mesh both use full four-sided frames; the
+    # L-patti is an additional member, not a replacement for a vertical.
+    regular_domal = _str(ns.get("sectionId")).startswith("27mm_domal__")
+    _add(m if shared and not regular_domal else v * m, h_m, ns, use="mesh_shutter_vertical", label="Mesh shutter vertical")
     if shared:
         for side in ("top", "bottom"):
             section = sh.get(side) or {}

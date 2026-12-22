@@ -64,9 +64,9 @@ class GlassReducerIsolation(TestCase):
             self.assertEqual(cost["interlocks"]["glassReducerPcs"], 0)
         pack = build_quote_materials_list(lines)
         self.assertEqual({r["sectionName"]: r["bars"] for r in pack["purchaseList"]},
-                         {"2 track":12, "shutter all side":17, "interlock":6})
+                         {"2 track":12, "shutter all side":16, "interlock":6})
         self.assertEqual(pack["glassSummary"][0]["name"], "5mm Clear Toughened")
-        self.assertAlmostEqual(pack["glassSummary"][0]["areaSft"], 130.67, places=2)
+        self.assertAlmostEqual(pack["glassSummary"][0]["areaSft"], 134.79, places=2)
         self.assertEqual(sum(h["qty"] for h in pack["hardwareSummary"] if "wheel" in h["name"].lower()), 36)
         self.assertEqual(sum(h["qty"] for h in pack["hardwareSummary"] if "single-point concealed" in h["name"].lower()), 18)
         for part in ("order", "cutlist"):

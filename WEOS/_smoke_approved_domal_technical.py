@@ -54,8 +54,9 @@ def main():
         assert "Matt Black" in report or "Matt black" in report,report[:500]
         assert "12 mm glass" not in report and "Specified lock is multipoint" not in report
         if part=="cuts":
-            assert "GEOMETRY HOLD" in report
-            assert "Hardware / specification / procurement checks (not a cut-size hold)" in report
+            assert "GEOMETRY HOLD" not in report
+            for dim in ("597", "991", "617", "1296", "409", "1066"):
+                assert dim in report, dim
     new_pdf=c.get(url+"/customer-pdf",headers=h)
     assert new_pdf.status_code==200,new_pdf.text[:100]
     def pdf_text(p):return " ".join(" ".join(page.extract_text() or "" for page in PdfReader(BytesIO(p.content)).pages).split())
