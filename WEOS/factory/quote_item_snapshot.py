@@ -179,6 +179,13 @@ def glass_display_label(spec: Mapping[str, Any] | None) -> str:
                 bits.append("Toughened")
             label = " ".join(bits)
     extra: list[str] = []
+    # Historical snapshots without an explicit gas choice stay unchanged. New
+    # custom DGU selections carry the gas choice so Air and Argon also differ
+    # in printed specifications and purchase/material lists.
+    if dgu and not lam_dgu and spec.get("gasSelectionExplicit"):
+        gas = str(spec.get("fillGas") or "").strip().lower()
+        if gas in ("air", "argon") and not re.search(r"(?i)\b" + gas + r"\b", label):
+            extra.append(gas.title())
     if colour and colour.lower() not in ("clear",) and colour.lower() not in label.lower():
         extra.append(colour.replace("_", " "))
     fin = finish.lower().replace("_", " ")
@@ -487,6 +494,10 @@ def build_glass_snapshot(
         "overallMm": _num(total) if total not in (None, "") else None,
         "source": "selected",
     }
+    if dgu and merged.get("gasSelectionExplicit") and merged.get("fillGas") in ("air", "argon"):
+        snap["gasSelectionExplicit"] = True
+        snap["fillGas"] = merged["fillGas"]
+        snap["argon"] = merged["fillGas"] == "argon"
     snap["display_label"] = glass_display_label(snap)
     return snap
 

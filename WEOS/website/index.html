@@ -1554,6 +1554,14 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .cart-lines-head strong{font-size:clamp(1.14rem,2vw,1.5rem)}
 .cart-lines-head .board-controls{display:flex;align-items:center;justify-content:flex-end;gap:.35rem;flex-wrap:wrap;margin:0}
 .cart-lines-head .btn,.quote-line-card .qlc-actions .btn{min-height:40px}
+.quote-bulk-markup{display:flex;align-items:center;gap:.45rem;flex:0 0 auto;min-width:0;flex-wrap:wrap;padding:.35rem .5rem;border:1px solid var(--line);border-radius:8px}
+.quote-bulk-markup[hidden]{display:none!important}
+.quote-bulk-markup label{font-weight:650;font-size:.79rem;white-space:nowrap}
+.quote-bulk-markup input{width:84px;min-height:35px;flex:0 0 84px;box-sizing:border-box;font-size:16px}
+.quote-bulk-markup output{min-width:0;flex:1 1 160px;font-size:.75rem;overflow-wrap:anywhere}
+.quote-bulk-markup output[data-error="true"]{color:#ad302a}
+@media(max-width:600px){.quote-bulk-markup{gap:.35rem;padding:.3rem}.quote-bulk-markup input{min-height:40px;width:76px;flex-basis:76px}.quote-bulk-markup output{flex-basis:120px;font-size:.7rem}}
+
 .cart-lines-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));grid-auto-rows:max-content;align-content:start;align-items:start;gap:.8rem;padding:.15rem .15rem .75rem;overscroll-behavior:contain}
 .quote-line-card{display:flex;flex-direction:column;min-width:0;padding:.75rem;border:1px solid #dde5df;background:#fff;border-radius:13px;cursor:default;box-shadow:0 2px 8px #244c3210}
 .quote-line-card .qlc-top{min-width:0;align-items:center}
@@ -2757,13 +2765,16 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l">Glass 1</label><input id="cgG1" type="number" step="0.1" placeholder="5" style="width:58px"/></div>
                 <div id="cgPvbWrap"><label class="l">PVB</label><input id="cgPvb" type="number" step="0.01" placeholder="1.52" style="width:58px"/></div>
                 <div><label class="l">Glass 2</label><input id="cgG2" type="number" step="0.1" placeholder="5" style="width:58px"/></div>
-                <div id="cgGapWrap"><label class="l">Air gap</label><input id="cgGap" type="number" step="0.1" placeholder="12" style="width:58px"/></div>
+                <div id="cgGapWrap"><label class="l">Gap mm</label><input id="cgGap" type="number" step="0.1" placeholder="12" style="width:58px"/></div>
+                <div id="cgGasWrap" style="display:none"><label class="l" for="cgGas">Gap fill</label>
+                  <select id="cgGas" style="width:86px"><option value="air">Air</option><option value="argon">Argon</option></select>
+                </div>
                 <div id="cgG3Wrap"><label class="l">Glass 3</label><input id="cgG3" type="number" step="0.1" placeholder="6" style="width:58px"/></div>
                 <span class="muted" style="font-size:.7rem">Layers in mm — thickness auto-fills (e.g. 5 + 1.52 + 5 lam / 12 air / 6 = 29.52).</span>
               </div>
               <div><label class="l">Colour</label><input id="cgColour" type="text" value="clear" style="width:90px"/></div>
               <label class="chk" style="font-size:.78rem"><input id="cgTuff" type="checkbox" checked/> Toughened</label>
-              <div><label class="l">Rate ₹/sft</label><input id="cgRate" type="number" step="0.01" value="" style="width:72px"/></div>
+              <div><label class="l">Rate ₹/sft</label><input id="cgRate" type="number" min="0.01" step="0.01" value="" placeholder="Auto" style="width:72px"/></div>
               <div class="grow"><label class="l">Name</label><input id="cgName" placeholder="e.g. 8mm grey tuff" style="width:100%"/></div>
               <button class="btn sm" type="button" id="btnSaveGlass">Save to library</button>
               <button class="btn ghost sm" type="button" id="btnCancelGlass">Cancel</button>
@@ -4185,11 +4196,17 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
               <button class="btn ghost sm" type="button" id="btnCloseQuoteLines" aria-label="Close product canvas" title="Close product canvas"><span class="toolbar-desktop-label">Close</span><span class="toolbar-phone-label" aria-hidden="true">×</span></button>
             </div>
           </div>
+          <div class="quote-bulk-markup" id="quoteBulkMarkupControl" hidden>
+            <label for="quoteBulkMarkup">All items · markup %</label>
+            <input id="quoteBulkMarkup" type="number" inputmode="decimal" min="0" max="10000" step="0.1" placeholder="Mixed" autocomplete="off" aria-describedby="quoteBulkMarkupStatus">
+            <output id="quoteBulkMarkupStatus" role="status" aria-live="polite">Applies to all added designs, using their costs. Extra charges stay unchanged.</output>
+          </div>
           <div class="cart-lines-cards" id="cartLinesCards"></div>
           <footer class="cart-lines-foot">
             <div class="cart-lines-sticky" id="cartLinesSticky" aria-label="Quote summary">
               <span class="cls-items" id="cartStickyItems">0 items</span>
               <span class="cls-sub" id="cartStickySub"></span>
+              <span class="cls-sub" id="cartStickyAverage"></span>
               <strong class="cls-total" id="cartTotal">₹ —</strong>
             </div>
             <div class="board-foot-tools">
@@ -6508,7 +6525,7 @@ function setCartLinesOpen(open) {
   if (!view) return;
   view.classList.toggle('lines-open', !!open);
   if ($('cartLinesPanel')) $('cartLinesPanel').inert = !open;
-  if (!open && $('cartLinesCards')) $('cartLinesCards').replaceChildren();
+  if (!open) { cancelQuoteBulkMarkup(); if ($('cartLinesCards')) $('cartLinesCards').replaceChildren(); }
   const btn = $('btnToggleQuoteLines');
   if (btn) btn.setAttribute('aria-pressed', open ? 'true' : 'false');
   const bd = $('cartLinesBackdrop');
@@ -6555,6 +6572,13 @@ function initCartLayoutChrome() {
   if ($('btnCanvasCustomer')) $('btnCanvasCustomer').onclick = () => $('btnCartContext').click();
   if ($('btnCanvasSave')) $('btnCanvasSave').onclick = () => saveQuoteManual();
   if ($('btnCanvasQuoteCharges')) $('btnCanvasQuoteCharges').onclick = () => openQuoteCharges();
+  if ($('quoteBulkMarkup')) {
+    $('quoteBulkMarkup').addEventListener('input', queueQuoteBulkMarkup);
+    $('quoteBulkMarkup').addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); queueQuoteBulkMarkup(true); }
+    });
+  }
+
   if ($('btnCanvasExport')) $('btnCanvasExport').onclick = () => $('linkCust').click();
   if ($('cartCopyCancel')) $('cartCopyCancel').onclick = () => $('cartCopyDesignDialog').close();
   if ($('cartCopyDesignForm')) $('cartCopyDesignForm').onsubmit = submitCanvasCopy;
@@ -8701,6 +8725,16 @@ function lineProductAmount(ln) {
   if (isLineCancelled(ln)) return 0;
   const qty = Math.max(1, Number(ln.qty || ln.quantity || 1) || 1);
   const rate = Number(ln.sellingRate != null ? ln.sellingRate : (ln.selling && ln.selling.sellingRate));
+  const rail = ln.options?.railingQuote;
+  if (ln.quoteMarkupPct != null && rail && ln.options?.railing?.markupPercent === ln.quoteMarkupPct &&
+      Number(rail.lengthMm) === Number(ln.width) &&
+      rail.saleUnit === (ln.saleUnit || 'rft') && Number(rail.sellingPerUnit) === rate && rail.sellingTotal != null)
+    return Math.round(Number(rail.sellingTotal) * qty * 100) / 100;
+  const vent = ln.options?.ventilatorQuote;
+  if (ln.quoteMarkupPct != null && vent && Number(vent.qty) === qty &&
+      Number(vent.widthMm) === Number(ln.width) && Number(vent.heightMm) === Number(ln.height) &&
+      vent.saleUnit === (ln.saleUnit || 'sqft') && Number(vent.sellingPerUnit) === rate && vent.sellingTotal != null)
+    return Number(vent.sellingTotal);
   const partition = ln.options?.showerQuote;
   const specialty = ln.options?.gateQuote || partition;
   const commercial = specialty?.commercial;
@@ -8796,7 +8830,7 @@ function lineAreaSqft(ln) {
   if (w > 0 && h > 0) return Math.round(w * h / 1e6 * 10.7639 * qty * 10000) / 10000;
   return 0;
 }
-function quoteCommercialBreakdown(lines) {
+function quoteCommercialBreakdown(lines, includeQuoteCharges = (state.quoteGroupFilter || 'All') === 'All') {
   const sliding = { key:'sliding', label:'Sliding windows', qty:0, areaSqft:0, amount:0, avgRate:null };
   const casement = { key:'casement', label:'Casements', qty:0, areaSqft:0, amount:0, avgRate:null };
   const other = { key:'other', label:'Other', qty:0, areaSqft:0, amount:0, avgRate:null };
@@ -8818,7 +8852,7 @@ function quoteCommercialBreakdown(lines) {
   });
   const productsTotal = Math.round((sliding.amount + casement.amount + other.amount) * 100) / 100;
   addServices = Math.round(addServices * 100) / 100;
-  const quoteCharges = productsTotal > 0 && (state.quoteGroupFilter || 'All') === 'All' ? state.quoteCharges || {} : {};
+  const quoteCharges = productsTotal > 0 && includeQuoteCharges ? state.quoteCharges || {} : {};
   const chargesTotal = ['packing','transport'].reduce((sum,k)=> sum + (Number(quoteCharges[k]?.amount) || 0), 0);
   const beforeGst = Math.round((productsTotal + addServices + chargesTotal) * 100) / 100;
   const disc = state.quoteDiscount || { mode:'off', percent:0, amount:0 };
@@ -8986,6 +9020,11 @@ function updateLiveCartTotal() {
     $('cartStickySub').textContent = br && br.totalAreaSqft
       ? `· ${br.totalAreaSqft} sft${br.gstAmount ? ` · GST ${money(br.gstAmount)}` : ``}`
       : (br?.gstAmount ? `Incl. GST ${money(br.gstAmount)}` : '');
+  }
+  if ($('cartStickyAverage')) {
+    const whole = filt === 'All' ? br : quoteCommercialBreakdown(state.lines || [], true);
+    $('cartStickyAverage').textContent = whole?.totalAreaSqft > 0
+      ? 'Quote average: '+money(whole.afterDiscount / whole.totalAreaSqft)+'/sft (ex tax)' : '';
   }
   renderCommercialTotalsPanel();
 }
@@ -9575,7 +9614,7 @@ async function loadCartGlassOptions(preferId) {
       if (idx >= 0) {
         const cur = opts[idx] || {};
         const fill = {};
-        ['makeup','thicknessMm','overallMm','glass1Mm','glass2Mm','glass3Mm','airGapMm','pvbMm','colour','toughened','brand','rate','rateUnit','name','display_label'].forEach(k => {
+        ['makeup','thicknessMm','overallMm','glass1Mm','glass2Mm','glass3Mm','airGapMm','pvbMm','colour','toughened','brand','rate','rateUnit','name','display_label','fillGas','argon','gasSelectionExplicit','usesSavedRate'].forEach(k => {
           if ((cur[k] == null || cur[k] === '') && o[k] != null && o[k] !== '') fill[k] = o[k];
         });
         opts[idx] = Object.assign({}, cur, fill);
@@ -9607,6 +9646,10 @@ async function loadCartGlassOptions(preferId) {
       glass2Mm: o.glass2Mm,
       glass3Mm: o.glass3Mm,
       airGapMm: o.airGapMm,
+      fillGas: o.fillGas,
+      argon: o.argon,
+      gasSelectionExplicit: o.gasSelectionExplicit,
+      usesSavedRate: o.usesSavedRate,
       pvbMm: o.pvbMm,
       colour: o.colour,
       toughened: o.toughened,
@@ -9631,6 +9674,9 @@ async function loadCartGlassOptions(preferId) {
       glass1Mm: snapG && (snapG.glass1Mm || (snapG.layers && snapG.layers.glass1Mm)),
       glass2Mm: snapG && (snapG.glass2Mm || (snapG.layers && snapG.layers.glass2Mm)),
       airGapMm: snapG && (snapG.air_gap_mm || snapG.airGapMm),
+      fillGas: snapG && snapG.fillGas,
+      argon: snapG && snapG.argon,
+      gasSelectionExplicit: snapG && snapG.gasSelectionExplicit,
       pvbMm: snapG && (snapG.pvbMm || (snapG.layers && snapG.layers.pvbMm)),
       colour: snapG && snapG.colour,
       toughened: snapG && snapG.toughened,
@@ -13659,6 +13705,194 @@ function quoteCanvasLocked() {
   return !!(state.projectId && st?.id === state.projectId && (st.locked ||
     /^(approved|confirmed|accepted|finalized|ordered|order|won|rejected|cancelled|canceled|archived)$/i.test(st.status || '')));
 }
+// Quote-level pricing is one read-only calculation followed by an atomic
+// replacement of the current editable draft. No per-card editor round trips.
+let quoteBulkMarkupRound = 0, quoteBulkMarkupTimer = null, quoteBulkMarkupAbort = null;
+const quoteBulkMarkupPrompt = 'Applies to all added designs, using their costs. Extra charges stay unchanged.';
+function quoteBulkMarkupMessage(message, error = false) {
+  const node = $('quoteBulkMarkupStatus');
+  if (node) { node.textContent = message; node.dataset.error = String(error); }
+}
+function canApplyQuoteBulkMarkup() {
+  return isCompanyLoggedIn() && state.view === 'cart' && !quoteCanvasLocked() &&
+    (state.loadedQuoteVersion || 'current') === 'current' && !state.quoteHydrating &&
+    !state.manualQuoteSaving && !state._saving && (state.lines || []).some(ln => ln && !isLineCancelled(ln));
+}
+function quoteBulkMarkupFingerprint(lines) {
+  // Thumbnail/snapshot timestamps may be updated while a calculation runs;
+  // they do not change its inputs. All dimensions, rates, options, selection
+  // and commercial state otherwise participate in the comparison.
+  return JSON.stringify(lines, (key, value) => ['preview','preview_snapshot','updated_at','designPhoto'].includes(key) ? undefined : value);
+}
+function quoteBulkMarkupScope() {
+  return JSON.stringify([state.projectId || null, savedCompanyGst(), savedSessionToken(),
+    state.loadedQuoteVersion || 'current', quoteBulkMarkupFingerprint(state.lines || []),
+    state.quoteDiscount || null, state.quoteCharges || null, state.quoteGroupFilter || 'All']);
+}
+function cancelQuoteBulkMarkup() {
+  ++quoteBulkMarkupRound;
+  clearTimeout(quoteBulkMarkupTimer); quoteBulkMarkupTimer = null;
+  if (quoteBulkMarkupAbort) quoteBulkMarkupAbort.abort();
+  quoteBulkMarkupAbort = null;
+  if (state._quoteBulkMarkupPending) {
+    state._quoteBulkMarkupPending = false;
+    syncQuoteSaveControls();
+  }
+  quoteBulkMarkupMessage(quoteBulkMarkupPrompt);
+}
+function renderQuoteBulkMarkup() {
+  const box = $('quoteBulkMarkupControl'), input = $('quoteBulkMarkup');
+  if (!box || !input) return;
+  const visible = canApplyQuoteBulkMarkup();
+  box.hidden = !visible;
+  input.disabled = !visible;
+  if (!visible || state._quoteBulkMarkupPending || document.activeElement === input) return;
+  const current = (state.lines || []).filter(ln => ln && !isLineCancelled(ln)).map(ln => ln.quoteMarkupPct);
+  const uniform = current.length && current[0] != null && current[0] !== '' &&
+    current.every(pct => pct != null && pct !== '' && Number(pct) === Number(current[0]));
+  input.value = uniform ? String(current[0]) : '';
+}
+function queueQuoteBulkMarkup(immediate = false) {
+  cancelQuoteBulkMarkup();
+  const input = $('quoteBulkMarkup');
+  if (!input || !canApplyQuoteBulkMarkup()) return;
+  if (input.value === '') return;
+  const pct = Number(input.value);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 10000) {
+    quoteBulkMarkupMessage('Enter a markup from 0% to 10,000%.', true); return;
+  }
+  const round = quoteBulkMarkupRound;
+  state._quoteBulkMarkupPending = true;
+  quoteBulkMarkupMessage('Calculating all item costs…');
+  syncQuoteSaveControls();
+  if ($('btnCanvasExport')) $('btnCanvasExport').disabled = true;
+  quoteBulkMarkupTimer = setTimeout(() => void applyQuoteBulkMarkup(pct, round), immediate === true ? 0 : 550);
+}
+function buildBulkMarkupLine(original, patch, pct) {
+  const next = structuredClone(original);
+  const cost = Number(patch.cost);
+  if (!(cost > 0) || !Number.isFinite(cost)) throw new Error('Missing item cost.');
+  clearLinePriceStamp(next);
+  next.quoteMarkupPct = pct;
+  if (patch.kind === 'base') {
+    const billed = lineBillableQty(next);
+    const fixedMesh = meshAddonDraftAmount(next)?.amount || 0;
+    // This separately priced mesh already enters lineProductAmountFromRate.
+    // Keep its selected rate unchanged instead of counting the sale twice.
+    const rate = billed > 0 ? roundRate1((cost * (1 + pct / 100) - fixedMesh) / billed) : null;
+    if (!(rate > 0)) throw new Error('Cannot apply markup with this sale unit / fixed mesh charge.');
+    next.sellingRate = rate;
+  } else {
+    const kind = patch.kind;
+    if (!['gate','shower','ventilator','railing'].includes(kind) || !patch.quote ||
+        !(Number(patch.rate) > 0) || !(Number(patch.amount) > 0)) throw new Error('Item calculator did not return a complete price.');
+    const cfg = {...(next.options?.[kind] || {})};
+    if (kind === 'railing') {
+      cfg.markupPercent = pct;
+      cfg.profitPercent = pct;
+      cfg.manualRatePerUnit = null;
+      cfg.rates = {...(cfg.rates || {}), markupPercent:pct};
+      next.options = {...next.options, commercialOnly:patch.quote.commercial};
+    } else if (kind === 'ventilator') {
+      cfg.manualRatePerUnit = Number(patch.rate);
+      cfg.sellingRate = Number(patch.rate);
+      cfg.sellingPerUnit = Number(patch.rate);
+      next.ventilator = cfg;
+    } else {
+      Object.assign(cfg, {markupPercent:pct, sellingRate:null, manualRatePerUnit:null, commercialPricing:true});
+      next.commercialPricing = true;
+      next.specialInputRate = null;
+      if (kind === 'shower') next.shower = cfg;
+      if (kind === 'gate') next.gate = patch.quote;
+    }
+    next.options = {...next.options, [kind]:cfg, [kind+'Quote']:patch.quote};
+    next.saleUnit = patch.saleUnit;
+    next.sellingRate = Number(patch.rate);
+  }
+  stampLineAmount(next);
+  if (patch.kind !== 'base' && Math.abs(Number(lineProductAmount(next)) - Number(patch.amount)) > 0.02)
+    throw new Error('The calculated billable amount does not match this design. Edit it before bulk pricing.');
+  return next;
+}
+async function applyQuoteBulkMarkup(pct, round) {
+  if (round !== quoteBulkMarkupRound) return;
+  if (!canApplyQuoteBulkMarkup() || !$('view-cart').classList.contains('lines-open')) {
+    cancelQuoteBulkMarkup(); return;
+  }
+  const context = quoteBulkMarkupScope(), originals = (state.lines || []).slice();
+  const ctl = new AbortController(); quoteBulkMarkupAbort = ctl;
+  const stillCurrent = () => round === quoteBulkMarkupRound && !ctl.signal.aborted &&
+    canApplyQuoteBulkMarkup() && $('view-cart').classList.contains('lines-open') &&
+    context === quoteBulkMarkupScope();
+  let committed = false;
+  try {
+    // Fresh workspace cost, never a ratio of a previously quoted selling price.
+    // Strip large drawings, retaining options, glass identity and design data.
+    const lines = originals.map(ln => JSON.parse(quoteBulkMarkupFingerprint(ln)));
+    const result = await api('/api/quote/bulk-markup', {method:'POST', signal:ctl.signal,
+      timeoutMs:120000, body:{projectId:state.projectId || null, markup:pct, lines}});
+    if (!stillCurrent()) {
+      if (round === quoteBulkMarkupRound) quoteBulkMarkupMessage('Quote changed. Enter markup again; no prices were changed.', true);
+      return;
+    }
+    if (!result.ok) {
+      const failed = (result.failures || []).map(f => f.label + ': ' + f.message);
+      quoteBulkMarkupMessage('No prices changed. '+(failed.slice(0,3).join(' · ') || 'Complete item costs.')+
+        (failed.length > 3 ? ' · '+(failed.length-3)+' more' : ''), true);
+      return;
+    }
+    const active = originals.map((ln,i)=>ln && !isLineCancelled(ln) ? i : null).filter(i=>i!==null);
+    const items = result.items || [], indices = items.map(item=>item.index);
+    if (Number(result.markup) !== pct || indices.length !== active.length ||
+        new Set(indices).size !== active.length || active.some(i=>!indices.includes(i)))
+      throw new Error('The calculator returned an incomplete quote plan.');
+    // Stage and validate every line first; never partially reprice a quote.
+    const next = originals.slice();
+    for (const patch of items) {
+      const old = originals[patch.index];
+      if (!old || (patch.lineId ?? null) !== (old.lineId ?? null)) throw new Error('Item identity changed.');
+      next[patch.index] = buildBulkMarkupLine(old, patch, pct);
+    }
+    if (!stillCurrent()) return;
+    state.lines = next;
+    committed = true;
+    for (const patch of items) {
+      const ln = next[patch.index];
+      const session = savedSessionToken();
+      if (patch.costComplete !== false)
+        vendorQuoteLineCost.set(ln, {session, signature:vendorCostSignature(ln), amount:Number(patch.cost)});
+    }
+    invalidatePdfCache();
+    renderCart();
+    scheduleSave();
+    const hasWarnings = items.some(item => item.warnings?.length);
+    quoteBulkMarkupMessage('Applied '+pct+'% to '+items.length+' item line'+(items.length === 1?'':'s')+
+      '. Save changes to keep the revised quote.'+(hasWarnings?' Verify material estimates before fabrication.':''));
+    // Update the background editor's pricing fields, not its draft geometry.
+    const selected = state.lines[state.selectedLine];
+    if (selected && !isLineCancelled(selected)) {
+      if ($('lineProfitPct')) $('lineProfitPct').value = String(pct);
+      if ($('lineSellRate')) $('lineSellRate').value = selected.sellingRate ?? '';
+      if (isRailCartLine(selected)) {
+        $('rMarkup').value = pct; $('rManual').value = '';
+      }
+      if (isShowerCartLine(selected) && selected.options?.shower?.partitionConfig) {
+        $('partMarkup').value = pct; $('partSell').value = '';
+      }
+      scheduleLivePrice({pricingOnly:true});
+    }
+  } catch (err) {
+    if (round === quoteBulkMarkupRound && !ctl.signal.aborted)
+      quoteBulkMarkupMessage((committed ? 'Prices applied, but display refresh failed. ' : 'No prices changed. ')+(err?.message || 'Could not calculate markup.'), true);
+  } finally {
+    if (round === quoteBulkMarkupRound) {
+      state._quoteBulkMarkupPending = false;
+      quoteBulkMarkupAbort = null;
+      syncQuoteSaveControls();
+      if ($('btnCanvasExport')) $('btnCanvasExport').disabled = !(state.lines || []).some(ln=>ln && !isLineCancelled(ln));
+    }
+  }
+}
 function quoteCanvasNextSerial() {
   return (state.lines || []).reduce((max, ln, index) => {
     const n = Number(ln.serialIndex ?? index);
@@ -14280,7 +14514,8 @@ function renderCart() {
     const newBtn = $('btnCanvasNewDesign');
     if (newBtn) newBtn.disabled = locked;
     const hasProducts = state.lines.some(ln=>ln && !isLineCancelled(ln));
-    if ($('btnCanvasExport')) $('btnCanvasExport').disabled = !hasProducts;
+    if ($('btnCanvasExport')) $('btnCanvasExport').disabled = !hasProducts || !!state._quoteBulkMarkupPending;
+    renderQuoteBulkMarkup();
     if ($('btnCanvasQuoteCharges')) $('btnCanvasQuoteCharges').disabled = locked || !hasProducts;
     let cards = locked ? '<div class="quote-line-card board-empty">Approved or closed quote. Designs are read-only.</div>' : '';
     if (!visible.length && !importedRows.length) {
@@ -15229,7 +15464,7 @@ function quoteBaselineMatches(baseline, key) {
 }
 function quoteSaveState() {
   if (state.manualQuoteSaving || state._saving) return 'saving';
-  if (state.quoteHydrating) return 'loading';
+  if (state.quoteHydrating || state._quoteBulkMarkupPending) return 'loading';
   if (quoteCanvasLocked() || (state.loadedQuoteVersion || 'current') !== 'current') return 'locked';
   const base = state._cartContextBaseline;
   if (state.projectId) {
@@ -23623,6 +23858,7 @@ function syncCustomGlassLayersUi() {
   row.style.display = mk === 'single' ? 'none' : '';
   if ($('cgPvbWrap')) $('cgPvbWrap').style.display = (mk === 'laminated' || mk === 'lam_dgu') ? '' : 'none';
   if ($('cgGapWrap')) $('cgGapWrap').style.display = (mk === 'dgu' || mk === 'lam_dgu') ? '' : 'none';
+  if ($('cgGasWrap')) $('cgGasWrap').style.display = mk === 'dgu' ? '' : 'none';
   if ($('cgG3Wrap')) $('cgG3Wrap').style.display = mk === 'lam_dgu' ? '' : 'none';
   if (mk === 'single') return;
   const L = cgLayerValues();
@@ -23636,6 +23872,7 @@ if ($('cgMakeup')) $('cgMakeup').addEventListener('change', syncCustomGlassLayer
 ['cgG1','cgPvb','cgG2','cgGap','cgG3'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', syncCustomGlassLayersUi); });
 syncCustomGlassLayersUi();
 if ($('btnSaveGlass')) $('btnSaveGlass').onclick = async () => {
+  syncCustomGlassLayersUi();
   const name = ($('cgName') && $('cgName').value.trim()) || '';
   const thk = ($('cgThk') && +$('cgThk').value) || 8;
   const colour = ($('cgColour') && $('cgColour').value.trim()) || 'clear';
@@ -23643,10 +23880,17 @@ if ($('btnSaveGlass')) $('btnSaveGlass').onclick = async () => {
   const toughened = !!( $('cgTuff') && $('cgTuff').checked );
   const rateRaw = $('cgRate') ? $('cgRate').value : '';
   const L = makeup === 'single' ? {} : cgLayerValues();
+  const gas = makeup === 'dgu' && $('cgGas')?.value === 'argon' ? 'argon' : 'air';
+  if (makeup === 'dgu' && !(L.g1 && L.gap && L.g2)) { toast('Enter both glass thicknesses and the gap in mm'); return; }
+  if (rateRaw !== '' && (!(Number(rateRaw) > 0) || !Number.isFinite(Number(rateRaw)))) {
+    toast('Enter a rate greater than zero, or leave it blank for the default'); return;
+  }
   const mkName = makeup === 'lam_dgu' ? 'Lam+DGU' : (makeup === 'dgu' ? 'DGU' : (makeup === 'laminated' ? 'Laminated' : ''));
   try {
     const body = {
-      name: name || `${mkName ? mkName + ' ' : ''}${thk}mm ${colour}${toughened ? ' tuff' : ''}`.trim(),
+      name: name || (makeup === 'dgu'
+        ? `DGU ${L.g1}+${L.gap}A+${L.g2} ${colour}${toughened ? ' tuff' : ''}`
+        : `${mkName ? mkName + ' ' : ''}${thk}mm ${colour}${toughened ? ' tuff' : ''}`).trim(),
       makeup, thicknessMm: thk, colour, toughened,
       rate: rateRaw === '' ? null : +rateRaw,
     };
@@ -23656,6 +23900,7 @@ if ($('btnSaveGlass')) $('btnSaveGlass').onclick = async () => {
     if (L.g3 && makeup === 'lam_dgu') body.glass3Mm = L.g3;
     if (L.pvb && (makeup === 'laminated' || makeup === 'lam_dgu')) body.pvbMm = L.pvb;
     if (L.gap && (makeup === 'dgu' || makeup === 'lam_dgu')) body.airGapMm = L.gap;
+    if (makeup === 'dgu') { body.fillGas = gas; body.argon = gas === 'argon'; }
     const rec = await api('/api/glass/library', { method: 'POST', body });
     const g = rec.glass || rec;
     const gid = g.id || rec.id;
@@ -30730,7 +30975,17 @@ async function loadGlassList(){
   try {
     const d = await api('/api/glass/library');
     const rows = d.glass || [];
-    $('glList').innerHTML = rows.map(g=>`<tr><td>${g.specLine||g.name}</td><td>${libraryRateEditor(g)}</td><td><button class="btn ghost sm" data-delg="${g.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No glass yet — save one above.</td></tr>';
+    // The adjacent editable rate is authoritative; older specLine strings can
+    // retain the original commercial price after a company edits its rate.
+    const glassIdentity = g => {
+      let label = String(g.specLine || g.name || g.id).replace(/\s*·\s*@\s*₹[^·]*/g, '').trim();
+      if (g.makeup === 'dgu') {
+        const gas = g.fillGas === 'argon' || g.argon === true ? 'Argon' : 'Air';
+        if (!new RegExp('\\b' + gas + '\\b', 'i').test(label)) label += ' · ' + gas;
+      }
+      return esc(label);
+    };
+    $('glList').innerHTML = rows.map(g=>`<tr><td>${glassIdentity(g)}</td><td>${libraryRateEditor(g)}</td><td><button class="btn ghost sm" data-delg="${esc(g.id)}">✕</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No glass yet — save one above.</td></tr>';
     bindLibraryRates($('glList'), rows, 'glass', async()=>{ await loadGlassList(); await refreshWorkspaceGlassOptions(); });
     $('glList').querySelectorAll('[data-delg]').forEach(b=>b.onclick=async()=>{ await api('/api/glass/library/'+encodeURIComponent(b.dataset.delg),{method:'DELETE'}); await loadGlassList(); });
   } catch(e){}

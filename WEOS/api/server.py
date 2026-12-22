@@ -752,8 +752,10 @@ class GlassSpecBody(BaseModel):
     colour: str = "clear"
     brand: str = ""
     toughened: bool = False
-    rate: float | None = None
+    rate: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     rateUnit: str = "sqft"
+    fillGas: Literal["air", "argon"] | None = None
+    argon: bool | None = None
     densityKgPerM3: float = 2500.0
     status: str = "active"
 
@@ -6112,6 +6114,33 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
     if payload.get("_rateSource"):
         result["rateSource"] = payload["_rateSource"]
     return result
+
+
+
+class QuoteBulkMarkupBody(BaseModel):
+    markup: float = Field(ge=0, le=10000, allow_inf_nan=False, strict=True)
+    lines: list[dict[str, Any]] = Field(min_length=1, max_length=300)
+    projectId: str | None = None
+
+
+@app.post("/api/quote/bulk-markup")
+@memoize_export_catalogue_reads
+def api_quote_bulk_markup(body: QuoteBulkMarkupBody, request: Request) -> dict[str, Any]:
+    """Plan commercial updates for the current workspace's editable draft only."""
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.quote_bulk_markup import quote_bulk_markup
+
+    require_company_gst(request)
+    if body.projectId:
+        try:
+            _, doc = _require_owned_project(body.projectId, request)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Project not found") from exc
+        closed = {"approved", "confirmed", "accepted", "finalized", "ordered", "order",
+                  "won", "rejected", "cancelled", "canceled", "archived"}
+        if doc.get("approvedQuoteLocked") or doc.get("orderTerms") or str(doc.get("status") or "").lower() in closed:
+            raise HTTPException(status_code=409, detail="This quote is locked. Start a new quote for changes.")
+    return quote_bulk_markup(body.lines, body.markup)
 
 
 def _saved_workshop_pack(project_id, request, quote_id=None, version=None, *, drawings=False):

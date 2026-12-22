@@ -13,6 +13,7 @@ portable and versionable; production product JSON is never modified here.
 from __future__ import annotations
 
 import json
+import math
 import re
 import uuid
 from datetime import datetime, timezone
@@ -556,6 +557,31 @@ def save_glass(spec: Mapping[str, Any]) -> dict[str, Any]:
         fill_gas=str(spec.get("fillGas") or ("argon" if argon else "")),
         rate_breakdown=breakdown,
     )
+    # New custom glass saved by a signed-in company is company stock, not a
+    # commercial starter pack. Preserve its explicit purchase price using the
+    # same saved-rate flag as the library's rate editor. Leave global seeds and
+    # updates to existing IDs on their established pricing path.
+    if vendor_gst.get() and not spec.get("id"):
+        if spec.get("rate") is not None:
+            rate = float(spec["rate"])
+            if not math.isfinite(rate) or rate <= 0:
+                raise ValueError("Glass purchase rate must be greater than zero")
+            normalized.update(rate=rate, rateUnit=str(spec.get("rateUnit") or "sqft"), usesSavedRate=True)
+            normalized.pop("rateBreakdown", None)
+        # Keep named Air and Argon variants distinct in the catalogue, including
+        # its material library table (which renders specLine rather than name).
+        if normalized["makeup"] == "dgu" and spec.get("fillGas") in ("air", "argon"):
+            gas = normalized["fillGas"].title()
+            name = re.sub(r"(?i)\s*(?:[·|/–—-]\s*)?\b(?:air|argon)$", "", normalized["name"]).strip()
+            normalized["name"] = f"{name} · {gas}"
+            normalized["display_label"] += f" · {gas}"
+            normalized["gasSelectionExplicit"] = True
+        normalized["specLine"] = _spec_line(
+            normalized["name"], normalized["makeupLabel"], normalized["colour"],
+            normalized["toughenedLabel"], normalized["brand"], normalized["rate"], normalized["rateUnit"]
+        )
+        if normalized.get("gasSelectionExplicit"):
+            normalized["specLine"] += f" · {normalized['fillGas'].title()}"
     if vendor_gst.get():
         write("glass", normalized["id"], normalized)
         return normalized
@@ -769,6 +795,8 @@ def library_as_cart_options() -> list[dict[str, Any]]:
             "brand": g.get("brand") or "",
             "argon": bool(g.get("argon")),
             "fillGas": g.get("fillGas") or "",
+            **({"gasSelectionExplicit": True} if g.get("gasSelectionExplicit") is True else {}),
+            **({"usesSavedRate": True} if g.get("usesSavedRate") is True else {}),
             "rate": g.get("rate"),
             "rateUnit": g.get("rateUnit") or "sqft",
             "rateBreakdown": g.get("rateBreakdown"),
@@ -793,7 +821,7 @@ def cart_glass_options(*, merge_library: bool = True) -> list[dict[str, Any]]:
                 merged = dict(by_id[oid])
                 for k in (
                     "rate", "rateUnit", "brand", "label", "name", "rateBreakdown",
-                    "argon", "fillGas", "glass1Mm", "glass2Mm", "airGapMm", "pvbMm",
+                    "argon", "fillGas", "gasSelectionExplicit", "usesSavedRate", "glass1Mm", "glass2Mm", "airGapMm", "pvbMm",
                     "overallMm", "thicknessMm", "makeup", "toughened",
                 ):
                     if opt.get(k) not in (None, ""):
