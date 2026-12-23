@@ -32,16 +32,23 @@ def track_rail_rate(material: str) -> dict[str, Any]:
     from WEOS.factory.hardware_catalogue import get_hardware
 
     label, hw_id = _TRACK_RAIL_LIBRARY[material]
-    rate = None
+    rate, weight_per_m = None, None
     stock_ft = None
     try:
         row = get_hardware(hw_id)
         stock_ft = row.get('standardLengthFt')
         if (str(row.get("unit") or "").upper() in {"FT", "RFT"}
                 and str(row.get("status") or "").lower() not in {"inactive", "hidden", "archived", "deleted"}):
-            value = float(row["rate"])
-            if isfinite(value) and value > 0:
-                rate = value
+            try:
+                value = float(row.get("rate") or 0)
+                if isfinite(value) and value > 0:
+                    rate = value
+            except (TypeError, ValueError, OverflowError):
+                pass
+            # The Hardware Library records physical mass per catalogue unit.
+            weight = float(row.get("weightKg") or 0)
+            if isfinite(weight) and weight > 0:
+                weight_per_m = weight / .3048
     except (FileNotFoundError, KeyError, TypeError, ValueError, OverflowError):
         pass
     # Older workspace overrides can omit stock length. Inherit the shared
@@ -58,7 +65,7 @@ def track_rail_rate(material: str) -> dict[str, Any]:
         stock_mm = stock_ft * 304.8 if isfinite(stock_ft) and stock_ft > 0 else None
     except (TypeError, ValueError, OverflowError):
         stock_mm = None
-    return {"material": material, "label": label, "ratePerFt": rate, "stockLengthMm": stock_mm}
+    return {"material": material, "label": label, "ratePerFt": rate, "stockLengthMm": stock_mm, "weightKgPerM": weight_per_m}
 
 
 def separate_track_rail_applies(series_id: Any, system: Any = None) -> bool:

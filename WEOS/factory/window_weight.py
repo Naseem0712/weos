@@ -52,8 +52,10 @@ def unit_weight_for_line(line):
     return weight if isinstance(weight, Mapping) else {}
 
 
-def format_weight_kg(kg, *, partial=False):
+def format_weight_kg(kg, *, partial=False, estimated=False):
     # A partial figure is a lower bound, not a rounded-up total.
+    if estimated:
+        return f"≈{kg:,.2f} kg"
     value = floor(kg * 100 + 1e-8) / 100 if partial else kg
     return f"{'≥' if partial else ''}{value:,.2f} kg"
 
@@ -70,8 +72,11 @@ def window_weight_caption(line):
     kg = total or _positive(weights.get("knownSubtotalKg"))
     if kg is None or not isfinite(kg * qty):
         return ""
-    return (f"Unit weight: {format_weight_kg(kg, partial=total is None)} · "
-            f"Total weight: {format_weight_kg(kg * qty, partial=total is None)}")
+    estimated = bool(weights.get("estimatedGeometry"))
+    partial = total is None
+    state = " (partial estimate)" if estimated and partial else ""
+    return (f"Unit weight: {format_weight_kg(kg, partial=partial, estimated=estimated)} · "
+            f"Total weight: {format_weight_kg(kg * qty, partial=partial, estimated=estimated)}{state}")
 
 
 def project_window_weight(lines):
@@ -105,7 +110,7 @@ def project_known_weight(lines):
     """Sum available physical line masses and mark any uncounted parts."""
     from WEOS.factory.line_kind import is_gate_cart_line
 
-    known, incomplete = 0.0, 0
+    known, incomplete, estimated = 0.0, 0, False
     for line in lines:
         if not isinstance(line, Mapping) or is_line_cancelled(line):
             continue
@@ -133,13 +138,14 @@ def project_known_weight(lines):
             kg = total or _positive(mass.get("knownSubtotalKg"))
             if kg:
                 known += kg * qty
+                estimated |= bool(mass.get("estimatedGeometry"))
             if total is None:
                 incomplete += int(qty)
         else:
             # Railing, standard shower etc. require a verified full estimate;
             # do not invent their glass/frame mass from opening dimensions.
             incomplete += int(qty)
-    return {"knownKg": known if known > 0 else None, "incompleteQty": incomplete}
+    return {"knownKg": known if known > 0 else None, "incompleteQty": incomplete, "estimatedGeometry": estimated}
 
 
 def fallback_unit_weight(line, calc, product_id):

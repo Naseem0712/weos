@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'website/index.html'),'utf8');
+const node={hidden:true,textContent:'',title:''};
+const ctx=vm.createContext({state:{},$:id=>id==='windowUnitWeight'?node:{value:2}});
+vm.runInContext(src.slice(src.indexOf('function renderWindowUnitWeight('),src.indexOf('function renderQuoteCostNotes(')),ctx);
+vm.runInContext(src.slice(src.indexOf('function drawingWeightText('),src.indexOf('function gateMetalSnapshot(')),ctx);
+ctx.renderWindowUnitWeight({knownSubtotalKg:119.898,knownAluminiumKg:41.734,glassKg:78.164,estimatedGeometry:true,missingComponents:['Mesh adapter','Hardware']},3);
+assert.match(node.textContent,/≈ 119.90 kg \/ unit · ≈ 359.69 kg total · Partial estimate/);
+assert.match(node.textContent,/Glass 78.16 kg · Profiles 41.73 kg/);
+assert.match(node.title,/Missing: Mesh adapter, Hardware/);
+assert.match(ctx.drawingWeightText({knownSubtotalKg:119.898,estimatedGeometry:true},3),/Partial estimate/);
+ctx.renderWindowUnitWeight({knownSubtotalKg:15.123,glassKg:8,aluminiumKg:7.123},2);
+assert.match(node.textContent,/≥ 15.12 kg \/ unit · ≥ 30.24 kg total/);
+ctx.renderWindowUnitWeight({totalKg:22.35,glassKg:18.75,aluminiumKg:1.6,hardwareKg:2},3);
+assert.match(node.textContent,/22.35 kg \/ unit · 67.05 kg total/);
+ctx.renderWindowUnitWeight(null,1);assert.equal(node.hidden,true);
+console.log('PASS: actual components and quantity; estimated geometry distinct from lower bound; missing data visible.');

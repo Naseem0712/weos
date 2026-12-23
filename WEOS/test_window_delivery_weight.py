@@ -24,7 +24,7 @@ class WindowDeliveryWeight(TestCase):
                 result = live_price(dict(LINE, system=system, product=series, sectionSeries=series,
                                          trackCount=2 if system == "sliding" else None, glassShutters=2))
                 weight = result["windowUnitWeight"]
-                self.assertEqual(weight["hardwareKg"], 2)
+                self.assertIsNone(weight["hardwareKg"])
                 if series == "35mm_sliding" and not weight.get("totalKg") and not weight.get("knownSubtotalKg"):
                     # This linked profile may lack a matching 2-track setup.
                     self.assertTrue(weight["missingComponents"])
@@ -47,8 +47,8 @@ class WindowDeliveryWeight(TestCase):
         with fitz.open(stream=render_marqt_pdf({}, {"customer":"Weight fixture", "lines":[full,partial,pending]}),
                        filetype="pdf") as doc:
             txt = "".join(p.get_text() for p in doc)
-            self.assertIn("Partial window/door weight: 121.00 kg", txt)
-            self.assertIn("excludes packing and racks", txt)
+            self.assertIn("≈121.00 kg (partial estimate)", txt)
+            self.assertIn("Total weight (unpacked)", txt)
 
     def test_dgu_glass_counts_solid_layers_only_and_keeps_known_pane(self):
         pane = {"widthMm":1000,"heightMm":1000}
@@ -57,5 +57,5 @@ class WindowDeliveryWeight(TestCase):
             w = _window_unit_weight([{"lengthM":2, "weightKgPerM":1.5}],
                                     [pane, {"widthMm":0,"heightMm":1000}], "unit-dgu", estimated=True)
             self.assertEqual(w["knownGlassKg"], 27.5)
-            self.assertEqual(w["knownSubtotalKg"], 32.5)
+            self.assertEqual(w["knownSubtotalKg"], 30.5)
             self.assertIsNone(w["totalKg"])

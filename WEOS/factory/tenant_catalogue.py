@@ -148,6 +148,57 @@ def prefetch_calculation_reads(items: list[tuple[str, str]]) -> None:
             memo[scoped] = rows.get(key)
 
 
+def prefetch_window_calculation_reads(product_id: str, section_series: str | None = None, *,
+                                      system: str | None = None, glass_id: str | None = None) -> None:
+    """Batch the exact commonly used window inputs inside this request only.
+
+    Linked/custom products still resolve their own additional keys normally.
+    Guessing no rates and no persistent cache: a later request reads fresh.
+    """
+    if not vendor_gst.get() or _export_reads.get() is None:
+        return
+    from WEOS.factory.product_loader import DEFAULT_PRODUCT_ID
+
+    pid = str(product_id or DEFAULT_PRODUCT_ID).replace(".json", "")
+    keys = [("products", pid), ("products", DEFAULT_PRODUCT_ID),
+            ("sections", str(section_series or pid))]
+    if str(system or "").lower() in {"casement", "openable", "opening"}:
+        keys.append(("products", "casement_stub"))
+    if glass_id:
+        keys.append(("glass", str(glass_id)))
+    prefetch_calculation_reads(keys)
+
+
+def prefetch_calculation_kind(kind: str) -> None:
+    """Use a complete tenant override snapshot in this one calculation.
+
+    A failed list read is not an empty catalogue. Exact reads remain the
+    fallback. Used for hardware in live window pricing, where candidate
+    selections otherwise repeatedly scan the same tenant catalogue.
+    """
+    gst = vendor_gst.get()
+    memo = _export_reads.get()
+    if not gst or memo is None or memo.get((gst, "catalogue_complete", kind)):
+        return
+    prefix = _prefix(kind)
+    try:
+        records = list_payloads("vendor_catalogue", prefix=prefix, strict=True)
+    except Exception:
+        return
+    values = []
+    for record in records:
+        row = record.get("payload")
+        key = str(record.get("key") or "")
+        # The storage prefix uses SQL LIKE; require exact ownership even if
+        # an older workspace identifier contains a wildcard-like character.
+        if not key.startswith(prefix) or not isinstance(row, dict):
+            continue
+        values.append(copy.deepcopy(row))
+        memo.setdefault((gst, kind, key[len(prefix):]), copy.deepcopy(row))
+    memo[(gst, "catalogue_list", kind)] = values
+    memo[(gst, "catalogue_complete", kind)] = True
+
+
 def read(kind: str, item_id: str) -> dict[str, Any] | None:
     gst = vendor_gst.get()
     if gst:
@@ -161,7 +212,7 @@ def read(kind: str, item_id: str) -> dict[str, Any] | None:
             else:
                 key = (gst, kind, item_id)
                 if key not in memo:
-                    memo[key] = get_json(_prefix(kind) + item_id)
+                    memo[key] = None if memo.get((gst, "catalogue_complete", kind)) else get_json(_prefix(kind) + item_id)
                 # Callers can modify nested values; don't let one line change another.
                 row = copy.deepcopy(memo[key])
         if isinstance(row, dict):
@@ -175,16 +226,40 @@ def write(kind: str, item_id: str, row: dict[str, Any]) -> None:
     memo = _export_reads.get()
     if memo is not None:
         memo.pop((vendor_gst.get(), kind, item_id), None)
+        memo.pop((vendor_gst.get(), "catalogue_list", kind), None)
+        memo.pop((vendor_gst.get(), "catalogue_complete", kind), None)
 
 
 def merge(kind: str, shared: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not vendor_gst.get():
+    gst = vendor_gst.get()
+    if not gst:
         return shared
     rows = {item["id"]: item for item in shared if isinstance(item, dict) and item.get("id")}
     batch = _current_product_batch(kind)
-    overrides = batch.values() if batch is not None else (
-        record["payload"] for record in list_payloads("vendor_catalogue", prefix=_prefix(kind))
-    )
+    memo = _export_reads.get()
+    if batch is not None:
+        overrides = batch.values()
+    elif memo is None:
+        overrides = (record["payload"] for record in list_payloads("vendor_catalogue", prefix=_prefix(kind)))
+    else:
+        # A single sliding calculation may repeatedly ask the hardware
+        # catalogue for candidate wheels, seals and locks. One tenant list
+        # read per calculation keeps those selections on the same snapshot.
+        # Deep-copy for each caller; never share mutable rates or persist across requests.
+        cache_key = (gst, "catalogue_list", kind)
+        if cache_key not in memo:
+            prefix = _prefix(kind)
+            records = list_payloads("vendor_catalogue", prefix=prefix)
+            values = []
+            for record in records:
+                row = record.get("payload")
+                key = str(record.get("key") or "")
+                if not key.startswith(prefix) or not isinstance(row, dict):
+                    continue
+                values.append(copy.deepcopy(row))
+                memo.setdefault((gst, kind, key[len(prefix):]), copy.deepcopy(row))
+            memo[cache_key] = values
+        overrides = copy.deepcopy(memo[cache_key])
     for item in overrides:
         if item.get("_hidden"):
             rows.pop(item["id"], None)

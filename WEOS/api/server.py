@@ -1967,7 +1967,9 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
         from WEOS.factory.layout_options import resolve_mesh_track
         from WEOS.factory.product_loader import load_product, resolve_engine_product_id
         from WEOS.factory.svg_export import layout_summary_for_job
+        from WEOS.factory.tenant_catalogue import prefetch_window_calculation_reads
 
+        prefetch_window_calculation_reads(body.product, body.sectionSeries, system=body.system)
         meta = load_product(body.product, strict=False)
         # Catalogue/imported (stub) products now carry a synthesised renderable
         # geometry (see product_loader._ensure_renderable), so we draw a real
@@ -6097,8 +6099,15 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
     """Reactive cost + selling amount for product × size × qty."""
     from WEOS.factory.live_pricing import live_price
     from WEOS.factory.customer_rates import lookup_rate
+    from WEOS.factory.line_kind import line_world
+    from WEOS.factory.tenant_catalogue import prefetch_calculation_kind, prefetch_window_calculation_reads
 
     payload = body.model_dump()
+    world = line_world(payload)
+    if world == "window" or (world == "other" and str(body.system or "").lower() in
+                            {"sliding", "casement", "openable", "opening", "bifold", "grid", "telescopic"}):
+        prefetch_window_calculation_reads(body.product, body.sectionSeries, system=body.system, glass_id=body.glass)
+        prefetch_calculation_kind("hardware")
     if body.lookupSavedRate and body.customer and (body.sellingRate is None):
         saved = lookup_rate(
             body.customer,

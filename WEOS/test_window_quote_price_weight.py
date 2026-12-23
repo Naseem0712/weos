@@ -25,9 +25,9 @@ class WindowQuotePricingTest(TestCase):
         self.assertEqual(supply["designCost"]["installationAmount"], 0)
         self.assertAlmostEqual(installed["cost"]["total"] - supply["cost"]["total"], 50 * area, delta=.03)
         self.assertEqual(supply["designCost"]["windowUnitWeight"], installed["designCost"]["windowUnitWeight"])
-        self.assertEqual(supply["designCost"]["windowUnitWeight"]["hardwareKg"], 2)
+        self.assertIsNone(supply["designCost"]["windowUnitWeight"]["hardwareKg"])
 
-    def test_25mm_inapplicable_reducer_no_longer_blocks_known_weight(self):
+    def test_missing_verified_hardware_keeps_known_weight_usable_and_does_not_fake_total(self):
         client = TestClient(app)
         payload = dict(product="25mm_prestige", sectionSeries="25mm_prestige",
                        width=1200, height=1200, system="sliding", trackCount=2,
@@ -38,23 +38,28 @@ class WindowQuotePricingTest(TestCase):
             return response.json()["designCost"]
         design = calc(1)
         weight = design["windowUnitWeight"]
-        self.assertNotIn("Glass reducer", weight.get("missingComponents", []))
-        self.assertGreater(weight["aluminiumKg"], 0)
-        self.assertAlmostEqual(weight["totalKg"], weight["aluminiumKg"] + weight["glassKg"] + 2, places=2)
+        self.assertTrue(weight["missingComponents"])
+        self.assertIsNone(weight["hardwareKg"])
+        self.assertIsNone(weight["totalKg"])
+        self.assertGreater(weight["knownAluminiumKg"], 0)
+        self.assertAlmostEqual(weight["knownSubtotalKg"], weight["knownAluminiumKg"] + weight["glassKg"], places=2)
         self.assertEqual(calc(3)["windowUnitWeight"], weight)
         import fitz
         pdf = render_marqt_pdf({}, {"customer": "Fixture", "lines": [{**payload, "sellingRate":800, "designCost":design}]})
         with fitz.open(stream=pdf, filetype="pdf") as doc:
-            self.assertIn("Unit weight:", "".join(p.get_text() for p in doc))
+            printed = "".join(p.get_text() for p in doc)
+            self.assertIn("Unit weight: ≈", printed)
+            self.assertIn("(partial estimate)", printed)
 
     def test_per_unit_mass_uses_cut_panes_and_used_profile_and_not_stock(self):
         panes = [{"widthMm":1000, "heightMm":1000}, {"widthMm":500, "heightMm":1000}]
         cuts = [{"lengthM":2, "weightKgPerM":0.8, "stdM":4.8768}]
-        weight = _window_unit_weight(cuts, panes, "5mm_clear", estimated=True)
+        weight = _window_unit_weight(cuts, panes, "5mm_clear", estimated=True,
+                                     hardware=[dict(name="Fixture fittings", unit="PC", qty=4, weightKg=.5)])
         self.assertEqual(weight, dict(aluminiumKg=1.6, glassKg=18.75, hardwareKg=2.,
                                       totalKg=22.35, estimatedGeometry=True))
         partial = _window_unit_weight(cuts + [{"lengthM":.8, "weightKgPerM":None}], panes,
-                                      "5mm_clear", estimated=True)
+                                      "5mm_clear", estimated=True, hardware=[dict(name="Fixture fittings", unit="PC", qty=4, weightKg=.5)])
         self.assertIsNone(partial["totalKg"])
         self.assertEqual(partial["glassKg"], 18.75)
         self.assertEqual(partial["knownSubtotalKg"], 22.35)
@@ -66,7 +71,7 @@ class WindowQuotePricingTest(TestCase):
         }]}
         pdf = render_marqt_pdf({}, payload)
         with fitz.open(stream=pdf, filetype="pdf") as doc:
-            self.assertIn("Unit weight: 22.35 kg · Total weight: 67.05 kg", "".join(p.get_text() for p in doc))
+            self.assertIn("Unit weight: ≈22.35 kg · Total weight: ≈67.05 kg", "".join(p.get_text() for p in doc))
 
     def test_quote_pdf_print_modes_and_quantity_weight(self):
         import fitz
@@ -97,7 +102,7 @@ class WindowQuotePricingTest(TestCase):
             self.assertIn("Unit weight: 28.27 kg · Total weight: 1,017.72 kg", printed)
             self.assertIn("Unit weight: ≥10.91 kg · Total weight: ≥109.10 kg", printed)
             self.assertNotIn("Total weight: 15,000.00 kg", printed)
-            self.assertIn("Total weight (unpacked): ≥1,126.82 kg", " ".join(printed.split()))
+            self.assertIn("Total weight (unpacked):\n≥1,126.82 kg (known partial)", printed)
             self.assertNotIn("Weight data incomplete", printed)
 
 
@@ -105,5 +110,8 @@ class WindowQuotePricingTest(TestCase):
         from WEOS.factory.window_weight import window_weight_caption
         line = {"qty": 2, "windowUnitWeight": {"knownSubtotalKg": 52.066}}
         self.assertEqual(window_weight_caption(line), "Unit weight: ≥52.06 kg · Total weight: ≥104.13 kg")
+        estimated = {"qty":2, "windowUnitWeight":{"knownSubtotalKg":52.066, "estimatedGeometry":True}}
+        self.assertEqual(window_weight_caption(estimated),
+                         "Unit weight: ≈52.07 kg · Total weight: ≈104.13 kg (partial estimate)")
         self.assertEqual(window_weight_caption({**line, "qty": 0}), "")
         self.assertEqual(window_weight_caption({**line, "cancelled": True}), "")

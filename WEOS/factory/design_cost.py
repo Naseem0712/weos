@@ -1496,20 +1496,50 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
     }
 
 
-def _window_unit_weight(cuts, panes, glass_id, *, estimated):
-    """Used cut lengths only (no bar remnants), plus actual pane makeup and hardware allowance."""
+def _window_mass_hardware_fields(row):
+    return {k: row[k] for k in ("id", "hardwareId", "weightKg", "weightKgPerUnit", "weightKgPerM")
+            if k in row}
+
+
+def _hardware_mass(row, catalogue_cache):
+    from WEOS.factory.hardware_catalogue import get_hardware
+
+    unit_map = {"NOS":"PC", "PCS":"PC", "FT":"RFT", "RM":"M", "RMT":"M"}
+    unit = _str(row.get("unit")).upper()
+    unit = unit_map.get(unit, unit)
+    qty = _f(row.get("qty"))
+    length_factor = {"RFT":.3048,"M":1}.get(unit)
+    per_m = _f(row.get("weightKgPerM"))
+    per_unit = _f(row.get("weightKgPerUnit") or row.get("weightKg"))
+    item_id = _str(row.get("id") or row.get("hardwareId"))
+    if not per_m and not per_unit and item_id:
+        if item_id not in catalogue_cache:
+            try:
+                catalogue_cache[item_id] = get_hardware(item_id)
+            except FileNotFoundError:
+                catalogue_cache[item_id] = {}
+        selected = catalogue_cache[item_id]
+        stock_unit = _str(selected.get("unit")).upper()
+        if unit_map.get(stock_unit, stock_unit) == unit and selected.get("status") != "inactive":
+            per_unit = _f(selected.get("weightKg"))
+    # Load capacity is deliberately not used as physical hardware mass.
+    mass = qty * per_m * length_factor if length_factor and per_m > 0 else qty * per_unit
+    return mass if 0 < mass < math.inf else None
+
+
+def _window_unit_weight(cuts, panes, glass_id, *, estimated, hardware=None, rails=(), mesh=(), unverified=()):
+    """Physical cut components; no allowance is included in known payload."""
     from WEOS.factory.glass_catalogue import get_glass, glass_weight
 
-    hw_kg = 2.0  # Workshop allowance per opening, not a measured hardware mass.
-    mass, missing = [], []
+    al_mass, al_missing = [], []
     for c in cuts:
         kg = _f(c.get("lengthM")) * _f(c.get("weightKgPerM"))
-        if kg > 0 and math.isfinite(kg):
-            mass.append(kg)
+        if 0 < kg < math.inf:
+            al_mass.append(kg)
         else:
-            missing.append(_str(c.get("sectionName")) or "Profile")
-    al_known = sum(mass) if mass else None
-    al_kg = al_known if not missing else None
+            al_missing.append(_str(c.get("sectionName")) or "Profile")
+    al_known = sum(al_mass) if al_mass else None
+    al_kg = al_known if not al_missing else None
     pane_kg = []
     try:
         spec = get_glass(_str(glass_id)) if glass_id else None
@@ -1524,30 +1554,68 @@ def _window_unit_weight(cuts, panes, glass_id, *, estimated):
         if known:
             for p in panes:
                 try:
-                    w, h = _f(p["widthMm"]), _f(p["heightMm"])
-                    if not (0 < w < math.inf and 0 < h < math.inf):
+                    w, h, repeats = _f(p["widthMm"]), _f(p["heightMm"]), _f(p.get("qty"), 1.0)
+                    if not (0 < w < math.inf and 0 < h < math.inf and repeats > 0 and repeats.is_integer()):
                         continue
-                    kg = _f(glass_weight(spec, width_mm=w, height_mm=h)["weightKg"])
+                    kg = _f(glass_weight(spec, width_mm=w, height_mm=h, qty=repeats)["weightKg"])
                     if 0 < kg < math.inf:
                         pane_kg.append(kg)
                 except (KeyError, TypeError, ValueError):
                     continue
     glass_known = sum(pane_kg) if pane_kg else None
     glass_kg = glass_known if len(pane_kg) == len(panes) else None
-    total = al_kg + glass_kg + hw_kg if al_kg is not None and glass_kg is not None else None
+
+    hw_mass, hw_missing, extra_mass, extra_missing = [], [], [], []
+    catalogue_cache = {}  # local to this window; never shared across workspaces
+    if hardware is None:
+        hw_missing.append("Fittings and seals (confirmed mass)")
+    for row in hardware or ():
+        if _f(row.get("qty")) <= 0 or row.get("source") == "track_rail":
+            continue
+        kg = _hardware_mass(row, catalogue_cache)
+        if kg is not None:
+            hw_mass.append(kg)
+        else:
+            hw_missing.append(_str(row.get("name")) or "Fittings and seals")
+    for row in rails:
+        kg = _f(row.get("lengthM")) * _f(row.get("pcs")) * _f(row.get("weightKgPerM"))
+        if 0 < kg < math.inf:
+            extra_mass.append(kg)
+        else:
+            extra_missing.append(_str(row.get("name")) or "Separate track rail")
+    for row in mesh:
+        sft = _f(row.get("areaSft"))
+        kg_per_sft = _f(row.get("weightKgPerSqft"))
+        if kg_per_sft <= 0:
+            kg_per_sft = _f(row.get("weightKgPerSqm")) * .09290304
+        kg = sft * kg_per_sft
+        if 0 < kg < math.inf:
+            extra_mass.append(kg)
+        else:
+            extra_missing.append("Mesh fabric")
+    missing = list(dict.fromkeys(
+        (al_missing or (["Aluminium cut lengths and weights"] if al_known is None else []))
+        + (["Glass cut sizes or glass specification"] if glass_kg is None else [])
+        + hw_missing + extra_missing + list(unverified)))
+    known_values = [v for v in (al_known, glass_known, *hw_mass, *extra_mass) if v is not None]
+    known_sum = sum(known_values) if known_values else None
     result = {"aluminiumKg": round(al_kg, 3) if al_kg is not None else None,
               "glassKg": round(glass_kg, 3) if glass_kg is not None else None,
-              "hardwareKg": hw_kg, "totalKg": round(total, 3) if total is not None else None,
+              "hardwareKg": round(sum(hw_mass), 3) if not hw_missing else None,
+              "totalKg": round(known_sum, 3) if not missing and known_sum is not None else None,
               "estimatedGeometry": bool(estimated)}
-    if total is None:
+    if extra_mass:
+        result["knownAdditionalMaterialKg"] = round(sum(extra_mass),3)
+    if missing:
         if glass_known is not None and glass_kg is None:
             result["knownGlassKg"] = round(glass_known, 3)
         result["knownAluminiumKg"] = round(al_known, 3) if al_known is not None else None
-        result["missingComponents"] = list(dict.fromkeys(
-            (missing or (["Aluminium cut lengths and weights"] if al_known is None else []))
-            + (["Glass cut sizes or glass specification"] if glass_kg is None else [])))
-        result["knownSubtotalKg"] = (round((al_known or 0) + (glass_known or 0) + hw_kg, 3)
-                                      if al_known is not None or glass_known is not None else None)
+        if hw_mass and hw_missing:
+            result["knownHardwareKg"] = round(sum(hw_mass),3)
+        if hw_missing:
+            result["hardwareAllowanceKg"] = 2.0  # Historic planning number, not verified weight.
+        result["missingComponents"] = missing
+        result["knownSubtotalKg"] = round(known_sum, 3) if known_sum is not None else None
     return result
 
 
@@ -1887,6 +1955,7 @@ def compute_casement_design_cost(
             "amount": round(amt, 2),
             "remarks": _str(h.get("remarks")),
             "source": _str(h.get("source")),
+            **_window_mass_hardware_fields(h),
         })
     if mixed_parts:
         hw_lines.extend(mixed_parts["hardware"])
@@ -1962,7 +2031,9 @@ def compute_casement_design_cost(
         "missingMaterialRates": [p["name"] for p in case_profiles if not _f(p.get("aluminiumPerM"))],
         "system": "casement",
         "windowUnitWeight": _window_unit_weight(
-            case_cuts, order["panes"], line.get("glass"),
+            case_cuts + ([{"sectionName":"Glass clip"}] if cuts["missingClip"] else []),
+            order["panes"], _line_opt(line, "glass", "glassId"),
+            hardware=hw_lines, mesh=mesh_pack.get("meshLines") or [],
             estimated=(bool(mixed_issues) if mixed else order.get("basis") not in {"verified C50 cut geometry", "verified C40 cut geometry"}) or cuts["missingClip"],
         ),
         "currency": "INR",
@@ -2800,7 +2871,7 @@ def compute_sliding_design_cost(
         if rail_unavailable:
             fabrication_issues.append(
                 "4×4 SS wheels require a compatible stainless-steel track rail with a valid rate. Configure SS rail before quoting or fabrication.")
-    rail_cuts = []
+    rail_cuts, rail_mass_rows = [], []
     if rail_pack.get("incompatibleMaterial") and not requires_ss_rail:
         fabrication_issues.append("Selected track rail material is not configured for this series. Choose a compatible rail.")
     for rail in rail_pack.get("lines") or []:
@@ -2815,6 +2886,9 @@ def compute_sliding_design_cost(
         unit = _str(section.get("rateUnit")).lower()
         if unit in ("rft", "ft", "m", "rm", "rmt"):
             metres = _f(rail.get("metres"))
+            rail_mass_rows.append({"name":rail["name"], "pcs":rail["qty"],
+                "lengthM": verified_cuts["railMm"]/1000 if verified_cuts and "railMm" in verified_cuts else rail["lengthM"],
+                "weightKgPerM": section.get("weightKgPerM")})
             bom["hardware"].append({
                 "name": rail["name"], "unit": unit.upper(), "unitRate": _f(section.get("rate")),
                 "qty": metres / 0.3048 if unit in ("rft", "ft") else metres,
@@ -2850,6 +2924,7 @@ def compute_sliding_design_cost(
             "unitRate": r,
             "amount": round(amt, 2),
             "source": _str(h.get("source")),
+            **_window_mass_hardware_fields(h),
             "remarks": _str(h.get("remarks")),
             **({"physicalPieces": h["physicalPieces"], "weightCapacityKg": h["weightCapacityKg"]}
                if "physicalPieces" in h else {}),
@@ -2996,8 +3071,16 @@ def compute_sliding_design_cost(
         "windowUnitWeight": _window_unit_weight(
             cut_specs + ([{"sectionName": "Meeting section"}]
                          if not public_quote and meeting_pack.get("missingSection") else [])
-                      + ([{"sectionName": "External fixed bay assembly"}] if parts else []),
-            order["panes"], line.get("glass"), estimated=not verified_cuts or bool(fabrication_issues),
+                      + ([{"sectionName": "External fixed bay assembly"}] if parts else [])
+                      + ([{"sectionName": "Gulf mesh adapter quantity pending workshop verification"}]
+                         if gulf_mesh and not verified_cuts else [])
+                      + ([{"sectionName": "S35 Gulf single-glass reducer"}] if any(
+                          "Missing S35 Gulf single-glass reducer" in warning for warning in fabrication_issues) else []),
+            order["panes"], _line_opt(line, "glass", "glassId"),
+            estimated=not verified_cuts or bool(fabrication_issues), hardware=hw_lines,
+            rails=rail_mass_rows, mesh=mesh_pack.get("meshLines") or [],
+            unverified=(["Separate track rail"] if rail_pack.get("missingSection") else [])
+                         + (["Required compatible stainless steel rail"] if rail_unavailable else []),
         ),
         "currency": "INR",
         "qty": qty,
@@ -3249,8 +3332,9 @@ def _compute_external_fixed_cost(line, product, parts, *, remnant_pool, public_q
                 profitAmount=round(unit_profit * qty, 2), suggestedSellRate=rate, costPerUnit=rate,
                 profiles=profiles, hardware=hardware, cutSpecs=cuts, glass=glass,
                 windowUnitWeight=_window_unit_weight(cuts + unknown_joins, panes,
-                                                    line.get("glass") or opts.get("glass"),
-                                                    estimated=not ready),
+                                                    _line_opt(line, "glass", "glassId"),
+                                                    estimated=not ready, hardware=hardware, mesh=mesh_lines,
+                                                    unverified=["Verify separate hardware and rails for each fixed module"]),
                 separateRailCuts=rail_cuts, meshLines=mesh_lines,
                 profileCost=round((totals["aluminiumCost"] + totals["coatingCost"]) * qty, 2),
                 materialCost=round(sum(totals[k] for k in ("aluminiumCost", "coatingCost", "glassCost",

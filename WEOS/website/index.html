@@ -1021,6 +1021,9 @@ textarea{max-width:100%}
 }
 
 #view-cart .sticky-profit-status{display:block;font-size:.7rem;line-height:1.35;margin-top:.25rem;font-weight:650;color:#4b5563;overflow-wrap:anywhere}
+#view-cart .sticky-profit-indicators{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+#view-cart .sticky-cost-readiness{font-size:.7rem;line-height:1.35;margin-top:.25rem}
+#view-cart .sticky-cost-readiness[hidden]{display:none}
 #view-cart .inspector-sticky.profit-loss{border-color:#d86a6a;background:#fff3f3}
 #view-cart .inspector-sticky.profit-loss .sticky-profit-status{color:#a51c30}
 #view-cart .inspector-sticky.profit-low{border-color:#d9a147;background:#fff9eb}
@@ -2684,7 +2687,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="insp-sticky-act">
                 <div class="insp-sticky-sell">
                   <span class="l">Sell amount</span>
-                  <strong id="stickySell">₹ —</strong><span id="stickyProfitStatus" class="sticky-profit-status" role="status" aria-live="polite">Enter selling rate</span>
+                  <strong id="stickySell">₹ —</strong><span class="sticky-profit-indicators"><span id="stickyProfitStatus" class="sticky-profit-status" role="status" aria-live="polite">Enter selling rate</span><span id="stickyCostReadiness" class="sticky-cost-readiness" role="status" hidden></span></span>
                 </div>
                 <button class="btn" id="btnAddLine" type="button">Add to Quote</button>
                 <button class="btn ghost sm" id="btnAddAsNew" type="button" style="display:none">Add as new</button>
@@ -8128,9 +8131,11 @@ function drawingWeightText(weight, qty, label = 'weight') {
   const complete = Number(weight?.totalKg) > 0;
   const per = Number(complete ? weight.totalKg : weight?.knownSubtotalKg);
   if (!(per > 0) || !Number.isFinite(per) || !(qty > 0) || !Number.isFinite(per * qty)) return '';
-  const kg = value => (complete ? '' : '≥ ') +
-    (complete ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
-  return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty);
+  const estimated = !!weight?.estimatedGeometry;
+  const kg = value => (estimated ? '≈ ' : complete ? '' : '≥ ') +
+    (complete || estimated ? value : Math.floor(value * 100) / 100).toFixed(2) + ' kg';
+  return 'Unit ' + label + ': ' + kg(per) + ' · Total ' + label + ': ' + kg(per * qty)
+    + (estimated && !complete ? ' · Partial estimate' : '');
 }
 function gateMetalSnapshot(q) {
   const total = Number(q?.weight?.totalKg), qty = Number(q?.qty);
@@ -8967,30 +8972,31 @@ function setSellDisplay(text) {
   if ($('stickySell')) $('stickySell').textContent = t;
 }
 function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
- const node=$('stickyProfitStatus'),panel=$('inspectorStickyBar');
+ const node=$('stickyProfitStatus'),panel=$('inspectorStickyBar'),ready=$('stickyCostReadiness');
  if(!node||!panel)return;
  const c=Number(cost),v=Number(sell);
  panel.classList.remove('profit-loss','profit-low','profit-ok');
  node.textContent=''; node.title=''; node.removeAttribute('aria-label');
+ if(ready){ready.hidden=true;ready.textContent='';ready.title='';ready.removeAttribute('aria-label');}
  if(!hasRate || !Number.isFinite(v) || v < 0) return;
  const known=Number.isFinite(c)&&c>0;
  const profit=known?v-c:0;
- // The rate field rounds to one decimal: less than 0.05% on cost is
- // displayed as 0.0%, not meaningful profit.
+ // A rounded rate can create a few paise at 0%: treat displayed 0.0%
+ // as zero profit. Profit status and completeness are separate signals.
  const loss=!known||profit<=Math.max(0.005,c*0.0005);
- // A genuine loss is red. A positive but incomplete cost estimate is amber,
- // even at high markup, until the missing rate/quantity has been verified.
- // Do not confuse workshop holds with zero profit or block the quotation.
- const incomplete=costRisk==='incomplete';
- const low=!loss&&(incomplete||profit<c*0.25-0.005);
+ const markup=known?profit/c*100:0;
+ const low=!loss&&Math.round(markup*10)/10<25;
  panel.classList.add(loss?'profit-loss':low?'profit-low':'profit-ok');
  node.textContent=loss?'🔴':low?'🟡':'🟢';
- const markup=known?(profit/c*100).toFixed(1):'';
  const desc=!known?'Cost not verified':loss?'No profit or loss':
-   incomplete?markup+'% markup on known costs; missing material inputs — check Cost & expenses':
    low?'Below 25% markup target':
-   costRisk==='estimate'?'25% markup target met on estimated cost; workshop checks pending':'25% markup target met';
+   costRisk?'25% markup target met on estimated cost':'25% markup target met';
  node.title=desc; node.setAttribute('aria-label',desc);
+ if(ready && costRisk==='incomplete'){
+   ready.hidden=false;ready.textContent='🟡';
+   ready.title='Material cost incomplete; check Cost & expenses before finalizing.';
+   ready.setAttribute('aria-label',ready.title);
+ }
 }
 /** Company / project currency — never emit tofu / replacement glyphs. */
 const CURRENCY_META = {
@@ -9500,13 +9506,14 @@ function windowMassLabel(ln) {
 function updateWindowLoadSummary(lines) {
   const node = $('quoteWindowLoad');
   if (!node) return;
-  let count = 0, incomplete = 0, sum = 0;
+  let count = 0, incomplete = 0, sum = 0, estimated = false;
   for (const ln of lines || []) {
     if (isLineCancelled(ln) || productWorldOf(null, ln) !== 'window') continue;
     const qty = Number(ln.qty ?? ln.quantity ?? 1);
     if (!Number.isInteger(qty) || qty <= 0) continue;
     count += qty;
     const w = windowWeightSnapshot(ln);
+    estimated ||= !!w?.estimatedGeometry;
     const total = Number(w?.totalKg), known = Number(w?.knownSubtotalKg);
     if (!(total > 0 && Number.isFinite(total))) incomplete += qty;
     if (total > 0 && Number.isFinite(total)) sum += total * qty;
@@ -9514,10 +9521,9 @@ function updateWindowLoadSummary(lines) {
   }
   node.hidden = !count;
   node.textContent = !count ? '' : sum > 0
-    ? `Total weight (unpacked): ${incomplete ? '≥' : ''}${(incomplete ? Math.floor(sum*100+1e-8)/100 : sum).toFixed(2)} kg`
+    ? `Total weight (unpacked): ${estimated ? '≈' : incomplete ? '≥' : ''}${(incomplete && !estimated ? Math.floor(sum*100+1e-8)/100 : sum).toFixed(2)} kg${estimated && incomplete ? ' (partial estimate)' : ''}`
     : 'Total weight: —';
-  node.title = incomplete ? 'Some parts have no weight data. Shown weight excludes packing and racks.' :
-    'Excludes packing and racks.';
+  node.title = (estimated ? 'Some geometry is estimated. ' : '') + (incomplete ? 'Some parts have no weight data. ' : '') + 'Excludes packing and racks.';
 }
 function updateLiveCartTotal() {
   let sum = 0, any = false;
@@ -13908,15 +13914,23 @@ function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value, name = '
     node.title = '';
     return;
   }
-  const bound = complete ? '' : '≥ ';
-  const displayKg = n => (complete ? n : Math.floor(n * 100) / 100).toFixed(2);
+  const estimated = !!weight?.estimatedGeometry;
+  const bound = estimated ? '≈ ' : complete ? '' : '≥ ';
+  const displayKg = n => (complete || estimated ? n : Math.floor(n * 100) / 100).toFixed(2);
   const unit = bound + displayKg(kg) + ' kg';
   const all = bound + displayKg(kg * qty) + ' kg';
+  const detail = [];
+  for(const [label,value] of [['Glass',weight?.glassKg ?? weight?.knownGlassKg],['Profiles',weight?.aluminiumKg ?? weight?.knownAluminiumKg],['Hardware',weight?.hardwareKg ?? weight?.knownHardwareKg],['Other',weight?.knownAdditionalMaterialKg]]) {
+    if(Number.isFinite(Number(value)) && Number(value)>0) detail.push(label+' '+Number(value).toFixed(2)+' kg');
+  }
   const line = (name === 'metal weight' ? 'Metal: ' : name === 'glass weight' ? 'Glass: ' : '') +
-    unit + ' / unit · ' + all + ' total';
+    unit + ' / unit · ' + all + ' total' + (!complete && estimated ? ' · Partial estimate' : '') +
+    (name==='weight' && detail.length ? ' · '+detail.join(' · ') : '');
   if (node.textContent !== line) node.textContent = line;
   node.title = 'Unit ' + name + ': ' + unit + ' · Total ' + name + ': ' + all +
-    (complete ? '' : ' · Known components only');
+    (complete ? '' : ' · Known components only') + (estimated ? ' · Geometry estimated' : '') +
+    (detail.length ? ' · ' + detail.join(' · ') : '') +
+    (weight?.missingComponents?.length ? ' · Missing: '+weight.missingComponents.join(', ') : '');
   if (node.hidden) node.hidden = false;
 }
 function renderQuoteCostNotes(live, design) {

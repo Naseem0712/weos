@@ -2455,8 +2455,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
         load["knownKg"] = (load["knownKg"] or 0.) + added_kg
     if load["knownKg"] is not None:
         partial = bool(load["incompleteQty"])
-        value = format_weight_kg(load["knownKg"], partial=partial)
-        total_rows.append(("Total weight (unpacked):", value + (" (known partial)" if partial else "")))
+        estimated = bool(load.get("estimatedGeometry"))
+        value = format_weight_kg(load["knownKg"], partial=partial, estimated=estimated)
+        label = " (partial estimate)" if partial and estimated else " (known partial)" if partial else ""
+        total_rows.append(("Total weight (unpacked):", value + label))
 
     # All subtotal, tax, weight and final-value rows share the same page.
     if previous_partition_page or y - (42 + 12 * len(total_rows)) < bottom_limit:

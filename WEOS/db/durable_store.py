@@ -195,9 +195,11 @@ def list_keys(kind: str | None = None, *, prefix: str | None = None) -> list[str
         return []
 
 
-def list_payloads(kind: str | None = None, *, prefix: str | None = None) -> list[dict[str, Any]]:
+def list_payloads(kind: str | None = None, *, prefix: str | None = None, strict: bool = False) -> list[dict[str, Any]]:
     """Return ``[{key, kind, payload, updatedAt}, ...]``."""
     if not init_db().get("ok"):
+        if strict:
+            raise ConnectionError("Workspace storage unavailable")
         return []
     from sqlalchemy import select
 
@@ -222,6 +224,8 @@ def list_payloads(kind: str | None = None, *, prefix: str | None = None) -> list
             ]
     except Exception:
         _log.exception("durable list_payloads failed")
+        if strict:
+            raise
         return []
 
 
