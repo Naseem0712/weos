@@ -30,3 +30,12 @@ test('manual gate rates convert units without changing the line amount',()=>{
   assert.equal(ctx.changeGateSaleUnit(q,'opening','150','sqft'),'3000');
   assert.equal(ctx.changeGateSaleUnit(q,'kg',''),'');
 });
+
+test('export freezes current canvas and keeps transparency and current pose',()=>{
+  assert.match(source,/cleanCanvasSvg\(svg,dims,true,true\)/);
+  assert.match(source,/if \(!preservePose\) window.CutListSlideDemo\?\.scrub\(svg\)/);
+  assert.match(source,/const snapshot=designImageSnapshot/);
+  assert.match(source,/alpha:format!==['"]jpg['"]/);
+  assert.match(source,/if\(format==='jpg'\)\{ctx.fillStyle='#fff'/);
+  assert.doesNotMatch(source,/quoteMoreDesign',\['btnPowderPalette','btnPrevDownload'/);
+});
