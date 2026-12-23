@@ -1992,6 +1992,91 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 @media(prefers-reduced-motion:reduce){#side.weos-v11,#side.weos-v11 *, .weos-v11-veil{transition:none!important}}
 @media print{#side.weos-v11,.weos-v11-veil{display:none!important}}
 </style>
+<style id="weos-dashboard-v60">
+/* Dashboard V60 inspired: dimensional glass, compact cards and genuine live data.
+   Scoped to the dashboard: the shared app shell and existing navigation are untouched. */
+#view-dashboard{--dash-forest:#103c32;--dash-ink:#19342f;--dash-sub:#4c665e;--dash-glass:rgba(255,255,255,.70);--dash-stroke:rgba(255,255,255,.94)}
+#view-dashboard #dashLive:not(.hidden){display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;max-width:100%;padding:clamp(10px,1.5vw,20px);border:1px solid #ffffffc9;border-radius:26px;background:radial-gradient(ellipse at 0% 0%,#a6ccba 0%,transparent 51%),radial-gradient(ellipse at 100% 28%,#dbbaa4 0%,transparent 49%),linear-gradient(145deg,#e5eee6,#d8ddcf 55%,#c6dcd0);box-shadow:0 16px 42px #1a483013;color:var(--dash-ink)}
+#view-dashboard #dashLive>[hidden]{display:none!important}
+#view-dashboard .dash-v60-hero{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;min-width:0;padding:clamp(19px,2.7vw,34px);background:radial-gradient(ellipse at 97% -18%,#a4c29399,transparent 58%),radial-gradient(ellipse at 15% 130%,#61a68b99,transparent 56%),linear-gradient(125deg,#153b32,#225c4c 54%,#466858);color:#fff;border-radius:22px;border:1px solid #ffffff9c;box-shadow:inset 0 1px 1px #ffffff55,0 10px 26px #14372d26}
+#view-dashboard .dash-v60-hero .dash-eyebrow{font-size:.7rem;text-transform:uppercase;letter-spacing:.14em;font-weight:700;color:#d9f2e6;margin:0 0 .5rem}
+#view-dashboard .dash-v60-hero h2{font-size:clamp(1.55rem,3vw,2.35rem);line-height:1.1;margin:0;font-weight:650;letter-spacing:-.04em;color:white}
+#view-dashboard .dash-v60-hero p{margin:.65rem 0 0;color:#e3f1e9;max-width:50ch;font-size:.88rem}
+#view-dashboard .dash-v60-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+#view-dashboard .dash-v60-actions button{min-height:42px;padding:.55rem .85rem;border-radius:999px;background:#ffffff26;color:white;border:1px solid #ffffff62;font-weight:620;font-size:.78rem;cursor:pointer}
+#view-dashboard .dash-v60-actions button:first-child{background:#fff;color:#164235}
+#view-dashboard .dash-v60-actions button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#view-dashboard .dash-v60-section-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 4px 0}
+#view-dashboard .dash-v60-section-heading h2{margin:0;font-size:1.12rem;letter-spacing:-.02em;color:var(--dash-ink)}
+#view-dashboard .dash-v60-section-heading span{font-size:.74rem;color:var(--dash-sub)}
+#view-dashboard #dashCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+#view-dashboard #dashCards .card,#view-dashboard #dashLive .dash-v60-content>.panel,#view-dashboard #platformUsage,#view-dashboard #dashGrowth{min-width:0;margin:0!important;padding:16px;border-radius:19px;border:1px solid var(--dash-stroke);background:var(--dash-glass);box-shadow:inset 0 1px 1px white,0 8px 20px #25443a0c;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#view-dashboard #dashCards .card{display:flex;flex-direction:column;gap:9px;min-height:126px;position:relative;justify-content:flex-start}
+#view-dashboard #dashCards .card .k{font-size:.73rem;font-weight:650;color:#375a50;margin:0}
+#view-dashboard #dashCards .card .v{font-size:clamp(1.18rem,2vw,1.85rem);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-.045em;line-height:1.18;overflow-wrap:anywhere;color:var(--dash-ink)}
+#view-dashboard #dashCards .card .v2{font-size:.75rem;margin-top:auto;line-height:1.3;font-weight:650}
+#view-dashboard #dashCards .card:first-child{background:linear-gradient(135deg,#f9fffc,#e1f1e8);border-color:#fff}
+#view-dashboard #dashCards .card .dash-v60-count{font-size:.7rem;color:var(--dash-sub);font-weight:550;letter-spacing:0;display:block;margin-top:4px}
+#view-dashboard .dash-v60-content{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.85fr);gap:11px;min-width:0;margin:0}
+#view-dashboard .dash-v60-content>.panel{min-width:0;position:relative;overflow:hidden!important}
+#view-dashboard .dash-v60-chart{grid-column:1;grid-row:1}
+#view-dashboard .dash-v60-followup{grid-column:2;grid-row:1 / span 2}
+#view-dashboard .dash-v60-approved{grid-column:1;grid-row:2}
+#view-dashboard .dash-v60-recent{grid-column:1/-1}
+#view-dashboard .dash-v60-content>.panel strong,#view-dashboard #platformUsageTitle{font-size:1rem;letter-spacing:-.018em;font-weight:700;color:#193b31}
+#view-dashboard #dashTenureChart svg{display:block;max-width:100%;height:auto;min-height:165px}
+#view-dashboard .dash-v60-content .dashboard-table-wrap{border-radius:12px;background:#ffffff60;max-height:360px;overflow:auto}
+#view-dashboard .dash-v60-content .dashboard-table-wrap table{margin:0;min-width:0;width:100%}
+#view-dashboard .dash-v60-content th,#view-dashboard #platformUsage th{font-size:.7rem;background:#f0f6f0;color:#355249;letter-spacing:0}
+#view-dashboard .dash-v60-content td,#view-dashboard #platformUsage td{font-size:.78rem;line-height:1.4}
+#view-dashboard #dashFollowup{max-height:465px;overflow:auto;overscroll-behavior:contain;padding-right:3px}
+#view-dashboard #dashFollowup .fu-row{background:#ffffff9c;border-radius:12px;padding:10px;border-left:3px solid #6b9687}
+#view-dashboard #dashFollowup .fu-row.high{border-left-color:#b45324}
+#view-dashboard #dashFollowup .fu-row.medium{border-left-color:#b18b43}
+#view-dashboard #dashGrowth{padding:10px 13px}
+#view-dashboard #platformUsage{background:linear-gradient(140deg,#f6fffae6,#e7f3e9c9);border-radius:21px}
+#view-dashboard #platformUsage h3{font-size:.85rem;margin:14px 0 6px;color:var(--dash-ink)}
+#view-dashboard #platformUsage .dashboard-overview{display:block;min-width:0;width:100%;margin:0;border-spacing:0}
+#view-dashboard #platformUsage .dashboard-overview thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+#view-dashboard #platformUsage .dashboard-overview tbody{display:block}
+#view-dashboard #platformUsage .dashboard-overview tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:0;margin:0;border:0;background:transparent}
+#view-dashboard #platformUsage .dashboard-overview tbody td{min-width:0;display:flex;flex-direction:column;gap:8px;border:1px solid #fff;border-radius:14px;background:#fff;padding:12px;font-size:clamp(1.15rem,2.1vw,1.85rem);font-weight:700;line-height:1.16;color:#195341;font-variant-numeric:tabular-nums}
+#view-dashboard #platformUsage .dashboard-overview tbody td::before{content:attr(data-label);display:block;font-size:.7rem;font-weight:650;color:#466258;line-height:1.35}
+#view-dashboard .dash-v60-actions button[hidden]{display:none!important}
+#view-dashboard #platformUsageNote{font-size:.78rem;line-height:1.45;margin:.5rem 0}
+#view-dashboard #platformUsageBody>p{font-size:.82rem;margin:.6rem 0}
+#view-dashboard #platformUsageBody .dashboard-table-wrap{border:1px solid #fff;border-radius:12px;background:#ffffff60}
+#view-dashboard #platformUsageBody .dashboard-table-wrap:has(.dashboard-overview){border:none;background:transparent}
+#view-dashboard #platformUsageBody .dashboard-table-wrap table{margin:0;width:100%}
+#view-dashboard #platformUsage details{background:#ffffff9e;border:1px solid #fff;border-radius:13px;padding:11px}
+#view-dashboard #platformUsage details summary{cursor:pointer;font-weight:700;color:#1c4d3f;min-height:25px}
+#view-dashboard #platformUsage .dash-v60-usage-chart{min-width:0;padding:10px 12px;border-radius:14px;background:#ffffff9e;margin:8px 0 10px}
+#view-dashboard .dash-v60-usage-chart svg{display:block;width:100%;max-height:175px}
+#view-dashboard .dash-v60-usage-chart p{margin:0;font-size:.72rem;color:var(--dash-sub)}
+#view-dashboard .dash-v60-usage-chart svg text{fill:#3d5e54;font-size:10px}
+#view-dashboard .dash-v60-usage-chart svg rect{transition:opacity .18s}
+#view-dashboard .dash-v60-usage-chart svg rect:hover{opacity:.72}
+@media(max-width:850px){
+ #view-dashboard #dashCards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-dashboard .dash-v60-content{grid-template-columns:minmax(0,1fr)}
+ #view-dashboard .dash-v60-content>.panel{grid-column:1;grid-row:auto}
+ #view-dashboard #platformUsage .dashboard-overview tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-dashboard #dashFollowup{max-height:380px}
+}
+@media(max-width:490px){
+ #view-dashboard #dashLive:not(.hidden){gap:9px;padding:8px;border-radius:19px}
+ #view-dashboard .dash-v60-hero{border-radius:15px;padding:15px;gap:11px}
+ #view-dashboard .dash-v60-actions{gap:6px;width:100%}
+ #view-dashboard .dash-v60-actions button{padding:8px 10px;min-height:40px}
+ #view-dashboard #dashCards .card,#view-dashboard #dashLive .dash-v60-content>.panel,#view-dashboard #platformUsage{padding:12px;border-radius:14px}
+ #view-dashboard #dashCards .card{min-height:105px;gap:5px}
+ #view-dashboard #dashCards .card .v{font-size:1.15rem}
+ #view-dashboard .dash-v60-content{gap:9px}
+ #view-dashboard #platformUsage .dashboard-overview tbody td{padding:9px}
+}
+@media(prefers-reduced-motion:no-preference){#view-dashboard .dash-v60-actions button{transition:transform .18s,background .18s}#view-dashboard .dash-v60-actions button:hover{transform:translateY(-1px)}}
+@media print{#view-dashboard #dashLive:not(.hidden){background:#fff;box-shadow:none;padding:0}#view-dashboard .dash-v60-hero{color:#19342f;background:#fff;border-color:#aaa}#view-dashboard .dash-v60-hero :is(h2,p,.dash-eyebrow){color:#19342f}}
+</style>
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -2072,10 +2157,19 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
     <section id="view-dashboard" class="grid hidden">
       <div id="dashLocked" class="hidden" aria-hidden="true"></div>
       <div id="dashLive" class="hidden">
-        <div class="grid cards" id="dashCards"></div>
+        <header class="dash-v60-hero">
+          <div><p class="dash-eyebrow" id="dashV60Eyebrow">Your company workspace</p><h2 id="dashV60Title">Business overview</h2><p id="dashV60Description">Track orders, payments and daily operations from one place.</p></div>
+          <nav class="dash-v60-actions" aria-label="Dashboard shortcuts">
+            <button type="button" onclick="setView('cart')">+ Create quote</button>
+            <button type="button" onclick="setView('projects')">Saved quotes</button>
+            <button type="button" onclick="setView('master')">Payments</button>
+            <button type="button" id="dashV60BusinessButton" hidden onclick="$('dashV60BusinessHeading').scrollIntoView({block:'start'})">Company figures</button>
+            <button type="button" id="dashV60VendorButton" hidden onclick="$('ownerVendorDirectory').open=true;$('ownerVendorDirectory').scrollIntoView({block:'start'})">Vendor accounts</button>
+          </nav>
+        </header>
         <section class="panel" id="platformUsage" hidden aria-labelledby="platformUsageTitle">
           <div class="row dashboard-head" style="align-items:center;justify-content:space-between;gap:.5rem">
-            <h2 id="platformUsageTitle" style="margin:.2rem 0">CutList daily usage</h2>
+            <h2 id="platformUsageTitle" style="margin:.2rem 0">Platform overview · workspace activity</h2>
             <button id="platformUsageRefresh" class="btn ghost sm" type="button">Refresh usage</button>
           </div>
           <p class="muted" id="platformUsageNote"></p>
@@ -2143,28 +2237,28 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <p id="vendorRecoveryStatus" role="status" aria-live="polite"></p>
           </details>
         </section>
+        <div class="dash-v60-section-heading" id="dashV60BusinessHeading"><h2>Business performance</h2><span>Monthly &amp; financial year</span></div>
+        <div class="grid cards" id="dashCards" aria-label="Business performance metrics"></div>
         <div class="panel" id="dashGrowth" style="margin-top:.2rem"></div>
-        <div class="two" style="margin-top:.7rem">
-          <div class="panel">
+        <div class="dash-v60-content">
+          <div class="panel dash-v60-chart">
             <strong>FY tenure — orders by month</strong>
             <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem">Indian FY Apr–Mar. Quotes with advances count as approved orders.</p>
             <div id="dashTenureChart" style="min-height:180px"></div>
           </div>
-          <div class="panel">
+          <div class="panel dash-v60-approved">
             <strong>Approved / advance-backed</strong>
             <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem" id="dashApprovedNote">Status approved, or any advance already received.</p>
             <div id="dashApprovedList" class="dashboard-table-wrap" role="region" aria-label="Approved and advance-backed quotes" tabindex="0" style="max-height:280px;overflow:auto"></div>
           </div>
-        </div>
-        <div class="two">
-          <div class="panel">
+          <div class="panel dash-v60-followup">
             <div class="row dashboard-head" style="justify-content:space-between;margin-bottom:.6rem">
               <strong>Follow-up</strong>
               <span class="muted" style="font-size:.75rem">High 10–15d · Medium 5–10d · then by date. WhatsApp / Call is recorded.</span>
             </div>
             <div id="dashFollowup"></div>
           </div>
-          <div class="panel">
+          <div class="panel dash-v60-recent">
             <div class="row dashboard-head" style="justify-content:space-between;margin-bottom:.6rem">
               <strong>Recent Projects</strong>
               <button class="btn sm" id="btnNewFromDash">New Project</button>
@@ -6348,10 +6442,12 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   } catch (_) {}
   const tbodyIds = ['recentBody','projBody','setupListBody','hubCustBody','hubProjBody','hubAccBody','hubQuoteBody'];
   tbodyIds.forEach(id => { const el = $(id); if (el) el.innerHTML = ''; });
-  ['dashCards','dashGrowth','dashFollowup','mlBody','mlMatches','cpQuotes','cpAdvances','custList'].forEach(id => {
+  ['dashCards','dashGrowth','dashFollowup','dashTenureChart','dashApprovedList','mlBody','mlMatches','cpQuotes','cpAdvances','custList'].forEach(id => {
     const el = $(id); if (el) el.innerHTML = '';
   });
   if ($('coHubPanel')) $('coHubPanel').classList.add('hidden');
+  if ($('recentBody')) delete $('recentBody').dataset.loaded;
+  if ($('dashApprovedNote')) $('dashApprovedNote').textContent = 'Status approved, or any advance already received.';
   if ($('dashLocked')) $('dashLocked').classList.remove('hidden');
   if ($('dashLive')) $('dashLive').classList.add('hidden');
   ['coName','coGst','coAddress','coWebsite','coPhone','coEmail','coTagline','coStateCode','coPan','coBankAcName','coBankName','coBankAcNo','coBankIfsc','coBankBranch','coTerms','coGstLoginName','coGstLoginEmail','coGstLoginPhone'].forEach(id => {
@@ -7362,6 +7458,11 @@ function clearPlatformUsage() {
   $('platformUsage').hidden = true;
   $('platformUsageBody').replaceChildren();
   $('platformUsageNote').textContent = '';
+  $('dashV60Eyebrow').textContent = 'Your company workspace';
+  $('dashV60Title').textContent = 'Business overview';
+  $('dashV60Description').textContent = 'Track orders, payments and daily operations from one place.';
+  $('dashV60VendorButton').hidden = true;
+  $('dashV60BusinessButton').hidden = true;
 }
 async function loadPlatformUsage() {
   clearPlatformUsage();
@@ -7458,6 +7559,28 @@ async function loadPlatformUsage() {
   body.append(el('p', 'Daily save/export milestone: ' + number(data.activeToday) + ' / ' + number(data.threshold) +
     (data.trackingFrom ? ' · Tracked from ' + data.trackingFrom : '') + '.'));
   if (engagement) {
+    const history = Array.isArray(engagement.history) ? engagement.history.slice(-14) : [];
+    if (history.length) {
+      const frame = el('div'); frame.className='dash-v60-usage-chart';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 600 150'); svg.setAttribute('role','img');
+      svg.setAttribute('aria-label','Daily active workspaces and saved or exported workspaces, latest ' + history.length + ' tracked days');
+      const max = Math.max(1,...history.flatMap(d=>[Number(d.used)||0,Number(d.output)||0]));
+      const slot=550/history.length, bar=Math.min(19,slot*.32);
+      function g(tag,attrs,label){ const n=document.createElementNS('http://www.w3.org/2000/svg',tag); Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v))); if(label!=null)n.textContent=label; return n; }
+      history.forEach((d,i)=>{
+        const x=25+slot*i+slot/2;
+        for (const [key,color,offset] of [['used','#25664f',-bar-1],['output','#c19a69',1]]) {
+          const value=Number(d[key]); if (!Number.isFinite(value)||value<0||d[key]==null) continue;
+          const h=value/max*106;
+          const r=g('rect',{x:x+offset,y:118-h,width:bar,height:h,rx:3,fill:color});
+          r.append(g('title',{},d.date+' · '+(key==='used'?'Used app: ':'Saved/exported: ')+number(d[key]))); svg.append(r);
+        }
+        svg.append(g('text',{x,y:137,'text-anchor':'middle'},String(d.date||'').slice(-5)));
+      });
+      frame.append(svg,el('p','Green: used app · Sand: saved/exported · latest tracked days (IST). Exact figures below.'));
+      body.append(frame);
+    }
     table('Daily workspace activity', ['Date (IST)', 'Used app', 'Saved / exported'],
       [...engagement.history].reverse().map(d => [d.date, number(d.used), number(d.output)]), {compact:true});
     const useTime = new Intl.DateTimeFormat('en-IN', {
@@ -7472,6 +7595,12 @@ async function loadPlatformUsage() {
   }
   $('platformUsageRefresh').onclick = loadPlatformUsage;
   $('platformUsage').hidden = false;
+  // This change happens only after existing owner-authorized platform API succeeds.
+  $('dashV60Eyebrow').textContent = 'WEOS · Platform administration';
+  $('dashV60Title').textContent = 'Admin overview';
+  $('dashV60Description').textContent = 'Monitor workspace use and vendor accounts, alongside your own company performance.';
+  $('dashV60VendorButton').hidden = false;
+  $('dashV60BusinessButton').hidden = false;
 }
 
 
@@ -9656,13 +9785,14 @@ async function loadDashboard({verifyOn401 = true} = {}) {
 }
 function growthLine(label, block) {
   const b = block || {};
+  if (b.amount == null) return `<div class="card"><div class="k">${label}</div><div class="v">—</div><div class="v2 muted">Not available</div></div>`;
   const up = b.growth;
   const less = b.less;
   const cls = up ? 'growth-up' : (less ? 'growth-down' : '');
   const word = up ? 'growth' : (less ? 'less' : 'same');
   const pct = (b.percent == null ? 0 : b.percent);
   const sign = pct > 0 ? '+' : '';
-  const countBit = b.count != null ? `<span class="muted" style="font-size:.85rem"> · ${b.count} jobs</span>` : '';
+  const countBit = b.count != null ? `<span class="dash-v60-count">${b.count} jobs</span>` : '';
   return `<div class="card"><div class="k">${label}</div><div class="v">${money(b.amount)}${countBit}</div><div class="v2 ${cls}">${sign}${pct}% ${word} · ${money(b.change)}</div></div>`;
 }
 function renderDashboardGrowth(d) {
