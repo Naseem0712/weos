@@ -1825,7 +1825,7 @@ def _compute_grid_layout(
     )
 
 
-def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None):
+def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None, *, all_miter_joinery: bool = False):
     """Symmetric two-sash *drawing* with the lap shared by both shutters.
 
     The previous elevation added a whole lap to the front door only. Keep the
@@ -1849,7 +1849,10 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
     upper = left if left.depth < right.depth else right
     # For the visible width use the slim face where there is one. A reinforced
     # section's extra body is depth; it is displayed separately in the plan.
-    width = face("slim") or face("renf") or layout.interlock_width
+    # Regular Domal has a full-width structural shutter on both sides.
+    # The separately billed L-patti does not replace or thin that stile.
+    width = (left.glass.y0 - left.outer.y0) if all_miter_joinery else (
+        face("slim") or face("renf") or layout.interlock_width)
     width = min(width, left.nominal_width * 0.2)
     if width <= 0:
         return layout, None
@@ -1873,7 +1876,7 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
 
 
 def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None, *,
-                            additional: bool = False):
+                            additional: bool = False, all_miter_joinery: bool = False):
     """Use the reference two-shutter visual rebate at staggered slim joints.
 
     The original four-sash behavior is kept intact. Other counts (and a
@@ -1890,7 +1893,7 @@ def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str,
     renf = ((interlock_cards.get("renf") or {}).get("section") or {}).get("wMm")
     # A regular Domal separate L-patti isn't a substitute slim sash stile.
     slim_identity = " ".join(str(slim_card.get(k) or "") for k in ("name", "remarks", "label")).lower()
-    if additional and (not slim or not slim_card.get("qty") or "patti" in slim_identity):
+    if additional and not all_miter_joinery and (not slim or not slim_card.get("qty") or "patti" in slim_identity):
         return layout, []
     front_slim = set()
     if additional:
@@ -1913,9 +1916,10 @@ def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str,
         if left.depth == right.depth or abs(left.nom_x1 - right.nom_x0) > 0.01:
             continue  # Same-track meeting stile is not an interlock overlap.
         front_key = (left.index, "right") if left.depth < right.depth else (right.index, "left")
-        if additional and front_key not in front_slim:
+        if additional and not all_miter_joinery and front_key not in front_slim:
             continue
-        width = min(face, min(left.nominal_width, right.nominal_width) * 0.2)
+        width = min((left.glass.y0 - left.outer.y0) if all_miter_joinery else face,
+                    min(left.nominal_width, right.nominal_width) * 0.2)
         if width <= 0:
             continue
         center = (left.nom_x1 + right.nom_x0) / 2
@@ -1948,12 +1952,20 @@ def build_drawing(
     all_miter_joinery: bool = False,
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
-    L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
-    L, four_laps = _four_shutter_elevation(L, interlock_cards)
+    # Keep legacy helper call shape for unaffected series.
+    if all_miter_joinery:
+        L, pair_lap = _equal_pair_elevation(layout, interlock_cards, all_miter_joinery=True)
+        L, four_laps = _four_shutter_elevation(L, interlock_cards, all_miter_joinery=True)
+    else:
+        L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
+        L, four_laps = _four_shutter_elevation(L, interlock_cards)
     slim_laps = []
     physical_lap_layout = L
     if not pair_lap and L.glass_count != 4:
-        L, slim_laps = _four_shutter_elevation(L, interlock_cards, additional=True)
+        if all_miter_joinery:
+            L, slim_laps = _four_shutter_elevation(L, interlock_cards, additional=True, all_miter_joinery=True)
+        else:
+            L, slim_laps = _four_shutter_elevation(L, interlock_cards, additional=True)
     model = DrawingModel(
         product_type=product_name,
         width=L.W,
@@ -1995,7 +2007,7 @@ def build_drawing(
                 continue
             def edge(side, current, outer):
                 detail = ends.get((sp.index, side))
-                if not detail or (detail["kind"] != "slim" and not model.metadata.get("threeTrackStack")):
+                if all_miter_joinery or not detail or (detail["kind"] != "slim" and not model.metadata.get("threeTrackStack")):
                     return current
                 inset = float(detail.get("faceMm") or abs(current - outer))
                 return outer + inset if side == "left" else outer - inset
@@ -2449,7 +2461,7 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
                 model.add_segment(Segment(Point(jamb, y), Point(edge, y),
                                           layer="PROFILES", name=f"{oname}_{label}"))
             model.add_segment(vertical_segment(jamb, o.y0, o.y1, layer="PROFILES", name=f"{oname}_jamb"))
-            if L.mesh and (clip_l is not None or clip_r is not None):
+            if all_miter_joinery or (L.mesh and (clip_l is not None or clip_r is not None)):
                 model.add_segment(vertical_segment(edge, o.y0, o.y1, layer="PROFILES",
                                                   name=f"{oname}_shared_stile"))
             # The closed view only shows the shared (front) stile.
@@ -2469,7 +2481,7 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             model.add_polyline(rect_polyline(o, closed=True, layer="PROFILES", name=oname))
         def slim_inner(side: str, hidden: bool, outer_x: float, inner_x: float) -> float:
             detail = kinds.get((id(sp), side))
-            if not detail or (detail[0] != "slim" and not three_track_interlocks) or hidden:
+            if all_miter_joinery or not detail or (detail[0] != "slim" and not three_track_interlocks) or hidden:
                 return inner_x
             generic = abs(inner_x - outer_x)
             inset = (detail[1] or generic) if three_track_interlocks else min(detail[1] or generic, generic)
@@ -2503,12 +2515,28 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         for tag, p0, p1, is_meeting, is_hidden in miters:
             side = "left" if tag in ("bl", "tl") else "right"
             four_front = (sp.index, side) in front_edges
-            if is_meeting and is_hidden and not four_front:
+            # 29mm two-glass + mesh: the mesh may cover the outer corner
+            # but the slim butt at the exposed inner edge is still visible.
+            # Do not change the already-correct four-shutter design.
+            exposed_29_slim_butt = (interlock_square_joinery and n == 2 and
+                                    L.mesh and front_pair and is_meeting and
+                                    not corner_under_mesh(p1.x, p0.y))
+            # On a Domal front sash next to mesh, clip just the hidden
+            # part of the mitre; preserve the visible 45-degree slope.
+            if all_miter_joinery and is_meeting and L.mesh and front_pair:
+                edge = clip_l if side == "left" else clip_r
+                if edge is not None and min(p0.x, p1.x) < edge < max(p0.x, p1.x):
+                    frac = (edge - p0.x) / (p1.x - p0.x)
+                    visible = Point(edge, p0.y + frac * (p1.y - p0.y))
+                    model.add_segment(Segment(visible, p1, layer="PROFILES",
+                                              name=f"{prefix}_{sp.index}_miter_{tag}"))
+                    continue
+            if is_meeting and is_hidden and not four_front and not exposed_29_slim_butt:
                 continue
-            if corner_under_mesh(p0.x, p0.y):
+            if corner_under_mesh(p0.x, p0.y) and not exposed_29_slim_butt:
                 continue  # under mesh — mesh miter is the visible cut
             # Mesh-clipped stile: skip that side's corner miters (mesh owns the cut).
-            if (tag in ("bl", "tl") and clip_l is not None) or (tag in ("br", "tr") and clip_r is not None):
+            if not exposed_29_slim_butt and ((tag in ("bl", "tl") and clip_l is not None) or (tag in ("br", "tr") and clip_r is not None)):
                 continue
             detail = kinds.get((id(sp), side)) if is_meeting else None
             if (not all_miter_joinery and ((detail and detail[0] == "slim") or square_joinery

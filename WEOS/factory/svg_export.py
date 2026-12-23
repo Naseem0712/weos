@@ -308,8 +308,13 @@ def is_stale_sliding_joint_svg(line: Mapping[str, Any], svg: str) -> bool:
     if not isinstance(options, Mapping):
         options = {}
     series = str(line.get("sectionSeries") or options.get("sectionSeries") or line.get("product") or "").strip().lower()
+    if ('data-model-system="sliding"' in svg and 'data-window-full-art="1"' in svg
+            and 'data-weos-motion-linework="v1"' not in svg):
+        return True
     return (series in {"27mm_domal", "29mm_premium", "35mm_gulf", "35mm_prestige"}
-            and 'data-model-system="sliding"' in svg and 'data-weos-sliding-joints="v2"' not in svg)
+            and 'data-model-system="sliding"' in svg and
+            (('data-weos-sliding-joints="v3"' not in svg) if series in {"27mm_domal", "29mm_premium"}
+             else 'data-weos-sliding-joints="v2"' not in svg))
 
 
 def strip_window_motion_art(svg: str) -> str:
@@ -1583,9 +1588,12 @@ def render_svg_string(
     joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
     if _sys0 == "sliding":
         joinery_revision += 'data-weos-slim-overlap="v1" '
+        if motion_full:
+            joinery_revision += 'data-weos-motion-linework="v1" '
         if (_meta0.get("motionSquareJoinery") or _meta0.get("motionInterlockSquareJoinery")
                 or _meta0.get("motionAllMiterJoinery")):
-            joinery_revision += 'data-weos-sliding-joints="v2" '
+            revision = "v3" if (_meta0.get("motionAllMiterJoinery") or _meta0.get("motionInterlockSquareJoinery")) else "v2"
+            joinery_revision += f'data-weos-sliding-joints="{revision}" ' 
     if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
         joinery_revision += 'data-weos-three-track-review="v2" ' 
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
@@ -1812,29 +1820,30 @@ def render_svg_string(
                          f'fill="{body}" stroke="{frame_stroke}" {_solid_sw(sw_outer)}/>')
             # Opaque pale glazing masks exactly the portion behind the front
             # sash. The actual four panes remain independent groups.
-            fill = "#ecf4f9" if idx in four_open_sashes else glass_fill
-            if panel_fill and idx in four_open_sashes:
+            fill = "#ecf4f9"
+            if panel_fill:
                 fill = bg
             parts.append(f'<rect x="{tx(a):.2f}" y="{ty(d):.2f}" width="{c-a:.2f}" height="{d-b:.2f}" '
                          f'fill="{fill}" stroke="{glass_stroke}" {_solid_sw(sw_inner)}/>')
-            if panel_fill and idx in four_open_sashes:
+            if panel_fill:
                 parts.extend(svg_fill_for_rect(x0=a, y0=b, x1=c, y1=d, fill=panel_fill,
                                               tx=tx, ty=ty, k=k, annotate=False))
             ends = {end["side"]: end["kind"] for end in _meta0.get("slidingInterlockEnds", [])
-                    if end["index"] == idx} if _meta0.get("threeTrackStack") or idx in four_open_sashes else {}
-            segment_names = {seg.name for seg in model.segments} if idx in four_open_sashes else set()
+                    if end["index"] == idx}
+            segment_names = {seg.name for seg in model.segments}
             prefix = "shutter" if sh.get("operable") else "fix_shutter"
             for tag, ox, oy, gx, gy in (
                     ("bl", x0,y0,a,b), ("br", x1,y0,c,b), ("tr", x1,y1,c,d), ("tl", x0,y1,a,d)):
                 side = "left" if ox == x0 else "right"
-                if idx in four_open_sashes:
-                    butt = f"{prefix}_{idx}_slim_butt_{tag}" in segment_names
-                    miter = f"{prefix}_{idx}_miter_{tag}" in segment_names
-                    square = butt or (not miter and (
-                        _meta0.get("motionSquareJoinery") or ends.get(side) == "slim" or
-                        (_meta0.get("motionInterlockSquareJoinery") and side in ends)))
-                else:
-                    square = ends.get(side) == "slim" if ends else abs(ox-gx) < abs(oy-gy)*.75
+                # Honor the closed drawing whenever that corner is visible.
+                # Hidden corners use the same series/joint assignment, never
+                # a different generic profile simply because motion begins.
+                butt = f"{prefix}_{idx}_slim_butt_{tag}" in segment_names
+                miter = f"{prefix}_{idx}_miter_{tag}" in segment_names
+                square = butt or (not miter and (
+                    _meta0.get("motionSquareJoinery") or ends.get(side) == "slim" or
+                    (_meta0.get("motionInterlockSquareJoinery") and side in ends) or
+                    (not ends and not idx in four_open_sashes and abs(ox-gx) < abs(oy-gy)*.75)))
                 # Ordinary Domal's separate L-patti is not a sash corner:
                 # the all-side frame remains mitred even behind a stacked leaf.
                 if _meta0.get("motionAllMiterJoinery"):
@@ -1843,11 +1852,11 @@ def render_svg_string(
                     ox = gx
                 parts.append(f'<line x1="{tx(ox):.2f}" y1="{ty(oy):.2f}" x2="{tx(gx):.2f}" y2="{ty(gy):.2f}" '
                              f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>')
+            if grid_div:
+                cols, rows = grid_div
+                _draw_grid_in_rect(parts, tx=tx, ty=ty, x0=a, y0=b, x1=c, y1=d,
+                                   cols=cols, rows=rows, stroke="#4a6a88", stroke_width=sw_grid)
             if idx in four_open_sashes:
-                if grid_div:
-                    cols, rows = grid_div
-                    _draw_grid_in_rect(parts, tx=tx, ty=ty, x0=a, y0=b, x1=c, y1=d,
-                                       cols=cols, rows=rows, stroke="#4a6a88", stroke_width=sw_grid)
                 open_finish = str(meta.get("handle_finish") or "") or (
                     "black" if any(word in str(colour or "").lower() for word in ("black","dark")) else "silver")
                 _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=open_finish, k=k,

@@ -86,8 +86,9 @@ class StackedGlassVisualTest(TestCase):
                 with self.subTest(product=product,count=count):
                     model=generate_job(4100,2400,product,track_count=2,glass_count=count,opening="center").drawing
                     fresh=render_svg_string(model)
-                    self.assertIn('data-weos-sliding-joints="v2"',fresh)
-                    old=fresh.replace('data-weos-sliding-joints="v2" ','')
+                    revision = "v3" if product in ("27mm_domal","29mm_premium") else "v2"
+                    self.assertIn(f'data-weos-sliding-joints="{revision}"',fresh)
+                    old=fresh.replace(f'data-weos-sliding-joints="{revision}" ','')
                     self.assertTrue(is_stale_sliding_joint_svg({"sectionSeries":product},old))
                     self.assertTrue(is_stale_sliding_joint_svg({"options":{"sectionSeries":product}},old))
                     self.assertFalse(is_stale_sliding_joint_svg({"product":product},fresh))

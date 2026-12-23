@@ -8670,9 +8670,13 @@ function linePreviewIsValid(ln) {
   if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
+  if (p.svg.includes('data-model-system="sliding"') && p.svg.includes('data-window-full-art="1"') &&
+      !p.svg.includes('data-weos-motion-linework="v1"')) return false;
   const jointSeries = String(ln.sectionSeries || ln.options?.sectionSeries || ln.product || '').trim().toLowerCase();
   if (['27mm_domal','29mm_premium','35mm_gulf','35mm_prestige'].includes(jointSeries) &&
-      p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-sliding-joints="v2"')) return false;
+      p.svg.includes('data-model-system="sliding"') &&
+      !p.svg.includes(['27mm_domal','29mm_premium'].includes(jointSeries) ?
+        'data-weos-sliding-joints="v3"' : 'data-weos-sliding-joints="v2"')) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-slim-overlap="v1"')) {
     const count = p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length || 0;
     if ((count >= 3 && count !== 4) || (count === 2 && />FIX<\/text>/.test(p.svg))) return false;
