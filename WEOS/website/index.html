@@ -8975,7 +8975,9 @@ function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
  if(!hasRate || !Number.isFinite(v) || v < 0) return;
  const known=Number.isFinite(c)&&c>0;
  const profit=known?v-c:0;
- const loss=!known||profit<=0.005;
+ // The rate field rounds to one decimal: less than 0.05% on cost is
+ // displayed as 0.0%, not meaningful profit.
+ const loss=!known||profit<=Math.max(0.005,c*0.0005);
  // A genuine loss is red. A positive but incomplete cost estimate is amber,
  // even at high markup, until the missing rate/quantity has been verified.
  // Do not confuse workshop holds with zero profit or block the quotation.
@@ -8984,7 +8986,7 @@ function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
  panel.classList.add(loss?'profit-loss':low?'profit-low':'profit-ok');
  node.textContent=loss?'🔴':low?'🟡':'🟢';
  const markup=known?(profit/c*100).toFixed(1):'';
- const desc=!known?'Cost not verified':profit<=0.005?'No profit or loss':
+ const desc=!known?'Cost not verified':loss?'No profit or loss':
    incomplete?markup+'% markup on known costs; missing material inputs — check Cost & expenses':
    low?'Below 25% markup target':
    costRisk==='estimate'?'25% markup target met on estimated cost; workshop checks pending':'25% markup target met';

@@ -15,6 +15,7 @@ check(100,125,false,'🟢',/25% markup target met/);
 check(100,180,'estimate','🟢',/estimated cost/);
 check(100,120,false,'🟡',/Below 25%/);
 check(100,100,'incomplete','🔴',/No profit or loss/);
+check(53972.30,53972.36,'incomplete','🔴',/No profit or loss/);
 check(100,90,false,'🔴',/No profit or loss/);
 check(0,100,'incomplete','🔴',/Cost not verified/);
 assert.match(src,/design\.costIssues \|\| \[\]\), \.\.\.\(design\.pricingIssues \|\| \[\]\)/);
