@@ -6155,7 +6155,8 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
   state.adminProductSession = null;
   state.adminMeta = null;
   state.adminMetaSession = null;
-  clearAdminBrand();
+  // The Product Library bundle is lazy-loaded; a fresh login has not loaded it.
+  if (typeof clearAdminBrand === 'function') clearAdminBrand();
   state.pendingLibraryPanel = null;
   if (typeof renderProductProfileForm === 'function') renderProductProfileForm([]);
   if ($('coStampStatus')) $('coStampStatus').textContent = '';
@@ -8539,12 +8540,14 @@ function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
  const known=Number.isFinite(c)&&c>0;
  const profit=known?v-c:0;
  const loss=!known||profit<=0.005||costRisk==='incomplete';
- const low=!loss&&(profit<c*0.2-0.005||!!costRisk);
+ // The dot measures commercial markup, not fabrication readiness. A priced
+ // estimate can meet the markup target; keep workshop advisories in expenses.
+ const low=!loss&&profit<c*0.25-0.005;
  panel.classList.add(loss?'profit-loss':low?'profit-low':'profit-ok');
  node.textContent=loss?'🔴':low?'🟡':'🟢';
  const desc=!known?'Cost not verified':costRisk==='incomplete'?'Cost inputs incomplete; estimate may omit items':
-   profit<=0.005?'No profit or loss':profit<c*0.2-0.005?'Below 20% markup target':
-   costRisk?'Estimated cost; workshop checks pending':'20% markup target met';
+   profit<=0.005?'No profit or loss':low?'Below 25% markup target':
+   costRisk==='estimate'?'25% markup target met on estimated cost; workshop checks pending':'25% markup target met';
  node.title=desc; node.setAttribute('aria-label',desc);
 }
 /** Company / project currency — never emit tofu / replacement glyphs. */
@@ -32056,9 +32059,12 @@ navigator.serviceWorker?.addEventListener('message', event => {
   // Public signup has no dependency on browser storage, a workspace restore,
   // a service worker, or any dashboard data.
   const signupEntry = wantsGuestSignup(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
+  const loginEntry = wantsExistingAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN;
   const verification = signupEntry ? takeSignupLink() : '';
   const newSignupGuest = signupEntry && (verification || !savedSessionToken());
+  const newLoginGuest = loginEntry && !savedSessionToken();
   if (newSignupGuest) showDirectSignup(verification);
+  else if (newLoginGuest) showDirectLogin();
   prepareCutListOfflineShell();
   navigator.serviceWorker?.addEventListener('controllerchange', prepareCutListOfflineShell);
   const pill = $('enginePill');
@@ -32076,7 +32082,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
   updatePdfLinks();
   if (typeof initPreviewZoom === 'function') initPreviewZoom();
   bindWorkspacePullRefresh();
-  if (!newSignupGuest) await resumeWorkspaceAndCart({signupEntry});
+  if (!newSignupGuest && !newLoginGuest) await resumeWorkspaceAndCart({signupEntry, loginEntry});
 })();
 
 async function restoreUnloadedQuote(token) {
@@ -32138,6 +32144,12 @@ function wantsCreateAccountLink(search, pathname = '') {
   const params = new URLSearchParams(search);
   return (pathname === '/signup' || pathname === '/signup/' || params.get('signup') === '1') &&
     !params.has('scan') && params.get('notifications') !== '1';
+}
+
+function wantsExistingAccountLink(search, pathname) {
+  const params = new URLSearchParams(search);
+  return (/^\/login\/?$/.test(pathname) || (pathname === '/' && params.get('install') === '1')) &&
+    !params.has('scan') && params.get('notifications') !== '1' && !wantsCreateAccountLink(search, pathname);
 }
 
 function wantsGuestSignup(search, pathname) {
@@ -32234,6 +32246,14 @@ function showDirectSignup(verification = '') {
   saveViewPosition();
 }
 
+function showDirectLogin() {
+  setCompanyAuthMode('login');
+  setView('company', {skipCompanyInit:true});
+  showWorkspaceStartup('');
+  viewPersistenceReady = true;
+  saveViewPosition();
+}
+
 async function resumeWorkspaceAndCart(options = {}){
   const signupEntry = options.signupEntry === true ||
     (wantsGuestSignup(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN);
@@ -32244,6 +32264,13 @@ async function resumeWorkspaceAndCart(options = {}){
     // An expired or unverified session must not send a visitor to the dashboard.
     // Keep its draft and credentials untouched; signed-in users still restore normally.
     showDirectSignup();
+    return;
+  }
+  const loginEntry = options.loginEntry === true ||
+    (wantsExistingAccountLink(location.search, location.pathname) && !window.WEOS_SCAN_TOKEN);
+  if (loginEntry && !isCompanyLoggedIn() && !state.workspaceRestoreDeferred) {
+    // Existing-member links must not depend on the Product Library or quote data.
+    showDirectLogin();
     return;
   }
   if (isCompanyLoggedIn()) restoreCartSession();

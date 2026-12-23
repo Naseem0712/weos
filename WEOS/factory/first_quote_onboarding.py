@@ -12,6 +12,9 @@ BODY = """Hi {name},
 
 CutList mein apna pehla quote banane ke liye ye steps follow karein. Har step ka app screenshot attached PDF mein hai.
 
+Sabse pehle apne existing CutList account mein login karein: https://weos.allukraft.com/login
+Registered mobile, email ya GSTIN aur apna PIN/password use karein. PIN bhool gaye hain to Forgot PIN / password use karein. Naya account banane ki zaroorat nahi hai.
+
 1. Customer Details: Naya customer add karein ya saved customer select karein. Project Title zaroor likhein.
 2. Product design aur size set karein. Quantity aur rate check karke Add to Quote dabayein.
 3. Product Canvas kholein. Saare products, quantity aur amounts check karein.
@@ -19,8 +22,7 @@ CutList mein apna pehla quote banane ke liye ye steps follow karein. Har step ka
 5. Save Quote dabayein. Jab Saved dikhe, tab quote account mein save ho gaya hai.
 6. Quote PDF kholein, settings check karein aur Generate PDF karke download karein.
 
-How to use CutList: https://weos.allukraft.com/cutlist/guide
-CutList login: https://weos.allukraft.com/login
+How to use CutList (screenshots and walkthroughs): https://weos.allukraft.com/cutlist/guide
 
 CutList Team"""
 def copy_for(has_quote, doc):
