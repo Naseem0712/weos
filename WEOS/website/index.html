@@ -13438,7 +13438,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   const explicitRate0 = draft.sellingRate != null && Number(draft.sellingRate) >= 0 && $('lineSellRate') && $('lineSellRate').value !== '';
   setSellDisplay(explicitRate0 && localSell > 0 ? money(localSell) : (currencyPrefix() + ' —'));
   try {
-    const body = { ...draft, lookupSavedRate: false };
+    const body = { ...draft, lookupSavedRate: false, editorPricingOnly: draft.system === 'sliding' };
     const live = await requestEditorWindowCost(body, signal, priceCurrent,
       () => setAutoPriceStatus('Still calculating cost for the current configuration…'));
     // A newer edit or workspace invalidates all older responses.

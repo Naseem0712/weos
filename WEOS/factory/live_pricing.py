@@ -296,7 +296,38 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         payload.setdefault("glass", line.get("glass") or "8mm_toughened")
         payload.setdefault("colour", line.get("colour") or "white")
         payload.setdefault("handle", line.get("handle") or "standard")
-    calc = calculate_line(payload, include_preview=False)
+    # Editor costing is a commercial-only request. Sliding design_cost already
+    # calculates the configured series and its BOM; building a complete legacy
+    # job (then calculating the very same series again) doubles catalogue/DB work.
+    # Existing export / public / specialized callers keep the full path.
+    editor_only = payload.pop("editorPricingOnly", False) is True
+    prefetched = None
+    if editor_only and line_world(payload) == "window" and str(payload.get("system") or "").lower() == "sliding":
+        try:
+            from WEOS.factory.design_cost import compute_design_cost
+            candidate = compute_design_cost(payload, product=product)
+            if isinstance(candidate, Mapping) and (
+                    (candidate.get("ok") and candidate.get("costEngine") == "live" and
+                     (float(candidate.get("total") or 0) > 0 or candidate.get("blockedFinalCost"))) or
+                    candidate.get("reason") == "track_catalogue_mismatch"):
+                prefetched = candidate
+        except Exception:
+            # The established complete calculator remains the fallback.
+            prefetched = None
+    if prefetched is not None:
+        calc = {
+            "product": product_id, "displayName": product.get("displayName") or product_id,
+            "width": width, "height": height, "qty": qty, "system": payload.get("system"),
+            "productType": payload.get("productType"), "category": payload.get("category"),
+            "options": payload.get("options") or {},
+            "status": "cost_pending" if prefetched.get("blockedFinalCost") else "active",
+            "price": {"currency": prefetched.get("currency") or "INR",
+                      "total": prefetched.get("total") or 0,
+                      "unitTotal": prefetched.get("unitTotal") or 0,
+                      "breakdown": prefetched.get("breakdown")},
+        }
+    else:
+        calc = calculate_line(payload, include_preview=False)
     if calc.get("commercialPricing") is True:
         commercial = calc["commercial"]
         return {
@@ -340,7 +371,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
         from WEOS.factory.design_cost import compute_design_cost
 
         # Weight remains usable even for a series with no configured price.
-        design_cost = compute_design_cost(payload, product=product)
+        design_cost = prefetched if prefetched is not None else compute_design_cost(payload, product=product)
         if isinstance(design_cost, Mapping):
             unit_weight = design_cost.get("windowUnitWeight")
             if design_cost.get("reason") == "track_catalogue_mismatch":
