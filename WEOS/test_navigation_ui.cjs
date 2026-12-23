@@ -20,4 +20,7 @@ ctx.closeSideNav();assert.equal(els.side.classList.contains('open'),false);asser
 assert.ok(source('setView').includes('closeSideNav()'));
 assert.ok(html.includes("!side.contains(ev.target)"));
 assert.ok(html.includes("(resumeView ? resumeView.view :") && html.includes("setView(bootView)"));
+assert.match(html,/open\(\) \{ input.value=''; filter\(\); dock\(false\); refreshAuth\(\); close.focus/);
+assert.match(html,/backdrop-filter:none; -webkit-backdrop-filter:none; background:transparent;/);
+assert.equal((html.match(/id="side"/g)||[]).length,1);
 console.log('PASS: page/scroll persistence, auth/company isolation, invalid storage, menu open/close, navigation close');

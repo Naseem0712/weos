@@ -1911,7 +1911,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 #side.weos-v11.open { transform:none; visibility:visible; pointer-events:auto; transition-delay:0s }
 #side.weos-v11[data-dock="true"] { width:var(--v11-dock); grid-template-columns:minmax(0,1fr) 0; padding:6px }
 .weos-v11-veil { position:fixed; inset:0; z-index:39; visibility:hidden; opacity:0; pointer-events:none;
-  backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); background:rgba(12,29,24,.045);
+  backdrop-filter:none; -webkit-backdrop-filter:none; background:transparent;
   transition:opacity .24s ease,visibility 0s linear .24s; }
 #side.open + .weos-v11-veil { visibility:visible; opacity:1; pointer-events:auto; transition-delay:0s; }
 #side .v11-content { min-width:0; min-height:0; display:flex; flex-direction:column; gap:5px; overflow:hidden; }
@@ -1952,7 +1952,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 #side.weos-v11 .v11-action { background:#e8f2ed; color:#184739; }
 #side.weos-v11 .v11-action:hover { background:#d5e6df; }
 #side.weos-v11 .v11-action.v11-close { color:#fff; background:#0a5a48; box-shadow:0 2px 7px #21614e35; }
-#side.weos-v11 .v11-toggle { background:#ffffff18; color:#fff; border-color:#ffffff33; }
+#side.weos-v11 .v11-toggle { display:none!important; }
 #side.weos-v11 :is(.v11-toggle,.v11-action,.v11-compact-close) svg { width:17px; height:17px; flex:none; overflow:visible; }
 #side.weos-v11 .v11-rail-note { margin-top:auto; font-size:8px; font-weight:750; color:#78958a; writing-mode:vertical-rl;
   letter-spacing:.19em; text-transform:uppercase; padding:8px 0 4px; white-space:nowrap; }
@@ -2427,7 +2427,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <button class="btn ghost sm" type="button" id="btnPrevZoomIn" title="Zoom in">+</button>
               <button class="btn ghost sm" type="button" id="btnPrevDims" aria-label="Dimensions" title="Show or hide dimension annotations" aria-pressed="true">Dims</button>
               <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="One finger magnifies; drag with two fingers to move the drawing"><span class="toolbar-desktop-label">Magnifier</span><span class="toolbar-phone-label">Lens</span></button>
-              <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-label="Save design image" aria-haspopup="dialog" title="Export the exact current design with dimensions and available weight"><span class="toolbar-desktop-label">Save image</span><span class="toolbar-phone-label">Image</span></button>
+              <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-label="Save design image" aria-haspopup="dialog" title="Export the exact current design with dimensions and available weight"><span class="toolbar-desktop-label">Image</span><span class="toolbar-phone-label">Image</span></button>
               <button class="btn ghost sm" type="button" id="btnPowderPalette" aria-label="Powder colours" aria-haspopup="dialog">Powder colours</button>
             </div>
           </div>
@@ -2477,7 +2477,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="design-image-head"><strong id="designImageHeading">Save design image</strong>
                 <form method="dialog"><button class="btn ghost sm" aria-label="Close image options">×</button></form>
               </div>
-              <p>Current drawing, including its opening position and applied finish, with dimensions and available weight. PNG and SVG have a transparent background; JPG uses white. No pricing.</p>
+              <p>Current drawing, including its opening position and applied finish, with dimensions and available weight. PNG, JPG and SVG use a white background for readable product labels. No pricing.</p>
               <div class="row">
                 <button class="btn sm" type="button" data-design-format="png">PNG</button>
                 <button class="btn ghost sm" type="button" data-design-format="jpg">JPG</button>
@@ -7514,7 +7514,7 @@ function initWeosV11Nav() {
   label.textContent = 'C'; label.setAttribute('aria-hidden','true');
   logo.appendChild(label); head.appendChild(logo);
   const fold = btn('v11-toggle','Expand workspace menu','expand');
-  fold.setAttribute('aria-controls','weosV11Items'); head.appendChild(fold);
+  fold.setAttribute('aria-controls','weosV11Items'); fold.hidden=true; head.appendChild(fold);
   const search = el('label','v11-search'); search.innerHTML=glyph('search');
   const input=el('input',''); input.type='search'; input.placeholder='Search tools…';
   input.setAttribute('aria-label','Search workspace tools'); search.appendChild(input);
@@ -7576,7 +7576,7 @@ function initWeosV11Nav() {
   notice.addEventListener('click',()=>invoke('proposalNoticeButton'));
   refresh.addEventListener('click',()=>invoke('workspaceRefreshButton'));
   close.addEventListener('click',closeSideNav); compactClose.addEventListener('click',closeSideNav);
-  fold.addEventListener('click',()=>dock(side.dataset.dock!=='true'));
+  // Open directly to the full menu; no intermediate dock stage.
   input.addEventListener('input',filter);
   const observer=new MutationObserver(refreshAuth);
   observer.observe(side,{attributes:true,attributeFilter:['data-auth']});
@@ -7584,11 +7584,11 @@ function initWeosV11Nav() {
   ['proposalNoticeButton','workspaceRefreshButton'].forEach(id=>{const n=$(id); if(n)observer.observe(n,{attributes:true,attributeFilter:['hidden','style','disabled']});});
   if($('coSignedInName'))observer.observe($('coSignedInName'),{childList:true,characterData:true,subtree:true});
   side._weosV11 = {
-    open() { input.value=''; filter(); dock(true); refreshAuth(); fold.focus({preventScroll:true}); },
+    open() { input.value=''; filter(); dock(false); refreshAuth(); close.focus({preventScroll:true}); },
     close() { input.value=''; filter(); }
   };
   if (burger) burger.title='Open workspace menu';
-  dock(true); refreshAuth();
+  dock(false); refreshAuth();
 }
 
 initWeosV11Nav();
@@ -8270,6 +8270,7 @@ function buildDesignImageSvg(source,meta) {
   const footer=height+176, outH=footer+56+rows.length*58;
   for(const [k,v] of Object.entries({width,height:outH,viewBox:'0 0 '+width+' '+outH,role:'img'})) svg.setAttribute(k,v);
   make('title',{}).textContent=title;
+  make('rect',{width,height:outH,fill:'#fff'});
   make('rect',{x:52,y:36,width:8,height:68,fill:'#14634f'});
   const text = (y,label,font,fill,bold=false) =>
     make('text',{x:80,y,'font-family':'Arial, sans-serif','font-size':font,fill,'font-weight':bold?'700':'400'}).textContent=label;
@@ -8338,9 +8339,9 @@ async function saveDesignImage(format) {
         await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=rasterSource;});
         const canvas=document.createElement('canvas');
         canvas.width=drawing.width;canvas.height=drawing.height;
-        const ctx=canvas.getContext('2d',{alpha:format!=='jpg'});
+        const ctx=canvas.getContext('2d',{alpha:false});
         if(!ctx)throw new Error('Image rendering is unavailable on this device.');
-        if(format==='jpg'){ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);}
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
         ctx.drawImage(img,0,0);
         const mime=format==='jpg'?'image/jpeg':'image/png';
         result=await new Promise(resolve=>canvas.toBlob(resolve,mime,.98));
