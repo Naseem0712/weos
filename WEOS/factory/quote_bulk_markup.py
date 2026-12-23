@@ -124,7 +124,7 @@ def _plan_line(line: dict, markup: float) -> dict:
     warnings = [str(s) for s in design.get("costIssues") or [] if str(s).strip()]
     # Same warning classification as the saved-design copy pricing path.
     import re
-    advisory = re.compile(r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|Mesh fabric area estimated|Local casement subdivision is an estimate)", re.I)
+    advisory = re.compile(r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured|Regular Domal workshop cuts not verified|Mesh fabric area estimated|Local casement subdivision is an estimate)", re.I)
     hard = [s for s in warnings if not advisory.search(s)]
     if (cost_data.get("costEngine") != "live" or not design.get("ok") or
             design.get("blockedFinalCost") or cost_data.get("blockedFinalCost") or

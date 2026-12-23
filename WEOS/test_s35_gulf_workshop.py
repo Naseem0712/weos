@@ -21,7 +21,8 @@ class GulfWorkshop(TestCase):
         cost = reply.json()["designCost"]
         self.assertTrue(cost["geometryVerified"])
         self.assertFalse(cost["costComplete"])  # Unverified rail/reducer, not an exact sell rate.
-        self.assertIsNone(cost["suggestedSellRate"])
+        self.assertGreater(cost["suggestedSellRate"], 0)
+        self.assertTrue(cost["commercialEstimateOnly"])
         g = cost["cutGeometry"]
         self.assertEqual((g["jambMm"], g["horizontalTrackMm"], g["sashVerticalMm"],
                           g["sashHorizontalMm"]), (995, 948, 940.4, 436))

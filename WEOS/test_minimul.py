@@ -24,7 +24,8 @@ class MinimulTest(TestCase):
         self.assertEqual(profiles[10]["sectionDepthMm"],39.3)
         self.assertAlmostEqual(profiles[6]["weightKgPerM"]*3.6576,5.842,places=5)
         data = live_price({**LINE, "sellingRate":1000})
-        self.assertIsNone(data["selling"])
+        self.assertGreater(data["selling"]["sellingAmount"], 0)
+        self.assertTrue(data["margin"]["costEstimateOnly"])
         d = data["designCost"]
         self.assertTrue(d["blockedFinalCost"])
         self.assertFalse(d["geometryVerified"])

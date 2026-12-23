@@ -1753,8 +1753,8 @@ def _calculate_line_raw(line: Mapping[str, Any], *, include_preview: bool = True
             result_base["costBreakdown"] = design.get("breakdown")
     except Exception:
         pass
-    if (result_base.get("designCost") or {}).get("blockedFinalCost"):
-        return result_base
+    # A workshop hold is not a sales-order lock. An explicit commercial
+    # rate remains usable; the unchanged designCost retains all factory holds.
     return apply_selling_to_line_result(result_base, line)
 
 

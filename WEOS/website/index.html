@@ -8444,25 +8444,23 @@ function setSellDisplay(text) {
   if ($('liveSell')) $('liveSell').textContent = t;
   if ($('stickySell')) $('stickySell').textContent = t;
 }
-function updateStickyProfit(cost, sell, hasRate) {
+function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
  const node=$('stickyProfitStatus'),panel=$('inspectorStickyBar');
  if(!node||!panel)return;
  const c=Number(cost),v=Number(sell);
  panel.classList.remove('profit-loss','profit-low','profit-ok');
- if(!Number.isFinite(c)||c<=0){node.textContent='Cost pending';return;}
- // No selling rate yet — never claim "-100% loss" against ₹0 sell.
- if(!hasRate || !Number.isFinite(v) || v <= 0){
-   node.textContent='Cost only · enter selling rate or profit %';
-   return;
- }
- const sale=Math.max(0,v);
- const profit=sale-c,shortfall=Math.max(0,c*1.2-sale);
- const percent=c>0?(profit/c*100):0;
- const loss=profit<0;
- const low=!loss&&shortfall>0.005;
+ node.textContent=''; node.title=''; node.removeAttribute('aria-label');
+ if(!hasRate || !Number.isFinite(v) || v < 0) return;
+ const known=Number.isFinite(c)&&c>0;
+ const profit=known?v-c:0;
+ const loss=!known||profit<=0.005||costRisk==='incomplete';
+ const low=!loss&&(profit<c*0.2-0.005||!!costRisk);
  panel.classList.add(loss?'profit-loss':low?'profit-low':'profit-ok');
- node.textContent=(loss?'🔴 Loss ':'🟢 Profit ')+money(Math.abs(profit))+' ('+(loss?'-':'+')+Math.abs(percent).toFixed(1)+'% on cost)'+
- (shortfall>0.005?' · 20% target short '+money(shortfall):' · 20% target met');
+ node.textContent=loss?'🔴':low?'🟡':'🟢';
+ const desc=!known?'Cost not verified':costRisk==='incomplete'?'Cost inputs incomplete; estimate may omit items':
+   profit<=0.005?'No profit or loss':profit<c*0.2-0.005?'Below 20% markup target':
+   costRisk?'Estimated cost; workshop checks pending':'20% markup target met';
+ node.title=desc; node.setAttribute('aria-label',desc);
 }
 /** Company / project currency — never emit tofu / replacement glyphs. */
 const CURRENCY_META = {
@@ -13009,7 +13007,7 @@ function updateMarkupFromCurrentCost() {
     if (computed == null) return;
     const sell = lineLiveAmount({...state.lines[state.selectedLine], ...draft, sellingRate:computed});
     setSellDisplay(money(sell));
-    updateStickyProfit(state._lastUnitCost * lineBillableQty(draft), sell, true);
+    updateStickyProfit(state._lastUnitCost * lineBillableQty(draft), sell, true, state._lastCostRisk);
     setAutoPriceStatus();
   } catch (_) { /* The authoritative price request below can retry. */ }
 }
@@ -13468,7 +13466,12 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
     try {
       const billable1 = lineBillableQty(Object.assign({}, draft, { qty: Math.max(1, Number(draft.qty) || 1) }));
-      const unitCost = !design.blockedFinalCost && billable1 > 0 ? costN / billable1 : 0;
+      // Markup works on the available estimate. Unknown/partial costs are
+      // explicit risks, not a zero cost and not a sale lock.
+      const pricingBase = budget > 0 ? budget : costN;
+      const unitCost = pricingBase > 0 && billable1 > 0 ? pricingBase / billable1 : 0;
+      state._lastCostRisk = design.blockedFinalCost || design.pricingIssues?.length ? 'incomplete' :
+        design.costComplete === false || design.commercialEstimateOnly ? 'estimate' : false;
       state._lastUnitCost = unitCost > 0 ? unitCost : null;
       if ($('lineCostRate')) {
         $('lineCostRate').textContent = state._lastUnitCost != null
@@ -13528,19 +13531,19 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       }
     }
     } catch (error) { console.warn('Could not update hardware controls', error); }
-    if (design.blockedFinalCost && !markup) setAutoPriceStatus(blockedWindowPriceStatus(design, budget));
-    const explicitRate = !design.blockedFinalCost && draft.sellingRate != null && Number(draft.sellingRate) >= 0
+    if (design.blockedFinalCost && !markup && draft.sellingRate == null) setAutoPriceStatus();
+    const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
       && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
-    const profitAmt = explicitRate ? sellN - costN : 0;
-    updateStickyProfit(costN,sellN,explicitRate);
+    const profitAmt = explicitRate ? sellN - (budget > 0 ? budget : costN) : 0;
+    updateStickyProfit(budget > 0 ? budget : costN,sellN,explicitRate,state._lastCostRisk);
     if ($('liveCostBreak')) {
       const showBreak = !!design.blockedFinalCost || budget > 0 || costN > 0 || perWin > 0 || profitAmt > 0;
       $('liveCostBreak').style.display = showBreak ? '' : 'none';
       if ($('livePerWin')) $('livePerWin').textContent = budget > 0
         ? money(design.budgetEstimatePerWindow || budget/Math.max(draft.qty || 1, 1))+' · budget'
         : (design.blockedFinalCost ? '₹ —' : (perWin > 0 ? money(perWin) : money(costN / Math.max(draft.qty || 1, 1))));
-      if ($('liveProfitAmt')) $('liveProfitAmt').textContent = explicitRate ? money(profitAmt) : '₹ —';
+      if ($('liveProfitAmt')) $('liveProfitAmt').textContent = explicitRate ? money(profitAmt) + (state._lastCostRisk ? ' est.' : '') : '₹ —';
       if ($('liveProfitRow')) $('liveProfitRow').hidden = !explicitRate;
       renderQuoteCostNotes(live, design);
       renderQuoteExpenseRows(live, design, Math.max(1, Number(draft.qty) || 1));
@@ -13556,7 +13559,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     // Add to Quote / Update (never from preview price refresh).
     updateLiveCartTotal();
     if (explicitRate && sellN > 0) {
-      $('liveMargin').textContent = `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
+      $('liveMargin').textContent = state._lastCostRisk ? '' : `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
     } else if (design.blockedFinalCost) {
       $('liveMargin').textContent = budget > 0
         ? (/unpriced items/i.test(design.budgetBasis || '')
@@ -14253,7 +14256,7 @@ function resizedCopyPricingChecks(live, copy) {
     (minimul && design.costComplete !== true);
   // A missing weight can coexist with a real per-length rate; an unverified
   // cut dimension is not itself a missing purchase price. Keep these visible.
-  const advisory = msg=>/^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|Mesh fabric area estimated|Local casement subdivision is an estimate)/i.test(msg);
+  const advisory = msg=>/^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured|Regular Domal workshop cuts not verified|Mesh fabric area estimated|Local casement subdivision is an estimate)/i.test(msg);
   const needRates = warnings.filter(msg=>!advisory(msg));
   const cost = Number(live.cost?.total);
   const pricingMissing = !(Number.isFinite(cost) && cost>0) ||
@@ -15010,8 +15013,8 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   bits.push(ln.colour||'');
   const request = previewRequestForLine(ln, true);
   const shown = $('livePreview')?.querySelector('svg');
-  const drawingKey = ln.system === 'casement' ?
-    JSON.stringify([savedCompanyGst(), workspaceToken, request]) : null;
+  const drawingKey = ['casement','sliding'].includes(ln.system) ?
+    JSON.stringify([savedCompanyGst(), workspaceToken, selectedProductMeta(), request]) : null;
   if (shown && drawingKey && renderedCasementKeys.get(shown) === drawingKey) {
     cancelEditorDrawing('/api/preview');
     if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
@@ -17626,17 +17629,6 @@ function addDraftLineToCart(overrides, opts) {
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
   if (draftTrackSetupMissing(draft)) { toast('Set up or select a track for this series before adding the design.'); return; }
-  if (state.livePrice?.designCost?.reason === 'ss_track_rail_required' &&
-      state.livePriceDraft && costingDraftKey(draft) === costingDraftKey(state.livePriceDraft)) {
-    toast('4×4 SS wheels require a priced SS rail before quoting.');
-    return;
-  }
-  if ((draft.product === 'minimul' || draft.sectionSeries === 'minimul') &&
-      (!state.livePriceDraft || costingDraftKey(draft) !== costingDraftKey(state.livePriceDraft) ||
-       state.livePrice?.designCost?.costComplete !== true)) {
-    toast('MINIMUL: complete the series inputs before adding a priced quote item.');
-    return;
-  }
   const automatic = $('lineProfitPct').value !== '';
   const serviceEdited = state.quoteServiceFieldsEdited && state.quoteServiceInputContext === quoteRateContext();
   if (windowServiceRateSystem(draft.system) && !overrides && !opts.forceNew && (automatic || serviceEdited || draft.supplyOnly)) {

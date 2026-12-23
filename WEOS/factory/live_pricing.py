@@ -398,8 +398,11 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             selling_rate = design_cost["suggestedSellRate"]
             if design_cost.get("saleUnit"):
                 sale_unit = str(design_cost["saleUnit"])
+    # The owner may quote an explicit price even while the factory takeoff
+    # is on hold. Do not invent an automatic rate when cost is unavailable.
+    explicit_sell = line.get("sellingRate") not in (None, "")
     has_sell = (selling_rate is not None and str(selling_rate).strip() != ""
-                and rejected_layout is None and not (design_cost or {}).get("blockedFinalCost"))
+                and (explicit_sell or (rejected_layout is None and not (design_cost or {}).get("blockedFinalCost"))))
     sell = None
     if special and isinstance(calc.get("selling"), Mapping) and (calc.get("selling") or {}).get("sellingAmount"):
         sell = dict(calc["selling"])
@@ -421,6 +424,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             "sellingAmount": sell["sellingAmount"],
             "costAmount": round(cost_total, 2),
             "marginAmount": round(sell["sellingAmount"] - cost_total, 2),
+            "costEstimateOnly": bool(rejected_layout is not None or (design_cost or {}).get("costComplete") is False or (design_cost or {}).get("blockedFinalCost") or cost_total <= 0),
             "marginPercent": round(
                 ((sell["sellingAmount"] - cost_total) / sell["sellingAmount"] * 100.0)
                 if sell["sellingAmount"]
@@ -454,7 +458,7 @@ def live_price(line: Mapping[str, Any]) -> dict[str, Any]:
             "costComplete": design_cost.get("costComplete"),
             "costIssues": design_cost.get("costIssues") or [],
             **{key: design_cost[key] for key in ("blockedFinalCost", "reason", "issueType",
-                                                "budgetEstimateTotal", "budgetEstimatePerWindow", "budgetBasis")
+                                                "budgetEstimateTotal", "budgetEstimatePerWindow", "budgetBasis", "pricingIssues", "commercialEstimateOnly")
                if key in design_cost},
             "perWindowCost": design_cost.get("perWindowCost"),
             "profitAmount": design_cost.get("profitAmount"),
@@ -574,6 +578,7 @@ def apply_selling_to_line_result(result: dict[str, Any], line: Mapping[str, Any]
         cost = float((result.get("price") or {}).get("total") or 0)
         out["commercialTotal"] = sell["sellingAmount"]
         out["margin"] = {
+            "costEstimateOnly": bool((result.get("designCost") or {}).get("costComplete") is False or (result.get("designCost") or {}).get("blockedFinalCost") or cost <= 0),
             "sellingAmount": sell["sellingAmount"],
             "costAmount": round(cost, 2),
             "marginAmount": round(sell["sellingAmount"] - cost, 2),

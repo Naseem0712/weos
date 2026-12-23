@@ -8,24 +8,27 @@ WINDOW = dict(width=1200, height=1400, qty=2, glass="6mm_toughened",
 
 
 class LiveRateGuards(TestCase):
-    def test_minimul_budget_is_not_a_selling_price(self):
+    def test_minimul_manual_sale_does_not_verify_budget(self):
         for count in (2, 4):
             result = live_price(dict(WINDOW, product="minimul", sectionSeries="minimul",
                                      glassShutters=count, sellingRate=1700))
             d = result["designCost"]
             self.assertEqual((d["issueType"], d["blockedFinalCost"]), ("setup", True))
             self.assertEqual(result["cost"]["total"], 0)
-            self.assertIsNone(result["selling"])
+            self.assertGreater(result["selling"]["sellingAmount"], 0)
+            self.assertTrue(result["margin"]["costEstimateOnly"])
             self.assertGreater(d["budgetEstimateTotal"], 0)
             self.assertTrue(any("top shutter section" in issue for issue in d["costIssues"]))
             self.assertEqual(any("meeting section" in issue for issue in d["costIssues"]), count == 4)
 
-    def test_rejected_track_does_not_substitute_old_or_manual_price(self):
+    def test_rejected_track_does_not_substitute_old_cost_but_keeps_explicit_sale(self):
         line = dict(WINDOW, product="25mm_prestige", sectionSeries="25mm_prestige",
                     trackCount=4, sellingRate=900)
         def assert_block(result):
-            self.assertIsNone(result["selling"])
+            self.assertGreater(result["selling"]["sellingAmount"], 0)
+            self.assertTrue(result["margin"]["costEstimateOnly"])
             self.assertEqual(result["cost"]["total"], 0)
+            self.assertIsNone(live_price(dict(line, sellingRate=None))["selling"])
             self.assertEqual(result["cost"]["issueType"], "configuration")
             self.assertTrue(result["cost"]["blockedFinalCost"])
             self.assertIn("4-track", " ".join(result["cost"]["costIssues"]))

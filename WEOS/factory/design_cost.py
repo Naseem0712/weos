@@ -2625,10 +2625,10 @@ def compute_sliding_design_cost(
                                         ("horizontal", "innerSashWidthMm"))
             ], default_use="s35_glazing")
 
-    elif public_quote and gulf_reducer:
-        # Public previews use a conservative gross sash perimeter allowance,
+    elif (public_quote or gulf_workshop) and gulf_reducer:
+        # Unverified glazing uses a conservative gross sash perimeter allowance,
         # never a workshop cut dimension. The selected Gulf SGU is the only
-        # public configuration that receives this accessory.
+        # configuration that receives this accessory.
         reducer_section = (sl.get("shutters") or {}).get("glassReducer") or {}
         if _str(reducer_section.get("name")):
             _append_bom_profile_lines([
@@ -2883,22 +2883,34 @@ def compute_sliding_design_cost(
         issues.append("Missing glass rate.")
     if mesh_n and not (mesh_pack.get("mesh") or {}).get("fabricVerified"):
         issues.append("Mesh fabric area estimated; confirm individual fabric cuts.")
-    if issues:
+    # Commercial pricing and workshop readiness are separate. A measured
+    # fabrication check is not a missing purchase rate. Keep every original
+    # workshop issue so material/cut exports continue to hold unsafe geometry.
+    import re
+    workshop_advisory = re.compile(
+        r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured\.|Regular Domal workshop cuts not verified|Mesh fabric area estimated)",
+        re.I,
+    )
+    pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue)]
+    # An unverified Gulf mesh adapter or an unpriced fixed bay cannot be
+    # called a complete BOM. Keep its known-components price available, but
+    # explicitly warn before the customer sale; never claim exact cuts.
+    if gulf_mesh and not verified_cuts:
+        pricing_issues.append("Gulf mesh adapter quantity pending workshop verification.")
+    if parts:
+        pricing_issues.append("Fixed bay quantities need separate pricing verification.")
+    if pricing_issues or (public_quote and issues):
         suggested = None
-    # Keep a visible priced-components budget for these reviewed series, rather
-    # than using incomplete costs as a verified selling or fabrication basis.
     reviewed_series = not public_quote and series_id in {"35mm_gulf", "35mm_prestige", "40mm_prestige"}
     partial_budget = {}
-    if reviewed_series and issues:
-        cost_inputs_missing = bool(rail_unavailable or missing_rates or missing_hardware or (glass["areaSft"] and glass["unitRate"] <= 0))
+    if reviewed_series and pricing_issues:
         partial_budget = {
             "blockedFinalCost": True,
             "reason": "sliding_setup_incomplete",
             "issueType": "setup",
             "budgetEstimateTotal": round(cost_before * qty, 2),
             "budgetEstimatePerWindow": round(cost_before, 2),
-            "budgetBasis": ("Known costs only; unpriced items are not included."
-                            if cost_inputs_missing else "Estimated cost pending the listed series setup checks."),
+            "budgetBasis": "Known costs only; unpriced or unverified items may not be included.",
         }
     try:
         coat_mult = coating_multiplier_for_colour(colour)
@@ -2913,8 +2925,11 @@ def compute_sliding_design_cost(
         "costEngine": engine,
         "missingMaterialRates": missing_rates,
         "missingProfileWeights": missing_kg,
-        "costComplete": not issues,
+        "costComplete": not issues and (public_quote or not pricing_issues),
         "costIssues": issues,
+        "pricingIssues": pricing_issues,
+        "commercialEstimateOnly": bool(issues or pricing_issues),
+
         "geometryVerified": bool(verified_cuts),
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,
