@@ -8163,6 +8163,10 @@ function linePreviewIsValid(ln) {
   if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
+  if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-slim-overlap="v1"')) {
+    const count = p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length || 0;
+    if ((count >= 3 && count !== 4) || (count === 2 && />FIX<\/text>/.test(p.svg))) return false;
+  }
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-three-track-review="v2"') &&
       /<title>[^<]*\b3-track\b/.test(p.svg) && p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 3) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&

@@ -23,7 +23,7 @@ def _window_slide_motion(meta, tx, ty, enabled):
     """Safe single-sash preview travel, bounded by the jamb and its actual track."""
     if not enabled or meta.get("system") != "sliding" or meta.get("nestedSlidingBays"):
         return "", {}
-    sashes = [s for s in meta.get("shutters") or () if s.get("role") == "glass"]
+    sashes = [s for s in (meta.get("motionPhysicalShutters") or meta.get("shutters") or ()) if s.get("role") == "glass"]
     if len(sashes) < 2 or any(s.get("pack") == "sliding" for s in sashes):
         return "", {}
     left, right = meta.get("sliding_x0"), meta.get("sliding_x1")
@@ -271,6 +271,11 @@ def is_stale_dimension_svg(svg: str) -> bool:
 
 
 def is_stale_window_joinery_svg(svg: str) -> bool:
+    if 'data-model-system="sliding"' in svg and 'data-weos-slim-overlap="v1"' not in svg:
+        panes = re.search(r'data-shutters="([^"]*)"', svg)
+        count = len(panes[1].split("|")) if panes else 0
+        if (count >= 3 and count != 4) or (count == 2 and re.search(r">FIX</text>", svg)):
+            return True
     # Old three-track, three-sash SVGs may retain the reversed center
     # interlock even when the saved order itself is correct.
     if 'data-model-system="sliding"' in svg and 'data-weos-three-track-review="v2"' not in svg:
@@ -884,7 +889,7 @@ def _draw_plan(
     system = str(meta.get("system") or "sliding")
     track_count = float(meta.get("track_count") or 2)
     mesh = bool(meta.get("mesh"))
-    shutters = [s for s in (meta.get("shutters") or []) if isinstance(s, Mapping)]
+    shutters = [s for s in (meta.get("motionPhysicalShutters") or meta.get("shutters") or []) if isinstance(s, Mapping)]
     y_mid = plan_y0 + plan_h / 2.0
     band = plan_h * 0.30
     sw = 1.15 * stroke_scale
@@ -1496,6 +1501,8 @@ def render_svg_string(
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
     joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
+    if _sys0 == "sliding":
+        joinery_revision += 'data-weos-slim-overlap="v1" '
     if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
         joinery_revision += 'data-weos-three-track-review="v2" ' 
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
@@ -1691,7 +1698,7 @@ def render_svg_string(
         # Closed elevation suppresses overlapped stiles and mesh hides some lites.
         # Play uses complete independent glass frames behind the independent mesh sash.
         parts.append('<!-- window-motion-start --><g data-window-full-art="1" display="none">')
-        for sh in sorted(_meta0["shutters"], key=lambda sh: -sh["depth"]):
+        for sh in sorted(_meta0.get("motionPhysicalShutters") or _meta0["shutters"], key=lambda sh: -sh["depth"]):
             idx = sh["index"]
             if idx not in motion_full:
                 continue

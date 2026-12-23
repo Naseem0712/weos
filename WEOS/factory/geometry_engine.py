@@ -1872,15 +1872,39 @@ def _equal_pair_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, A
                      "left": lap_left, "right": lap_right}
 
 
-def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None):
-    """Use the two-shutter visual rebate at each of four shutters' staggered joints."""
+def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str, Any] | None, *,
+                            additional: bool = False):
+    """Use the reference two-shutter visual rebate at staggered slim joints.
+
+    The original four-sash behavior is kept intact. Other counts (and a
+    mixed fixed/sliding pair) opt in only where a real slim member is selected.
+    This is a drawing transform, not workshop sizing.
+    """
     if layout.system != "sliding" or interlock_cards is None:
         return layout, []
     glass = sorted((p for p in layout.shutters if p.role == "glass"), key=lambda p: p.nom_x0)
-    if len(glass) != 4:
+    if (not additional and len(glass) != 4) or (additional and len(glass) == 4):
         return layout, []
-    slim = ((interlock_cards.get("slim") or {}).get("section") or {}).get("wMm")
+    slim_card = interlock_cards.get("slim") or {}
+    slim = (slim_card.get("section") or {}).get("wMm")
     renf = ((interlock_cards.get("renf") or {}).get("section") or {}).get("wMm")
+    # A regular Domal separate L-patti isn't a substitute slim sash stile.
+    slim_identity = " ".join(str(slim_card.get(k) or "") for k in ("name", "remarks", "label")).lower()
+    if additional and (not slim or not slim_card.get("qty") or "patti" in slim_identity):
+        return layout, []
+    front_slim = set()
+    if additional:
+        ends = [(p, side) for left, right in zip(glass, glass[1:]) if left.depth != right.depth
+                for p, side in ((left, "right"), (right, "left"))]
+        ends.sort(key=lambda item: -item[0].depth)
+        renf_qty = int((interlock_cards.get("renf") or {}).get("qty") or 0)
+        slim_qty = int(slim_card.get("qty") or 0)
+        if len(glass) == 3 and layout.track_count == 3 and len({p.depth for p in glass}) == 3 and renf_qty == 2 and slim_qty == 2:
+            # Pairwise exterior/interior assignment from the 3-track recipe.
+            for left, right in zip(glass, glass[1:]):
+                front_slim.add((left.index, "right") if left.depth < right.depth else (right.index, "left"))
+        else:
+            front_slim = {(p.index, side) for p, side in ends[renf_qty:renf_qty + slim_qty]}
     face = float(slim or renf or layout.interlock_width)
     mapped = {p.index: p for p in glass}
     laps = []
@@ -1888,6 +1912,9 @@ def _four_shutter_elevation(layout: SlidingLayout, interlock_cards: Mapping[str,
         left, right = mapped[original_left.index], mapped[original_right.index]
         if left.depth == right.depth or abs(left.nom_x1 - right.nom_x0) > 0.01:
             continue  # Same-track meeting stile is not an interlock overlap.
+        front_key = (left.index, "right") if left.depth < right.depth else (right.index, "left")
+        if additional and front_key not in front_slim:
+            continue
         width = min(face, min(left.nominal_width, right.nominal_width) * 0.2)
         if width <= 0:
             continue
@@ -1921,6 +1948,10 @@ def build_drawing(
     """Geometry + Dimension engines → DrawingModel."""
     L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
     L, four_laps = _four_shutter_elevation(L, interlock_cards)
+    slim_laps = []
+    physical_lap_layout = L
+    if not pair_lap and L.glass_count != 4:
+        L, slim_laps = _four_shutter_elevation(L, interlock_cards, additional=True)
     model = DrawingModel(
         product_type=product_name,
         width=L.W,
@@ -1930,19 +1961,43 @@ def build_drawing(
     )
     if pair_lap:
         model.metadata["balancedSlidingLap"] = pair_lap
-    if L.system == "sliding" and (pair_lap or L.mesh):
+    if L.system == "sliding" and (pair_lap or L.mesh or slim_laps):
         model.metadata["motionFullGlass"] = {
             sp.index: (sp.glass.x0, sp.glass.y0, sp.glass.x1, sp.glass.y1)
             for sp in L.shutters if sp.role == "glass"
         }
     if L.system == "sliding" and L.glass_count == 4 and interlock_cards is not None:
         model.metadata["fourShutterLaps"] = four_laps
+    if slim_laps:
+        model.metadata["slimInterlockLaps"] = slim_laps
     if L.system == "grid":
         # Grid is rendered from metadata['grid'] by dedicated 2D routines in the
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
         model.add_polyline(rect_polyline(Rect(0.0, 0.0, L.W, L.H), closed=True, layer="PROFILES", name="outer_frame"))
         return model
     _build_profiles(model, L, interlock_cards=interlock_cards, square_joinery=square_joinery)
+    if slim_laps:
+        # The reference-style closed elevation is schematic. Keep the
+        # previously calculated as-built track spans for animation, plan,
+        # and the numeric clear-opening measurement.
+        model.metadata["motionPhysicalShutters"] = physical_lap_layout.meta()["shutters"]
+        ends = {(d["index"], d["side"]): d for d in model.metadata.get("slidingInterlockEnds", [])}
+        full = {}
+        for sp in physical_lap_layout.shutters:
+            if sp.role != "glass":
+                continue
+            def edge(side, current, outer):
+                detail = ends.get((sp.index, side))
+                if not detail or (detail["kind"] != "slim" and not model.metadata.get("threeTrackStack")):
+                    return current
+                inset = float(detail.get("faceMm") or abs(current - outer))
+                return outer + inset if side == "left" else outer - inset
+            gx0 = edge("left", sp.glass.x0, sp.outer.x0)
+            gx1 = edge("right", sp.glass.x1, sp.outer.x1)
+            if gx0 >= gx1:
+                gx0, gx1 = sp.glass.x0, sp.glass.x1
+            full[sp.index] = (gx0, sp.glass.y0, gx1, sp.glass.y1)
+        model.metadata["motionFullGlass"] = full
     _build_dimensions(model, L, style)
     return model
 
@@ -2307,7 +2362,7 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
 
     # Both tracks share the rail edge; the rear sash cannot draw through the
     # face of the sash in front. The front glass edge owns the interlock line.
-    laps = model.metadata.get("fourShutterLaps") or []
+    laps = (model.metadata.get("fourShutterLaps") or []) + (model.metadata.get("slimInterlockLaps") or [])
     front_edges = {(l["frontIndex"], l["frontSide"]) for l in laps}
     rear_edges = {(l["rearIndex"], l["rearSide"]): l["frontEdge"] for l in laps}
     if three_track_interlocks:
