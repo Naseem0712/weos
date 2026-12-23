@@ -6,7 +6,7 @@
   "brand": "HIVIC",
   "partNumber": "",
   "unit": "RFT",
-  "rate": 100.0,
+  "rate": 120,
   "weightKg": null,
   "weightCapacityKg": null,
   "supplier": "",
@@ -16,8 +16,9 @@
   "status": "active",
   "editableRate": true,
   "updatedAt": "2026-11-15T17:51:30.273935+00:00",
-  "qtyPer": 2.0,
+  "qtyPer": 2,
   "basis": "window",
   "systemGroup": "Track rail Options",
-  "inch": null
+  "inch": null,
+  "standardLengthFt": 16
 }

@@ -13,7 +13,7 @@ class TrackRailRatesTests(TestCase):
                 line = dict(GULF, product=series, sectionSeries=series, trackCount=track,
                             mesh=False, meshShutters=0, width=1600)
                 results = []
-                for material, rate in (("aluminium", 100), ("ss", 220)):
+                for material, rate in (("aluminium", 120), ("ss", 220)):
                     model = dict(line, options={"trackRailMaterial": material})
                     costs = compute_design_cost(model)
                     self.assertEqual(costs["trackRailMaterial"], material)
@@ -28,7 +28,7 @@ class TrackRailRatesTests(TestCase):
                     results.append(row)
                 self.assertEqual(results[0]["qty"], results[1]["qty"])
                 self.assertAlmostEqual(results[1]["amount"] - results[0]["amount"],
-                                       results[0]["qty"] * 120, delta=.011)
+                                       results[0]["qty"] * 100, delta=.011)
 
     def test_integral_track_ignores_explicit_ss(self):
         model = dict(GULF, product="27mm_domal", sectionSeries="27mm_domal", trackRailMaterial="ss")
@@ -45,7 +45,7 @@ class TrackRailRatesTests(TestCase):
                      mesh=False, meshShutters=0, width=1600, height=1300,
                      trackRailMaterial="aluminium", glass="12mm_toughened")
         for line, material, rate, wheel in [
-            (light, "aluminium", 100, "2×2 nylon-coated SS wheel set"),
+            (light, "aluminium", 120, "2×2 nylon-coated SS wheel set"),
             (dict(light, width=3400, height=2350), "ss", 220, "4×4 SS wheel set (uncoated)"),
             (dict(light, width=3600, height=2600), "ss", 220, "4×4 SS wheel set (uncoated)"),
         ]:
@@ -65,4 +65,19 @@ class TrackRailRatesTests(TestCase):
             blocked = compute_design_cost(dict(light, width=3400, height=2350))
             self.assertTrue(blocked["blockedFinalCost"])
             self.assertEqual(blocked["reason"], "ss_track_rail_required")
-            self.assertTrue(all(r["unitRate"] != 100 for r in blocked["hardware"] if r["source"] == "track_rail"))
+            self.assertTrue(all(r["unitRate"] != 120 for r in blocked["hardware"] if r["source"] == "track_rail"))
+
+    def test_gulf_rail_charged_once_per_track_at_full_width(self):
+        from WEOS.factory.track_rail_engine import track_rail_rate
+        for track, expected_qty in ((2, 20), (3, 30)):
+            for material, rate in (("aluminium",120),("ss",220)):
+                line=dict(GULF, product="35mm_gulf", sectionSeries="35mm_gulf",
+                          width=3048,height=1200,trackCount=track,glassShutters=track,
+                          mesh=False,meshShutters=0,trackRailMaterial=material,glass="6mm_toughened")
+                cost=compute_design_cost(line)
+                rails=[r for r in cost["hardware"] if r.get("source")=="track_rail"]
+                self.assertEqual(len(rails),1)
+                self.assertAlmostEqual(rails[0]["qty"],expected_qty,places=6)
+                self.assertEqual(rails[0]["amount"],expected_qty*rate)
+                self.assertEqual(track_rail_rate(material)["stockLengthMm"],4876.8)
+                self.assertTrue(all(r["pcs"]==track for r in cost.get("separateRailCuts",[])))

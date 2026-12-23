@@ -2761,10 +2761,11 @@ def compute_sliding_design_cost(
     for rail in rail_pack.get("lines") or []:
         if verified_cuts:
             run = verified_cuts["railMm"] / 1000
-            rail = dict(rail, lengthM=run, metres=run*_f(rail["qty"]),
-                        remarks=f"{rail['qty']:g} rail run(s) × {run:g} m clear seat")
+            # The verified clear-seat cut is a workshop dimension, whereas
+            # the separate rail hardware is billed by track count × opening W.
             if gulf_workshop:
-                rail_cuts.append({"name": rail["name"], "pcs": rail["qty"], "lengthMm": run * 1000})
+                rail_cuts.append({"name": rail["name"], "pcs": rail["qty"], "lengthMm": run * 1000,
+                                  "stockLengthMm": (rail.get("section") or {}).get("stdLengthMm")})
         section = rail.get("section") or {}
         unit = _str(section.get("rateUnit")).lower()
         if unit in ("rft", "ft", "m", "rm", "rmt"):

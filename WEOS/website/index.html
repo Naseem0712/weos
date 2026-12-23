@@ -1425,6 +1425,37 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
 .product-profile-card label{font-size:.75rem;min-width:0}
 .product-profile-card input{display:block;width:100%;min-width:0;box-sizing:border-box}
 .product-profiles-editor > button{margin-top:.4rem}
+
+/* All top-level popups and custom drawers own their scroll; never scroll the page behind them. */
+html:has(dialog[open],#pdfMachine.active,#view-cart.lines-open:not(.hidden),#side.open),
+html:has(dialog[open],#pdfMachine.active,#view-cart.lines-open:not(.hidden),#side.open) body{overflow:hidden!important;overscroll-behavior:none}
+dialog[open],dialog[open] :is(.quote-copy-body,[tabindex="0"]),#side.open,
+#view-cart.lines-open .cart-lines-panel,#view-cart.lines-open .cart-lines-cards,
+#pdfMachine.active .pdf-machine-view{overscroll-behavior:contain}
+dialog[open]{max-height:calc(100dvh - 1rem)}
+
+/* Keep the library editor within the viewport. Mobile setup tables become labelled cards. */
+#view-admin,#view-admin>.panel,#admin-meta,#admin-setup,#admin-materials,#setupBody{min-width:0;max-width:100%;box-sizing:border-box}
+#view-admin .row{flex-wrap:wrap;min-width:0}
+#view-admin .row>*{min-width:0;max-width:100%;box-sizing:border-box}
+#view-admin :is(input,select,textarea){max-width:100%;box-sizing:border-box}
+#setupBody :is([data-sec],[data-gsec],[data-hwsingle],[data-list]){min-width:0;max-width:100%;overflow-x:auto}
+#view-admin #admin-materials .mat-table :is(th,td){display:table-cell}
+@media(max-width:900px){
+  #view-admin>.panel{padding:.65rem}
+  #setupBody .card{min-width:0;max-width:100%;box-sizing:border-box}
+  #setupBody .mat-table{display:block;width:100%;min-width:0;max-width:100%;table-layout:auto}
+  #setupBody .mat-table thead{display:none}
+  #setupBody .mat-table tbody{display:block;width:100%}
+  #setupBody .mat-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .55rem;padding:.45rem .15rem;border-bottom:1px solid var(--line);width:100%;box-sizing:border-box}
+  #setupBody .mat-table tbody td{display:block!important;min-width:0;max-width:100%;padding:0;border:0;box-sizing:border-box;text-align:left}
+  #setupBody .mat-table tbody td[data-field-label]::before{content:attr(data-field-label);display:block;font-size:.7rem;font-weight:650;margin-bottom:.18rem;white-space:normal;overflow-wrap:anywhere;color:var(--muted)}
+  #setupBody .mat-table tbody td:is([data-field-key="name"],[data-field-key="notes"],[colspan]){grid-column:1/-1}
+  #setupBody .mat-table :is(input,select){width:100%!important;min-width:0!important;max-width:100%;font-size:16px;min-height:36px}
+  #view-admin .product-library-actions{width:100%}
+  #view-admin #adminSearch{flex:1 1 100%;width:100%}
+}
+
 #gateBom .fabricated-detail-table{min-width:0;width:100%;table-layout:fixed;font-size:.78rem}
 #gateBom .fabricated-detail-table :is(th,td){overflow-wrap:anywhere}
 #gateBom .fabricated-detail-table td{width:28%;text-align:right}
@@ -6507,6 +6538,54 @@ function bindFolds() {
     });
   });
 }
+
+/* iOS touch/wheel containment is scoped to actual modal surfaces, not inline accordions. */
+(function lockBackgroundWhilePopupOpen(){
+  const selector='dialog[open],#pdfMachine.active,#view-cart.lines-open:not(.hidden) #cartLinesPanel,#side.open';
+  function popupFor(target){
+    return target instanceof Element ? target.closest(selector) : target?.parentElement?.closest(selector);
+  }
+  function hasPopup(){return Boolean(document.querySelector(selector))}
+  function canScrollWithin(target, popup, dx, dy){
+    let el=target instanceof Element?target:target?.parentElement;
+    const vertical=Math.abs(dy)>=Math.abs(dx), delta=vertical?dy:dx;
+    if(Math.abs(delta)<.5)return true;
+    for(;el;el=el.parentElement){
+      const style=getComputedStyle(el);
+      const overflow=vertical?style.overflowY:style.overflowX;
+      const size=vertical?el.scrollHeight-el.clientHeight:el.scrollWidth-el.clientWidth;
+      const pos=vertical?el.scrollTop:el.scrollLeft;
+      if(/auto|scroll|overlay/.test(overflow)&&size>1&&(delta>0?pos<size-1:pos>1))return true;
+      if(el===popup)break;
+    }
+    return false;
+  }
+  function protect(event,dx,dy){
+    if(!hasPopup())return;
+    const popup=popupFor(event.target);
+    if(!popup||!canScrollWithin(event.target,popup,dx,dy)){
+      if(event.cancelable)event.preventDefault();
+    }
+  }
+  document.addEventListener('wheel',ev=>protect(ev,ev.deltaX,ev.deltaY),{capture:true,passive:false});
+  let lastTouch=null;
+  document.addEventListener('touchstart',ev=>{lastTouch=ev.touches.length===1?{x:ev.touches[0].clientX,y:ev.touches[0].clientY}:null},{capture:true,passive:true});
+  document.addEventListener('touchmove',ev=>{
+    if(ev.touches.length!==1||!lastTouch){lastTouch=null;return;}
+    const p=ev.touches[0],dx=lastTouch.x-p.clientX,dy=lastTouch.y-p.clientY;
+    lastTouch={x:p.clientX,y:p.clientY};
+    if(hasPopup()&&popupFor(ev.target)&&ev.target instanceof Element&&ev.target.closest('input[type=range],svg,[data-cad-action]'))return;
+    protect(ev,dx,dy);
+  },{capture:true,passive:false});
+  document.addEventListener('touchend',()=>{lastTouch=null},{capture:true,passive:true});
+  document.addEventListener('touchcancel',()=>{lastTouch=null},{capture:true,passive:true});
+  document.addEventListener('keydown',ev=>{
+    if(hasPopup()&&!popupFor(ev.target)&&['PageDown','PageUp','Home','End','ArrowDown','ArrowUp',' '].includes(ev.key)){
+      if(!(ev.target instanceof Element&&ev.target.closest('input,textarea,select,[contenteditable=true]')))ev.preventDefault();
+    }
+  },true);
+})();
+
 function closeSideNav() {
   const side = $('side');
   if (side) { side.classList.remove('open'); side.inert = true; }
@@ -27037,8 +27116,8 @@ function setupTable(cols, rows, onchange, opts){
   const head = cols.map(c=>`<th>${c.t}</th>`).join('') + (opts.noDel?'':'<th></th>');
   const body = (rows||[]).map((r,i)=>{
     const tds = cols.map(c=>{
-      if (c.sel) return `<td><select data-i="${i}" data-k="${c.k}" style="width:${c.w||90}px">${c.sel.map(o=>`<option ${String(r[c.k]||'')===o?'selected':''}>${o}</option>`).join('')}</select></td>`;
-      return `<td><input data-i="${i}" data-k="${c.k}" ${c.n?'type="number" step="0.01"':''} value="${r[c.k]==null?'':r[c.k]}" style="width:${c.w||90}px"/></td>`;
+      if (c.sel) return `<td data-field-label="${esc(c.t)}" data-field-key="${esc(c.k)}"><select data-i="${i}" data-k="${c.k}" style="width:${c.w||90}px">${c.sel.map(o=>`<option ${String(r[c.k]||'')===o?'selected':''}>${o}</option>`).join('')}</select></td>`;
+      return `<td data-field-label="${esc(c.t)}" data-field-key="${esc(c.k)}"><input data-i="${i}" data-k="${c.k}" ${c.n?'type="number" step="any"':''} value="${r[c.k]==null?'':r[c.k]}" style="width:${c.w||90}px"/></td>`;
     }).join('');
     return `<tr>${tds}${opts.noDel?'':`<td><button class="btn ghost sm" data-del="${i}">Del</button></td>`}</tr>`;
   }).join('');

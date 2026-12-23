@@ -2949,6 +2949,8 @@ def derive_sliding_track_rail_cuts(
                 "incompatibleMaterial": want if want and options else None}
     sec, pricing = options[material]
     sec = dict(sec, rate=pricing["ratePerFt"], rateUnit="rft")
+    if pricing.get("stockLengthMm"):
+        sec["stdLengthMm"] = pricing["stockLengthMm"]
     L_m = max(float(width_mm or 0), 0.0) / 1000.0
     if L_m <= 0:
         return {"lines": [], "cutSpecs": [], "rails": rails}
@@ -2974,7 +2976,7 @@ def derive_sliding_track_rail_cuts(
         "section": sec,
         "use": "track_rail",
         "name": display,
-    } for _ in range(rails)]
+    }]
     return {
         "lines": lines,
         "cutSpecs": cut_specs,

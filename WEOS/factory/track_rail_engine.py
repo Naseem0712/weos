@@ -33,8 +33,10 @@ def track_rail_rate(material: str) -> dict[str, Any]:
 
     label, hw_id = _TRACK_RAIL_LIBRARY[material]
     rate = None
+    stock_ft = None
     try:
         row = get_hardware(hw_id)
+        stock_ft = row.get('standardLengthFt')
         if (str(row.get("unit") or "").upper() in {"FT", "RFT"}
                 and str(row.get("status") or "").lower() not in {"inactive", "hidden", "archived", "deleted"}):
             value = float(row["rate"])
@@ -42,7 +44,21 @@ def track_rail_rate(material: str) -> dict[str, Any]:
                 rate = value
     except (FileNotFoundError, KeyError, TypeError, ValueError, OverflowError):
         pass
-    return {"material": material, "label": label, "ratePerFt": rate}
+    # Older workspace overrides can omit stock length. Inherit the shared
+    # catalogue field without replacing custom rates.
+    if stock_ft is None:
+        try:
+            from WEOS.factory.hardware_catalogue import catalogue_dir
+            import json
+            stock_ft = json.loads((catalogue_dir() / (hw_id + ".json")).read_text(encoding="utf-8")).get("standardLengthFt")
+        except (OSError, ValueError, TypeError):
+            pass
+    try:
+        stock_ft = float(stock_ft)
+        stock_mm = stock_ft * 304.8 if isfinite(stock_ft) and stock_ft > 0 else None
+    except (TypeError, ValueError, OverflowError):
+        stock_mm = None
+    return {"material": material, "label": label, "ratePerFt": rate, "stockLengthMm": stock_mm}
 
 
 def separate_track_rail_applies(series_id: Any, system: Any = None) -> bool:
