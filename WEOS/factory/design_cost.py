@@ -1424,7 +1424,7 @@ def derive_casement_profile_cuts(
 
 def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None, layout=None):
     """Order individual panes from the daylight rectangles used by the window drawing."""
-    from WEOS.factory.geometry_engine import compute_two_track_layout
+    from WEOS.factory.geometry_engine import compute_two_track_layout, supports_three_track_fixed_stack
     from WEOS.factory.glass_sizing import preview_from_profile
     from WEOS.factory.layout_options import line_layout_options
     from WEOS.factory.product_setup import derive_section_sizes
@@ -1444,6 +1444,8 @@ def _glass_order_area_sft(line, *, width_mm, height_mm, product=None, setup=None
     panes = []
     leaf_sizes = []
     geometry = product.get("geometry")
+    if geometry and not casement and supports_three_track_fixed_stack(setup):
+        geometry = {**geometry, "threeTrackFixedStack": True}
     if geometry and width_mm > 0 and height_mm > 0:
         system = str(opts.get("system") or "sliding")
         drawing = compute_two_track_layout(

@@ -273,7 +273,7 @@ def is_stale_dimension_svg(svg: str) -> bool:
 def is_stale_window_joinery_svg(svg: str) -> bool:
     # Old three-track, three-sash SVGs may retain the reversed center
     # interlock even when the saved order itself is correct.
-    if 'data-model-system="sliding"' in svg and 'data-weos-three-track-review="v1"' not in svg:
+    if 'data-model-system="sliding"' in svg and 'data-weos-three-track-review="v2"' not in svg:
         shutters = re.search(r'data-shutters="([^"]*)"', svg)
         if shutters and len(shutters[1].split("|")) == 3 and re.search(r'<title>[^<]*\b3-track\b', svg):
             return True
@@ -1497,7 +1497,7 @@ def render_svg_string(
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
     joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
     if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
-        joinery_revision += 'data-weos-three-track-review="v1" ' 
+        joinery_revision += 'data-weos-three-track-review="v2" ' 
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}{joinery_revision}'
@@ -1706,8 +1706,11 @@ def render_svg_string(
                          f'fill="{body}" stroke="{frame_stroke}" {_solid_sw(sw_outer)}/>')
             parts.append(f'<rect x="{tx(a):.2f}" y="{ty(d):.2f}" width="{c-a:.2f}" height="{d-b:.2f}" '
                          f'fill="{glass_fill}" stroke="{glass_stroke}" {_solid_sw(sw_inner)}/>')
+            ends = {end["side"]: end["kind"] for end in _meta0.get("slidingInterlockEnds", [])
+                    if end["index"] == idx} if _meta0.get("threeTrackStack") else {}
             for ox, oy, gx, gy in ((x0,y0,a,b),(x1,y0,c,b),(x1,y1,c,d),(x0,y1,a,d)):
-                if abs(ox-gx) < abs(oy-gy)*.75:
+                side = "left" if ox == x0 else "right"
+                if (ends.get(side) == "slim" if ends else abs(ox-gx) < abs(oy-gy)*.75):
                     ox = gx  # slim interlock meets the rails at 90 degrees
                 parts.append(f'<line x1="{tx(ox):.2f}" y1="{ty(oy):.2f}" x2="{tx(gx):.2f}" y2="{ty(gy):.2f}" '
                              f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>')

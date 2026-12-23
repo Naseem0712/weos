@@ -308,6 +308,17 @@ def generate_job(
             default_glass=int(float(geom.get("shutterCount") or 2)),
         )
 
+    selected_sliding_setup = None
+    if (sys_kind == "sliding" and float(mesh_res["trackCount"]) == 3
+            and shutter_cfg["glassCount"] == 3 and not shutter_cfg["meshCount"]
+            and set(shutter_cfg["fixedShutters"]) in ({0}, {2})):
+        from WEOS.factory.design_cost import resolve_costing_setup
+        from WEOS.factory.geometry_engine import supports_three_track_fixed_stack
+        selected_sliding_setup = resolve_costing_setup(
+            {"sectionSeries": section_series, "trackCount": mesh_res["trackCount"]}, product=product
+        )
+        geom["threeTrackFixedStack"] = supports_three_track_fixed_stack(selected_sliding_setup)
+
     mixed_workshop = None
     if is_casement and isinstance(casement_layout, Mapping):
         from WEOS.factory.mixed_casement_slider import has_sliding_bay
@@ -433,7 +444,7 @@ def generate_job(
         from WEOS.factory.design_cost import resolve_costing_setup
         from WEOS.factory.product_setup import derive_sliding_interlock_cuts
 
-        selected_setup = resolve_costing_setup(
+        selected_setup = selected_sliding_setup if selected_sliding_setup is not None else resolve_costing_setup(
             {"sectionSeries": section_series, "trackCount": mesh_res["trackCount"]}, product=product
         )
         resolved = derive_sliding_interlock_cuts(

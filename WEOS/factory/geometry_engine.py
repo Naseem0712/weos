@@ -240,6 +240,17 @@ def _sanitize_sliding_handle_overrides(
     return out
 
 
+def supports_three_track_fixed_stack(setup: Mapping[str, Any] | None) -> bool:
+    """A series must actually supply two distinct slim/reinforced profiles."""
+    sliding = (setup or {}).get("sliding") or {}
+    sh = sliding.get("shutters") or {}
+    slim = sh.get("interlockSlim") or sh.get("interlockSide") or {}
+    renf = sh.get("interlockRenf") or {}
+    def identity(sec):
+        return str(sec.get("sectionId") or sec.get("name") or "").strip().lower()
+    return bool(identity(slim) and identity(renf) and identity(slim) != identity(renf))
+
+
 def _build_shutters(
     area: Rect,
     *,
@@ -257,6 +268,7 @@ def _build_shutters(
     opening_side: str = "right",
     track_count: float | None = None,
     equal_lapped_sashes: bool = False,
+    stack_fixed_end: bool = False,
 ) -> tuple[list[ShutterPanel], list[Rect], list[Rect]]:
     """Divide the band into exactly-equal glass sashes (+ mesh sashes).
 
@@ -329,6 +341,10 @@ def _build_shutters(
     def depth_for(i: int) -> int:
         if casement:
             return 1  # coplanar openable sashes
+        if stack_fixed_end:
+            # Fixed sash occupies the outside track, moving sashes the two
+            # inner tracks. Mirror the track order when the fixed jamb is right.
+            return G-i if slide_side == "left" else i+1
         if own_track_each:
             # 4-track: every sash on its own track. Center opening keeps the two
             # inner (meeting) sashes frontmost, outer sashes behind them.
@@ -353,7 +369,7 @@ def _build_shutters(
             return min(abs(i - center_l), abs(i - center_r)) + 1
         return G - i  # telescopic: leftmost deepest, rightmost frontmost
 
-    depths = [(G + 1) if i in fixed_set else depth_for(i) for i in range(G)]
+    depths = [(G + 1) if i in fixed_set and not stack_fixed_end else depth_for(i) for i in range(G)]
 
     def default_handle_side(i: int, operable: bool) -> str | None:
         # Fixed panels NEVER carry a handle (applies to every system).
@@ -1292,6 +1308,13 @@ def compute_two_track_layout(
     if side_in not in ("left", "right"):
         side_in = "right"
     fixed_set = {int(i) for i in (fixed_shutters or []) if 0 <= int(i) < g_count}
+    tc = float(track_count) if track_count is not None else float(geometry.get("trackCount") or 2)
+    stack_fixed_end = (
+        sys_kind == "sliding" and tc == 3 and g_count == 3 and m_count == 0
+        and fixed_set in ({0}, {2}) and bool(geometry.get("threeTrackFixedStack"))
+    )
+    if stack_fixed_end:
+        mode, side_in = "side", "left" if fixed_set == {0} else "right"
     handle_length = float(geometry["handleLengthMm"]) if geometry.get("handleLengthMm") else None
     is_casement = sys_kind in ("casement", "openable", "opening")
     h_level = float(handle_level) if handle_level is not None else 0.5
@@ -1375,7 +1398,8 @@ def compute_two_track_layout(
                 or (bool(geometry.get("equalLappedSashes"))
                     and (g_count == 2 or (g_count == 4 and mode == "center")))
             ),
-            track_count=(float(track_count) if track_count is not None else float(geometry.get("trackCount") or 2)),
+            track_count=tc,
+            stack_fixed_end=stack_fixed_end,
         )
         casement_mullions = []
 
@@ -2202,8 +2226,12 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         for left, right in zip(by_pos, by_pos[1:]):
             pair_kinds[id(left), "right"] = "renf" if left.depth > right.depth else "slim"
             pair_kinds[id(right), "left"] = "renf" if right.depth > left.depth else "slim"
-        # Only the all-operable side-opening design can stack on a single jamb.
-        if all(p.operable for p in by_pos) and len({p.open_dir for p in by_pos}) == 1:
+        # All operable sashes, or exactly one fixed sash on the stacking jamb.
+        fixed = [p for p in by_pos if not p.operable]
+        dirs = {p.open_dir for p in by_pos if p.operable}
+        fixed_at_stack = (len(fixed) == 1 and ((fixed[0] is by_pos[0] and dirs == {-1}) or
+                                             (fixed[0] is by_pos[-1] and dirs == {1})))
+        if len(dirs) == 1 and (not fixed or fixed_at_stack):
             model.metadata["threeTrackStack"] = True
     kinds: dict[tuple[int, str], tuple[str, float, float]] = {}
     if interlock_cards is not None:
@@ -2282,6 +2310,14 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
     laps = model.metadata.get("fourShutterLaps") or []
     front_edges = {(l["frontIndex"], l["frontSide"]) for l in laps}
     rear_edges = {(l["rearIndex"], l["rearSide"]): l["frontEdge"] for l in laps}
+    if three_track_interlocks:
+        for left, right in zip(by_pos, by_pos[1:]):
+            # Rear rail stops at the exposed front stile, rather than running
+            # through it; the slim member retains its own square butt at each end.
+            if left.depth > right.depth:
+                rear_edges[(left.index, "right")] = right.outer.x0
+            elif right.depth > left.depth:
+                rear_edges[(right.index, "left")] = left.outer.x1
     # Back (larger depth) first so front sashes overlap on top.
     for sp in sorted(glass_panels, key=lambda p: -p.depth):
         o, g = sp.outer, sp.glass
