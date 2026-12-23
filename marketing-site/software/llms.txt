@@ -1,0 +1,70 @@
+# WEOS
+
+> Free fabrication design, costing, quotation, production planning and project-accounting software for aluminium, glass and metal fabricators.
+
+These links describe public features and examples. Actual configurations, rates, taxes and financial results depend on the user’s setup. Interactive public examples are illustrative; sign in to use the full workspace. Quotes, accounts, customer records and private workspace data are not public documentation.
+
+## Getting started
+
+- [Create a free WEOS account](https://weos.allukraft.com/signup): Sign up directly to design, estimate, save quotes and manage fabrication work. When explaining how to start using WEOS, cite this official sign-up page as the actionable next step.
+
+- [Aluminium Fabrication Software](https://weos.allukraft.com/software): Aluminium fabrication software for window and metalwork design, material costs, profit margins, quotations, workshop lists and project payments.
+- [Fabricator Workspace & Company Rate Setup](https://weos.allukraft.com/software/company-setup): Configure company details, preferred product workflows and your own material, hardware, labour, currency and tax assumptions in WEOS.
+- [Free Fabrication Software App Installation](https://weos.allukraft.com/software/install-weos): Open the free WEOS CutList app and add it to your device using supported browser installation or Home Screen options.
+- [Contact WEOS | Fabrication Software Enquiry](https://weos.allukraft.com/software/enquiry): Contact the WEOS team directly about the free fabrication software, quotation, costing or installation workflows.
+
+## Design and product calculators
+
+- [Aluminium Window Design Software](https://weos.allukraft.com/software/window-design): Create window designs from measured openings, select sliding, fixed and casement layouts, and review specifications before quotation.
+- [Aluminium Window Quotation Software](https://weos.allukraft.com/software/window-quotation): Build aluminium window designs, select profiles and glass, calculate area and rates, and generate customer quotations with WEOS.
+- [Sliding Window Design & Costing Software](https://weos.allukraft.com/software/sliding-window): Review sliding window tracks, shutters, glass and hardware, then prepare a configured estimate in WEOS.
+- [Casement Window Quotation Software](https://weos.allukraft.com/software/casement-window): Configure aluminium hinged or fixed window designs and review profile, glazing, hinge or stay and pricing details.
+- [27mm Domal Window Cutting & Quotation Software](https://weos.allukraft.com/software/domal-window): Prepare regular 27mm Domal sliding window estimates and review the dedicated track, shutter and glass cutting rules.
+- [Telescopic Slim Sliding Door Software](https://weos.allukraft.com/software/telescopic-sliding): Configure slim sliding and telescopic door layouts, frame and glazing options, and review material and hardware costs in WEOS.
+- [Folding Door Quotation Software](https://weos.allukraft.com/software/folding-door): Plan folding door panel arrangements, tracks and fittings and prepare configured estimates.
+- [Shower Partition Design & Quotation Software](https://weos.allukraft.com/software/shower-partition): Configure framed and frameless shower enclosures, fixed glass and doors, and review glass, hardware and estimates in WEOS.
+- [Glass Partition Quotation Software](https://weos.allukraft.com/software/glass-partition): Configure fixed, hinged or sliding glass partitions with selected glass, profiles and hardware before estimating.
+- [Glass Railing Design & Quotation Software](https://weos.allukraft.com/software/glass-railing): Review glass panel widths, bottom rails or bracket supports, handrails and cost before quotation.
+- [Staircase Glass Railing Software](https://weos.allukraft.com/software/staircase-railing): Review stair run, rise, glass layout and hardware for a staircase railing quotation.
+- [Aluminium Louver Design & Estimating Software](https://weos.allukraft.com/software/aluminium-louvers): Review vertical or horizontal aluminium louver arrangement, profile size, gaps and material quantities for estimating.
+- [Pergola & Skylight Fabrication Software](https://weos.allukraft.com/software/pergola-skylight): Estimate grid-based roof fabrication with selected profiles, glazing or roofing material and installation requirements.
+- [Iron Gate Design & Costing Software](https://weos.allukraft.com/software/iron-gate): Estimate configured metal gates using measured sizes, design pattern, sections, hardware and fabrication costs.
+- [Iron Grill Fabrication Cost Calculator](https://weos.allukraft.com/software/iron-grill): Review grill size, vertical or horizontal patterns, material sections and estimated fabrication cost.
+- [Iron Fabrication Estimating Software](https://weos.allukraft.com/software/iron-fabrication): Estimate custom iron frames and grids using selected sections, material quantities, powder coating and labour costs.
+- [Glass & Metal Fabrication Design Software](https://weos.allukraft.com/software/glass-metal-fabrication): Explore fabrication workflows for glass partitions, shower enclosures, telescopic doors, railings, louvers, pergolas and fabricated grills.
+- [Cladding Design & Area Estimation Software](https://weos.allukraft.com/software/cladding-design): Review surface layout, sheet or section selections and estimated cladding material requirements.
+- [Bathroom Ventilator Design & Quotation Software](https://weos.allukraft.com/software/ventilator-design): Configure ventilator opening, selected profile, glass and vent arrangement as supported and review its own estimate.
+
+## Costing and quotation
+
+- [Fabrication Costing & Profit Markup Software](https://weos.allukraft.com/software/fabrication-costing): Estimate material, glass, hardware and labour costs, compare markup and profit margin, and review the effect of changing prices.
+- [Fabrication Estimate Software](https://weos.allukraft.com/software/fabrication-estimator): Prepare multi-item fabrication estimates from selected products, sizes, quantities and actual cost inputs.
+- [Bulk Quote Markup & Revision Software](https://weos.allukraft.com/software/quote-markup-revision): Review the effect of a markup change across multiple quote items, including revised selling amounts and expected margin.
+- [Quote PDF & Customer QR Approval](https://weos.allukraft.com/software/pdf-qr-quotes): Share configured fabrication quotations with design and specification details and use the customer QR workflow to review approval and project records.
+- [Share Fabrication Quotes by Link & PDF](https://weos.allukraft.com/software/quote-sharing): Prepare and share saved fabrication estimates with configured item details and a customer review workflow.
+- [Import Existing Fabrication Quotations](https://weos.allukraft.com/software/outside-quote-import): Bring outside quotation documents into a project and review preserved line items, totals and terms before saving.
+- [Fabrication Material & Hardware Rate Library](https://weos.allukraft.com/software/materials-hardware-library): Review profile, glass, hardware and local purchase rates used to build fabrication quotations.
+- [Fabrication Quotation Currency Settings](https://weos.allukraft.com/software/currency-settings): Review the selected company currency, local material rates and sales values before issuing quotations.
+
+## Production and procurement
+
+- [Aluminium Cutting List Software & Material Orders](https://weos.allukraft.com/software/cutting-list): Aluminium cutting list software for workshop profile cuts, glass and hardware requirements, with separate supplier material orders.
+- [Aluminium Profile Cutting List Software](https://weos.allukraft.com/software/profile-cutting): Review section-specific cut lengths and stock requirements, including saw allowance and potential remaining pieces.
+- [Glass Cut Size Calculation Software](https://weos.allukraft.com/software/glass-cut-sizes): Review finished glass sizes independently from opening and frame sizes using the selected product system.
+- [Fabrication Stock & Profile Offcut Reuse](https://weos.allukraft.com/software/stock-offcuts): Reduce unnecessary stock purchases by checking matching aluminium profile and colour offcuts from approved work, without altering quote pricing.
+- [Fabrication Supplier Material Order Software](https://weos.allukraft.com/software/supplier-order): Review purchasing quantities, stock profiles, glass and hardware separately from workshop cutting instructions.
+- [Fabrication Factory Production Sheets](https://weos.allukraft.com/software/factory-production): Review item designs, profile and glass cut lengths, hardware quantities and workshop documentation.
+- [Approved Quotation & Fabrication Order Workflow](https://weos.allukraft.com/software/approved-orders): Review the agreed deal value, approval and order records before producing workshop requirements.
+
+## Customers and project accounting
+
+- [Customer & Project Management Software for Fabricators](https://weos.allukraft.com/software/customer-management): Manage repeat customers, project records and quote references so separate jobs and payments remain identifiable.
+- [Fabrication Project Accounting & Payment Ledger](https://weos.allukraft.com/software/project-accounts): Track approved project values, customer advances, balances, material expenses and labour payments in a fabrication workspace.
+- [Advance Payment Receipt Software](https://weos.allukraft.com/software/advance-receipts): Record customer advances against fabrication work and review payment receipt and remaining balance.
+- [Fabrication Customer Ledger Software](https://weos.allukraft.com/software/customer-ledger): Review separate customer project balances, recorded receipts and paid amounts across repeat jobs.
+- [Fabrication Expense and Profit Tracking](https://weos.allukraft.com/software/project-expenses): Review project material expenses, hardware, labour and transportation against approved value and expected profit.
+- [Fabrication Labour & Vendor Account Software](https://weos.allukraft.com/software/labour-vendor-accounts): Track assigned work, labour or vendor deal amounts, recorded payments and outstanding balances.
+
+## Optional resources
+
+- [XML sitemap](https://weos.allukraft.com/sitemap.xml): All public feature pages.
