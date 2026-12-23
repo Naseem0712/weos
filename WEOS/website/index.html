@@ -13045,10 +13045,73 @@ function applyPanelFillToForm(pf) {
   syncFillFeatureUi();
 }
 
+// Preserve the visible editor control during each synchronous server-result paint.
+// Capture AFTER the network wait, never restore a position from when the request
+// started: the user may have scrolled, changed field, opened a dialog or switched view.
+// No focus(), scrollIntoView(), timers or global scroll locking.
+function holdEditorViewport() {
+  const noop = () => {};
+  if (state.view !== 'cart' || document.querySelector('dialog[open],#pdfMachine.active,#side.open,#view-cart.lines-open')) return noop;
+  const inspector = document.querySelector('#view-cart .cart-inspector');
+  const page = document.scrollingElement;
+  if (!inspector || !page || !inspector.getClientRects().length) return noop;
+  const vv = window.visualViewport;
+  const viewTop = vv?.offsetTop || 0, viewHeight = vv?.height || window.innerHeight;
+  const control = 'input:not([type=hidden]),select,textarea,button,summary';
+  const active = document.activeElement;
+  const scrollFor = node => {
+    for (let p=node.parentElement; p && p!==document.body; p=p.parentElement) {
+      if (p.scrollHeight > p.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(p).overflowY)) return p;
+    }
+    return page;
+  };
+  const visible = node => {
+    if (!node?.isConnected || !node.getClientRects().length || node.closest('[hidden]')) return false;
+    const r = node.getBoundingClientRect(), sr = scrollFor(node);
+    const bounds = sr===page ? {top:viewTop,bottom:viewTop+viewHeight} : sr.getBoundingClientRect();
+    return r.height>0 && r.bottom>Math.max(viewTop,bounds.top)+2 &&
+      r.top<Math.min(viewTop+viewHeight,bounds.bottom)-2;
+  };
+  const focused = inspector.contains(active) && active.matches(control) && visible(active) ? active : null;
+  const candidates = focused ? [] : Array.from(inspector.querySelectorAll(control)).filter(visible);
+  // Without a focused field prefer controls in the normal flow, not an
+  // independently pinned rate header that cannot represent page position.
+  const preferred = candidates.filter(n=>!n.closest('.rates-pinned'));
+  const ordered = (preferred.length ? preferred : candidates).sort((a,b)=>
+    Math.abs(a.getBoundingClientRect().top-viewTop-80)-Math.abs(b.getBoundingClientRect().top-viewTop-80));
+  const anchor = focused || ordered[0];
+  if (!anchor) return noop;
+  const scroll = scrollFor(anchor);
+  if (!focused && scroll.scrollTop < 1) return noop;
+  const snapshots = [anchor,...ordered.filter(n=>n!==anchor && scrollFor(n)===scroll)].slice(0,5)
+    .map(node=>({node,id:node.id,top:node.getBoundingClientRect().top}));
+  let restored=false;
+  return () => {
+    if (restored) return;
+    restored=true;
+    if (state.view !== 'cart' || !inspector.isConnected || !scroll.isConnected ||
+        document.querySelector('dialog[open],#pdfMachine.active,#side.open,#view-cart.lines-open')) return;
+    // Let keyboard opening/closing and browser zoom own viewport movement.
+    if (Math.abs((window.visualViewport?.offsetTop || 0)-viewTop)>1 ||
+        Math.abs((window.visualViewport?.height || window.innerHeight)-viewHeight)>1) return;
+    for (const item of snapshots) {
+      const node = item.node.isConnected ? item.node : (item.id ? $(item.id) : null);
+      if (!node || !inspector.contains(node) || !node.getClientRects().length || node.closest('[hidden]')) continue;
+      const delta = node.getBoundingClientRect().top-item.top;
+      if (Number.isFinite(delta) && Math.abs(delta)>.5) scroll.scrollTop += delta;
+      break;
+    }
+  };
+}
+
 function setAutoPriceStatus(message = '', retry = false) {
   const node = $('quoteAutoPriceStatus'), btn = $('quoteAutoPriceRetry');
-  if (node) { node.hidden = !message; node.textContent = message; }
-  if (btn) btn.hidden = !retry;
+  if ((!node || (node.hidden === !message && node.textContent === message)) && (!btn || btn.hidden === !retry)) return;
+  const restore = holdEditorViewport();
+  try {
+    if (node) { node.hidden = !message; node.textContent = message; }
+    if (btn) btn.hidden = !retry;
+  } finally { restore(); }
 }
 function blockedWindowPriceStatus(design, budget) {
   const details = Array.isArray(design.costIssues) ? design.costIssues : [];
@@ -13511,6 +13574,7 @@ async function requestEditorWindowCost(body, signal, isCurrent, pendingNotice) {
 }
 async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   if (!$('liveCost')) return;
+  let restoreViewport = () => {};
   const requestId = state.livePriceRequestId || 0;
   const priceSession = savedSessionToken(), priceWorld = designerWorld();
   const priceCurrent = () => requestId === (state.livePriceRequestId || 0) &&
@@ -13553,6 +13617,8 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     return;
   }
   if (!draft.product || !draft.width || !draft.height || draftTrackSetupMissing(draft)) {
+    const restoreInvalid = holdEditorViewport();
+    try {
     if (!pricingOnly) renderWindowUnitWeight(null);
     if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
@@ -13566,6 +13632,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     $('lineCostRate').textContent = '₹ —';
     updateStickyProfit(NaN, 0, false);
     return;
+    } finally { restoreInvalid(); }
   }
   if (draft.system === 'pergola') { setAutoPriceStatus(); return; } // preview supplies authoritative pergola cost and drawing
   // Respect a deliberately cleared selling-rate field; never borrow an older rate.
@@ -13578,6 +13645,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       () => setAutoPriceStatus('Still calculating cost for the current configuration…'));
     // A newer edit or workspace invalidates all older responses.
     if (!priceCurrent()) return;
+    restoreViewport = holdEditorViewport();
     setAutoPriceStatus();
     state.livePrice = live;
     // The server returns actual pre-profit cost separately from display/sale.
@@ -13709,6 +13777,8 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     }
   } catch(e) {
     if (!priceCurrent()) return;
+    restoreViewport();
+    restoreViewport = holdEditorViewport();
     state.livePriceResolved = null;
     state._lastUnitCost = null;
     if ($('lineProfitPct').value !== '') {
@@ -13723,7 +13793,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     if ($('liveCostParts')) $('liveCostParts').hidden = true;
     updateStickyProfit(NaN, localSell, false);
     setSellDisplay(currencyPrefix() + ' —');
-  }
+  } finally { restoreViewport(); }
 }
 
 function renderLibrary() {
@@ -15069,6 +15139,7 @@ function markSpecialPreview() {
 
 async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   if (state.bootstrappingCart) return;
+  let restoreViewport = () => {};
   const gen = ++_previewGen;
   const workspaceToken = savedSessionToken();
   const active = () => gen === _previewGen && workspaceToken === savedSessionToken() && state.view === 'cart';
@@ -15120,6 +15191,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     }
     return;
   }
+  const restoreDraft = holdEditorViewport();
   cancelEditorDrawing('/api/gate/quote');
   showRailTools(false);
   showShowerTools(false);
@@ -15155,6 +15227,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   if (shown && drawingKey && renderedCasementKeys.get(shown) === drawingKey) {
     cancelEditorDrawing('/api/preview');
     if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
+    restoreDraft();
     return true;
   }
   if ($('previewLabel')) {
@@ -15166,15 +15239,18 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
   if (!(ln.width > 0 && ln.height > 0)) {
     cancelEditorDrawing('/api/preview');
     if ($('previewLabel')) $('previewLabel').textContent = 'Enter width and height to update drawing';
+    restoreDraft();
     return; // empty intermediate size while typing
   }
   if (ln.system === 'pergola' && !$('livePreview')?.querySelector('svg[data-model-system="pergola"]')) {
     showPergolaFootprintPreview(ln);
     fitPreviewToStage({immediate:true});
   }
+  restoreDraft();
   try {
     const prev = await readLatestEditorDrawing('/api/preview', request, timeoutMs || 12000);
     if (!active()) return;
+    restoreViewport = holdEditorViewport();
     if (ln.system === 'pergola') {
       displayPergolaPlan(prev.pergola, ln);
       if ($('previewLabel')) $('previewLabel').textContent = bits.filter(Boolean).join(' · ');
@@ -15326,6 +15402,8 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
     return Boolean(prev.svg || prev.heroImage);
   } catch(e) {
     if (!active()) return;
+    restoreViewport();
+    restoreViewport = holdEditorViewport();
     const msg = (e && e.message) || String(e);
     if (world === 'pergola') {
       state.pergolaPreview = null;
@@ -15350,7 +15428,7 @@ async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
       return;
     }
     $('livePreview').innerHTML = `<span class="muted">${esc(msg)}</span>`;
-  }
+  } finally { restoreViewport(); }
 }
 
 function updatePdfLinks(){
@@ -19650,6 +19728,7 @@ function renderRailingBom(q){
   }
 }
 async function railingCalc(){
+  let restoreViewport = () => {};
   const gen = ++_previewGen;
   if ($('railingErr')) $('railingErr').textContent='';
   try {
@@ -19672,6 +19751,7 @@ async function railingCalc(){
     }
     const res = await api('/api/railing/quote', { method:'POST', body: cfg });
     if (gen !== _previewGen) return null;
+    restoreViewport = holdEditorViewport();
     state.railing = { cfg, quote: res.quote };
     const q = res.quote || {};
     const shape = q.shape || cfg.shape || 'straight';
@@ -19707,7 +19787,8 @@ async function railingCalc(){
     markSpecialPreview();
     applySpecialLivePrice('railing');
     return res;
-  } catch(e){ if (gen === _previewGen && $('railingErr')) $('railingErr').textContent = e.message; }
+  } catch(e){ if (gen === _previewGen && $('railingErr')) { restoreViewport(); restoreViewport=holdEditorViewport(); $('railingErr').textContent = e.message; } }
+  finally { restoreViewport(); }
 }
 
 /* Railing CAD inspection uses only WEOS geometry; it never replaces the quotation SVG. */
@@ -21209,6 +21290,7 @@ function renderGateDraftDetails(q) {
 async function gateCalc() {
   clearTimeout(state._gateT);
   state._gateT = null;
+  let restoreViewport = () => {};
   const err = $('gateErr');
   if (err) err.textContent = '';
   const gen = ++_previewGen, session = savedSessionToken();
@@ -21230,6 +21312,7 @@ async function gateCalc() {
     const fabricationPreview = !!$('gtFabricationView')?.checked;
     const res = await readLatestEditorDrawing('/api/gate/quote', {...cfg, fabricationPreview}, 12000);
     if (!current()) return null;
+    restoreViewport = holdEditorViewport();
     const q = (res && res.quote) || {};
     state._gateQuote = q;
     state._gateRateUnit = q.commercial?.saleUnit;
@@ -21265,6 +21348,7 @@ async function gateCalc() {
     return q;
   } catch (e) {
     if (!current()) return null;
+    restoreViewport(); restoreViewport=holdEditorViewport();
     const msg = (e && e.message) || String(e);
     if (err) err.textContent = msg;
     clearSellReadout();
@@ -21273,7 +21357,7 @@ async function gateCalc() {
     setAutoPriceStatus(msg, true);
     // Keep last good frame — never show missing-sections / blank canvas.
     return null;
-  }
+  } finally { restoreViewport(); }
 }
 async function gateAdd(opts) {
   opts = opts || {};
@@ -23212,6 +23296,7 @@ function renderShowerLineSpecs(q, cfg) {
   ).join('');
 }
 async function showerCalc() {
+  let restoreViewport = () => {};
   const gen = ++_previewGen, session = savedSessionToken();
   const current = () => gen === _previewGen && session === savedSessionToken() && state.view === 'cart' && isShowerMode();
   if ($('showerErr')) $('showerErr').textContent = '';
@@ -23225,6 +23310,7 @@ async function showerCalc() {
     const cfgKey=JSON.stringify(cfg);
     const res = await readCanvasEndpoint('/api/shower/quote', cfg, 15000);
     if (!current() || (cfg.showerRuns && JSON.stringify(showerConfig())!==cfgKey)) return null;
+    restoreViewport = holdEditorViewport();
     const q = res.quote || {};
     // Keep resolved snap metadata in the editable draft as well as the saved
     // quote. The next drag must retain the original anchor for stale checking.
@@ -23269,9 +23355,10 @@ async function showerCalc() {
     return res;
   } catch (e) {
     if (!current()) return null;
+    restoreViewport(); restoreViewport=holdEditorViewport();
     if ($('showerErr')) $('showerErr').textContent = e.message || String(e);
     if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Shower preview failed</span>';
-  }
+  } finally { restoreViewport(); }
 }
 
 async function showerAdd(opts) {
@@ -23448,6 +23535,7 @@ function renderVentBom(q) {
       <span class="muted">(${money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
 }
 async function ventCalc() {
+  let restoreViewport = () => {};
   const gen = ++_previewGen;
   if ($('ventErr')) $('ventErr').textContent = '';
   try {
@@ -23457,6 +23545,7 @@ async function ventCalc() {
     const cfg = ventConfig();
     const res = await api('/api/ventilator/quote', { method: 'POST', body: cfg });
     if (gen !== _previewGen) return null;
+    restoreViewport = holdEditorViewport();
     const q = res.quote || {};
     state.ventilator = { cfg, quote: q };
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · Ventilator · ${q.mode || cfg.mode} · ${q.widthMm || 0}×${q.heightMm || 0}`;
@@ -23485,9 +23574,10 @@ async function ventCalc() {
     return res;
   } catch (e) {
     if (gen !== _previewGen) return null;
+    restoreViewport(); restoreViewport=holdEditorViewport();
     if ($('ventErr')) $('ventErr').textContent = e.message || String(e);
     if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Ventilator preview failed</span>';
-  }
+  } finally { restoreViewport(); }
 }
 
 async function ventAdd(opts) {
