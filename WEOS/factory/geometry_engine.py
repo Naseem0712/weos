@@ -2187,10 +2187,28 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             ends.extend(((left, "right"), (right, "left")))
     ends.sort(key=lambda item: -item[0].depth)
     renf_count = int(((interlock_cards or {}).get("renf") or {}).get("qty") or 0)
+    slim_count = int(((interlock_cards or {}).get("slim") or {}).get("qty") or 0)
+    # On exactly three separate glass tracks, each adjacent pair has its own
+    # exterior reinforced and interior slim interlock. Global depth sorting
+    # alone previously made the middle sash's LEFT side reinforced and RIGHT
+    # side slim (the opposite of the physical pair assignments).
+    three_track_interlocks = (
+        L.system == "sliding" and L.track_count == 3 and n == 3
+        and not L.mesh and len({p.depth for p in by_pos}) == 3
+        and renf_count == 2 and slim_count == 2
+    )
+    pair_kinds = {}
+    if three_track_interlocks:
+        for left, right in zip(by_pos, by_pos[1:]):
+            pair_kinds[id(left), "right"] = "renf" if left.depth > right.depth else "slim"
+            pair_kinds[id(right), "left"] = "renf" if right.depth > left.depth else "slim"
+        # Only the all-operable side-opening design can stack on a single jamb.
+        if all(p.operable for p in by_pos) and len({p.open_dir for p in by_pos}) == 1:
+            model.metadata["threeTrackStack"] = True
     kinds: dict[tuple[int, str], tuple[str, float, float]] = {}
     if interlock_cards is not None:
         for i, (panel, side) in enumerate(ends):
-            kind = "renf" if i < renf_count else "slim"
+            kind = pair_kinds.get((id(panel), side), "renf" if i < renf_count else "slim")
             card = interlock_cards.get(kind) or {}
             section = card.get("section") or {}
             if not card:
@@ -2336,17 +2354,28 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             model.add_polyline(rect_polyline(o, closed=True, layer="PROFILES", name=oname))
         def slim_inner(side: str, hidden: bool, outer_x: float, inner_x: float) -> float:
             detail = kinds.get((id(sp), side))
-            if not detail or detail[0] != "slim" or hidden:
+            if not detail or (detail[0] != "slim" and not three_track_interlocks) or hidden:
                 return inner_x
-            inset = min(detail[1] or abs(inner_x - outer_x), abs(inner_x - outer_x))
+            generic = abs(inner_x - outer_x)
+            inset = (detail[1] or generic) if three_track_interlocks else min(detail[1] or generic, generic)
             return outer_x + inset if side == "left" else outer_x - inset
 
         # Move the *drawn* glazing edge onto the slim stile's inner edge.
         # Drawing a second stub back to the generic sash width made the rail
         # overshoot the stile. The cut/glass size still comes from the layout.
         if not pair:
-            g = Rect(slim_inner("left", hide_l, o.x0, g.x0), g.y0,
-                     slim_inner("right", hide_r, o.x1, g.x1), g.y1)
+            gx0 = slim_inner("left", hide_l, o.x0, g.x0)
+            gx1 = slim_inner("right", hide_r, o.x1, g.x1)
+            if gx1 > gx0:
+                g = Rect(gx0, g.y0, gx1, g.y1)
+        if model.metadata.get("threeTrackStack"):
+            # Complete independent frames for the moving preview; the closed
+            # elevation continues to hide rear overlaps. No cut-size changes.
+            gx0 = slim_inner("left", False, o.x0, sp.glass.x0)
+            gx1 = slim_inner("right", False, o.x1, sp.glass.x1)
+            if gx1 <= gx0:
+                gx0, gx1 = sp.glass.x0, sp.glass.x1
+            model.metadata.setdefault("motionFullGlass", {})[sp.index] = (gx0, g.y0, gx1, g.y1)
 
         glass_name = f"fix_shutter_{sp.index}_glass" if fixed else f"shutter_{sp.index}_glass"
         model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=glass_name))

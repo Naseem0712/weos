@@ -96,7 +96,9 @@
     if (!moving.length) return pivotOnly;
     const isMesh = p => system==='window' && p.id.startsWith('m');
     return {system,x,scale,l,r,y,leaves:leaves.filter(p=>!isMesh(p)),
-      moving:moving.filter(p=>!isMesh(p)), meshMoving:moving.filter(isMesh), pivots,pivotY,xScale,yScale};
+      moving:moving.filter(p=>!isMesh(p)), meshMoving:moving.filter(isMesh),
+      stackThree:system==='window' && svg.dataset.motionStack==='three-track',
+      pivots,pivotY,xScale,yScale};
   }
 
   const openAngle = (kind, configured) => {
@@ -193,6 +195,21 @@
 
   const validDepth = leaf => Number.isFinite(leaf.frame?.depth) && leaf.frame.depth>0;
 
+  function selectMotionLeaves(info,id) {
+    if (info.system!=='window') return info.moving;
+    const hit = [...info.meshMoving, ...info.moving].find(p=>p.id===id);
+    if (hit && info.meshMoving.includes(hit)) return [hit];
+    // For the verified three-track stack, move all eligible glass sashes.
+    if (info.stackThree) return info.moving;
+    if (hit) return [hit];
+    // Four-panel centre openings have one moving pair, travelling apart.
+    if (!info.moving.length) return info.meshMoving.slice(0,1);
+    const [first, second] = info.moving;
+    if (info.leaves.length===4 && info.moving.length===2 &&
+        first.travel<0 && second.travel>0) return info.moving;
+    return [[...info.moving].sort((a,b)=>b.nodes.length-a.nodes.length)[0]];
+  }
+
   function bind(box, button, status, canPlay) {
     if (!box || !button || !status) return;
     let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0, pivotProgress=0, phase='';
@@ -221,17 +238,7 @@
     };
     const motionNode = e => e.target?.closest?.(part);
     function select(e) {
-      if (info.system!=='window') return info.moving;
-      const id = motionNode(e)?.dataset.motionPart;
-      // Tapping glass selects that sash; a tap elsewhere uses the first movable sash.
-      const hit = [...info.meshMoving, ...info.moving].find(p=>p.id===id);
-      if (hit) return [hit];
-      // Four-panel centre openings have one moving pair, travelling apart.
-      if (!info.moving.length) return info.meshMoving.slice(0,1);
-      const [first, second] = info.moving;
-      if (info.leaves.length===4 && info.moving.length===2 &&
-          first.travel<0 && second.travel>0) return info.moving;
-      return [[...info.moving].sort((a,b)=>b.nodes.length-a.nodes.length)[0]];
+      return selectMotionLeaves(info,motionNode(e)?.dataset.motionPart);
     }
     function render(offsets, measuring) {
       if (info.system === "window") windowArt(svg, measuring);
@@ -515,7 +522,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle};
+  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);

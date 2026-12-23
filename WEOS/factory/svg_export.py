@@ -63,7 +63,8 @@ def _window_slide_motion(meta, tx, ty, enabled):
         return "", {}
     baseline = ty(float(meta.get("sliding_y0") or 0))
     return (f' data-sliding-demo="window {tx(0):.6f} 1 {left:g} {right:g} {baseline:.6f}"'
-            f' data-motion-layout="{escape("|".join(data))}"'), ids
+            f' data-motion-layout="{escape("|".join(data))}"'
+            + (' data-motion-stack="three-track"' if meta.get("threeTrackStack") else '')), ids
 
 
 def _window_fold_motion(meta, tx, ty, *, enabled, plan_y):
@@ -270,6 +271,12 @@ def is_stale_dimension_svg(svg: str) -> bool:
 
 
 def is_stale_window_joinery_svg(svg: str) -> bool:
+    # Old three-track, three-sash SVGs may retain the reversed center
+    # interlock even when the saved order itself is correct.
+    if 'data-model-system="sliding"' in svg and 'data-weos-three-track-review="v1"' not in svg:
+        shutters = re.search(r'data-shutters="([^"]*)"', svg)
+        if shutters and len(shutters[1].split("|")) == 3 and re.search(r'<title>[^<]*\b3-track\b', svg):
+            return True
     if 'data-weos-window-joinery="v1"' in svg:
         return False
     if 'data-model-system="casement"' in svg:
@@ -1489,6 +1496,8 @@ def render_svg_string(
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
     joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
+    if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
+        joinery_revision += 'data-weos-three-track-review="v1" ' 
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}{joinery_revision}'
