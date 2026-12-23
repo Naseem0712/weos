@@ -2365,7 +2365,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 </div>
                 <div id="partitionQuoteRates" class="quote-window-service" hidden>
                   <div class="quote-rate-grid">
-                    <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter rate" aria-describedby="partRateSummary"></div>
+                    <div class="quote-rate-field"><label class="l" for="partSell">Selling rate</label><input id="partSell" type="text" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" inputmode="decimal" placeholder="Enter rate" aria-describedby="partRateSummary"></div>
                     <div class="quote-rate-field"><label class="l" for="partMarkup">Profit % on cost</label><input id="partMarkup" data-partition-field="markupPercent" type="number" min="0" step=".01" inputmode="decimal" placeholder="Enter %"></div>
                     <div class="quote-rate-field"><label class="l" for="partSaleUnit">Sale unit</label><select id="partSaleUnit"><option value="sqft">Per sq ft</option><option value="opening">Per opening</option><option value="kg">Per kg (verified weight)</option></select></div>
                     <div class="quote-rate-field"><label class="l" for="partGlassRate">Glass ₹/billed sq ft</label><input id="partGlassRate" data-partition-field="glassRate" type="number" min="0" step=".01" inputmode="decimal"></div>
@@ -3339,7 +3339,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                   <div><label class="l">Markup%</label><input id="rMarkup" type="number" value="15" step="0.1" style="width:56px"/></div>
                   <div><label class="l">Install</label><input id="rInstall" type="number" value="0" style="width:56px"/></div>
                   <div><label class="l">Transport</label><input id="rTransport" type="number" value="0" style="width:56px"/></div>
-                  <div><label class="l">Your rate / unit</label><input id="rManual" type="number" step="0.01" placeholder="auto → Total" style="width:88px"/></div>
+                  <div><label class="l">Your rate / unit</label><input id="rManual" type="text" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" inputmode="decimal" placeholder="auto → Total" style="width:88px"/></div>
                   <div><label class="l">HW brand</label><input id="rHwBrand" placeholder="optional" style="width:100px"/></div>
                 </div>
                 </details>
@@ -3767,7 +3767,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div id="shLegacySaleUnit" hidden><label class="l">Sale unit</label>
                   <select id="shSaleUnit" style="width:80px"><option value="sqft" selected>sft</option><option value="opening">opening</option></select>
                 </div>
-                <div id="shLegacySell" hidden><label class="l">Selling rate *</label><input id="shSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
+                <div id="shLegacySell" hidden><label class="l">Selling rate *</label><input id="shSellRate" type="text" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" inputmode="decimal" placeholder="₹ / unit" style="width:88px"/></div>
               </div>
               <div id="showerBom" class="rt-bom"></div>
               <div class="err" id="showerErr" style="font-size:.75rem"></div>
@@ -4150,7 +4150,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div><label class="l">Sale unit</label>
                   <select id="vtSaleUnit" style="width:80px"><option value="sqft" selected>sft</option><option value="opening">opening</option></select>
                 </div>
-                <div><label class="l">Selling rate *</label><input id="vtSellRate" type="number" step="0.01" placeholder="₹ / unit" style="width:88px"/></div>
+                <div><label class="l">Selling rate *</label><input id="vtSellRate" type="text" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" inputmode="decimal" placeholder="₹ / unit" style="width:88px"/></div>
               </div>
               <div id="ventBom" class="rt-bom"></div>
               <div class="err" id="ventErr" style="font-size:.75rem"></div>
@@ -11766,6 +11766,7 @@ function displayPergolaPlan(plan, draft) {
   const notes = [...(plan.errors || []), ...(plan.missing || [])];
   if ($('pgStatus')) $('pgStatus').textContent = notes.length ? notes.join(' · ') : 'Purchase estimate ready';
   if ($('liveCost')) $('liveCost').textContent = plan.total == null ? '₹ —' : money(plan.total);
+  setSellingCostHint('lineSellRate', hintCostPerBillableUnit(plan.total, lineBillableQty(draft)), draft.saleUnit || 'sqft', !!(plan.draft || notes.length));
   for (const id of ['liveCostBreak','liveCostParts']) if ($(id)) $(id).style.display = 'none';
   const sell = draft.sellingRate != null ? lineLiveAmount(draft) : null;
   setSellDisplay(sell == null ? '₹ —' : money(sell));
@@ -11837,6 +11838,7 @@ function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
   const world = productWorldOf(p, null);
+  clearSellingCostHints();
   syncSlidingWindowGallery();
   if ($('quoteWindowServiceFields')) $('quoteWindowServiceFields').hidden = world !== 'window' || !windowServiceRateSystem(systemForProduct(p) || 'sliding');
   syncFabricatedQuoteFields(world);
@@ -13100,6 +13102,42 @@ function changeGateSaleUnit(q, next, value, prior = q?.commercial?.saleUnit) {
   return oldBilled > 0 && newBilled > 0 && Number.isFinite(Number(value)) ?
     String(Number((Number(value) * oldBilled / newBilled).toFixed(6))) : '';
 }
+// Use the selected billable unit. A cost reference is a placeholder, never
+// a customer selling rate or a numerical default for an unpriced draft.
+function setSellingCostHint(id, costPerUnit, unit, estimated = false) {
+  const input = $(id);
+  if (!input) return '';
+  const n = costPerUnit == null || costPerUnit === '' ? NaN : Number(costPerUnit);
+  const suffix = fabricatedSaleUnitLabel(unit);
+  const hint = Number.isFinite(n) && n > 0
+    ? (estimated ? 'Est. cost ' : 'Cost ') + money(n) + ' / ' + suffix
+    : 'Enter rate';
+  input.placeholder = hint;
+  input.title = hint === 'Enter rate' ? '' : hint;
+  return hint;
+}
+function clearSellingCostHints() {
+  for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate'])
+    setSellingCostHint(id, null, null);
+}
+function hintCostPerBillableUnit(total, billable) {
+  const c = Number(total), q = Number(billable);
+  return total != null && Number.isFinite(c) && c > 0 && Number.isFinite(q) && q > 0 ? c / q : null;
+}
+function specialSellingCostBasis(kind, q) {
+  if (kind === 'railing') {
+    const unit = q.commercial?.saleUnit || q.saleUnit || 'rft';
+    const costs = q.internal || q.costCascade || {};
+    const amount = unit === 'rmt' ? costs.costPerRMTBeforeProfit : costs.costPerRFTBeforeProfit;
+    return {id:'rManual', unit, rate:amount, estimated:false};
+  }
+  const unit = q.saleUnit || 'sqft';
+  // The legacy ventilator / shower engines report the aggregate BOM total and
+  // exact billed quantity; do not substitute their selling total.
+  const billable = q.billableQty ?? (unit === 'opening' ? q.qty : Number(q.areaSqft) * Number(q.qty));
+  return {id:kind === 'ventilator' ? 'vtSellRate' : 'shSellRate',
+          unit, rate:hintCostPerBillableUnit(q.bomTotal ?? q.costTotal, billable), estimated:q.costComplete === false};
+}
 function fabricatedSaleUnitLabel(unit) {
   return ({sqft:'sq ft',sft:'sq ft',sqm:'sq m',opening:'unit',pc:'unit',kg:'kg',rft:'running ft',rmt:'running m'})[unit] || unit || 'sq ft';
 }
@@ -13150,8 +13188,10 @@ function renderFabricatedPricing(q, {gate = false} = {}) {
   state._lastUnitCost = c.costPerUnit == null ? null : Number(c.costPerUnit);
   const rateInput = $(q.partitionConfig ? 'partSell' : 'lineSellRate');
   const markupInput = $(q.partitionConfig ? 'partMarkup' : 'lineProfitPct');
+  setSellingCostHint(q.partitionConfig ? 'partSell' : 'lineSellRate', unitCost, c.saleUnit, q.costComplete === false || provisional || (gate && q.cost?.factoryReady === false));
+  if (!q.partitionConfig && !gate) setSellingCostHint('shSellRate', unitCost, c.saleUnit, q.costComplete === false);
   if (q.partitionConfig) {
-    rateInput.placeholder = available(rate) && markupInput.value !== '' ? perRate(rate) : (hasCost ? 'Cost '+perRate(c.costPerUnit) : 'Enter rate');
+    if (available(rate) && markupInput.value !== '') rateInput.placeholder = perRate(rate);
     $('partRateSummary').textContent = 'Cost ' + perRate(c.costPerUnit) + (hasSell ? ' · Selling ' + perRate(rate) : '');
   } else if (markupInput?.value !== '' && rateInput) {
     rateInput.value = available(rate) ? String(rate) : '';
@@ -13203,7 +13243,12 @@ function applySpecialLivePrice(kind) {
     q = (state.ventilator && state.ventilator.quote) || {};
     label = `Ventilator · ${q.mode||''} · ${q.widthMm||0}×${q.heightMm||0}`;
   }
-  const costN = Number(q.costTotal || q.materialCost || 0) || 0;
+  const basis = specialSellingCostBasis(kind, q);
+  if (!q.partitionConfig) {
+    setSellingCostHint(basis.id, basis.rate, basis.unit, basis.estimated);
+    setSellingCostHint('lineSellRate', basis.rate, basis.unit, basis.estimated);
+  }
+  const costN = Number(q.costTotal ?? q.bomTotal ?? q.internal?.totalBeforeProfit ?? q.materialCost ?? 0) || 0;
   const sellN = Number(q.sellingTotal || 0) || 0;
   const liveShown = sellN > 0 ? sellN : costN;
   if ($('liveCost')) $('liveCost').textContent = q.partitionConfig ? money(costN) : (liveShown > 0 ? money(liveShown) : money(costN));
@@ -13213,8 +13258,8 @@ function applySpecialLivePrice(kind) {
     const costRate=q.saleUnit==='opening'?q.unitCost:q.costPerSqft;
     const unit=q.saleUnit==='opening'?'opening':'sq ft';
     const automatic=q.sellingPerUnit!=null && $('partSell').value==='';
-    $('partSell').placeholder=automatic ? money(q.sellingPerUnit)+' / '+unit :
-      (q.costComplete ? 'Cost '+money(costRate)+' / '+unit : 'Enter rate');
+    setSellingCostHint('partSell',costRate,q.saleUnit||'sqft',q.costComplete === false);
+    if (automatic) $('partSell').placeholder=money(q.sellingPerUnit)+' / '+unit;
     $('partRateSummary').textContent=(q.costComplete?'Cost ':'Partial cost ')+money(q.costPerSqft)+' / sq ft' +
       (q.sellingPerSqft!=null ? ' · Selling '+money(q.sellingPerSqft)+' / sq ft' :
         q.costComplete ? ' · Enter a rate or profit %' : ' · Add missing rate(s) for auto selling');
@@ -13415,6 +13460,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
   let draft;
   try { draft = currentLineDraft({pricingOnly}); }
   catch (_) {
+    setSellingCostHint('lineSellRate', null, null);
     setAutoPriceStatus('Cost unavailable. Check the configuration, then recalculate.', true);
     return;
   }
@@ -13422,6 +13468,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     if (!pricingOnly) renderWindowUnitWeight(null);
     if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
+    setSellingCostHint('lineSellRate', null, null);
     setAutoPriceStatus(draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
@@ -13473,6 +13520,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       state._lastCostRisk = design.blockedFinalCost || design.pricingIssues?.length ? 'incomplete' :
         design.costComplete === false || design.commercialEstimateOnly ? 'estimate' : false;
       state._lastUnitCost = unitCost > 0 ? unitCost : null;
+      setSellingCostHint('lineSellRate', state._lastUnitCost, draft.saleUnit || design.saleUnit || 'sqft', !!state._lastCostRisk);
       if ($('lineCostRate')) {
         $('lineCostRate').textContent = state._lastUnitCost != null
           ? (rateMoney(state._lastUnitCost) + ' / ' + String(draft.saleUnit || design.saleUnit || 'sqft'))
@@ -13580,6 +13628,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       setAutoPriceStatus('Could not calculate the selling rate. Retry after checking the connection.', true);
     } else setAutoPriceStatus('Could not update cost. Check the connection and retry.', true);
     $('lineCostRate').textContent = '₹ —';
+    setSellingCostHint('lineSellRate', null, null);
     $('liveMeta').textContent = 'Cost calculation unavailable: ' + (e && e.message ? e.message : 'retry');
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
@@ -23786,6 +23835,7 @@ $('partSell').addEventListener('input', () => {
 });
 $('partSaleUnit').addEventListener('change', () => {
   $('partSell').value = '';
+  setSellingCostHint('partSell',null,null);
   schedulePartitionPrice();
 });
 for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
@@ -24382,7 +24432,7 @@ function bindSellingRateEntry(input) {
     event.stopImmediatePropagation();
   }, true);
 }
-bindSellingRateEntry($('lineSellRate'));
+for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']) bindSellingRateEntry($(id));
 ['lineW','lineH','lineQty','lineColour','lineGlass','lineProduct','lineSeries','lineSaleUnit','lineSellRate','lineProfitPct','lineHandle','lineDesc','cartCustomer','lineTrack','partSize','lineFrameMaterial','lineReinfPresent','lineReinfMaterial','lineHwBrand','lineWheel','lineMeshWheel','lineSideStayInch','lineTopHungStayInch','lineHingeQty'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('focus', () => {
@@ -24443,6 +24493,7 @@ bindSellingRateEntry($('lineSellRate'));
     if (['lineW','lineH','lineColour','lineGlass','lineTrack','partSize','lineFrameMaterial','lineSeries'].includes(id)) refreshPreview();
   });
   el.addEventListener('change', () => {
+    if (id === 'lineSaleUnit') setSellingCostHint('lineSellRate',null,null);
     if (id === 'lineSellRate' && el.value !== '') {
       const rounded = roundRate1(el.value);
       el.value = rounded == null || rounded < 0 ? '' : formatRateInput(rounded);
