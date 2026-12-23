@@ -2434,6 +2434,20 @@ def compute_sliding_design_cost(
         or product.get("displayName")
         or "sliding"
     )
+    # Angles follow fabrication, not the generic drawing. No deduction,
+    # material rate, section selection or historical financial data is changed.
+    joint_series = _str(line.get("sectionSeries") or product.get("sectionSeries") or series_id)
+    square_glass = not public_quote and joint_series in {"35mm_gulf", "35mm_prestige"}
+    mixed_29 = not public_quote and joint_series == "29mm_premium"
+    domal_miter = not public_quote and joint_series == "27mm_domal"
+    op = opening.strip().lower().replace("-", "_").replace(" ", "_")
+    centre_four = int(shutters) == 4 and tracks in (2, 3) and op in {"", "auto", "center", "centre", "center_opening", "centre_opening"}
+    rail_angles = (
+        [(45, 90), (90, 45)] if int(shutters) == 2 else
+        [(45, 90), (90, 90), (90, 45)] if int(shutters) == 3 else
+        [(45, 90), (90, 45), (45, 90), (90, 45)] if centre_four else []
+    )
+
     # Track fill lengths
     for tf in (bom.get("trackFill") or {}).get("lines") or []:
         sec = tf.get("section") if isinstance(tf.get("section"), Mapping) else {}
@@ -2474,7 +2488,8 @@ def compute_sliding_design_cost(
                 "role": ident["role"] or "outer_track",
                 "colour": colour,
                 "use": "track",
-                **({"startAngle": 90, "endAngle": 90} if gulf_workshop and verified_cuts else {}),
+                **({"startAngle": 90, "endAngle": 90} if square_glass else
+                   {"startAngle": 45, "endAngle": 45} if mixed_29 or domal_miter else {}),
             })
         profile_lines.append({
             "category": "profile",
@@ -2508,7 +2523,8 @@ def compute_sliding_design_cost(
             "weightKg": round(kg_m * Lm * q, 3) if kg_m else None,
             "colour": colour,
             "remarks": role,
-            **({"ends": "90° / 90°"} if gulf_workshop and verified_cuts else {}),
+            **({"ends": "90° / 90°"} if square_glass else
+               {"ends": "45° / 45°"} if mixed_29 or domal_miter else {}),
         })
 
     def _append_bom_profile_lines(raw_lines: Sequence[Any], *, default_use: str) -> None:
@@ -2531,9 +2547,30 @@ def compute_sliding_design_cost(
             if gulf_mesh and use_tag == "mesh_adapter" and not verified_cuts:
                 continue
             square = (not public_quote and use_tag in {"interlock_slim", "interlock_mesh_slim"}
-                      or bool(gulf_workshop and verified_cuts and (
-                           use_tag.startswith(("shutter_", "mesh_shutter_"))
-                           or use_tag in {"mesh_adapter", "glass_reducer"})))
+                      or (square_glass and (use_tag.startswith(("shutter_", "mesh_shutter_", "interlock_"))
+                                           or use_tag in {"meeting", "mesh_adapter", "glass_reducer"}))
+                      or (mixed_29 and use_tag.startswith("interlock_")))
+            count = max(int(round(q)), 1)
+            angle_pairs = [(90, 90)] * count if square else []
+            if domal_miter and use_tag.startswith(("shutter_", "mesh_shutter_")):
+                angle_pairs = [(45, 45)] * count
+            if mixed_29 and use_tag in {"shutter_vertical", "shutter_handle"}:
+                angle_pairs = [(45, 45)] * count
+            if mixed_29 and use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom"}:
+                # Each sash rail has a mitred handle end and square interlock
+                # end; a middle sash between two interlocks is square at both.
+                # Preserve handedness in workshop rows. No guessed cut heights.
+                if rail_angles and count % len(rail_angles) == 0:
+                    angle_pairs = rail_angles * (count // len(rail_angles))
+            if angle_pairs:
+                from collections import Counter
+                angle_counts = Counter(angle_pairs)
+                joint_label = (f"{angle_pairs[0][0]}° / {angle_pairs[0][1]}°" if len(angle_counts) == 1 else
+                    "; ".join(f"{n} × {a}° / {b}°" for (a,b),n in sorted(angle_counts.items())))
+            elif mixed_29 and use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom"}:
+                joint_label = "45° handle end / 90° interlock end; check per leaf"
+            else:
+                joint_label = ""
             if verified_cuts:
                 if use_tag in {"shutter_horizontal", "shutter_top", "shutter_bottom", "shutter_top_bottom", "mesh_shutter_horizontal"}:
                     Lm = verified_cuts["sashHorizontalMm"] / 1000
@@ -2556,7 +2593,8 @@ def compute_sliding_design_cost(
             display = _str(il.get("catalogueName") or il.get("name") or s.get("name") or use_tag or default_use)
             ident = _section_identity(s, series=series_label, use=use_tag)
             key = _section_pool_key(s, series=series_label, colour=colour, use=use_tag)
-            for _ in range(max(int(round(q)), 1)):
+            for piece in range(count):
+                angles = angle_pairs[piece] if angle_pairs else None
                 cut_specs.append({
                     "lengthM": Lm,
                     "key": key,
@@ -2571,7 +2609,7 @@ def compute_sliding_design_cost(
                     "role": ident["role"] or use_tag,
                     "colour": colour,
                     "use": use_tag,
-                    **({"startAngle": 90, "endAngle": 90} if square else {}),
+                    **({"startAngle": angles[0], "endAngle": angles[1]} if angles else {}),
                 })
             profile_lines.append({
                 "category": "profile",
@@ -2598,7 +2636,7 @@ def compute_sliding_design_cost(
                 "wMm": s.get("wMm"),
                 "hMm": s.get("hMm"),
                 "wallMm": s.get("wallMm"),
-                **({"ends": "90° / 90°"} if square else {}),
+                **({"ends": joint_label} if joint_label else {}),
                 "stock": _section_stock_label(s, fallback_std_m=std_m),
                 "stdLengthM": round(std_m, 4),
                 "sectionKey": key,

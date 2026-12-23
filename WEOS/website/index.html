@@ -14,7 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
-<script defer src="/static/cutlist-slide-demo.js?v=6"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=7"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -8670,6 +8670,9 @@ function linePreviewIsValid(ln) {
   if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
+  const jointSeries = String(ln.sectionSeries || ln.options?.sectionSeries || ln.product || '').trim().toLowerCase();
+  if (['27mm_domal','29mm_premium','35mm_gulf','35mm_prestige'].includes(jointSeries) &&
+      p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-sliding-joints="v2"')) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-slim-overlap="v1"')) {
     const count = p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length || 0;
     if ((count >= 3 && count !== 4) || (count === 2 && />FIX<\/text>/.test(p.svg))) return false;
@@ -8678,7 +8681,7 @@ function linePreviewIsValid(ln) {
       /<title>[^<]*\b3-track\b/.test(p.svg) && p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 3) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
       p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
-  if (p.svg.includes('data-sliding-demo="window ') && !p.svg.includes('data-weos-four-motion="v2"') &&
+  if (p.svg.includes('data-sliding-demo="window ') && !p.svg.includes('data-weos-four-motion="v3"') &&
       p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
   if (/^(casement|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       drawingHandleStyle(ln) === 'standard' && p.svg.includes('class="weos-handle"') &&

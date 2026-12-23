@@ -22,7 +22,7 @@ class FourShutterMotionTest(TestCase):
             with self.subTest(series=series, tracks=tracks):
                 job = generate_job(4100, 2400, series, track_count=tracks, glass_count=4, opening="center")
                 root = ET.fromstring(render_svg_string(job.drawing, annotations=True, include_plan=True))
-                self.assertEqual(root.get("data-weos-four-motion"), "v2")
+                self.assertEqual(root.get("data-weos-four-motion"), "v3")
                 seams = [n for n in root.iter() if n.get("data-motion-slide-meeting")]
                 self.assertEqual(len(seams), 1)
                 seam = seams[0]
@@ -51,7 +51,7 @@ class FourShutterMotionTest(TestCase):
                 job=generate_job(4100,2400,"40mm_prestige",track_count=tracks,glass_count=count,opening=opening)
                 root=ET.fromstring(render_svg_string(job.drawing, annotations=True, include_plan=True))
                 self.assertFalse(any(n.get("data-motion-slide-meeting") for n in root.iter()))
-                self.assertEqual(root.get("data-weos-four-motion"),"v2" if count==4 else None)
+                self.assertEqual(root.get("data-weos-four-motion"),"v3" if count==4 else None)
 
     def test_four_independent_tracks_assign_paired_reinforced_outside_and_slim_inside(self):
         # Inject the corrected six-member selection into *drawing only*; the

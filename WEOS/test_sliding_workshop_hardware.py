@@ -20,16 +20,16 @@ class SlidingWorkshopHardwareTests(TestCase):
                               "antiDustPads": (4, 80), "operableLock": (2, 2500)}.items():
             self.assertEqual(result[key], expected, key)
 
-    def test_same_section_miter_no_interlock_connectors(self):
+    def test_29mm_handle_miters_and_square_interlock_connectors(self):
         line = dict(GULF, product="29mm_premium", sectionSeries="29mm_premium",
                     trackCount=2, mesh=False, meshShutters=0, lockType="multipoint")
         rows = compute_design_cost(line)["hardware"]
         result = parts(rows)
         self.assertEqual(result["trackCleats"], (4, 20))
-        self.assertEqual(result["shutterCleats"], (8, 20))
-        self.assertNotIn("interlockConnectors", result)
+        self.assertEqual(result["shutterCleats"], (4, 20))
+        self.assertEqual(result["interlockConnectors"], (4, 30))
         self.assertEqual(result["operableLock"], (2, 1500))
-        self.assertEqual([(h["qty"], h["unitRate"]) for h in rows if "Wings" in h["name"]], [(16, 5)])
+        self.assertEqual([(h["qty"], h["unitRate"]) for h in rows if "Wings" in h["name"]], [(8, 5)])
 
     def test_mixed_mesh_and_no_lock_for_fixed_only(self):
         setup = {"sliding": {"jointAngle": 45, "shutters": {"mode": "split"},

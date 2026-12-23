@@ -1944,6 +1944,8 @@ def build_drawing(
     style: DimStyleParams,
     interlock_cards: Mapping[str, Any] | None = None,
     square_joinery: bool = False,
+    interlock_square_joinery: bool = False,
+    all_miter_joinery: bool = False,
 ) -> DrawingModel:
     """Geometry + Dimension engines → DrawingModel."""
     L, pair_lap = _equal_pair_elevation(layout, interlock_cards)
@@ -1975,7 +1977,12 @@ def build_drawing(
         # SVG/PDF exporters; emit just the outer frame so bbox sizing is correct.
         model.add_polyline(rect_polyline(Rect(0.0, 0.0, L.W, L.H), closed=True, layer="PROFILES", name="outer_frame"))
         return model
-    _build_profiles(model, L, interlock_cards=interlock_cards, square_joinery=square_joinery)
+    if L.system == "sliding":
+        model.metadata["motionSquareJoinery"] = bool(square_joinery)
+        model.metadata["motionInterlockSquareJoinery"] = bool(interlock_square_joinery)
+        model.metadata["motionAllMiterJoinery"] = bool(all_miter_joinery)
+    _build_profiles(model, L, interlock_cards=interlock_cards, square_joinery=square_joinery,
+                    interlock_square_joinery=interlock_square_joinery, all_miter_joinery=all_miter_joinery)
     if slim_laps:
         # The reference-style closed elevation is schematic. Keep the
         # previously calculated as-built track spans for animation, plan,
@@ -2162,7 +2169,8 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
 
 
 def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
-                    interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False) -> None:
+                    interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False,
+                    interlock_square_joinery: bool = False, all_miter_joinery: bool = False) -> None:
     if L.system in ("casement", "openable", "opening"):
         _build_casement_profiles(model, L)
         return
@@ -2188,7 +2196,10 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
     if L.system == "bifold" and glass_panels:
         _build_bifold_profiles(model, L, glass_panels)
     elif glass_panels:
-        _build_shutter_profiles(model, L, glass_panels, interlock_cards=interlock_cards, square_joinery=square_joinery)
+        _build_shutter_profiles(model, L, glass_panels, interlock_cards=interlock_cards,
+                                square_joinery=square_joinery,
+                                interlock_square_joinery=interlock_square_joinery,
+                                all_miter_joinery=all_miter_joinery)
     else:  # pragma: no cover — legacy fallback
         model.add_polyline(rect_polyline(L.left_shutter, closed=True, layer="PROFILES", name="left_shutter_outer"))
         model.add_polyline(rect_polyline(L.right_shutter, closed=True, layer="PROFILES", name="right_shutter_outer"))
@@ -2197,7 +2208,7 @@ def _build_profiles(model: DrawingModel, L: SlidingLayout, *,
 
     # Mesh sashes (wire mesh on the front / inner track) — drawn last so they sit
     # over the glass sash they park against. Frame on PROFILES, net on MESH.
-    _emit_mesh_sashes(model, L)
+    _emit_mesh_sashes(model, L, square_joinery=square_joinery)
 
 
 def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout, *, square_clips: bool = False) -> None:
@@ -2221,7 +2232,7 @@ def _emit_fix_partitions(model: DrawingModel, L: SlidingLayout, *, square_clips:
             model.add_segment(Segment(p0, p1, layer="PROFILES", name=name))
 
 
-def _emit_mesh_sashes(model: DrawingModel, L: SlidingLayout) -> None:
+def _emit_mesh_sashes(model: DrawingModel, L: SlidingLayout, *, square_joinery: bool = False) -> None:
     """Mesh sash frame + wire net — fabrication-identical to a glass sash corner.
 
     Emits ``mesh_N_outer`` + ``mesh_N_inner`` on PROFILES (same outer/inner + 45°
@@ -2241,11 +2252,16 @@ def _emit_mesh_sashes(model: DrawingModel, L: SlidingLayout) -> None:
             ("tr", Point(o.x1, o.y1), Point(g.x1, g.y1)),
             ("tl", Point(o.x0, o.y1), Point(g.x0, g.y1)),
         ):
-            model.add_segment(Segment(p0, p1, layer="PROFILES", name=f"mesh_{sp.index}_miter_{tag}"))
+            if square_joinery:
+                model.add_segment(vertical_segment(p1.x, min(p0.y, p1.y), max(p0.y, p1.y),
+                                                   layer="PROFILES", name=f"mesh_{sp.index}_square_butt_{tag}"))
+            else:
+                model.add_segment(Segment(p0, p1, layer="PROFILES", name=f"mesh_{sp.index}_miter_{tag}"))
 
 
 def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels: list[ShutterPanel], *,
-                            interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False) -> None:
+                            interlock_cards: Mapping[str, Any] | None = None, square_joinery: bool = False,
+                            interlock_square_joinery: bool = False, all_miter_joinery: bool = False) -> None:
     """Emit sash frames, glass lites, meeting interlocks and handles for N shutters.
 
     Back-track sashes are drawn first so front-track sashes lap over them at the
@@ -2495,7 +2511,9 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
             if (tag in ("bl", "tl") and clip_l is not None) or (tag in ("br", "tr") and clip_r is not None):
                 continue
             detail = kinds.get((id(sp), side)) if is_meeting else None
-            if (detail and detail[0] == "slim") or square_joinery or four_front or (front_pair and is_meeting):
+            if (not all_miter_joinery and ((detail and detail[0] == "slim") or square_joinery
+                    or (interlock_square_joinery and is_meeting)
+                    or four_front or (front_pair and is_meeting))):
                 model.add_segment(vertical_segment(p1.x, min(p0.y, p1.y), max(p0.y, p1.y),
                                                   layer="PROFILES", name=f"{prefix}_{sp.index}_slim_butt_{tag}"))
                 continue

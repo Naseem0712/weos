@@ -456,13 +456,22 @@ def generate_job(
             name: next((row for row in resolved.get("lines", []) if row.get("use") == "interlock_" + name), {})
             for name in ("slim", "renf")
         }
+    # Fabrication rules are independent of the renderer's generic series.
+    # Do not apply these WEOS-only joint conventions to public web previews.
+    joint_series = str(section_series or product.get("sectionSeries") or product.get("id") or "")
+    square_sash_joinery = joint_series == "minimul" or (
+        not public_quote and joint_series in {"35mm_gulf", "35mm_prestige"})
+    interlock_square_joinery = not public_quote and joint_series == "29mm_premium"
+    all_miter_joinery = not public_quote and joint_series == "27mm_domal"
     drawing = build_drawing(
         visual_layout,
         product_name=str(product.get("displayName", product.get("id", "opening"))),
         parameters=params,
         style=style,
         interlock_cards=interlock_cards,
-        square_joinery=str(product.get("id") or section_series) == "minimul" or section_series == "minimul",
+        square_joinery=square_sash_joinery,
+        interlock_square_joinery=interlock_square_joinery,
+        all_miter_joinery=all_miter_joinery,
     )
     if (mixed_workshop or {}).get("slidingBays"):
         from WEOS.factory.mixed_bay_drawing import attach_nested_sliding_bays

@@ -3090,6 +3090,9 @@ def derive_sliding_hardware_lines(
     operable_glass_count: Any = None,
     lock_type: Any = None,
     domal_concealed_lock: bool = False,
+    section_series: str | None = None,
+    opening: str | None = None,
+    public_quote: bool = False,
 ) -> list[dict[str, Any]]:
     """Expand structured hardwarePack into priced BOM lines (per opening).
 
@@ -3148,6 +3151,12 @@ def derive_sliding_hardware_lines(
         track_c = _num(sl.get("activeTrackOption"))
     if track_c is None:
         track_c = (derive_sliding_track_fill(setup) or {}).get("rails")
+    joint_series = _str(section_series)
+    square_series = not public_quote and joint_series in {"35mm_gulf", "35mm_prestige"}
+    op = _str(opening).lower().replace("-", "_").replace(" ", "_")
+    reviewed_mixed = (not public_quote and joint_series == "29mm_premium"
+        and (shutters in (2, 3) or (shutters == 4 and track_c in (2, 3)
+             and op in ("", "auto", "center", "centre", "center_opening", "centre_opening"))))
     mesh = sl.get("mesh") or {}
     mesh_joint_style = _str(mesh.get("jointStyle"))
     if mesh_joint_style in {"all_sides_same", "split"}:
@@ -3210,7 +3219,9 @@ def derive_sliding_hardware_lines(
 
     tc = pack.get("trackConnectors") or {}
     sc = pack.get("shutterConnectors") or {}
-    track_cleats = {2.0: 4, 3.0: 8}.get(track_c) if miter else None
+    # Only track connector selection changes; preserve configured locking and
+    # all unrelated hardware rules/rates.
+    track_cleats = {2.0: 4, 3.0: 8}.get(track_c) if miter and not square_series else None
     if track_cleats is not None:
         add("Outer corner cleat", track_cleats, workshop_rate("sliding_cleat") or 0,
             "PC", f"{track_cleats // 4} per joint · 4 joints", brand=_str(tc.get("brand")),
@@ -3218,7 +3229,28 @@ def derive_sliding_hardware_lines(
     else:
         add("Track connectors", float(tc.get("qty") or 0), float(tc.get("rate") or 0),
             tc.get("unit") or "PC", brand=_str(tc.get("brand")), origin=_str(tc.get("origin") or "indian"))
-    if miter:
+    if square_series:
+        add("Shutter connectors", float(sc.get("qty") or 0) * shutters,
+            float(sc.get("configuredRate") if sc.get("configuredRate") is not None else sc.get("rate") or 0),
+            sc.get("unit") or "PC", "Configured 90° shutter joints",
+            brand=_str(sc.get("brand")), origin=_str(sc.get("origin") or "indian"))
+    elif reviewed_mixed:
+        from WEOS.factory.workshop_hardware_rates import workshop_rate
+        glass_miters = (4 if shutters == 3 else 2 * shutters)
+        glass_butts = 4 * shutters - glass_miters
+        mesh_miters = 2 * mesh_n if mesh_split else 4 * mesh_n
+        mesh_butts = 4 * mesh_n - mesh_miters
+        add("Shutter corner cleat", glass_miters + mesh_miters,
+            workshop_rate("sliding_cleat") or 0, "PC", "1 per 45° shutter joint",
+            brand=_str(sc.get("brand")), origin=_str(sc.get("origin") or "indian"),
+            source="sliding.hardwarePack.shutterCleats")
+        ic = pack.get("interlockConnectors") or {}
+        add("Interlock connector", glass_butts + mesh_butts,
+            float(ic.get("rate") or sc.get("configuredRate") or 0), "PC",
+            "1 per 90° interlock joint", brand=_str(ic.get("brand") or sc.get("brand")),
+            origin=_str(ic.get("origin") or "indian"),
+            source="sliding.hardwarePack.interlockConnectors")
+    elif miter:
         add("Shutter corner cleat", 2 * split_leaves + 4 * miter_leaves,
             workshop_rate("sliding_cleat") or 0, "PC", "1 per 45° shutter joint",
             brand=_str(sc.get("brand")), origin=_str(sc.get("origin") or "indian"),
@@ -3258,10 +3290,13 @@ def derive_sliding_hardware_lines(
     wqty = float(wings.get("qtyAllSidesSame") or 8) if same_shutter else float(wings.get("qtySplit") or 4)
     add(
         "Wings / angle",
-        4 * split_leaves + 8 * miter_leaves if miter else wqty * shutters,
-        float(wings.get("configuredRate" if miter else "rate") or 0),
+        (2 * (glass_miters + mesh_miters) if reviewed_mixed else
+         wqty * shutters if square_series else
+         4 * split_leaves + 8 * miter_leaves if miter else wqty * shutters),
+        float(wings.get("configuredRate" if (miter or reviewed_mixed) else "rate") or 0),
         "PC",
-        "2 per 45° joint" if miter else "4 split / 8 all-sides per glass shutter",
+        "Configured wings per glass shutter" if square_series else
+        "2 per 45° joint" if miter or reviewed_mixed else "4 split / 8 all-sides per glass shutter",
         brand=_str(wings.get("brand")),
         origin=_str(wings.get("origin") or "indian"),
     )
@@ -3908,6 +3943,9 @@ def apply_setup_bom(
             operable_glass_count=context.get("operableSlidingGlassCount"),
             lock_type=context.get("slidingLockType"),
             domal_concealed_lock=bool(context.get("domalConcealedLock")),
+            section_series=_str(context.get("sectionSeries")),
+            opening=_str(opening) or None,
+            public_quote=public_quote,
         )
         # Prefer weight-picked glass wheels when both exist; always keep mesh wheels from pack
         if hw:

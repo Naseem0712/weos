@@ -302,9 +302,37 @@ def is_stale_window_joinery_svg(svg: str) -> bool:
     return 'data-mesh="wire"' in svg or bool(shutters and len(shutters[1].split("|")) == 2)
 
 
+def is_stale_sliding_joint_svg(line: Mapping[str, Any], svg: str) -> bool:
+    """Only affected WEOS series must regenerate old visible joint conventions."""
+    options = line.get("options") or {}
+    if not isinstance(options, Mapping):
+        options = {}
+    series = str(line.get("sectionSeries") or options.get("sectionSeries") or line.get("product") or "").strip().lower()
+    return (series in {"27mm_domal", "29mm_premium", "35mm_gulf", "35mm_prestige"}
+            and 'data-model-system="sliding"' in svg and 'data-weos-sliding-joints="v2"' not in svg)
+
+
 def strip_window_motion_art(svg: str) -> str:
     # SVG-to-PDF libraries do not all honour SVG display/visibility attributes.
-    return re.sub(r'<!-- window-motion-start -->.*?<!-- window-motion-end -->', '', svg, flags=re.S)
+    svg = re.sub(r'<!-- window-motion-start -->.*?<!-- window-motion-end -->', '', svg, flags=re.S)
+    if 'data-weos-four-motion="v3"' not in svg:
+        return svg
+    # In case a cached SVG was captured while playing, restore the closed art
+    # and strip only the runtime translations/clearance tape. This does not
+    # alter any static element in a fresh native drawing.
+    def closed_state(match):
+        tag = match.group(0)
+        if 'data-window-closed-art=' in tag:
+            tag = re.sub(r'\s+display="none"', '', tag)
+        if 'data-motion-slide-meeting=' in tag:
+            tag = re.sub(r'\s+(?:visibility="hidden"|display="none")', '', tag)
+        if 'data-motion-offset=' in tag:
+            tag = re.sub(r'\s+transform="translate\([^"]*\)"', '', tag)
+            tag = re.sub(r'\s+data-motion-offset="[^"]*"', '', tag)
+        return tag
+    svg = re.sub(r'<(?:g|line)\b[^>]*>', closed_state, svg)
+    svg = re.sub(r'<path\b(?=[^>]*\bdata-motion-tape=)[^>]*(?:/>|></path>)', '', svg)
+    return svg
 
 
 def is_stale_four_shutter_svg(svg: str) -> bool:
@@ -721,13 +749,14 @@ def _draw_casement_hinge_svg(
     )
 
 
-def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float, painted: bool = False, motion=None) -> None:
+def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str, k: float, painted: bool = False,
+                   motion=None, closed_sashes=None, only_index=None) -> None:
     """Draw handles (from shutter meta, oriented) and casement hinge capsules."""
     meta = model.metadata or {}
     c = {"stroke":"#737b80"} if painted else _handle_finish_colors(finish)
     # Hinge capsules (light fill + horizontal barrel split), centred on stile gap.
     first_hinge = len(parts)
-    for h in meta.get("hinges") or []:
+    for h in (() if only_index is not None else meta.get("hinges") or []):
         if not isinstance(h, Mapping):
             continue
         x0, y0, x1, y1 = float(h["x0"]), float(h["y0"]), float(h["x1"]), float(h["y1"])
@@ -745,6 +774,8 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
     # Handles
     for sp in meta.get("shutters") or []:
         if not isinstance(sp, Mapping):
+            continue
+        if only_index is not None and sp.get("index") != only_index:
             continue
         hd = sp.get("handle")
         if not isinstance(hd, Mapping):
@@ -765,6 +796,11 @@ def _draw_hardware(parts: list[str], *, tx, ty, model: DrawingModel, finish: str
 
         if motion and sp.get("index") in motion:
             _motion_part(parts, first, sp["index"])
+            if closed_sashes and sp.get("index") in closed_sashes and first < len(parts):
+                parts[first] = parts[first].replace('>', ' data-window-closed-art="1">', 1)
+        elif closed_sashes and sp.get("index") in closed_sashes and first < len(parts):
+            parts.insert(first, '<g data-window-closed-art="1">')
+            parts.append("</g>")
 
 
 def _draw_grid_svg(
@@ -1232,7 +1268,7 @@ def _curve_rise_from_meta(meta: Mapping[str, Any] | None, *, width: float) -> fl
     return float(rise)
 
 
-def _window_powder_faces(model, tx, ty, coat, motion=None):
+def _window_powder_faces(model, tx, ty, coat, motion=None, closed_sashes=None):
     """Paint measured profile faces, not glass, using the existing 2D bounds."""
     from WEOS.factory.powder_finishes import texture_pattern
 
@@ -1313,6 +1349,11 @@ def _window_powder_faces(model, tx, ty, coat, motion=None):
             draw(box, g, kind="sash")
             if motion and index in motion:
                 _motion_part(result, first, index)
+                if closed_sashes and index in closed_sashes and first < len(result):
+                    result[first] = result[first].replace('>', ' data-window-closed-art="1">', 1)
+            elif closed_sashes and index in closed_sashes and first < len(result):
+                result.insert(first, '<g data-window-closed-art="1">')
+                result.append("</g>")
     return result
 
 
@@ -1460,6 +1501,23 @@ def render_svg_string(
     if pivot:
         motion_attr, motion = pivot_attr, pivot
     motion_full = _meta0.get("motionFullGlass") if motion and not folding and not pivot else None
+    four_open_sashes = set()
+    if motion and not folding and not pivot and _meta0.get("system") == "sliding" and len(_sh_rows) == 4:
+        # Closed elevation clips hidden stiles. Open artwork needs all four
+        # complete panes in track-depth order, even stationary ones.
+        panes = [row for row in (_meta0.get("motionPhysicalShutters") or _meta0["shutters"]) if row.get("role") == "glass"]
+        full = dict(motion_full or {})
+        for name, a, b, c, d in _glass_panels(model):
+            match = re.fullmatch(r"(?:fix_)?shutter_(\d+)_glass", name)
+            if match:
+                full.setdefault(int(match[1]), (a,b,c,d))
+        def valid(row):
+            glass = full.get(row["index"])
+            return (row["x1"] > row["x0"] and row["y1"] > row["y0"] and glass and
+                    glass[2] > glass[0] and glass[3] > glass[1])
+        if len(panes) == 4 and all(valid(row) for row in panes):
+            four_open_sashes = {row["index"] for row in panes}
+            motion_full = full
     inset_ids = set()
     if pivot or folding:
         rows = []
@@ -1484,15 +1542,23 @@ def render_svg_string(
             if painted:
                 motion_attr += f' data-motion-frame="{coat["hex"]}"'
     def tag_motion(first, name, *, infill=False):
-        if motion:
-            m = re.match(r"(?:shutter|leaf)_(\d+)_", name or "")
-            if m and int(m[1]) in motion:
-                if infill and int(m[1]) in inset_ids and first < len(parts):
+        if motion and first < len(parts):
+            m = re.match(r"(?:shutter|leaf|fix_shutter)_(\d+)_" if four_open_sashes else r"(?:shutter|leaf)_(\d+)_", name or "")
+            if not m:
+                return
+            idx = int(m[1])
+            if idx in motion:
+                if infill and idx in inset_ids:
                     parts.insert(first, '<g data-motion-infill="1">')
                     parts.append("</g>")
-                _motion_part(parts, first, int(m[1]))
+                _motion_part(parts, first, idx)
                 if motion_full:
                     parts[first] = parts[first].replace('>', ' data-window-closed-art="1">', 1)
+            elif idx in four_open_sashes:
+                # Stationary sash's complete art is already in its own track
+                # layer; its old label/line cannot float above other glass.
+                parts.insert(first, '<g data-window-closed-art="1">')
+                parts.append("</g>")
     _sys0 = str(_meta0.get("system") or "sliding").lower()
     _title_bits = [f"{mm_n(model.width)}×{mm_n(model.height)}"]
     try:
@@ -1510,13 +1576,16 @@ def render_svg_string(
     # Closed geometry is unchanged, but old saved motion SVGs did not own the
     # synthetic same-track centre seam. Regenerate only the interactive preview.
     if not pdf and _sys0 == "sliding" and len(_sh_rows) == 4:
-        lap_revision += 'data-weos-four-motion="v2" '
+        lap_revision += 'data-weos-four-motion="v3" '
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
     joinery_revision = 'data-weos-window-joinery="v1" ' if _sys0 in ("sliding", "casement") else ""
     if _sys0 == "sliding":
         joinery_revision += 'data-weos-slim-overlap="v1" '
+        if (_meta0.get("motionSquareJoinery") or _meta0.get("motionInterlockSquareJoinery")
+                or _meta0.get("motionAllMiterJoinery")):
+            joinery_revision += 'data-weos-sliding-joints="v2" '
     if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
         joinery_revision += 'data-weos-three-track-review="v2" ' 
     paint_revision = 'data-coated-linework="v2" ' if painted else ""
@@ -1584,7 +1653,7 @@ def render_svg_string(
 
     glasses_early = _glass_panels(model)
     if coat and coat["apply"]:
-        painted_parts = _window_powder_faces(model, tx, ty, coat, motion)
+        painted_parts = _window_powder_faces(model, tx, ty, coat, motion, four_open_sashes)
         if motion_full:
             painted_parts = [re.sub(r'<g data-motion-part="(w\d+)">', r'<g data-motion-part="\1" data-window-closed-art="1">', bit)
                 if bit.startswith('<g data-motion-part') else bit for bit in painted_parts]
@@ -1741,16 +1810,48 @@ def render_svg_string(
             parts.append(f'<g{part} data-window-full-sash="{idx}">')
             parts.append(f'<rect x="{tx(x0):.2f}" y="{ty(y1):.2f}" width="{x1-x0:.2f}" height="{y1-y0:.2f}" '
                          f'fill="{body}" stroke="{frame_stroke}" {_solid_sw(sw_outer)}/>')
+            # Opaque pale glazing masks exactly the portion behind the front
+            # sash. The actual four panes remain independent groups.
+            fill = "#ecf4f9" if idx in four_open_sashes else glass_fill
+            if panel_fill and idx in four_open_sashes:
+                fill = bg
             parts.append(f'<rect x="{tx(a):.2f}" y="{ty(d):.2f}" width="{c-a:.2f}" height="{d-b:.2f}" '
-                         f'fill="{glass_fill}" stroke="{glass_stroke}" {_solid_sw(sw_inner)}/>')
+                         f'fill="{fill}" stroke="{glass_stroke}" {_solid_sw(sw_inner)}/>')
+            if panel_fill and idx in four_open_sashes:
+                parts.extend(svg_fill_for_rect(x0=a, y0=b, x1=c, y1=d, fill=panel_fill,
+                                              tx=tx, ty=ty, k=k, annotate=False))
             ends = {end["side"]: end["kind"] for end in _meta0.get("slidingInterlockEnds", [])
-                    if end["index"] == idx} if _meta0.get("threeTrackStack") else {}
-            for ox, oy, gx, gy in ((x0,y0,a,b),(x1,y0,c,b),(x1,y1,c,d),(x0,y1,a,d)):
+                    if end["index"] == idx} if _meta0.get("threeTrackStack") or idx in four_open_sashes else {}
+            segment_names = {seg.name for seg in model.segments} if idx in four_open_sashes else set()
+            prefix = "shutter" if sh.get("operable") else "fix_shutter"
+            for tag, ox, oy, gx, gy in (
+                    ("bl", x0,y0,a,b), ("br", x1,y0,c,b), ("tr", x1,y1,c,d), ("tl", x0,y1,a,d)):
                 side = "left" if ox == x0 else "right"
-                if (ends.get(side) == "slim" if ends else abs(ox-gx) < abs(oy-gy)*.75):
-                    ox = gx  # slim interlock meets the rails at 90 degrees
+                if idx in four_open_sashes:
+                    butt = f"{prefix}_{idx}_slim_butt_{tag}" in segment_names
+                    miter = f"{prefix}_{idx}_miter_{tag}" in segment_names
+                    square = butt or (not miter and (
+                        _meta0.get("motionSquareJoinery") or ends.get(side) == "slim" or
+                        (_meta0.get("motionInterlockSquareJoinery") and side in ends)))
+                else:
+                    square = ends.get(side) == "slim" if ends else abs(ox-gx) < abs(oy-gy)*.75
+                # Ordinary Domal's separate L-patti is not a sash corner:
+                # the all-side frame remains mitred even behind a stacked leaf.
+                if _meta0.get("motionAllMiterJoinery"):
+                    square = False
+                if square:
+                    ox = gx
                 parts.append(f'<line x1="{tx(ox):.2f}" y1="{ty(oy):.2f}" x2="{tx(gx):.2f}" y2="{ty(gy):.2f}" '
                              f'stroke="{frame_stroke}" {_solid_sw(sw_seg)}/>')
+            if idx in four_open_sashes:
+                if grid_div:
+                    cols, rows = grid_div
+                    _draw_grid_in_rect(parts, tx=tx, ty=ty, x0=a, y0=b, x1=c, y1=d,
+                                       cols=cols, rows=rows, stroke="#4a6a88", stroke_width=sw_grid)
+                open_finish = str(meta.get("handle_finish") or "") or (
+                    "black" if any(word in str(colour or "").lower() for word in ("black","dark")) else "silver")
+                _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=open_finish, k=k,
+                               painted=painted, only_index=idx)
             parts.append('</g>')
         parts.append('</g><!-- window-motion-end -->')
     mesh_nets: list[tuple[str, float, float, float, float]] = []
@@ -1872,7 +1973,8 @@ def render_svg_string(
     if not finish:
         cl = str(colour or "").lower()
         finish = "black" if ("black" in cl or "dark" in cl) else "silver"
-    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k, painted=painted, motion=motion)
+    _draw_hardware(parts, tx=tx, ty=ty, model=model, finish=finish, k=k, painted=painted,
+                   motion=motion, closed_sashes=four_open_sashes)
 
     # Grids / muntins inside each glass lite
     if grid_div:
@@ -2122,7 +2224,7 @@ def elevation_svg_for_line(line: Mapping[str, Any], *, style: str = "pdf") -> st
         live_svg = ""
     # Prefer saved slim strokes unless they carry the retired default handle.
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
-    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_window_joinery_svg(live_svg) and not is_stale_default_handle_svg(line, live_svg):
+    if live_svg and "<svg" in live_svg.lower() and not is_stale_dimension_svg(live_svg) and not is_stale_four_shutter_svg(live_svg) and not is_stale_mesh_addon_svg(live_svg) and not is_stale_window_joinery_svg(live_svg) and not is_stale_sliding_joint_svg(line, live_svg) and not is_stale_default_handle_svg(line, live_svg):
         return live_svg
 
     if is_ventilator_cart_line(line):

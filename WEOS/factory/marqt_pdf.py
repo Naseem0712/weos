@@ -305,7 +305,7 @@ def _line_canvas_svg(line: Mapping[str, Any], *, customer_quote: bool = False) -
         if (quote.get("skylight") or {}).get("panes"):
             return roof_sketch(quote, customer_quote=True)
         return ""  # Never reuse a fabrication sketch in a customer quote.
-    from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg, is_stale_window_joinery_svg, strip_window_motion_art
+    from WEOS.factory.svg_export import elevation_svg_for_line, is_stale_dimension_svg, is_stale_four_shutter_svg, is_stale_mesh_addon_svg, is_stale_window_joinery_svg, is_stale_sliding_joint_svg, strip_window_motion_art
     from WEOS.factory.window_handle_symbol import is_stale_default_handle_svg
 
     from WEOS.factory.powder_finishes import line_powder, stale_coated_linework
@@ -318,7 +318,7 @@ def _line_canvas_svg(line: Mapping[str, Any], *, customer_quote: bool = False) -
         uncoated_gate = gate_coating_disabled(gate_cfg)
     current_coat = not coat or (f'data-powder-coat="{coat["id"]}"' in live and not
         (coat["apply"] and 'data-model-system="sliding"' in live and 'data-powder-face=' not in live))
-    if is_svg and current_coat and not (uncoated_gate and "data-powder-coat=" in live) and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_window_joinery_svg(live) and not is_stale_default_handle_svg(line, live):
+    if is_svg and current_coat and not (uncoated_gate and "data-powder-coat=" in live) and not stale_coated_linework(live) and not is_stale_dimension_svg(live) and not is_stale_four_shutter_svg(live) and not is_stale_mesh_addon_svg(live) and not is_stale_window_joinery_svg(live) and not is_stale_sliding_joint_svg(line, live) and not is_stale_default_handle_svg(line, live):
         return strip_window_motion_art(live)
     try:
         svg = elevation_svg_for_line(line, style="preview") or ""

@@ -31,8 +31,13 @@
     // Hide it only while either owning sash has actually left its seat.
     svg?.querySelectorAll('[data-motion-slide-meeting]').forEach(n => {
       const ids = n.getAttribute('data-motion-slide-meeting').trim().split(/\s+/);
-      if (ids.some(id => Math.abs(offsets.get(id) || 0) > .01)) n.setAttribute('visibility','hidden');
-      else n.removeAttribute('visibility');
+      if (ids.some(id => Math.abs(offsets.get(id) || 0) > .01)) {
+        n.setAttribute('visibility','hidden');
+        n.setAttribute('display','none');
+      } else {
+        n.removeAttribute('visibility');
+        n.removeAttribute('display');
+      }
     });
   }
 
@@ -537,7 +542,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams};
+  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams,windowArt};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);
