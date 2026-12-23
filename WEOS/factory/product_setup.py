@@ -3028,6 +3028,28 @@ def derive_sliding_meeting_cuts(
     if public_quote and not _str(sec.get("name")) and not _num(sec.get("rate")):
         sh = sl.get("shutters") or {}
         sec = normalize_section(sh.get("interlockRenf") or sh.get("interlockSlim") or {})
+    # UA-3520 has a measured kg/m but older Gulf setups left its dedicated
+    # rate blank. Use the active setup's standard aluminium kg rate only
+    # when the matching, independently identified Gulf sash profiles agree.
+    # A dedicated meeting price always wins. Mixed or missing peer rates
+    # remain incomplete rather than assuming a rate from another series.
+    if (not public_quote and sec.get("sectionId") == "35mm_gulf__meeting_cap"
+            and (_num(sec.get("rate")) or 0) <= 0
+            and (_num(sec.get("weightKgPerM")) or 0) > 0):
+        raw_shutters = sl.get("shutters")
+        shutters = raw_shutters if isinstance(raw_shutters, Mapping) else {}
+        peers = set()
+        rates = set()
+        for role in ("allSides", "top", "bottom", "handleSide", "interlockSide", "interlockSlim", "interlockRenf"):
+            peer = normalize_section(shutters.get(role))
+            ident = _str(peer.get("sectionId"))
+            rate = _num(peer.get("rate")) or 0
+            if (ident.startswith("35mm_gulf__") and peer.get("rateUnit") == "kg"
+                    and 0 < rate < float("inf")):
+                peers.add(ident)
+                rates.add(rate)
+        if len(peers) >= 2 and len(rates) == 1:
+            sec = dict(sec, rate=rates.pop(), rateUnit="kg")
     h_m = max(float(height_mm or 0), 0.0) / 1000.0
     if h_m <= 0 or (not _str(sec.get("name")) and not _num(sec.get("rate"))):
         return {"lines": [], "cutSpecs": [], "enabled": True, "missingSection": True}

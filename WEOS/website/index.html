@@ -8975,14 +8975,18 @@ function updateStickyProfit(cost, sell, hasRate, costRisk = false) {
  if(!hasRate || !Number.isFinite(v) || v < 0) return;
  const known=Number.isFinite(c)&&c>0;
  const profit=known?v-c:0;
- const loss=!known||profit<=0.005||costRisk==='incomplete';
- // The dot measures commercial markup, not fabrication readiness. A priced
- // estimate can meet the markup target; keep workshop advisories in expenses.
- const low=!loss&&profit<c*0.25-0.005;
+ const loss=!known||profit<=0.005;
+ // A genuine loss is red. A positive but incomplete cost estimate is amber,
+ // even at high markup, until the missing rate/quantity has been verified.
+ // Do not confuse workshop holds with zero profit or block the quotation.
+ const incomplete=costRisk==='incomplete';
+ const low=!loss&&(incomplete||profit<c*0.25-0.005);
  panel.classList.add(loss?'profit-loss':low?'profit-low':'profit-ok');
  node.textContent=loss?'🔴':low?'🟡':'🟢';
- const desc=!known?'Cost not verified':costRisk==='incomplete'?'Cost inputs incomplete; estimate may omit items':
-   profit<=0.005?'No profit or loss':low?'Below 25% markup target':
+ const markup=known?(profit/c*100).toFixed(1):'';
+ const desc=!known?'Cost not verified':profit<=0.005?'No profit or loss':
+   incomplete?markup+'% markup on known costs; missing material inputs — check Cost & expenses':
+   low?'Below 25% markup target':
    costRisk==='estimate'?'25% markup target met on estimated cost; workshop checks pending':'25% markup target met';
  node.title=desc; node.setAttribute('aria-label',desc);
 }
@@ -13915,7 +13919,7 @@ function renderWindowUnitWeight(weight, quantity = $('lineQty')?.value, name = '
 }
 function renderQuoteCostNotes(live, design) {
   const target = $('liveWasteHint');
-  const issues = new Set((design.costIssues || []).filter(x => typeof x === 'string' && x.trim()));
+  const issues = new Set([...(design.costIssues || []), ...(design.pricingIssues || [])].filter(x => typeof x === 'string' && x.trim()));
   const byProfile = new Map();
   for (const note of [...issues]) {
     const match = /^Missing profile (rate|weight): (.+)$/.exec(note);
@@ -14110,7 +14114,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     state.livePriceDraft = draft;
     const perWin = Number(design.perWindowCost != null ? design.perWindowCost : (live.cost && live.cost.unitTotal)) || 0;
     const budget = design.blockedFinalCost ? (Number(design.budgetEstimateTotal) || 0) : 0;
-    const budgetLabel = /unpriced items/i.test(design.budgetBasis || '') ? ' · known costs only' : ' · internal budget';
+    const budgetLabel = /known costs only|unpriced (?:or unverified )?items/i.test(design.budgetBasis || '') ? ' · known costs only' : ' · internal budget';
     $('liveCost').textContent = budget > 0 ? money(budget)+budgetLabel :
       (design.blockedFinalCost ? 'Cost pending' : (costN > 0 ? money(costN) : '₹ —'));
     // Actual cost/unit for profit-% → selling rate (same selling-rate field, not a second engine).
@@ -14213,7 +14217,7 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
       $('liveMargin').textContent = state._lastCostRisk ? '' : `Margin ${money(profitAmt)} (${(profitAmt / sellN * 100).toFixed(1)}% of selling amount)`;
     } else if (design.blockedFinalCost) {
       $('liveMargin').textContent = budget > 0
-        ? (/unpriced items/i.test(design.budgetBasis || '')
+        ? (/known costs only|unpriced (?:or unverified )?items/i.test(design.budgetBasis || '')
           ? 'Unpriced items are excluded. Not a customer selling rate.'
           : 'This internal budget is not a customer selling rate or a cutting list.')
         : 'No selling rate or customer price has been generated.';
