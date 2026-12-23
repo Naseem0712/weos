@@ -2436,14 +2436,16 @@ def assign_sliding_interlocks(
     track_count: float | int | None = None,
     series_has_slim: bool = True,
     opening_height_mm: float | None = None,
+    section_series: str | None = None,
 ) -> dict[str, Any]:
     """Clear sliding interlock mix — glass shutters + mesh (slim only).
 
     Glass:
       - 2 shutters → 1 slim + 1 reinforcement
       - 4 + center opening → 2 slim + 2 reinforcement
-      - 3 shutters → 2 reinforcement + 1 slim
-      - 4 + 4-track + side opening → 1 slim + 3 reinforcement
+      - 3 shutters → 2 reinforcement + 2 slim
+      - 40mm Prestige 4 separate tracks → 3 mating pairs (3 slim + 3 reinforcement)
+      - Other 4 + 4-track + side opening → existing recipe
     Mesh: always slim only when series has slim interlock (never renf on mesh).
     Glazing accessories are not interlocks; no reducer is allocated here.
     """
@@ -2467,6 +2469,11 @@ def assign_sliding_interlocks(
         slim, renf, rule = 1, 1, "2_glass_1slim_1renf"
     elif g == 3:
         slim, renf, rule = 2, 2, "3_glass_centre_two_slim"
+    elif g == 4 and str(section_series or "").strip().lower() == "40mm_prestige" and (tc >= 3.99 or op == "side"):
+        # The four individually tracked glass leaves have three adjacent
+        # staggered joints. Each joint takes TWO mating profiles. The old
+        # per-shutter count omitted the inside stile of each middle sash.
+        slim, renf, rule = 3, 3, "40mm_four_glass_three_mating_pairs"
     elif g == 4 and op == "side" and tc >= 3.99:
         slim, renf, rule = 1, 3, "4_glass_4track_side_1slim_3renf"
     elif g == 4:
@@ -2518,6 +2525,9 @@ def derive_sliding_shutter_frame_cuts(
     glass_count: float = 2.0,
     colour: str | None = None,
     section_series: str | None = None,
+    track_count: float | None = None,
+    opening: str | None = None,
+    public_quote: bool = False,
 ) -> dict[str, Any]:
     """Shutter frame cuts from Excel V/H / V2 H2 on shutter sections.
 
@@ -2571,7 +2581,13 @@ def derive_sliding_shutter_frame_cuts(
             return False
         return "mesh" not in _str(sec.get("name")).lower()
 
-    handle_count = 2 if g == 3 else g
+    # For 40mm, use the SAME assignment as the interlock BOM. Six mating
+    # stiles replace six of eight verticals; only the two outer jamb/handle
+    # stiles remain. The two-track centre-closing pair still uses four.
+    glass_assignment = assign_sliding_interlocks(
+        glass_count=g, track_count=track_count, opening=opening,
+        section_series=None if public_quote else section_series)
+    handle_count = 2 if g == 3 or glass_assignment["rule"] == "40mm_four_glass_three_mating_pairs" else g
     if mode == "all_sides_same":
         sec = sh.get("allSides") or sh.get("handleSide") or {}
         # Never bill glass shutters on the mesh section
@@ -2738,6 +2754,7 @@ def derive_sliding_interlock_cuts(
         track_count=track_count,
         series_has_slim=series_has_slim,
         opening_height_mm=None if public_quote else height_mm,
+        section_series=None if public_quote else section_series,
     )
     h_m = max(float(height_mm or 0), 0.0) / 1000.0
     lines: list[dict[str, Any]] = []
@@ -3856,6 +3873,9 @@ def apply_setup_bom(
             glass_count=shutters,
             colour=colour_ctx,
             section_series=_str(context.get("sectionSeries")),
+            track_count=_num(track_c) or None,
+            opening=_str(opening) or None,
+            public_quote=public_quote,
         )
         mesh_frames = derive_sliding_mesh_shutter_cuts(
             setup,

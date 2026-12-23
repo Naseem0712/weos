@@ -1497,6 +1497,10 @@ def render_svg_string(
     # Wider checks + slimmer stroke so wire mesh reads light, not a dark block.
     _mesh_cell = 24.0 * k
     lap_revision = 'data-weos-four-lap="v1" ' if "fourShutterLaps" in _meta0 else ""
+    # Closed geometry is unchanged, but old saved motion SVGs did not own the
+    # synthetic same-track centre seam. Regenerate only the interactive preview.
+    if not pdf and _sys0 == "sliding" and len(_sh_rows) == 4:
+        lap_revision += 'data-weos-four-motion="v1" '
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""
@@ -1673,6 +1677,22 @@ def render_svg_string(
         lw = sw_interlock if is_il else sw_seg
         angle = 45 if "miter" in lname or "mitre" in lname else 90 if "joint" in lname or "_butt_" in lname else 0
         fold_mark = ' data-motion-fold-static="1"' if folding and lname=="interlock_center" else ""
+        meeting_mark = ""
+        if lname == "interlock_center" and motion and _sys0 == "sliding" and _op0 in ("center", "centre"):
+            # This is the single *drawn* joint shared by the two same-track
+            # centre sashes, not a fixed mullion. Both sash frames already own
+            # their independent edges; the cosmetic joint exists only closed.
+            panes = sorted(
+                (p for p in _meta0.get("shutters", ()) if p.get("role") == "glass"),
+                key=lambda p: float(p["nomX0"]),
+            )
+            if len(panes) == 4:
+                left, right = panes[1:3]
+                li, ri = int(left["index"]), int(right["index"])
+                if (left["depth"] == right["depth"] and
+                        abs(seg.start.x - float(right["nomX0"])) < .02 and
+                        (li in motion or ri in motion)):
+                    meeting_mark = f' data-motion-slide-meeting="w{li} w{ri}"'
         joint_mark = ""
         if painted and not angle and (is_il or lname.startswith(("shutter_","leaf_","fix_shutter_"))):
             stroke = sash_edge
@@ -1684,7 +1704,7 @@ def render_svg_string(
         parts.append(
             f'<line x1="{tx(seg.start.x):.2f}" y1="{ty(seg.start.y):.2f}" '
             f'x2="{tx(seg.end.x):.2f}" y2="{ty(seg.end.y):.2f}" '
-            f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}{fold_mark}/>'
+            f'stroke="{stroke}" {_solid_sw(lw)}{joint_mark}{fold_mark}{meeting_mark}/>'
         )
 
         tag_motion(first, lname)

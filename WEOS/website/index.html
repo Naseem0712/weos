@@ -14,7 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
-<script defer src="/static/cutlist-slide-demo.js?v=4"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=5"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -8678,6 +8678,8 @@ function linePreviewIsValid(ln) {
       /<title>[^<]*\b3-track\b/.test(p.svg) && p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 3) return false;
   if (p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-weos-four-lap="v1"') &&
       p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
+  if (p.svg.includes('data-sliding-demo="window ') && !p.svg.includes('data-weos-four-motion="v1"') &&
+      p.svg.match(/data-shutters="([^"]*)"/)?.[1].split('|').length === 4) return false;
   if (/^(casement|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       drawingHandleStyle(ln) === 'standard' && p.svg.includes('class="weos-handle"') &&
       !p.svg.includes('data-handle-revision="lever-100-v1"')) return false;
@@ -10642,6 +10644,14 @@ const SLIDING_HANDLE_CHOICE_MIN = 4;
 $('lineMinimulShutters')?.addEventListener('change', e => {
   const target = $('lineGlassShutters');
   target.value = e.target.value;
+  // The actual MINIMUL recipe supports two tracks: 2-side or 4-centre.
+  // Set the valid opening before the shared drawing/cost event reads it.
+  const opening = $('lineOpening');
+  if (opening) {
+    const side = [...opening.options].find(o => o.value === 'side');
+    if (side) side.disabled = target.value === '4';
+    opening.value = target.value === '4' ? 'center' : 'side';
+  }
   target.dispatchEvent(new Event('change', {bubbles:true}));
 });
 function slidingShutterCount() {
@@ -11372,6 +11382,8 @@ function applySystemUiRules(opts) {
       if ($('lineOpening')) $('lineOpening').value = shutterPick.value === '4' ? 'center' : 'side';
     }
   }
+  const openingSideOption = [...($('lineOpening')?.options || [])].find(o => o.value === 'side');
+  if (openingSideOption) openingSideOption.disabled = minimul && shutterInput?.value === '4';
   if ($('lineMeshType')) {
     for (const o of $('lineMeshType').options) {
       o.disabled = minimul ? o.value !== 'rolling' : (sys === 'casement' && isIntrackMeshType(o.value));

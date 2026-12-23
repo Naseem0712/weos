@@ -26,9 +26,20 @@
     });
   }
 
+  function windowMeetingSeams(svg, offsets = new Map()) {
+    // A shared centre seam is closed-state artwork, not a structural mullion.
+    // Hide it only while either owning sash has actually left its seat.
+    svg?.querySelectorAll('[data-motion-slide-meeting]').forEach(n => {
+      const ids = n.getAttribute('data-motion-slide-meeting').trim().split(/\s+/);
+      if (ids.some(id => Math.abs(offsets.get(id) || 0) > .01)) n.setAttribute('visibility','hidden');
+      else n.removeAttribute('visibility');
+    });
+  }
+
   function scrub(svg) {
     if (!svg?.hasAttribute('data-sliding-demo') && !svg?.hasAttribute('data-pivot-layout')) return svg;
     windowArt(svg,false);
+    windowMeetingSeams(svg);
     svg.querySelectorAll('[data-motion-tape],[data-motion-thickness]').forEach(n=>n.remove());
     svg.querySelectorAll('[data-motion-reveal]').forEach(n=>{
       n.setAttribute('visibility','hidden');
@@ -241,7 +252,10 @@
       return selectMotionLeaves(info,motionNode(e)?.dataset.motionPart);
     }
     function render(offsets, measuring) {
-      if (info.system === "window") windowArt(svg, measuring);
+      if (info.system === "window") {
+        windowArt(svg, measuring);
+        windowMeetingSeams(svg, offsets);
+      }
       for (const p of active) {
         const dx = (offsets.get(p.id)||0)*info.scale;
         for (const n of p.nodes) {
@@ -522,7 +536,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle};
+  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);

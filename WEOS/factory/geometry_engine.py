@@ -2276,11 +2276,19 @@ def _build_shutter_profiles(model: DrawingModel, L: SlidingLayout, glass_panels:
         and not L.mesh and len({p.depth for p in by_pos}) == 3
         and renf_count == 2 and slim_count == 2
     )
+    # Four individual tracks likewise have three real adjacent mating pairs.
+    # Only opt in when the series actually supplies all six distinct members.
+    four_track_interlocks = (
+        L.system == "sliding" and L.track_count == 4 and n == 4
+        and not L.mesh and len({p.depth for p in by_pos}) == 4
+        and renf_count == 3 and slim_count == 3
+    )
     pair_kinds = {}
-    if three_track_interlocks:
+    if three_track_interlocks or four_track_interlocks:
         for left, right in zip(by_pos, by_pos[1:]):
             pair_kinds[id(left), "right"] = "renf" if left.depth > right.depth else "slim"
             pair_kinds[id(right), "left"] = "renf" if right.depth > left.depth else "slim"
+    if three_track_interlocks:
         # All operable sashes, or exactly one fixed sash on the stacking jamb.
         fixed = [p for p in by_pos if not p.operable]
         dirs = {p.open_dir for p in by_pos if p.operable}
