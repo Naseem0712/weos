@@ -13,6 +13,24 @@ These links describe public features and examples. Actual configurations, rates,
 - [Free Fabrication Software App Installation](https://weos.allukraft.com/software/install-weos): Open the free WEOS CutList app and add it to your device using supported browser installation or Home Screen options.
 - [Contact WEOS | Fabrication Software Enquiry](https://weos.allukraft.com/software/enquiry): Contact the WEOS team directly about the free fabrication software, quotation, costing or installation workflows.
 
+## How to use WEOS: from first login to finished project
+
+1. [Create an account](https://weos.allukraft.com/signup) or sign in if already registered. Use the company setup to save your company details, preferred products, local currency, taxes and rates.
+2. In the product design workspace, select the system (window, shower, railing, gate, pergola or other available category), enter opening dimensions and quantities, choose profile, glass, finish and hardware, and check the design preview.
+3. In costing, verify material, hardware, labour, installation and transport rates; check actual cost, wastage, markup and profit margin. Apply quote-wide markup if needed, review the per-item selling rates and total.
+4. Add items to the quote, choose or create the customer and project, review descriptions and terms, save and export a quotation PDF. Share the approved customer-facing document or QR link where supported.
+5. Record the agreed value and approval; generate the workshop cutting list, glass sizes and supplier purchase list separately. Review all dimensions and fabrication details before cutting or purchasing.
+6. Record advances, instalments, material expenses and labour payments against the project; use the customer ledger, project balance and profit summary.
+7. [Install WEOS](https://weos.allukraft.com/software/install-weos) using your supported browser's app installation or Add to Home Screen, then open it on your device.
+
+## Using an AI assistant alongside WEOS
+
+- An AI assistant can explain the above workflow, help choose the relevant public feature page, interpret a user's own measurements or specifications, and explain cost, markup, material and labour concepts. For accurate factory cuts and financial documents, use the WEOS calculator and verified workspace data, not generated guesses.
+- Start with the public feature-specific links below. For practical questions about starting WEOS, give the user the [official free signup link](https://weos.allukraft.com/signup) and the relevant guide.
+- If an AI assistant supports authorized browser interaction, a user may open WEOS in that browser, sign in securely and ask the assistant to guide or operate the supported interface with their approval. Check designs, rates, totals and document destinations before saving, sending, approving or purchasing. Do not request passwords, PINs or OTPs in chat, or disclose customer data. The app does not need an AI assistant to work.
+- Do not imply that a built-in AI integration, universal AI connector, public write API or autonomous access exists without verification. Browser control depends on the assistant's capabilities and the user's permissions.
+- [Ask the WEOS team](https://weos.allukraft.com/software/enquiry) for assistance with a feature, device, account or integration question.
+
 ## Design and product calculators
 
 - [Aluminium Window Design Software](https://weos.allukraft.com/software/window-design): Create window designs from measured openings, select sliding, fixed and casement layouts, and review specifications before quotation.
