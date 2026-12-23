@@ -2329,7 +2329,7 @@ html.cutlist-workspace-refresh{overscroll-behavior-y:none}
                 <div class="quote-rate-grid" id="standardQuoteRateFields">
                   <div class="quote-rate-field">
                     <label class="l" for="lineSellRate">Selling rate <span id="lineRateMode" class="muted">· not set</span></label>
-                    <input id="lineSellRate" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Enter rate"/>
+                    <input id="lineSellRate" type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" placeholder="Enter rate"/>
                   </div>
                   <div class="quote-rate-field">
                     <label class="l" for="lineProfitPct">Profit % on cost</label>
@@ -12647,7 +12647,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
     handleStyle: domal ? ({single_point:'touch', multipoint:'standard', mortice:'mortice'}[lockType])
       : sys === 'casement' || sys === 'sliding' ? drawingHandleStyle({handleStyle: $('lineHandleStyle')?.value}) : null,
     saleUnit: ($('lineSaleUnit') && $('lineSaleUnit').value) || 'sqft',
-    sellingRate: rateRaw === '' ? null : +rateRaw,
+    sellingRate: rateRaw === '' || !Number.isFinite(Number(rateRaw)) || Number(rateRaw) < 0 ? null : +rateRaw,
     description: ($('lineDesc') && $('lineDesc').value.trim()) || null,
     partitions: (state.draftPartitions || []).slice(),
     mesh: (function(){
@@ -24348,6 +24348,41 @@ $('lineProductFamily')?.addEventListener('change', e => {
   renderCartProductOptions(e.target.value);
   $('lineProduct')?.dispatchEvent(new Event('change'));
 });
+// Selling rate behaves like a normal editable text field on touch devices:
+ // select only on entry, then allow natural cursor/decimal editing.
+function bindSellingRateEntry(input) {
+  if (!input) return;
+  const validDraft = value => /^[0-9]*[.]?[0-9]*$/.test(value);
+  let firstPointer = false;
+  let lastValid = input.value || '';
+  const selectRate = () => { if (input.value) input.select(); };
+  input.addEventListener('pointerdown', () => {
+    firstPointer = document.activeElement !== input;
+  });
+  input.addEventListener('focus', () => {
+    lastValid = input.value || '';
+    selectRate();
+  });
+  input.addEventListener('click', () => {
+    if (firstPointer) { firstPointer = false; selectRate(); }
+  });
+  input.addEventListener('blur', () => { firstPointer = false; });
+  input.addEventListener('beforeinput', event => {
+    if (validDraft(input.value)) lastValid = input.value;
+    if (!event.inputType?.startsWith('insert') || event.data == null) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    if (!validDraft(input.value.slice(0,start) + event.data + input.value.slice(end))) event.preventDefault();
+  });
+  input.addEventListener('input', event => {
+    if (validDraft(input.value)) { lastValid = input.value; return; }
+    // Pasted or composition input may bypass beforeinput. Never pass NaN or
+    // invalid text into the quotation calculator or clear the markup on a rejected edit.
+    input.value = lastValid;
+    event.stopImmediatePropagation();
+  }, true);
+}
+bindSellingRateEntry($('lineSellRate'));
 ['lineW','lineH','lineQty','lineColour','lineGlass','lineProduct','lineSeries','lineSaleUnit','lineSellRate','lineProfitPct','lineHandle','lineDesc','cartCustomer','lineTrack','partSize','lineFrameMaterial','lineReinfPresent','lineReinfMaterial','lineHwBrand','lineWheel','lineMeshWheel','lineSideStayInch','lineTopHungStayInch','lineHingeQty'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('focus', () => {
@@ -24374,10 +24409,6 @@ $('lineProductFamily')?.addEventListener('change', e => {
       return;
     }
     if (id === 'lineSellRate' && $('lineProfitPct')) $('lineProfitPct').value = '';
-    if (id === 'lineSellRate' && $('lineSellRate') && $('lineSellRate').value !== '') {
-      const rounded = roundRate1($('lineSellRate').value);
-      if (rounded != null) $('lineSellRate').value = formatRateInput(rounded);
-    }
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     if (isRailingMode() || isShowerMode() || isVentMode() || isGateMode()) {
@@ -24412,6 +24443,10 @@ $('lineProductFamily')?.addEventListener('change', e => {
     if (['lineW','lineH','lineColour','lineGlass','lineTrack','partSize','lineFrameMaterial','lineSeries'].includes(id)) refreshPreview();
   });
   el.addEventListener('change', () => {
+    if (id === 'lineSellRate' && el.value !== '') {
+      const rounded = roundRate1(el.value);
+      el.value = rounded == null || rounded < 0 ? '' : formatRateInput(rounded);
+    }
     if (id === 'lineProduct') {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
