@@ -490,6 +490,10 @@ def generate_job(
         in ("casement", "openable", "opening", "bifold", "fold", "fold_sliding", "fold_and_sliding", "ventilator")
         else "sliding35"
     )
+    # Only the 40mm prestige recipe has been explicitly reviewed for
+    # four independent tracks and the full side-stack animation.
+    if str(section_series or product.get("sectionSeries") or product.get("id") or "") == "40mm_prestige":
+        meta["fourTrackMotionReviewed"] = True
     from WEOS.factory.window_handle_symbol import normalize_window_handle_style
 
     meta["handle_style"] = normalize_window_handle_style(handle_style)

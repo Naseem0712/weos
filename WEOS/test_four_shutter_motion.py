@@ -22,7 +22,7 @@ class FourShutterMotionTest(TestCase):
             with self.subTest(series=series, tracks=tracks):
                 job = generate_job(4100, 2400, series, track_count=tracks, glass_count=4, opening="center")
                 root = ET.fromstring(render_svg_string(job.drawing, annotations=True, include_plan=True))
-                self.assertEqual(root.get("data-weos-four-motion"), "v1")
+                self.assertEqual(root.get("data-weos-four-motion"), "v2")
                 seams = [n for n in root.iter() if n.get("data-motion-slide-meeting")]
                 self.assertEqual(len(seams), 1)
                 seam = seams[0]
@@ -51,7 +51,7 @@ class FourShutterMotionTest(TestCase):
                 job=generate_job(4100,2400,"40mm_prestige",track_count=tracks,glass_count=count,opening=opening)
                 root=ET.fromstring(render_svg_string(job.drawing, annotations=True, include_plan=True))
                 self.assertFalse(any(n.get("data-motion-slide-meeting") for n in root.iter()))
-                self.assertEqual(root.get("data-weos-four-motion"),"v1" if count==4 else None)
+                self.assertEqual(root.get("data-weos-four-motion"),"v2" if count==4 else None)
 
     def test_four_independent_tracks_assign_paired_reinforced_outside_and_slim_inside(self):
         # Inject the corrected six-member selection into *drawing only*; the
@@ -80,3 +80,19 @@ class FourShutterMotionTest(TestCase):
                 self.assertEqual(base.glass,job.glass)
                 self.assertEqual(base.cut_list,job.cut_list)
                 self.assertEqual(base.bom,job.bom)
+
+    def test_four_track_side_stack_has_full_physical_travel_both_directions(self):
+        for direction in ("left","right"):
+            job=generate_job(4100,2400,"40mm_prestige",track_count=4,glass_count=4,
+                             opening="side",opening_explicit=True,opening_side=direction)
+            root=ET.fromstring(render_svg_string(job.drawing,annotations=True,include_plan=True))
+            self.assertEqual(root.get("data-motion-stack"),"four-track")
+            motion=rows(root)
+            self.assertEqual(sum(abs(v[2])>1 for v in motion.values()),3)
+            shifted=[(a+travel,b+travel) for a,b,travel,_ in motion.values()]
+            span=max(b for _,b in shifted)-min(a for a,_ in shifted)
+            self.assertLess(span,1100)
+        for track,opening in ((2,"center"),(3,"side"),(4,"center")):
+            root=ET.fromstring(render_svg_string(generate_job(4100,2400,"40mm_prestige",
+                track_count=track,glass_count=4,opening=opening).drawing,annotations=True,include_plan=True))
+            self.assertNotEqual(root.get("data-motion-stack"),"four-track")

@@ -31,3 +31,9 @@ windowMeetingSeams(svg,new Map([['w1',0],['w2',0]]));assert.equal(status(),undef
 windowMeetingSeams(svg,new Map([['m4',250]]));assert.equal(status(),undefined); // mesh is independent
 windowMeetingSeams(svg,new Map([['w2',100]]));scrub(svg);assert.equal(status(),undefined);
 console.log('PASS: exact centre pair, clear gap, seam hidden throughout opening, closed and scrub restored; mesh-only leaves centre untouched.');
+const sideLeaves=[0,1,2,3].map(i=>({id:'w'+i,a:i*1000,b:i*1000+1000,travel:(3-i)*1000,nodes:[{}]}));
+const sideMoving=sideLeaves.filter(x=>x.travel);
+const allSide=selectMotionLeaves({system:'window',stackFour:true,leaves:sideLeaves,moving:sideMoving,meshMoving:[]});
+assert.equal(allSide.length,3);
+assert.deepEqual(gaps(sideLeaves,new Map(allSide.map(x=>[x.id,x.travel])),0,4000),[[0,3000]]);
+console.log('PASS: four independent tracks stack all three moving leaves to the final bay (75% clear).');

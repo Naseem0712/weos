@@ -62,9 +62,19 @@ def _window_slide_motion(meta, tx, ty, enabled):
     if not ids:
         return "", {}
     baseline = ty(float(meta.get("sliding_y0") or 0))
+    # Four independent tracks with one common opening direction can stack
+    # fully against the jamb. Never enable this for a 2/3-track sketch or
+    # a configuration that includes fixed leaves or a centre-closing pair.
+    dirs = {s.get("openDir") for s in sashes}
+    four_stack = (meta.get("fourTrackMotionReviewed") is True
+                  and float(meta.get("track_count") or 0) == 4 and len(sashes) == 4
+                  and len({s.get("depth") for s in sashes}) == 4
+                  and all(s.get("operable") for s in sashes)
+                  and dirs in ({-1}, {1}))
+    stack_attr = (' data-motion-stack="four-track"' if four_stack else
+                  ' data-motion-stack="three-track"' if meta.get("threeTrackStack") else '')
     return (f' data-sliding-demo="window {tx(0):.6f} 1 {left:g} {right:g} {baseline:.6f}"'
-            f' data-motion-layout="{escape("|".join(data))}"'
-            + (' data-motion-stack="three-track"' if meta.get("threeTrackStack") else '')), ids
+            f' data-motion-layout="{escape("|".join(data))}"' + stack_attr), ids
 
 
 def _window_fold_motion(meta, tx, ty, *, enabled, plan_y):
@@ -1500,7 +1510,7 @@ def render_svg_string(
     # Closed geometry is unchanged, but old saved motion SVGs did not own the
     # synthetic same-track centre seam. Regenerate only the interactive preview.
     if not pdf and _sys0 == "sliding" and len(_sh_rows) == 4:
-        lap_revision += 'data-weos-four-motion="v1" '
+        lap_revision += 'data-weos-four-motion="v2" '
     module_revision = 'data-weos-external-modules="v1" ' if _meta0.get("mainModule") else ""
     elevation = (tx(min(xs)), ty(max(ys)), max(xs) - min(xs), max(ys) - min(ys))
     elevation_meta = 'data-elevation-box="' + " ".join(f"{value:.3f}" for value in elevation) + '" ' if not pdf else ""

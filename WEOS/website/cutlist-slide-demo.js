@@ -109,6 +109,7 @@
     return {system,x,scale,l,r,y,leaves:leaves.filter(p=>!isMesh(p)),
       moving:moving.filter(p=>!isMesh(p)), meshMoving:moving.filter(isMesh),
       stackThree:system==='window' && svg.dataset.motionStack==='three-track',
+      stackFour:system==='window' && svg.dataset.motionStack==='four-track',
       pivots,pivotY,xScale,yScale};
   }
 
@@ -211,7 +212,7 @@
     const hit = [...info.meshMoving, ...info.moving].find(p=>p.id===id);
     if (hit && info.meshMoving.includes(hit)) return [hit];
     // For the verified three-track stack, move all eligible glass sashes.
-    if (info.stackThree) return info.moving;
+    if (info.stackThree || info.stackFour) return info.moving;
     if (hit) return [hit];
     // Four-panel centre openings have one moving pair, travelling apart.
     if (!info.moving.length) return info.meshMoving.slice(0,1);
