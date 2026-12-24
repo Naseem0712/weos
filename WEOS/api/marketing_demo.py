@@ -86,7 +86,7 @@ def build(req):
                 q=skylight_public_preview(w,h,n,layout,glass,finish); response.update(layout=layout,glass=glass,finish=finish,design=q.get('design'),scope=q['serviceScope'],price_review_note=q.get('reason') or q['notice']);out=_finish(response,q.get('svg'),['MS roof frame and grid','Selected laminated glass','Pressure-plate fixing system'],q.get('priceBeforeGst'));
                 if out['status']=='indicative': out.pop('price_review_note',None);out['note']=q['notice']
                 return out
-            q=compute(Request(product=p,width_mm=w,height_mm=h,qty=n,layout=layout));return response|{'layout':layout,'status':'HOLD','reason':'no_public_price','note':q['note'],'nominal_leaf_count':q['nominal_leaf_count'],'nominal_leaf_width_mm':q['nominal_leaf_width_mm']}
+            q=compute(Request(product=p,width_mm=w,height_mm=h,qty=n,layout=layout,glass=glass,finish=finish));return response|q
         if p!='iron_gate' and any((req.layout,req.glass,req.finish)): raise ValueError('Extra options unavailable in this demo')
         if p=='iron_gate':
             from WEOS.factory.public_reference_pricing import gate_preview,gate_svg,gate_options,gate_public_geometry

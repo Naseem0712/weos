@@ -11,6 +11,8 @@ class VentilatorDefaults(BaseModel):
     sectionSeries: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     minimumBillingSqft: float = Field(ge=0, le=10000)
     rates: dict[str, Annotated[float, Field(ge=0)]] = Field(default_factory=dict, max_length=11)
+    glassRates: dict[str, Annotated[float, Field(gt=0)]] | None = Field(default=None, max_length=1)
+    handleRates: dict[str, Annotated[float, Field(gt=0)]] | None = Field(default=None, max_length=1)
 
 
 @router.get("/api/company/ventilator-defaults")

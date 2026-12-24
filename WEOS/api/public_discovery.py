@@ -2,6 +2,12 @@
 from urllib.parse import urlencode
 
 ORIGIN = 'https://weos.allukraft.com'
+
+def marketing_url(path):
+    # Fixed channel marker only on actual MCP tool calls, never on REST/direct calls.
+    from WEOS.factory.public_tool_usage import SCOPE
+    scope=SCOPE.get()
+    return ORIGIN+path+('?source=weos_mcp' if scope and scope[0]=='mcp' else '')
 # Product names, native workflow pages and buyer-facing details. No private records.
 DETAILS = {
     'c40': ('40 mm Standard aluminium casement', 'casement-window', 'Hinged or fixed aluminium window; public layouts are individual openings.', 'Confirm hinge side viewed from exterior, opening type and glazing.'),
@@ -19,14 +25,14 @@ DETAILS = {
     'aluminium_louver': ('Fixed aluminium facade louvers', 'aluminium-louvers', 'Category-level planning range; native sample depicts fixed horizontal blades.', 'Confirm blade orientation, face, spacing, frame/support sections and coating with a fabricator.'),
     'ventilator': ('40 mm bathroom ventilator', 'ventilator-design', 'Native physical dimensions with minimum 4 sqft billable per opening; selected compatible glass and hardware.', 'Confirm split fixed or top-hung layout, glazing and finish.'),
     'skylight': ('Laminated glass skylight', 'pergola-skylight', 'Native standard roof grid; fixed shading glazing or provisional access cell. Structural and operation details require review.', 'Confirm laminated make-up, dimensions, fixed/manual/motorized opening and structural supports.'),
-    'folding': ('Aluminium folding door planning', 'folding-door', 'Equal nominal leaf planning only; verified dedicated profile BOM required before selling price.', 'Confirm overall opening and preferred leaf count. Each leaf maximum 4 ft.'),
+    'folding': ('Aluminium folding door planning', 'folding-door', 'Standard aluminium folding selling budget with minimum 8 ft width and height; separately included selected glass allowance. Dedicated fabrication BOM remains unverified.', 'Confirm overall opening and preferred leaf count. Each leaf maximum 4 ft.'),
     'glass_partition': ('16×45 mm 1+1 glass partition', 'glass-partition', 'Standard 1+1 supply package, fixed and sliding glass panels.', 'Confirm 1+1 layout, glazing, finish and whether installation is required.'),
 }
 
 
 def product_details(product):
     name, slug, details, question = DETAILS[product]
-    return {'name':name,'description':details,'product_url':f'{ORIGIN}/software/{slug}',
+    return {'name':name,'description':details,'product_url':marketing_url(f'/software/{slug}'),
             'selection_question':question,'signup_url':f'{ORIGIN}/signup'}
 
 
@@ -41,7 +47,7 @@ def configuration_details(product, options):
                  'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'],
             'estimate_guidance':'Use confirmed mode for a real user configuration. Ask for missing selections; use illustrative mode only for a clearly labelled sample. Never silently substitute unsupported specifications.',
             'preview_limits':{'width_mm':[300,6500],'height_mm':[300,3500],'quantity_max':20},
-            'enquiry_url':f'{ORIGIN}/software/enquiry'}
+            'enquiry_url':marketing_url('/software/enquiry')}
 
 
 def _default_values(req, options):
@@ -73,7 +79,7 @@ def _frag(mapping):
 
 def add_context(req, options, result):
     meta=product_details(req.product); result={**result,**{k:meta[k] for k in ('name','description','product_url','signup_url')}}
-    result['configuration_url']=f"{ORIGIN}/software/{DETAILS[req.product][1]}#demo"
+    result['configuration_url']=marketing_url(f'/software/{DETAILS[req.product][1]}')+'#demo'
     # Only the validated native result can supply a matched preview configuration. A failed request cannot default.
     if (req.product!='folding' and 'width_mm' in result and 'height_mm' in result and 'layout' in result and
             300<=result['width_mm']<=6500 and 300<=result['height_mm']<=3500 and 1<=result.get('qty',0)<=20):
@@ -89,7 +95,7 @@ def add_context(req, options, result):
             if value in options.get(source,[]): config[field]=value
         result['design_preview_note']='No matched public drawing link for this selection. Review missing or unsupported details in WEOS; no fallback is claimed.'
     for intent,label in [('quote','request_quotation_url'),('measurement','request_site_measurement_url')]:
-        result[label]=f'{ORIGIN}/software/enquiry#'+_frag({'intent':intent,**config})
+        result[label]=marketing_url('/software/enquiry')+'#'+_frag({'intent':intent,**config})
     result['enquiry_note']='Opening an enquiry does not send anything. Contact details must be entered by the user, who must consent and submit; measurement availability is not guaranteed.'
     missing=unspecified(req,options)
     if req.request_mode=='illustrative' and missing:

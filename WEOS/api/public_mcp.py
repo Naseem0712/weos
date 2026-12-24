@@ -84,7 +84,7 @@ PRODUCTS = {
     "glass_partition": ("partition", None, "16x45"),
     "ventilator": ("ventilator", None, "40mm_casement_standard"),
     "skylight": ("skylight", None, "iron_skylight"),
-    "folding": ("folding", None, "folding_geometry_only"),
+    "folding": ("folding", None, "aluminium_folding_commercial"),
 }
 LAYOUTS = ["auto", "1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
 
@@ -124,7 +124,8 @@ def _get_configurations(product: Product) -> dict[str, object]:
         from WEOS.factory.public_skylight import skylight_options
         return {"product":product, **skylight_options()}
     if family == "folding":
-        return {"product":product,"layouts":["auto"]+[str(n) for n in range(2,33)],"glass":[],"finishes":[],"defaultGlass":None,"priceScope":"Geometry planning only; verified dedicated profiles and manufacturing BOM required.","layoutMeaning":"auto preferred nominal leaf width 2.5–3.5ft, or explicit number of equal leaves; maximum 4ft per leaf."}
+        from WEOS.factory.folding_public import options
+        return {"product":product, **options()}
     if family == "gate":
         from WEOS.factory.public_reference_pricing import gate_options
         return {"product":product, **gate_options()}
@@ -180,11 +181,10 @@ def compute(req, options=None):
         if not price: return dict(out,status="HOLD",reason="no_public_price",note=q.get("reason"),design=q.get("design"),scope=q["serviceScope"])
         return dict(out,status="indicative",currency="INR",scope=q["serviceScope"],unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design=q.get("design"),note=q["notice"])
     if family == "folding":
-        from WEOS.factory.folding_policy import resolve_fold_counts,public_folding_price_hold
-        if not 900<=w<=6500 or not 900<=h<=3500: raise ValueError("Unsupported folding planning dimensions")
-        count=None if layout=="auto" else int(layout)
-        left,right=resolve_fold_counts(w,None if count is None else (count+1)//2,None if count is None else count//2)
-        return dict(out,status="HOLD",reason="no_public_price",note=public_folding_price_hold()["reason"],nominal_leaf_count=left+right,nominal_leaf_width_mm=round(w/(left+right),2),design_review_required=True)
+        from WEOS.factory.folding_public import estimate
+        result=estimate(w,h,qty,layout,glass,finish)
+        if result["status"]=="HOLD": result["note"]=result.pop("reason");result["reason"]="no_public_price"
+        return result
     if family == "gate":
         from WEOS.factory.public_reference_pricing import gate_preview, gate_public_geometry
         q,price=gate_preview(w,h,qty,layout)

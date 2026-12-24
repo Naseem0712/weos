@@ -5,8 +5,8 @@ from fastapi.testclient import TestClient
 from WEOS.api import marketing_demo as m
 
 PATH='/api/public/v1/marketing-preview'
-ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst','budget_min_before_gst','budget_max_before_gst','budget_basis','budget_measure','budget_quantity','design','width_mm','height_mm','series','billable_sqft','nominal_leaf_count','nominal_leaf_width_mm'}
-PRICED=(set(m.PRODUCTS)-{'aluminium_louver','iron_grill','ventilator','skylight','folding'})|{'glass_partition'}
+ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst','budget_min_before_gst','budget_max_before_gst','budget_basis','budget_measure','budget_quantity','design','width_mm','height_mm','series','billable_sqft','nominal_leaf_count','nominal_leaf_width_mm','material','layout_requested','billable_width_mm','billable_height_mm','glass_allowance_sqft','leaf_count','geometry_status','price_basis'}
+PRICED=(set(m.PRODUCTS)-{'aluminium_louver','iron_grill'})|{'glass_partition'}
 RANGES={'railing','staircase','aluminium_louver','iron_grill','pergola'}
 DIMENSIONS={'railing':(2600,1100),'staircase':(1800,1080),'ventilator':(600,450),'cladding':(2000,1500),'pergola':(3000,2400),'skylight':(3000,2400),'telescopic':(3000,2100)}
 
@@ -18,7 +18,7 @@ def test_all_native_product_previews(public_gate_tariffs):
         w,h=DIMENSIONS.get(k,(1800,2100));resp=c.post(PATH,json=dict(product=k,width_mm=w,height_mm=h));out=resp.json()
         assert resp.status_code==200 and out.keys()<=ALLOWED,(k,out.keys())
         if k=='folding':
-            assert out['status']=='HOLD' and 'svg' not in out and out['nominal_leaf_count']>=2
+            assert out['status']=='indicative' and out['geometry_status']=='HOLD' and 'svg' not in out and out['leaf_count']>=2
         else:
             assert 'svg' in out and out['svg'],(k,out)
             assert ElementTree.fromstring(out['svg']).tag.endswith('svg')

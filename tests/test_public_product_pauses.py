@@ -18,11 +18,12 @@ def test_hidden_public_and_new_products():
     assert r['area_sqft']==w['area_sqft'] and r['total_before_gst']==w['total_before_gst'] and w['svg']
     r=compute(Request(product='skylight',width_mm=2400,height_mm=2400))
     w=build(Demo(product='skylight',width_mm=2400,height_mm=2400))
-    assert r['status']==w['status']=='HOLD' and r['glass']==w['glass']=='lam_6_152_6' and w['svg']
+    assert r['status']==w['status']=='indicative' and r['glass']==w['glass']=='lam_6_152_6' and w['svg']
+    assert r['total_before_gst']==w['total_before_gst']
     assert 'purchaseRate' not in str(r) and 'costTotal' not in str(r)
     r=compute(Request(product='folding',width_mm=4000,height_mm=2100))
     w=build(Demo(product='folding',width_mm=4000,height_mm=2100))
-    assert r['status']==w['status']=='HOLD' and r['nominal_leaf_width_mm']<=1219.2
-    assert 'svg' not in w and 'total_before_gst' not in r
+    assert r['status']==w['status']=='indicative' and r['geometry_status']=='HOLD' and r['nominal_leaf_width_mm']<=1219.2
+    assert 'svg' not in w and r['total_before_gst']==w['total_before_gst']
     with pytest.raises(ValueError,match='4 ft'):
-        compute(Request(product='folding',width_mm=4000,height_mm=2100,layout='3'))
+        compute(Request(product='folding',width_mm=5000,height_mm=2100,layout='3+1'))

@@ -10,7 +10,7 @@ GATE_TEST_RATES={"WM_LOUVER_GATE_PER_KG":"180","WM_LOUVER_HEAVY_HINGE_PER_LEAF":
 
 def query(url):
     part=urlsplit(url)
-    assert part.scheme=='https' and part.netloc=='weos.allukraft.com' and not part.query
+    assert part.scheme=='https' and part.netloc=='weos.allukraft.com' and part.query in ('','source=weos_mcp')
     return {k:v[0] for k,v in parse_qs(part.fragment).items()}
 
 def test_discovery_all_products_and_no_guessing():
@@ -27,6 +27,15 @@ def test_discovery_all_products_and_no_guessing():
     x=asyncio.run(p._evaluate(p.Request(product='s25',width_mm=1800,height_mm=1500)))
     assert x['status']=='indicative' and x['estimate_mode']=='illustrative_default_scenario' and set(x['assumptions'])=={'qty','layout','glass','finish'}
     assert query(x['design_preview_url'])['preview']=='1'
+    from WEOS.factory.public_tool_usage import SCOPE
+    token=SCOPE.set(('mcp','calculate_estimate'))
+    try:
+        marked=asyncio.run(p._evaluate(p.Request(product='s25',width_mm=1800,height_mm=1500)))
+        assert urlsplit(marked['design_preview_url']).query=='source=weos_mcp'
+        assert urlsplit(marked['request_quotation_url']).query=='source=weos_mcp'
+        assert urlsplit(marked['product_url']).query=='source=weos_mcp'
+    finally:SCOPE.reset(token)
+    assert not urlsplit(x['design_preview_url']).query
     bad=asyncio.run(p._evaluate(p.Request(product='s25',width_mm=1800,height_mm=1500,qty=1,layout='private@example.com',glass='6mm_toughened',finish='private@example.com',request_mode='confirmed')))
     assert bad['status']=='HOLD' and 'private@example.com' not in str(bad) and 'design_preview_url' not in bad
 

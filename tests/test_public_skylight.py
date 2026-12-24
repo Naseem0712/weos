@@ -68,3 +68,44 @@ def test_missing_exact_material_is_hold_not_default():
         r=p.skylight_public_preview(2400,2400)
     assert r["status"]=="HOLD" and r["priceBeforeGst"] is None
     assert "Exact standard MS" in r["reason"]
+
+
+def test_approved_public_steel_policy_prices_real_default_without_catalogue_edits(monkeypatch):
+    monkeypatch.delenv(p.MS_RATE_ENV, raising=False)
+    snapshot={}
+    original=p.compute_gate
+    def capture(cfg):
+        assert cfg["msRatePerKg"]==80
+        snapshot.update(original(cfg))
+        return snapshot
+    before=p.get_structural_section(p.FRAME)
+    with patch.object(p,"compute_gate",side_effect=capture):
+        r=p.skylight_public_preview(2400,2400,qty=2)
+    assert r["status"]=="indicative"
+    assert r["priceBeforeGst"]["lineTotal"]==round(snapshot["cost"]["total"]*2,2)
+    assert abs(snapshot["cost"]["breakdown"]["iron"]-snapshot["weight"]["ironKg"]*80)<.20
+    assert p.get_structural_section(p.FRAME)==before
+    assert "msRatePerKg" not in json.dumps(r)
+
+
+def test_custom_laminated_layers_require_confirmed_policy(monkeypatch):
+    monkeypatch.delenv(p.LAMINATION_RATE_ENV, raising=False)
+    with patch.object(p,"_verified_glass",return_value=None):
+        r=p.skylight_public_preview(2400,2400,glass="lam_5_152_8")
+        assert r["status"]=="HOLD" and "confirmed lamination" in r["reason"]
+        monkeypatch.setenv(p.LAMINATION_RATE_ENV,"220")
+        snapshot={}
+        original=p.compute_gate
+        def capture(cfg):
+            snapshot.update(original(cfg))
+            assert cfg["skylight"]["glassRatePerSft"] == p._leaf_rate("5mm_clear_toughened",5)+p._leaf_rate("8mm_toughened",8)+220
+            return snapshot
+        with patch.object(p,"compute_gate",side_effect=capture):
+            r=p.skylight_public_preview(2400,2400,glass="lam_5_152_8")
+        assert r["status"]=="indicative"
+        assert r["design"]["glassThicknessMm"]==14.52
+        assert r["priceBeforeGst"]["lineTotal"]==round(snapshot["cost"]["total"]*2,2)
+        assert "glassRatePerSft" not in json.dumps(r)
+    monkeypatch.setenv(p.LAMINATION_RATE_ENV,"not-a-number")
+    with patch.object(p,"_verified_glass",return_value=None):
+        assert p.skylight_public_preview(2400,2400,glass="lam_5_152_8")["status"]=="HOLD"

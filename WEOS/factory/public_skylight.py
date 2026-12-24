@@ -8,6 +8,7 @@ sash/glazing deductions, attachments or actuator capacity.
 """
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
+from os import environ
 
 from WEOS.factory import tenant_catalogue as catalogue
 from WEOS.factory.gate_engine import compute_gate
@@ -27,6 +28,16 @@ LAYOUTS = ["fixed", "manual", "motor"]
 FINISHES = ["black_texture"]
 FRAME = "ms_shs_75x75_3_0"
 GRID = "ms_shs_50x50_2_0"
+# Private, deployment-editable pricing policy. These values are not public
+# API fields and do not modify the shared or tenant catalogue. The default
+# steel input was explicitly approved for this public skylight product.
+MS_RATE_ENV = "WEOS_PUBLIC_SKYLIGHT_MS_RATE_PER_KG"
+LAMINATION_RATE_ENV = "WEOS_PUBLIC_SKYLIGHT_LAMINATION_RATE_PER_SFT"
+MS_DEFAULT = 80
+# The user said the lamination charge is likely 220; absence of a confirmed
+# deployment setting deliberately keeps that proposed figure off public offers.
+LAMINATION_PROVISIONAL = 220
+LAMINATION_LEAF_IDS = ("5mm_clear_toughened", "8mm_toughened")
 MANUAL_HARDWARE = 10000
 MOTOR = 45000
 REVIEW = ("Overhead glazing planning geometry only. Verify load, wind, drainage, "
@@ -41,6 +52,47 @@ def _positive(value):
 
 def _money(value):
     return float(Decimal(str(value)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+
+
+def _policy_rate(key, default=None):
+    raw = environ.get(key)
+    if raw is None:
+        return default
+    try:
+        n = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if _positive(n) else None
+
+
+def _leaf_rate(glass_id, thickness):
+    try:
+        row = get_glass(glass_id)
+    except FileNotFoundError:
+        return None
+    if (row.get("id") == glass_id and not row.get("_hidden")
+        and row.get("status") not in ("archived", "inactive")
+        and row.get("makeup") == "single" and row.get("toughened") is True
+        and row.get("colour") == "clear" and row.get("thicknessMm") == thickness
+        and row.get("rateUnit") in ("sqft", "sft") and _positive(row.get("rate"))):
+        return row["rate"]
+    return None
+
+
+def _laminated_5_8_rate():
+    """Private exact layer build. None means a required input is unverified.
+
+    An exact catalogue SKU remains preferred. Otherwise this computes a custom
+    make-up only after an explicitly confirmed lamination policy is configured;
+    220 is tentative, not silently accepted as a verified purchase tariff.
+    """
+    leaves = [_leaf_rate(i,t) for i,t in zip(LAMINATION_LEAF_IDS,(5,8))]
+    if any(v is None for v in leaves):
+        return None, "Exact 5 mm or 8 mm clear toughened layer unavailable; no substitution."
+    lamination = _policy_rate(LAMINATION_RATE_ENV)
+    if lamination is None:
+        return None, "Exact 5+1.52+8 laminate tariff requires confirmed lamination charge; no substitution."
+    return _money(sum(leaves)+lamination), None
 
 
 def _verified_glass(glass):
@@ -71,10 +123,15 @@ def _exact_section(sid, dims):
 def skylight_options():
     token = catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
-        catalogue.prefetch_calculation_reads([("glass", g) for g in GLASS_OPTIONS])
-        gl = [{"id": g, "label": f"{a} + 1.52 PVB + {b} mm clear toughened laminated",
-               "thicknessMm": a+b+1.52, "catalogueAvailable": _verified_glass(g) is not None}
-              for g, (_, a, b) in GLASS_OPTIONS.items()]
+        catalogue.prefetch_calculation_reads([("glass", g) for g in (*GLASS_OPTIONS, *LAMINATION_LEAF_IDS)])
+        gl = []
+        for g, (_, a, b) in GLASS_OPTIONS.items():
+            exact = _verified_glass(g) is not None
+            derived, hold = _laminated_5_8_rate() if g=="lam_5_152_8" and not exact else (None,None)
+            gl.append({"id": g, "label": f"{a} + 1.52 PVB + {b} mm clear toughened laminated",
+                       "thicknessMm": a+b+1.52, "catalogueAvailable": exact,
+                       "pricingInputAvailable": exact or derived is not None,
+                       **({"priceHoldReason":hold} if hold is not None else {})})
         return {"layouts": LAYOUTS, "glass": list(GLASS_OPTIONS), "defaultGlass": DEFAULT_GLASS,
                 "glassOptions": gl, "finishes": FINISHES, "defaultFinish": FINISHES[0],
                 "layoutMeaning": "fixed 2x2 roof; manual/motor mark one provisional access cell",
@@ -92,7 +149,10 @@ def skylight_public_preview(width, height, qty=1, layout="fixed", glass=DEFAULT_
         raise ValueError("Unsupported skylight configuration.")
     token = catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
-        catalogue.prefetch_calculation_reads([("glass", glass)])
+        keys = [("glass",glass)]
+        if glass=="lam_5_152_8":
+            keys.extend(("glass",g) for g in LAMINATION_LEAF_IDS)
+        catalogue.prefetch_calculation_reads(keys)
         catalogue.prefetch_calculation_kind("structural")
         frame = _exact_section(FRAME, (75,75,3))
         grid = _exact_section(GRID, (50,50,2))
@@ -102,7 +162,14 @@ def skylight_public_preview(width, height, qty=1, layout="fixed", glass=DEFAULT_
                     notice=REVIEW)
         if frame is None or grid is None:
             return dict(base, reason="Exact standard MS roof frame or grid profile is missing in the catalogue.")
+        ms_rate = _policy_rate(MS_RATE_ENV, MS_DEFAULT)
+        if ms_rate is None:
+            return dict(base,reason="Public skylight steel purchase policy is not configured.")
         pane = _verified_glass(glass)
+        glass_rate = pane["rate"] if pane else None
+        glass_hold = "Exact active laminated glass make-up and purchase rate unavailable; no substitution."
+        if pane is None and glass=="lam_5_152_8":
+            glass_rate, glass_hold = _laminated_5_8_rate()
         access = layout != "fixed"
         panels = []
         if access:
@@ -113,8 +180,9 @@ def skylight_public_preview(width, height, qty=1, layout="fixed", glass=DEFAULT_
                    grillOrientation="vertical", louverSpacingMode="cross_grid", frameSectionId=FRAME,
                    grillSectionId=GRID, crossSectionId=GRID, bladeCount=1, crossBladeCount=1,
                    coatingFinish=finish, hardwareUsePackage=False, supportRodCount=0,
+                   msRatePerKg=ms_rate,
                    skylight=dict(glassType=GLASS_OPTIONS[glass][0],
-                                 glassRatePerSft=pane.get("rate") if pane else None,
+                                 glassRatePerSft=glass_rate,
                                  grooveMm=6, fixing="pressure_plate", panels=panels))
         q = compute_gate(cfg)
         roof = q.get("skylight")
@@ -129,21 +197,21 @@ def skylight_public_preview(width, height, qty=1, layout="fixed", glass=DEFAULT_
                           "fixing":"pressure plate", "operationVerified":False,
                           "accessGeometryProvisional":access,
                           "designReviewRequired":True}
-        if pane is None:
-            return dict(base,reason="Exact active laminated glass make-up and purchase rate unavailable; no substitution.")
+        if glass_rate is None:
+            return dict(base,reason=glass_hold)
         if access:
             # The actual user-approved hardware allowances are included in the
             # internal native calculation, but an incomplete access sash is
             # deliberately not marketed as a fully priced working roof.
             return dict(base, reason="Access cell is provisional: sash section, glass deductions, fixing and operation capacity are not verified.")
         if not q.get("cost",{}).get("factoryReady") or not q.get("weight",{}).get("complete"):
-            missing = []
-            for sec, name in ((frame, "MS frame 75×75×3"), (grid, "MS grid 50×50×2")):
-                if not _positive(sec.get("purchaseRate")):
-                    missing.append(name + " purchase rate")
-            reason = ("Missing exact catalogue inputs: " + "; ".join(missing) + ".") if missing else (
-                "Native roof cost is incomplete; verify exact section weight, stock and fabrication inputs.")
-            return dict(base, reason=reason)
+            return dict(base, reason="Native roof cost is incomplete; verify exact section weight, stock and fabrication inputs.")
+        # Ensure native purchase lines really used the approved per-kg basis.
+        # Some tenant section rows may store a full-bar unit instead.
+        iron=q["cost"].get("breakdown",{}).get("iron")
+        expected=_money(q.get("weight",{}).get("ironKg",0)*ms_rate)
+        if not _positive(iron) or abs(iron-expected)>.20:
+            return dict(base, reason="Native steel purchase unit or total did not match the approved kilogram basis.")
         cost=q["cost"].get("total")
         if not _positive(cost):
             return dict(base, reason="Native roof selling estimate unavailable.")

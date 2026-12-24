@@ -57,6 +57,14 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
         try:
             sale = compute_ventilator({**cfg, "markupPercent": 100})
         except ValueError:
+            missing = {row.get("key") for row in q.get("items", [])
+                       if not isinstance(row.get("rate"), (int,float)) or row.get("rate",0) <= 0}
+            if "handle" in missing:
+                response["reason"] = "Exact D-type top-hung handle catalogue selection is not verified for this package."
+            elif "exhaust" in missing:
+                response["reason"] = "The selected exhaust opening hardware/fabrication package requires review."
+            elif "glass" in missing:
+                response["reason"] = "The exact selected glass tariff requires review."
             return response
         total = sale.get("sellingTotal")
         if not isinstance(total, (int,float)) or not isfinite(total) or total <= 0:

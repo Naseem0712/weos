@@ -156,6 +156,16 @@ def _resolve_frame_section(cfg: Mapping[str, Any]) -> dict[str, Any]:
         sec = get_structural_section(sid)
         if sec:
             return sec
+    if not sid and normalize_bay_type(cfg.get("bayType")) in {"folding_door", "folding_privacy"}:
+        # New iron-folding default only. Explicit saved sections and existing
+        # published gate presets keep their own frame; no aluminium tariff here.
+        exact = find_section_by_size(material="mild_steel", width_mm=50, height_mm=50,
+                                     thickness_mm=3, shape="hollow_sq")
+        if (exact and exact.get("material") == "mild_steel" and exact.get("shape") == "hollow_sq"
+                and all(_f(exact.get(key)) == wanted for key,wanted in
+                        (("widthMm",50),("heightMm",50),("thicknessMm",3)))):
+            return exact
+        raise ValueError("The exact 50×50×3 mm MS folding frame is unavailable. Select a verified section.")
     hit = find_section_by_size(
         material="mild_steel", width_mm=75, height_mm=75, thickness_mm=3, shape="hollow_sq"
     )

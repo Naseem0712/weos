@@ -9,6 +9,12 @@ from math import isfinite
 
 DEFAULT_SERIES = "40mm_casement_standard"
 DEFAULT_MINIMUM = 4.0
+FROSTED_GLASS_ID = "5mm_frosted_tuff"
+# Owner-confirmed exact reference, restricted to the public seller workspace.
+# It is deliberately not written into the shared or other vendors' catalogues.
+SELLER_FROSTED_REFERENCE = 110.0
+VENT_D_HANDLE_ID = "ventilator_d_type_handle_set"
+SELLER_D_HANDLE_REFERENCE = 550.0
 RATE_KEYS = frozenset({"glassPerSqft", "outerPerRft", "sashPerRft", "mullionPerRft",
                        "handlePerPc", "hingePerPc", "louverPerSqft", "fanOpeningPerPc",
                        "meshPerSqft", "labourPerSqft", "installationPerSqft"})
@@ -55,10 +61,47 @@ def read_defaults(gst):
     if not gst:
         return {"sectionSeries": DEFAULT_SERIES, "minimumBillingSqft": DEFAULT_MINIMUM, "rates": {}}
     from WEOS.db.durable_store import get_json
+    from WEOS.factory.woodenmax_rate_source import WOODENMAX_CATALOGUE_GST
     data = get_json(f"ventilator-defaults:{gst}") or {}
-    return {"sectionSeries": data.get("sectionSeries") or DEFAULT_SERIES,
-            "minimumBillingSqft": minimum_billing(data.get("minimumBillingSqft", DEFAULT_MINIMUM)),
-            "rates": dict(data.get("rates") or {})}
+    out = {"sectionSeries": data.get("sectionSeries") or DEFAULT_SERIES,
+           "minimumBillingSqft": minimum_billing(data.get("minimumBillingSqft", DEFAULT_MINIMUM)),
+           "rates": dict(data.get("rates") or {})}
+    glass_rates = ({FROSTED_GLASS_ID: SELLER_FROSTED_REFERENCE}
+                   if gst == WOODENMAX_CATALOGUE_GST else {})
+    glass_rates.update({k: v for k, v in (data.get("glassRates") or {}).items()
+                        if k == FROSTED_GLASS_ID and _number(v) is not None})
+    if glass_rates:
+        out["glassRates"] = glass_rates
+    handle_rates = ({VENT_D_HANDLE_ID: SELLER_D_HANDLE_REFERENCE}
+                    if gst == WOODENMAX_CATALOGUE_GST else {})
+    handle_rates.update({k: v for k, v in (data.get("handleRates") or {}).items()
+                         if k == VENT_D_HANDLE_ID and _number(v) is not None})
+    if handle_rates:
+        out["handleRates"] = handle_rates
+    return out
+
+
+def scoped_frosted_glass_item(gid, gst):
+    """Exact 5 mm frosted toughened record scoped to the configured seller/vendor."""
+    if gid != FROSTED_GLASS_ID or not gst:
+        return None
+    rate = _number((read_defaults(gst).get("glassRates") or {}).get(gid))
+    if rate is None:
+        return None
+    return {"id": gid, "name": "5 mm frosted toughened", "makeup": "single",
+            "thicknessMm": 5.0, "overallMm": 5.0, "colour": "frosted",
+            "toughened": True, "rate": rate, "rateUnit": "sqft", "status": "active"}
+
+
+def scoped_d_handle_item(label, gst):
+    """One exact D-type handle set per top-hung ventilator door."""
+    if str(label or "").casefold().strip() != "d-type" or not gst:
+        return None
+    rate = _number((read_defaults(gst).get("handleRates") or {}).get(VENT_D_HANDLE_ID))
+    if rate is None:
+        return None
+    return {"id": VENT_D_HANDLE_ID, "name": "D-type", "category": "handle",
+            "unit": "SET", "rate": rate, "qtyPerDoor": 1}
 
 
 def save_defaults(gst, data):
@@ -75,6 +118,26 @@ def save_defaults(gst, data):
             raise ValueError("Enter valid vendor rates before saving.")
         rates[name] = n
     record = {"sectionSeries": data["sectionSeries"], "minimumBillingSqft": minimum, "rates": rates}
+    keyed = data.get("glassRates")
+    if keyed is None:
+        keyed = read_defaults(gst).get("glassRates") or {}
+    glass_rates = {}
+    for gid, raw in keyed.items():
+        if gid != FROSTED_GLASS_ID or _number(raw) is None:
+            raise ValueError("Enter an exact positive 5 mm frosted toughened glass rate.")
+        glass_rates[gid] = _number(raw)
+    if glass_rates:
+        record["glassRates"] = glass_rates
+    keyed_handles = data.get("handleRates")
+    if keyed_handles is None:
+        keyed_handles = read_defaults(gst).get("handleRates") or {}
+    handle_rates = {}
+    for hid, raw in keyed_handles.items():
+        if hid != VENT_D_HANDLE_ID or _number(raw) is None:
+            raise ValueError("Enter an exact positive ventilator D-type handle set rate.")
+        handle_rates[hid] = _number(raw)
+    if handle_rates:
+        record["handleRates"] = handle_rates
     from WEOS.db.durable_store import put_json
     if not put_json(f"ventilator-defaults:{gst}", "ventilator_defaults", record):
         raise RuntimeError("Ventilator defaults could not be saved.")
@@ -86,10 +149,13 @@ def _exact_glass_rate(cfg):
     gid = str(cfg.get("glassId") or "")
     if not gid:
         return None
-    try:
-        row = get_glass(gid)
-    except FileNotFoundError:
-        return None
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    row = scoped_frosted_glass_item(gid, vendor_gst.get())
+    if row is None:
+        try:
+            row = get_glass(gid)
+        except FileNotFoundError:
+            return None
     if str(row.get("rateUnit") or "").lower() not in {"sqft", "sft", "rs/sft"}:
         return None
     # Only actual single glass with matching current specification may supply a rate.
@@ -106,6 +172,10 @@ def _exact_glass_rate(cfg):
 def _exact_handle_rate(cfg):
     from WEOS.factory.hardware_catalogue import list_hardware
     label = str(cfg.get("handleName") or "D-type").casefold().strip()
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    row = scoped_d_handle_item(label, vendor_gst.get())
+    if row is not None:
+        return _number(row["rate"])
     hits = []
     for row in list_hardware():
         if str(row.get("name") or row.get("label") or "").casefold().strip() != label:
@@ -138,8 +208,10 @@ def enrich_config(cfg):
         for key in ("outerPerRft", "sashPerRft", "mullionPerRft"):
             rates.pop(key, None)
     if cfg.get("_publicPricing"):
-        # A generic saved glass rate cannot price a different make-up.
+        # Public estimates must use an exact glass and handle catalogue rate;
+        # generic vendor rates cannot be assumed to cover the specified hardware.
         rates.pop("glassPerSqft", None)
+        rates.pop("handlePerPc", None)
     rates.update(provided)
     for target, alias in (("outerPerRft","outerRate"), ("sashPerRft","sashRate"),
                           ("mullionPerRft","mullionRate"), ("glassPerSqft","glassRatePerSqft"),
