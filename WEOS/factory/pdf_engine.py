@@ -132,6 +132,7 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
     from WEOS.factory.elevation_pdf import draw_line_model_elevation
     from WEOS.factory.line_addons import is_line_cancelled
     from WEOS.factory.line_kind import line_world
+    from WEOS.factory.fabrication_notes import CUTTING_VERIFICATION_NOTE
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
@@ -207,6 +208,8 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
         paragraph(f"Address: {address or 'Not recorded'}", size=9)
         c.line(left, y + 3, right, y + 3)
         y -= 12
+        paragraph(CUTTING_VERIFICATION_NOTE, font="Helvetica-Bold", size=8)
+        y -= 4
 
     def page():
         c.setFont("Helvetica", 7)

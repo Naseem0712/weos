@@ -84,3 +84,21 @@ def test_mixed_cart_native_order_and_cut_export():
         res=client.post("/api/quote/materials-list",json={"lines":lines,"customer":"Synthetic","part":part})
         assert res.status_code==200, res.text[:200]
         assert "HOLD" in res.text and ("20 ft" if part=="order" else "6096") in res.text
+
+
+def test_fabrication_verification_note_is_factory_only():
+    from WEOS.factory.fabrication_notes import CUTTING_VERIFICATION_NOTE
+    line={"product":"shower_partition","productType":"shower_partition","width":700,
+          "height":700,"qty":1,"colour":"matt_black","commercialTotal":12000,
+          "options":{"shower":{"widthMm":700,"heightMm":700,"qty":1,"shape":"straight",
+                               "operation":"fixed","frameKind":"profile","showerDesigner":True}}}
+    pack=build_quote_materials_list([line],customer="Synthetic")
+    assert CUTTING_VERIFICATION_NOTE in render_workshop_export(pack,part="cuts")
+    assert CUTTING_VERIFICATION_NOTE not in render_workshop_export(pack,part="order")
+    payload={"lines":[line],"customer":"Synthetic"}
+    factory=PdfReader(BytesIO(build_factory_pdf_bytes(payload)))
+    for page in factory.pages:
+        assert CUTTING_VERIFICATION_NOTE in " ".join(page.extract_text().split())
+    customer=PdfReader(BytesIO(build_customer_pdf_bytes(payload)))
+    assert all(CUTTING_VERIFICATION_NOTE not in " ".join(page.extract_text().split())
+               for page in customer.pages)

@@ -426,8 +426,11 @@ body.print-order #cuts,body.print-order .workshop-header,body.print-cuts #order{
         ("Project ID", pack.get("projectId") or "Unsaved / not supplied"), ("Date", pack.get("date"))))
     if pack.get("quoteVersion") is not None:
         identity += " · Version: " + cell(pack["quoteVersion"])
+    from WEOS.factory.fabrication_notes import CUTTING_VERIFICATION_NOTE
+
     cut_heading = ("<section id='cuts'><h1>Cutting list · What to cut</h1>"
-                   "<p class='instruction'><b>For the workshop:</b> Lengths are in mm. Match the item number to the drawing, then read Pieces and Cut length. Do not cut anything marked HOLD.</p>")
+                   "<p class='instruction'><b>For the workshop:</b> Lengths are in mm. Match the item number to the drawing, then read Pieces and Cut length. Do not cut anything marked HOLD.</p>"
+                   "<p class='instruction'>" + cell(CUTTING_VERIFICATION_NOTE) + "</p>")
     if part in {"order", "cuts"}:
         title = order_title if part == "order" else cuts_title
         section = order if part == "order" else (cut_heading + "".join(detail) + bar_plan + warehouse_detail + "</section>")
