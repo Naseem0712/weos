@@ -1,0 +1,100 @@
+"""Fixed public discovery metadata and privacy-preserving links. No data capture or rate code."""
+from urllib.parse import urlencode
+
+ORIGIN = 'https://weos.allukraft.com'
+# Product names, native workflow pages and buyer-facing details. No private records.
+DETAILS = {
+    'c40': ('40 mm Standard aluminium casement', 'casement-window', 'Hinged or fixed aluminium window; public layouts are individual openings.', 'Confirm hinge side viewed from exterior, opening type and glazing.'),
+    'c50': ('50 mm Prestige aluminium casement', 'casement-window', 'Premium casement family; public layouts are individual openings.', 'Confirm hinge side viewed from exterior, opening type and glazing.'),
+    's25': ('25 mm Prestige sliding window', 'sliding-window', 'Aluminium sliding window with track, glass and optional mesh configurations.', 'Confirm track count, operable glass shutters and mesh shutters.'),
+    'domal27': ('27 mm Domal sliding window', 'domal-window', 'Regular Domal sliding family; public preview is a standard sliding opening.', 'Confirm tracks, shutter count and mesh; external fixed modules need separate review.'),
+    's29': ('29 mm Premium sliding window', 'sliding-window', 'Premium aluminium sliding window family; selected track and shutter layout determines materials.', 'Confirm tracks, glass shutters, mesh shutters and glazing.'),
+    'gulf35': ('35 mm Gulf sliding window', 'sliding-window', '35 mm sliding system; use compatible published glass and mesh layouts.', 'Confirm tracks, glass shutters, mesh shutters and glazing.'),
+    'minimal': ('MINIMUL luxury sliding window', 'sliding-window', 'Two-track recessed-bottom sliding design with compatible glass.', 'Confirm two or four glass shutters, glass thickness and finish.'),
+    'telescopic': ('16×45 mm telescopic sliding door', 'telescopic-sliding', 'Fixed and sliding glass panel configurations with compatible track and roller hardware.', 'Confirm fixed+sliding panel arrangement, glazing, finish and installation scope.'),
+    'shower16x45': ('16×45 mm profile shower partition', 'shower-partition', 'Framed straight one-door shower; compatible glazed package and fittings.', 'Confirm straight opening, hinged/sliding door and supported glass/finish combination; other shapes require review.'),
+    'shower_frameless': ('Frameless shower partition', 'shower-partition', 'Frameless straight one-door shower with selected hinge or sliding hardware.', 'Confirm straight opening, hinged/sliding door and glass/hardware finish; other shapes require review.'),
+    'iron_gate': ('Iron louver gate', 'iron-gate', 'Standard coated supply package with supported gate movement, louver orientation and pattern.', 'Confirm sliding/swing/folding movement, louver orientation, pattern, support and site clearance.'),
+    'iron_grill': ('Standard MS security grill', 'iron-grill', 'Category-level planning range; actual grid, section and fitting require a measured quote.', 'Confirm grille pattern, sections, openings, finish and fixing with a fabricator.'),
+    'aluminium_louver': ('Fixed aluminium facade louvers', 'aluminium-louvers', 'Category-level planning range; native sample depicts fixed horizontal blades.', 'Confirm blade orientation, face, spacing, frame/support sections and coating with a fabricator.'),
+    'glass_partition': ('16×45 mm 1+1 glass partition', 'glass-partition', 'Standard 1+1 supply package, fixed and sliding glass panels.', 'Confirm 1+1 layout, glazing, finish and whether installation is required.'),
+}
+
+
+def product_details(product):
+    name, slug, details, question = DETAILS[product]
+    return {'name':name,'description':details,'product_url':f'{ORIGIN}/software/{slug}',
+            'selection_question':question,'signup_url':f'{ORIGIN}/signup'}
+
+
+def supported_inputs(options):
+    return ['width_mm','height_mm','qty'] + [k for k,source in (('layout','layouts'),('glass','glass'),('finish','finishes')) if options.get(source)]
+
+
+def configuration_details(product, options):
+    base=product_details(product)
+    return {**options, **base, 'required_inputs_for_confirmed_estimate':supported_inputs(options),
+            'clarification_questions':['What are the exact overall opening width and height in mm, and quantity?',base['selection_question'],
+                 'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'],
+            'estimate_guidance':'Use confirmed mode for a real user configuration. Ask for missing selections; use illustrative mode only for a clearly labelled sample. Never silently substitute unsupported specifications.',
+            'preview_limits':{'width_mm':[300,6500],'height_mm':[300,3500],'quantity_max':20},
+            'enquiry_url':f'{ORIGIN}/software/enquiry'}
+
+
+def _default_values(req, options):
+    values={'qty':req.qty, 'layout':req.layout if req.layout is not None else options['layouts'][0],
+            'glass':req.glass if req.glass is not None else options.get('defaultGlass',next(iter(options.get('glass',[])),None)),
+            'finish':req.finish if req.finish is not None else next(iter(options.get('finishes',[])),None)}
+    return values
+
+
+def unspecified(req, options):
+    # A quantity of 1 is a reasonable illustrative default, never a measured assumption.
+    return [k for k in supported_inputs(options) if k not in req.model_fields_set or getattr(req,k,None) is None]
+
+
+def clarification(req, options):
+    missing=unspecified(req,options)
+    if not missing or req.request_mode!='confirmed': return None
+    defaults=_default_values(req,options)
+    return {'product':req.product,'status':'HOLD','reason':'clarification_required','missing_inputs':missing,
+            'suggested_default_scenario':{k:defaults[k] for k in missing if k in defaults},
+            'questions':configuration_details(req.product,options)['clarification_questions'],
+            'note':'No calculation performed. Confirm the missing specifications before requesting a measured estimate.'}
+
+
+def _frag(mapping):
+    # Fragment stays client-side until user deliberately generates a design or submits consent form.
+    return urlencode({key:value for key,value in mapping.items() if value is not None})
+
+
+def add_context(req, options, result):
+    meta=product_details(req.product); result={**result,**{k:meta[k] for k in ('name','description','product_url','signup_url')}}
+    result['configuration_url']=f"{ORIGIN}/software/{DETAILS[req.product][1]}#demo"
+    # Only the validated native result can supply a matched preview configuration. A failed request cannot default.
+    if ('width_mm' in result and 'height_mm' in result and 'layout' in result and
+            300<=result['width_mm']<=6500 and 300<=result['height_mm']<=3500 and 1<=result.get('qty',0)<=20):
+        config={k:result.get(k) for k in ('product','width_mm','height_mm','qty','layout','glass','finish')}
+        result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})
+        result['design_preview_note']='Prefilled exact configuration; click Generate native preview to see the drawing. Native geometry can still require review; this is not manufacturing approval.'
+    else:
+        config={'product':req.product,'width_mm':req.width_mm,'height_mm':req.height_mm,
+                'qty':req.qty if 'qty' in req.model_fields_set else None}
+        # Do not repeat arbitrary unsupported user text in a public link.
+        for field, source in (('layout','layouts'),('glass','glass'),('finish','finishes')):
+            value=getattr(req,field,None)
+            if value in options.get(source,[]): config[field]=value
+        result['design_preview_note']='No matched public drawing link for this selection. Review missing or unsupported details in WEOS; no fallback is claimed.'
+    for intent,label in [('quote','request_quotation_url'),('measurement','request_site_measurement_url')]:
+        result[label]=f'{ORIGIN}/software/enquiry#'+_frag({'intent':intent,**config})
+    result['enquiry_note']='Opening an enquiry does not send anything. Contact details must be entered by the user, who must consent and submit; measurement availability is not guaranteed.'
+    missing=unspecified(req,options)
+    if req.request_mode=='illustrative' and missing:
+        defaults=_default_values(req,options)
+        result['assumptions']={k:result.get(k,defaults.get(k)) for k in missing}
+        result['confirmation_required']=missing
+        result['estimate_mode']='illustrative_default_scenario'
+        result['assumption_note']='Unspecified values are illustrative defaults, not user-confirmed specifications. Ask the user before treating this estimate as their requested configuration.'
+    else:
+        result['estimate_mode']=req.request_mode
+    return result

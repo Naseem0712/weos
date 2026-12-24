@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import calendar
 
 from WEOS.factory.platform_usage import IST
-from WEOS.factory.public_tool_usage import RETENTION_DAYS, TOOLS, PRODUCTS, OUTCOMES, TRAFFIC, CLIENTS, REASONS, client_version
+from WEOS.factory.public_tool_usage import RETENTION_DAYS, TOOLS, PRODUCTS, OUTCOMES, TRAFFIC, CLIENTS, REASONS, PLATFORMS, client_version
 
 PERIODS = {"today", "yesterday", "last7", "last30", "weekly", "monthly", "custom"}
 ESTIMATE_TOOLS = {"calculate_estimate", "compare_products"}
@@ -24,7 +24,18 @@ REASON_LABELS = {"none":"None", "unspecified":"Reason unavailable", "historical_
     "body_size":"Request exceeds size limit", "rate_limit":"Rate limit", "invalid_test_token":"Invalid/expired test identifier",
     "invalid_request":"HTTP 400 invalid request (specific cause unavailable)", "unsupported_media":"Unsupported media type",
     "not_found":"Not found", "access_denied":"Access denied", "http_rejected":"Other HTTP rejection",
-    "server_error":"HTTP server error", "tool_error":"Tool error (specific cause unavailable)"}
+    "server_error":"HTTP server error", "tool_error":"Tool error (specific cause unavailable)",
+    "clarification_required":"More product selections required",
+    "mcp_invalid_content_type":"HTTP 400: missing/invalid JSON Content-Type",
+    "mcp_json_parse_error":"HTTP 400: malformed JSON",
+    "mcp_invalid_jsonrpc":"HTTP 400: invalid JSON-RPC envelope",
+    "mcp_unsupported_protocol":"HTTP 400: unsupported MCP protocol version",
+    "mcp_get_post_only":"HTTP 405: GET unsupported; WEOS MCP is POST-only",
+    "mcp_method_not_supported":"HTTP 405: HTTP method unsupported",
+    "mcp_no_session_termination":"HTTP 405: DELETE session termination unsupported in stateless MCP",
+    "mcp_not_acceptable":"HTTP 406: required response Accept media type missing",
+    "mcp_origin_rejected":"HTTP 403: request origin rejected",
+    "mcp_host_rejected":"HTTP 421: request host rejected"}
 
 def _parse_date(value):
     if value is None:
@@ -92,7 +103,7 @@ def _allowed(r):
 def _rows(a,b,traffic,channel):
     from sqlalchemy import select, func
     from WEOS.db.engine import init_db, session_scope
-    from WEOS.db.models import PublicToolHourly as H, PublicToolDaily as D
+    from WEOS.db.models import PublicToolHourly as H, PublicToolDaily as D, PublicToolPlatformHourly as P
     if not init_db().get("ok"): raise RuntimeError("Usage database unavailable")
     with session_scope() as s:
         earliest_candidates=[s.scalar(select(func.min(model.date))) for model in (H,D)]
@@ -105,7 +116,19 @@ def _rows(a,b,traffic,channel):
             q=select(D).where(D.date>=a.isoformat(),D.date<=b.isoformat())
             if channel!="all": q=q.where(D.channel==channel)
             items.extend(_normalize_legacy(r) for r in s.scalars(q))
-    return [r for r in items if _allowed(r)], earliest
+        pq=select(P).where(P.date>=a.isoformat(),P.date<=b.isoformat())
+        if traffic!="all": pq=pq.where(P.traffic==traffic)
+        if channel!="all": pq=pq.where(P.channel==channel)
+        platforms=[]
+        for r in s.scalars(pq):
+            name=r.client if r.client in CLIENTS else "Unknown"
+            row=dict(date=r.date,hour=r.hour,channel=r.channel,level=r.level,tool=r.tool,
+                     product="all",outcome=r.outcome,traffic=r.traffic if r.traffic in TRAFFIC else "unknown",
+                     client=name,version=client_version(r.client_version,name),
+                     platform=r.platform if r.platform in PLATFORMS else "Unknown",
+                     count=int(r.count),ms=int(r.elapsed_ms),first=None,last=None)
+            if _allowed(row): platforms.append(row)
+    return [r for r in items if _allowed(r)], earliest, platforms
 
 def _metrics(rows):
     tr=[r for r in rows if r["level"]=="transport"]
@@ -184,6 +207,86 @@ def _clients(rows):
     data.sort(key=lambda r:(-r[9],-r[12],r[1],str(r[2])))
     return _table("AI client report",["Client family","Client name","Version","Traffic","Channel","Client name status","Credential status","First observed IST","Last observed IST","Requests","Handshake","Discovery","Tool attempts","Estimate attempts","Successful estimates"],data)
 
+
+def _platform_table(rows):
+    """Supplementary dimension only. Historical totals cannot be platform-split."""
+    groups=defaultdict(list)
+    for r in rows: groups[(r["client"],r["version"],r["platform"],r["traffic"],r["channel"])].append(r)
+    values=[]
+    for (client,version,platform,traffic,channel),g in groups.items():
+        m=_metrics(g)
+        values.append([_client_group(client),client,version or None,platform,
+                       "Unavailable" if platform=="Unknown" else "Unverified declaration / UA family",
+                       TRAFFIC_LABEL[traffic],channel.upper(),m["requests"],m["handshake"],m["discovery"],
+                       m["toolAttempts"],m["calculationAttempts"],m["successfulTools"],m["averageResponseMs"]])
+    values.sort(key=lambda r:(-r[7],-r[10],r[1],str(r[2]),r[3]))
+    return _table("Declared client platforms (new observations only)",
+        ["Client family","Client name","Version","Platform family","Platform status","Traffic","Channel",
+         "Requests","Handshake","Discovery","Tool attempts","Estimate attempts","Successful tools","Avg response ms"], values)
+
+
+def _repeat_cohort_table(rows):
+    """Repeated aggregate software cohorts, never sessions, devices or users."""
+    groups=defaultdict(list)
+    for r in rows:
+        if r["level"]=="transport": groups[(r["client"],r["version"],r["traffic"],r["channel"])].append(r)
+    values=[]
+    for (client,version,traffic,channel),g in groups.items():
+        hours={(r["date"],r["hour"]) for r in g if r["hour"] is not None}
+        days={r["date"] for r in g}
+        count=sum(r["count"] for r in g)
+        repeats="Multiple observed days" if len(days)>1 else "Multiple observed hours" if len(hours)>1 else "One observed day / hour"
+        values.append([_client_group(client),client,version or None,TRAFFIC_LABEL[traffic],channel.upper(),
+                       count,len(days),len(hours) if hours else None,repeats])
+    values.sort(key=lambda row:(-row[5],row[1],str(row[2])))
+    return _table("Anonymous repeat-cohort activity (not users)",
+        ["Client family","Client name","Version","Traffic","Channel","Requests","Observed days","Recorded hour buckets","Cohort activity signal"],values)
+
+
+_HTTP_CODES={"mcp_invalid_content_type":"400","mcp_json_parse_error":"400","mcp_invalid_jsonrpc":"400",
+    "mcp_unsupported_protocol":"400","invalid_request":"400","access_denied":"401/403",
+    "mcp_origin_rejected":"403","mcp_host_rejected":"421","mcp_get_post_only":"405",
+    "mcp_method_not_supported":"405","mcp_no_session_termination":"405","method_not_allowed":"405",
+    "mcp_not_acceptable":"406","unsupported_media":"415","invalid_test_token":"401",
+    "not_found":"404","body_size":"413","rate_limit":"429","invalid_tool_arguments":"422",
+    "server_error":"5xx","http_rejected":"Other 4xx"}
+
+def _transport_rejection_table(rows):
+    groups=defaultdict(int)
+    for r in rows:
+        if r["level"]!="transport" or r["outcome"]=="success": continue
+        key=(r["channel"].upper(),TRAFFIC_LABEL[r["traffic"]],STAGES.get(r["tool"],r["tool"]),r["outcome"],
+             _HTTP_CODES.get(r["reason"],"Unavailable"),REASON_LABELS.get(r["reason"],"Reason unavailable"))
+        groups[key]+=r["count"]
+    return _table("Transport HTTP rejection categories",
+                  ["Channel","Traffic","Stage","Outcome","HTTP status / class","Recorded reason","Requests"],
+                  [[*k,n] for k,n in sorted(groups.items(),key=lambda kv:(-kv[1],kv[0]))])
+
+def _traffic_load(rows):
+    """Load is observed request volume/timing, not CPU/RAM or unique visitors."""
+    buckets=defaultdict(list)
+    for r in rows:
+        if r["hour"] is not None and r["level"] in {"transport","tool","product"}:
+            buckets[(r["date"],r["hour"])].append(r)
+    values=[]
+    graph=[]
+    for (day,hour),g in sorted(buckets.items()):
+        m=_metrics(g)
+        unknown_stage=any(r["level"]=="transport" and r["channel"]=="mcp" and r["tool"]=="transport" for r in g)
+        discovery=None if unknown_stage else m["discovery"]
+        attempts=None if unknown_stage and not any(r["level"]=="tool" for r in g) else m["calculationAttempts"]
+        tr=[r for r in g if r["level"]=="transport"]
+        rate_limited=sum(r["count"] for r in tr if r["outcome"]=="rate_limited")
+        successful=sum(r["count"] for r in tr if r["outcome"]=="success")
+        values.append([day,f"{hour:02d}:00",m["requests"],successful,m["transportRejections"],rate_limited,
+                       m["transportErrors"],m["averageResponseMs"],m["toolAttempts"],discovery,attempts,
+                       m["successfulCalculations"],m["averageToolMs"]])
+        graph.append(dict(date=day,hour=hour,requests=m["requests"],toolAttempts=m["toolAttempts"],
+                          discovery=discovery,estimateAttempts=attempts))
+    return _table("Hourly traffic & load (IST)",["Date","Hour IST","Requests","HTTP success","Rejections / limited",
+        "Rate limited","Transport errors","Avg response ms","Tool attempts","Discovery","Estimate attempts",
+        "Successful estimate selections","Avg tool ms"],values),graph
+
 def build_report(period="last30",start=None,end=None,traffic="all",channel="all",*,now=None):
     if traffic not in set(TRAFFIC)|{"all"} or channel not in {"all","mcp","rest"}:
         raise ValueError("Invalid traffic or channel filter.")
@@ -191,7 +294,8 @@ def build_report(period="last30",start=None,end=None,traffic="all",channel="all"
     today=now.date()
     a,b,pa,pb=resolve_period(period,start,end,today)
     retained_start=today-timedelta(days=RETENTION_DAYS-1)
-    rows,earliest=_rows(max(pa,retained_start),b,traffic,channel)
+    rows,earliest,platform_rows=_rows(max(pa,retained_start),b,traffic,channel)
+    platforms=[r for r in platform_rows if a.isoformat()<=r["date"]<=b.isoformat()]
     cur=[r for r in rows if a.isoformat()<=r["date"]<=b.isoformat()]
     prev=[r for r in rows if pa.isoformat()<=r["date"]<=pb.isoformat()]
     m=_metrics(cur); p=_metrics(prev)
@@ -201,7 +305,11 @@ def build_report(period="last30",start=None,end=None,traffic="all",channel="all"
     note=("Counts are observed aggregate activity, not unique people. The first exact date/hour of older observations cannot be reconstructed. "
           f"Retained aggregate reporting window: {RETENTION_DAYS} days; oldest observed date: {earliest or 'unavailable'}. "
           "Batched counters may omit traffic during a restart or outage. Hourly chart excludes historic daily-only rows. "
-          "Successful estimates count successful product selections from estimate/compare, not previews, quote orders or unique users.")
+          "Successful estimates count successful product selections from estimate/compare, not previews, quote orders or unique users. "
+          "Repeated cohort activity groups public client declarations across recorded time buckets only; it cannot identify repeated individuals. "
+          "Platform observations are broad self-reported header or User-Agent families; historical traffic without a platform dimension is not reclassified or added to totals. "
+          "Hourly load describes observed traffic volume and mean response time, not infrastructure CPU/RAM or latency percentiles. "
+          "Historical HTTP and tool error reasons cannot be reconstructed when telemetry did not capture them.")
     if not comparable: note+=" Previous-period growth is unavailable because the baseline is outside confirmed retained data."
     if b==today: note+=" Current IST day is partial; prior-period and bucket growth compare recorded counts, not elapsed-time adjusted. Period bucket rows can be partial due to selected range."
     if (b-a)!=(pb-pa): note+=" Calendar month lengths may differ."
@@ -220,24 +328,24 @@ def build_report(period="last30",start=None,end=None,traffic="all",channel="all"
         ("Monthly activity",lambda r:r["date"][:7],lambda k:(date.fromisoformat(k+"-01")-timedelta(days=1)).isoformat()[:7])]:
         tables.append(_period_table(title,cur,rows,key,prev_key))
     tables.append(_clients(cur))
+    tables.append(_platform_table(platforms))
+    tables.append(_repeat_cohort_table(cur))
     stages=defaultdict(int)
     products=defaultdict(lambda:defaultdict(int))
     reasons=defaultdict(int)
-    hourly=defaultdict(lambda:{"transport":0,"tool":0})
     for r in cur:
         if r["level"]=="transport": stages[(r["channel"].upper(),TRAFFIC_LABEL[r["traffic"]],STAGES.get(r["tool"],r["tool"]),r["outcome"])]+=r["count"]
         if r["level"]=="product" and r["tool"] in DEMAND_TOOLS:
             g=products[(r["product"],r["tool"],TRAFFIC_LABEL[r["traffic"]],r["channel"].upper())]
             g["total"]+=r["count"];g[r["outcome"]]+=r["count"];g["ms"]+=r["ms"]
         if r["outcome"]!="success": reasons[(r["level"],r["channel"].upper(),TRAFFIC_LABEL[r["traffic"]],r["tool"],r["product"],r["outcome"],REASON_LABELS.get(r["reason"],"Reason unavailable"))]+=r["count"]
-        if r["hour"] is not None and r["level"] in {"transport","tool"}:
-            hourly[(r["date"],r["hour"])][r["level"]]+=r["count"]
     tables.append(_table("MCP transport stages",["Channel","Traffic","Stage","Outcome","Requests"],[[*k,v] for k,v in sorted(stages.items())]))
     tables.append(_table("Product demand",["Product","Operation","Traffic","Channel","Selections","Success","HOLD","Rejected / limited","Errors","Avg ms"],
         [[*k,g["total"],g["success"],g["hold"],g["rejected"]+g["rate_limited"],g["error"],round(g["ms"]/g["total"],1)] for k,g in sorted(products.items(),key=lambda kv:(-kv[1]["total"],kv[0]))]))
     tables.append(_table("HOLD rejection error reasons",["Measure","Channel","Traffic","Tool","Product","Outcome","Reason","Count"],[[*k,v] for k,v in sorted(reasons.items(),key=lambda kv:(-kv[1],kv[0]))]))
-    graph=[dict(date=d,hour=h,requests=g["transport"],toolAttempts=g["tool"]) for (d,h),g in sorted(hourly.items())]
-    tables.append(_table("Hourly traffic (IST)",["Date","Hour IST","Requests","Tool attempts"],[[r["date"],f'{r["hour"]:02d}:00',r["requests"],r["toolAttempts"]] for r in graph]))
+    tables.append(_transport_rejection_table(cur))
+    hourly_table,graph=_traffic_load(cur)
+    tables.append(hourly_table)
     return dict(startDate=a.isoformat(),endDate=b.isoformat(),generatedAtIst=now.isoformat(timespec="seconds"),
                 filters=dict(period=period,traffic=traffic,channel=channel),metrics=m,coverageNote=note,
                 attribution=ATTRIBUTION,sessionCountMeaning=SESSION_MEANING,tables=tables,hourlyGraph=graph)

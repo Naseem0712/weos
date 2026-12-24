@@ -516,6 +516,27 @@ class PublicToolHourly(Base):
     first_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+class PublicToolPlatformHourly(Base):
+    """Coarse declared client/platform counters only; not per-person or session records.
+
+    Kept separate so the existing canonical totals and historical rows do not
+    need destructive primary-key changes. This table is NEVER added to totals.
+    """
+    __tablename__ = "public_tool_platform_hourly"
+    date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(5), primary_key=True)
+    level: Mapped[str] = mapped_column(String(10), primary_key=True)
+    tool: Mapped[str] = mapped_column(String(24), primary_key=True)
+    outcome: Mapped[str] = mapped_column(String(16), primary_key=True)
+    traffic: Mapped[str] = mapped_column(String(10), primary_key=True)
+    client: Mapped[str] = mapped_column(String(24), primary_key=True)
+    client_version: Mapped[str] = mapped_column(String(16), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    elapsed_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class PublicToolTestCredential(Base):
     """Expiring credential hashes, never joined to telemetry or workspace records."""
     __tablename__ = "public_tool_test_credential"

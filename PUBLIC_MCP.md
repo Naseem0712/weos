@@ -21,6 +21,17 @@ under the argument "request". For comparisons supply "requests" with 2–4 entri
 Sliding layout is tracks-glass shutters-mesh shutters. Read the configuration
 options for each product before requesting a specific layout.
 
+For a real measured estimate, use `request_mode: "confirmed"`. Missing applicable
+quantity/layout/glass/finish inputs return `HOLD` / `clarification_required` with
+questions and no calculated amount. Legacy requests retain explicitly labelled
+illustrative defaults. No configuration is silently substituted. Product links and
+prefilled native design links include only product and validated technical choices
+in the URL fragment; the user chooses Generate. A category planning range remains
+a category range, not an exact engineered selling price. Quotation and site
+measurement links open the existing consent enquiry workflow; no enquiry is sent
+until a user enters contact details, provides consent and submits it.
+
+
 ```json
 {"product":"s25","width_mm":2085,"height_mm":1735,"layout":"2-2-0","glass":"5mm_clear_toughened","finish":"white","qty":3}
 ```

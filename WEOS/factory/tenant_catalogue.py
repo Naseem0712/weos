@@ -141,6 +141,7 @@ def prefetch_calculation_reads(items: list[tuple[str, str]]) -> None:
         _prefix(kind) + item_id: (gst, kind, item_id)
         for kind, item_id in items
         if item_id and (gst, kind, item_id) not in memo
+        and not memo.get((gst, "catalogue_complete", kind))
     }
     if not requested:
         return

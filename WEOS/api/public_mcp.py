@@ -14,6 +14,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from starlette.concurrency import run_in_threadpool
 
 from WEOS.factory import tenant_catalogue, public_tool_usage as usage
+from WEOS.api.public_discovery import product_details, configuration_details, clarification, add_context
 from WEOS.factory.woodenmax_window_preview import (
     FINDER_PAGE, SLIDING_LAYOUTS, locked_window_preview,
 )
@@ -21,7 +22,7 @@ from WEOS.factory.woodenmax_window_preview import (
 HOSTS = ["weos.allukraft.com", "www.weos.allukraft.com"]
 class ObservedMCP(FastMCP):
     async def call_tool(self, name, arguments):
-        tool = name if name in usage.TOOLS and name not in ("transport", "marketing_preview", "unknown") else "unknown"
+        tool = name if name in {"get_products","get_configurations","calculate_estimate","validate_configuration","compare_products"} else "unknown"
         started = monotonic()
         scope = usage.SCOPE.set(("mcp", tool))
         outcome, reason = "error", "tool_error"
@@ -37,8 +38,19 @@ class ObservedMCP(FastMCP):
         except ToolError as exc:
             if tool == "unknown":
                 outcome, reason = "rejected", "unknown_tool"
-            elif isinstance(exc.__cause__, (ValidationError, ValueError)):
-                outcome, reason = "rejected", "invalid_tool_arguments"
+            else:
+                # A ToolError may wrap either invalid arguments OR a real
+                # tool/engine failure. Recheck only the registered argument
+                # schema (never execute the tool again, never log arguments).
+                # A valid argument schema is not evidence of input rejection.
+                try:
+                    registered=self._tool_manager.get_tool(name)
+                    meta=registered.fn_metadata
+                    meta.arg_model.model_validate(meta.pre_parse_json(arguments))
+                except ValidationError:
+                    outcome, reason = "rejected", "invalid_tool_arguments"
+                except Exception:
+                    pass
             raise
         finally:
             usage.record("mcp", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
@@ -83,18 +95,23 @@ class Request(BaseModel):
     layout: str | None = Field(default=None, max_length=24)
     glass: str | None = Field(default=None, max_length=36, pattern="^[a-z0-9_]+$")
     finish: str | None = Field(default=None, max_length=24)
+    request_mode: Literal["confirmed", "illustrative"] = Field(default="illustrative", description="Confirmed: require all applicable selections, no guessing. Illustrative: labelled default scenario only; report every assumption.")
 
 
 @mcp.tool(annotations=READ)
 def get_products() -> dict[str, object]:
-    """List WEOS public product IDs and tiers. Null means tier not assigned."""
-    return {"products": [{"product": k, "family": v[0], "tier": v[1], "series": v[2]}
+    """Find the relevant WEOS window, door, shower, partition, iron gate, grill or aluminium louver product. Return named series, public feature pages and signup links. Call get_configurations before estimating; never infer product specifications."""
+    return {"products": [{"product": k, "family": v[0], "tier": v[1], "series": v[2], **product_details(k)}
                          for k, v in PRODUCTS.items()]}
 
 
 @mcp.tool(annotations=READ)
 def get_configurations(product: Product) -> dict[str, object]:
-    """Get layout codes, finishes and glazing choices before estimating. First layout is default."""
+    """Get supported layouts, glass and finish codes, required inputs, clarification questions and relevant public design/enquiry links. Ask for missing specifications before using confirmed estimate mode."""
+    return configuration_details(product, _get_configurations(product))
+
+
+def _get_configurations(product: Product) -> dict[str, object]:
     family, tier, series = PRODUCTS[product]
     finishes = ["black", "white", "black_texture", "oak", "teak", "walnut"]
     if family == "gate":
@@ -128,11 +145,11 @@ def get_configurations(product: Product) -> dict[str, object]:
                              and product != "minimal" else "shutters" if product == "minimal" else "opening"}
 
 
-def compute(req):
+def compute(req, options=None):
     product = req.product
     family, _, series = PRODUCTS[product]
     w, h, qty = req.width_mm, req.height_mm, req.qty
-    options = get_configurations(product)
+    options = options if options is not None else _get_configurations(product)
     layout = req.layout if req.layout is not None else options["layouts"][0]
     glass = req.glass if req.glass is not None else options.get("defaultGlass", next(iter(options["glass"]), None))
     finish = req.finish if req.finish is not None else next(iter(options.get("finishes", [])), None)
@@ -202,7 +219,19 @@ async def _evaluate(req):
     async with slots:
         token = tenant_catalogue.vendor_gst.set(None)
         try:
-            return await run_in_threadpool(compute, req)
+            def run():
+                options = _get_configurations(req.product)
+                missing = clarification(req, options)
+                if missing:
+                    return add_context(req, options, missing)
+                try:
+                    result = compute(req, options=options)
+                except ValueError:
+                    result = {"product": req.product, "status": "HOLD", "reason": "Check size and configuration against available options."}
+                except Exception:
+                    result = {"product": req.product, "status": "HOLD", "reason": "Public estimate unavailable. Request review."}
+                return add_context(req, options, result)
+            return await run_in_threadpool(run)
         except ValueError:
             return {"product": req.product, "status": "HOLD", "reason": "Check size and configuration against available options."}
         except Exception:
@@ -213,20 +242,20 @@ async def _evaluate(req):
 
 @mcp.tool(annotations=READ)
 async def calculate_estimate(request: Request) -> dict[str, object]:
-    """Indicative selling estimate in INR before GST, not a final sale or purchase costs. Dimensions in mm. Report defaults and HOLD as returned; confirm service coverage and installation availability separately."""
+    """Calculate a public indicative selling estimate in INR before GST. For a user's actual project use request_mode=confirmed with exact measured width/height, qty, layout, glass and finish where applicable; call get_configurations and ask for missing specs instead of guessing. Illustrative mode is only a labelled default scenario. Return assumptions/HOLD, the exact native design link if supported, and consent-based quotation/site measurement enquiry links. Do not request or transmit personal contact information in the tool."""
     return await evaluate(request)
 
 
 @mcp.tool(annotations=READ)
 async def validate_configuration(request: Request) -> dict[str, object]:
-    """Check availability of a public estimate. This does not approve fabrication."""
+    """Check whether a selected specification has an available public estimate without exposing selling totals. Confirm all required inputs, report HOLD and relevant native design/consent enquiry links. Does not approve fabrication."""
     result = await evaluate(request)
     return {k: v for k, v in result.items() if k not in ("unit_before_gst", "total_before_gst", "budget_min_before_gst", "budget_max_before_gst")}
 
 
 @mcp.tool(annotations=READ)
 async def compare_products(requests: Annotated[list[Request], Field(min_length=2, max_length=4)]) -> dict[str, object]:
-    """Compare 2–4 WEOS indicative selling estimates. Mention differences in scope, glazing, layouts and unconfirmed installation availability."""
+    """Compare 2–4 WEOS public indicative selling estimates for explicitly selected products. For each use confirmed mode and ask for missing specifications; do not compare a default sample to a user-confirmed configuration without stating assumptions. Mention service scope and installation availability."""
     if not 2 <= len(requests) <= 4:
         raise ValueError("Compare requires 2 to 4 configurations.")
     return {"results": [await evaluate(req) for req in requests]}
@@ -327,13 +356,16 @@ def install(app):
             if "/" in ua and usage.client_label(ua)==label:
                 version=usage.client_version(ua.rsplit("/",1)[-1],label)
         source = usage.REQUEST_SOURCE.set(("unknown", label, version))
+        platform = usage.REQUEST_PLATFORM.set(usage.client_platform(request.headers.get("x-weos-client-platform"),request.headers.get("user-agent")))
         request.state.public_transport_kind = "mcp_other" if channel=="mcp" else "transport"
         try:
             response = await _protect(request, call_next, path)
             status = response.status_code
             outcome = ("rate_limited" if status == 429 else "rejected" if 400 <= status < 500
                        else "error" if status >= 500 else "success")
-            reason = getattr(request.state, "public_rejection_reason", usage.http_reason(status)) if outcome != "success" else "none"
+            reason = "none" if outcome=="success" else getattr(request.state,"public_rejection_reason",None)
+            if reason is None:
+                reason = await _mcp_transport_reason(request,status) if channel=="mcp" else usage.http_reason(status)
             # REST validation and pre-handler rate limits never enter rest_call.
             # Retain the fixed route's aggregate outcome, never the failed body.
             if channel == "rest" and outcome in ("rejected", "rate_limited"):
@@ -349,10 +381,50 @@ def install(app):
         finally:
             usage.record(channel, "transport", request.state.public_transport_kind, "all", outcome, monotonic() - started, reason=reason)
             usage.REQUEST_SOURCE.reset(source)
+            usage.REQUEST_PLATFORM.reset(platform)
+
+    async def _mcp_transport_reason(request,status):
+        """Classify only observed HTTP rejection conditions.
+
+        MCP SDK 1.29 validates content-type, host/origin, Accept, JSON,
+        JSON-RPC envelope, then protocol version. No response text, JSON-RPC
+        IDs, arguments, prompt or header values are retained. If there is no
+        matching observable condition, the reason stays unknown/HTTP-only.
+        """
+        if status==405:
+            if request.method=="GET": return "mcp_get_post_only"
+            if request.method=="DELETE": return "mcp_no_session_termination"
+            return "mcp_method_not_supported"
+        if status==406: return "mcp_not_acceptable"
+        if status==421: return "mcp_host_rejected"
+        if status==403 and request.headers.get("origin"): return "mcp_origin_rejected"
+        if status!=400 or request.method!="POST": return usage.http_reason(status)
+        content_type=request.headers.get("content-type","")
+        if not content_type.lower().startswith("application/json"): return "mcp_invalid_content_type"
+        try:
+            body=await request.json()
+        except (ValueError,TypeError):
+            return "mcp_json_parse_error"
+        try:
+            from mcp.types import JSONRPCMessage, JSONRPCRequest
+            parsed=JSONRPCMessage.model_validate(body)
+        except ValidationError:
+            return "mcp_invalid_jsonrpc"
+        except Exception:
+            return "invalid_request"
+        try:
+            from mcp.server.streamable_http import SUPPORTED_PROTOCOL_VERSIONS, DEFAULT_NEGOTIATED_VERSION
+            if not(isinstance(parsed.root,JSONRPCRequest) and parsed.root.method=="initialize"):
+                if request.headers.get("mcp-protocol-version",DEFAULT_NEGOTIATED_VERSION) not in SUPPORTED_PROTOCOL_VERSIONS:
+                    return "mcp_unsupported_protocol"
+        except Exception:
+            pass
+        return "invalid_request"
 
     async def _protect(request, call_next, path):
         if path == "/mcp" or path.startswith("/api/public/v1/"):
             if request.method == "GET" and path == "/mcp":
+                request.state.public_rejection_reason="mcp_get_post_only"
                 return JSONResponse({"detail": "Use POST"}, 405, headers={"Allow": "POST"})
             if request.method == "POST":
                 size = request.headers.get("content-length", "")
@@ -404,6 +476,8 @@ def install(app):
                             if reported!="Unknown":
                                 label=reported
                                 version=usage.client_version(info.get("version"),label)
+                            declaration=usage.client_platform(info.get("platform"))
+                            if declaration!="Unknown": usage.REQUEST_PLATFORM.set(declaration)
                     elif method in ("tools/list","resources/list","prompts/list","resources/templates/list"):
                         request.state.public_transport_kind = "mcp_discovery"
                     elif method == "tools/call":
@@ -414,5 +488,5 @@ def install(app):
                     pass
             usage.REQUEST_SOURCE.set((traffic, label, version))
             request.scope["headers"] = [(k, v) for k, v in request.scope["headers"]
-                                        if k.lower() not in (b"cookie", b"x-weos-session", b"authorization", b"x-weos-test-token", b"x-weos-external-token", b"x-weos-client", b"x-weos-client-version")]
+                                        if k.lower() not in (b"cookie", b"x-weos-session", b"authorization", b"x-weos-test-token", b"x-weos-external-token", b"x-weos-client", b"x-weos-client-version", b"x-weos-client-platform")]
         return await call_next(request)

@@ -29,6 +29,7 @@ def _pack(unit, qty):
     return {"unitPrice": float(money), "amount": float(money*qty), "lineTotal": float(money*qty), "currency": "INR"}
 
 
+@tenant_catalogue.memoize_export_catalogue_reads
 def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colour="black",
                            glassShutters=2, rollingMesh=False, market="IN"):
     market, _ = _window_service_scope(market)
@@ -42,6 +43,8 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
         raise ValueError("Unsupported MINIMUL finish.")
     token = tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
+        tenant_catalogue.prefetch_window_calculation_reads(
+            "minimul", "minimul", system="sliding", glass_id=glass)
         product = load_product("minimul", strict=True)
         product_limits = product["catalogue"]
         pane = get_glass(glass)

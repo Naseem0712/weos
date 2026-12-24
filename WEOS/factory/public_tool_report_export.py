@@ -21,6 +21,8 @@ _MUTED = "526760"
 _PALE = "EBF5F0"
 _RULE = "CDDFD5"
 _BLUE = "3F6799"
+_GOLD = "B27327"
+_TEAL = "23827B"
 _LIGHT = "F6F9F7"
 _LOGO = Path(__file__).resolve().parents[1] / "website" / "plugin" / "logo.png"
 _INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
@@ -102,40 +104,58 @@ def _hourly_rows(report: Mapping[str, Any]):
         tools = point["toolAttempts"]
         if any(not isinstance(x, int) or isinstance(x, bool) or x < 0 for x in [hour, requests, tools]) or hour > 23:
             raise ValueError("Invalid hourly report counter")
-        rows.append((date, hour, requests, tools))
-    return sorted(rows)
+        discovery, estimates = point.get("discovery"), point.get("estimateAttempts")
+        if any(v is not None and (not isinstance(v, int) or isinstance(v, bool) or v < 0)
+               for v in [discovery, estimates]):
+            raise ValueError("Invalid classified hourly report counter")
+        rows.append((date, hour, requests, tools, discovery, estimates))
+    return sorted(rows, key=lambda row: (row[0], row[1]))
 
 
-def _hourly_series(rows):
-    """Hourly chart is exact for one day, totals by hour for a multi-day range.
+def _has_classified_hours(rows):
+    return any(row[4] is not None or row[5] is not None for row in rows)
 
-    Missing hours are not invented as zero. Explicit zero points remain zero.
-    Hourly tables in the source and Excel workbook retain date-specific values.
+
+def _hourly_series(rows, *, classified=False):
+    """Observe hour buckets exactly, preserving gaps and classification coverage.
+
+    For a multi-date filter, aggregate by IST hour of day. A classified total
+    is unavailable if *any recorded bucket* for the hour has unknown
+    classification. Neither an unrecorded hour nor a recorded partially-
+    unknown classification is silently assumed to be zero.
     """
     dates = sorted({r[0] for r in rows})
-    grouped = defaultdict(lambda: [0, 0])
-    for _, hour, requests, tools in rows:
-        grouped[hour][0] += requests
-        grouped[hour][1] += tools
-    values = [(f"{h:02d}:00", *grouped[h]) if h in grouped else (f"{h:02d}:00", None, None)
-              for h in range(24)]
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row[1]].append(row[4:6] if classified else row[2:4])
+    values = []
+    for h in range(24):
+        group = grouped.get(h, [])
+        counts = [sum(row[i] for row in group)
+                  if group and all(row[i] is not None for row in group)
+                  else None for i in range(2)]
+        values.append((f"{h:02d}:00", *counts))
     note = (f"Observed hour buckets for {dates[0]} (IST)."
             if len(dates) == 1 else
             f"Totals by hour of day (IST) across {len(dates)} dates with hourly observations.")
-    return values, note + " Missing hours are not recorded; they are not assumed to be zero."
+    note += " Missing hours are not recorded; they are not assumed to be zero."
+    if classified:
+        note += " Classified totals are unavailable where any observed bucket lacks that classification."
+    return values, note
 
 
-def _pdf_chart(rows, width):
+def _pdf_chart(rows, width, *, classified=False):
     from reportlab.graphics.shapes import Drawing, Line, Rect, String
     from reportlab.lib.colors import HexColor
     if not rows:
         return None
-    values, _ = _hourly_series(rows)
+    values, _ = _hourly_series(rows, classified=classified)
+    labels, colors = (("Discovery requests", "Estimate attempts"), (_TEAL, _GOLD)) if classified else (
+        ("Transport requests", "Tool attempts"), (_BRAND, _BLUE))
     height = 155
     d = Drawing(width, height)
     left, right, bottom, top = 48, width - 12, 26, height - 20
-    ymax = max(1, max(x for _, req, tools in values for x in (req, tools) if x is not None))
-    # 4 clean integer y-axis ticks; avoid fractional counts.
+    ymax = max(1, max((x for _, req, tools in values for x in (req, tools) if x is not None), default=0))
     raw_step = max(1, math.ceil(ymax / 4))
     magnitude = 10 ** int(math.log10(raw_step))
     step = math.ceil(raw_step / magnitude) * magnitude
@@ -149,11 +169,11 @@ def _pdf_chart(rows, width):
     slot = (right-left)/24
     barwidth = min(10, slot*.32)
     d.add(Line(left, bottom, right, bottom, strokeColor=HexColor("#819E90"), strokeWidth=.6))
-    for hour, (label, requests, tools) in enumerate(values):
+    for hour, (label, first, second) in enumerate(values):
         center = left + (hour+.5)*slot
         if hour%3 == 0 or hour == 23:
             d.add(String(center, bottom-12, label, fontName=font, fontSize=7, textAnchor="middle", fillColor=HexColor("#526760")))
-        for j, (count, color) in enumerate([(requests, _BRAND), (tools, _BLUE)]):
+        for j, (count, color) in enumerate(zip((first, second), colors)):
             if count is None:
                 continue
             if count == 0:
@@ -163,11 +183,82 @@ def _pdf_chart(rows, width):
                 barheight = (top-bottom)*count/ymax
                 d.add(Rect(center + (j-1)*barwidth, bottom, barwidth*.86, barheight,
                            strokeColor=None, fillColor=HexColor("#"+color)))
-    for x, label, color in [(left, "Transport requests", _BRAND),
-                             (left+116, "Tool attempts", _BLUE)]:
+    for x, label, color in zip((left, left+116), labels, colors):
         d.add(Rect(x, height-9, 8, 7, strokeColor=None, fillColor=HexColor("#"+color)))
         d.add(String(x+12, height-8, label, fontName=font, fontSize=8, fillColor=HexColor("#"+_DARK)))
+    if not any(count is not None for _, first, second in values for count in (first, second)):
+        d.add(String((left+right)/2, (top+bottom)/2, "No fully classified hour totals available",
+                     fontName="Helvetica-Bold", fontSize=10, textAnchor="middle", fillColor=HexColor("#"+_MUTED)))
     return d
+
+
+def _fixture_description(fixture):
+    """Show a trusted public benchmark fixture without serializing arbitrary object fields."""
+    if isinstance(fixture, str):
+        return _display(fixture)
+    if not isinstance(fixture, Mapping):
+        return "N/A"
+    labels = [
+        ("product", "Product"), ("width_mm", "Width (mm)"), ("widthMm", "Width (mm)"),
+        ("height_mm", "Height (mm)"), ("heightMm", "Height (mm)"),
+        ("width", "Width"), ("height", "Height"), ("dimensions", "Dimensions"),
+        ("dimensionsMm", "Dimensions (mm)"), ("layout", "Layout"), ("glass", "Glass"),
+        ("finish", "Finish"), ("qty", "Qty"),
+    ]
+    shown = []
+    for key, label in labels:
+        value = fixture.get(key)
+        if value is None:
+            continue
+        if label.startswith("Dimensions"):
+            if isinstance(value, (list, tuple)) and len(value) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) for v in value
+            ):
+                value = f"{_display(value[0])} x {_display(value[1])}"
+            elif isinstance(value, Mapping):
+                w, h = value.get("width_mm", value.get("width")), value.get("height_mm", value.get("height"))
+                if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in [w, h]):
+                    value = f"{_display(w)} x {_display(h)}"
+        if isinstance(value, (str, int, float, bool)):
+            shown.append(f"{label}: {_display(value)}")
+    return " | ".join(shown) or "N/A"
+
+
+def _benchmark(report):
+    """Read optional trusted release evidence, kept outside all usage analytics.
+
+    No benchmark rows are manufactured from production metrics. Do not show a
+    benchmark table if the separate evidence is absent or contains no rows.
+    """
+    data = report.get("releaseBenchmark")
+    if not isinstance(data, Mapping) or not data.get("rows"):
+        return None
+    columns = ["Product", "Before cold (ms)", "After cold (ms)", "Before warm (ms)",
+               "After warm (ms)", "Samples", "Output parity"]
+    rows = []
+    for row in data["rows"]:
+        if not isinstance(row, Mapping):
+            raise ValueError("Invalid offline benchmark row")
+        cells = [_scalar(row.get("product"))]
+        for key in ("beforeColdMs", "afterColdMs", "beforeWarmMs", "afterWarmMs", "samples"):
+            val = row.get(key)
+            if val is not None and (not isinstance(val, (int, float)) or isinstance(val, bool)
+                                    or not math.isfinite(val) or val < 0):
+                raise ValueError("Invalid offline benchmark measurement")
+            cells.append(val)
+        parity = row.get("parity")
+        if parity is not None and not isinstance(parity, bool):
+            raise ValueError("Invalid offline benchmark parity")
+        cells.append(parity)
+        rows.append(cells)
+    notes = [
+        ("Evidence scope", "Isolated offline release benchmark; not observed live traffic. "
+         "These measurements do not contribute to production usage totals."),
+        ("Benchmark method", _display(data.get("scope"))),
+        ("Baseline commit", _display(data.get("baselineCommit"))),
+        ("Fixed public fixture", _fixture_description(data.get("fixture"))),
+    ]
+    return notes, columns, rows
 
 
 def _pdf_column_widths(columns, rows, usable):
@@ -242,7 +333,8 @@ def render_pdf(report: Mapping[str, Any]) -> bytes:
         canvas.drawRightString(page_w-36, 12, f"Page {canvas.getPageNumber()}")
         canvas.restoreState()
 
-    story = [para("MCP & API monitoring report", title)]
+    story = [para("MCP & API monitoring report", title),
+             para("Production observations | selected filters", section)]
     md = []
     for label, value in _metadata(report):
         md.append([para(label, small), para(value)])
@@ -324,10 +416,24 @@ def render_pdf(report: Mapping[str, Any]) -> bytes:
     elif not any("hourly" in name.lower() for name, _, _ in all_tables):
         story.append(para("Hourly traffic graph", section))
         story.append(para("No hourly observations are available for these filters.", small))
+    if _has_classified_hours(hours):
+        story.append(KeepTogether([
+            para("Hourly discovery vs estimate attempts", section),
+            para(_hourly_series(hours, classified=True)[1], small),
+            _pdf_chart(hours, usable, classified=True),
+        ]))
     for table in all_tables[1:]:
         append_table(*table)
     if not all_tables:
         story.append(para("No report tables available for the selected filters.", small))
+    evidence = _benchmark(report)
+    if evidence:
+        notes, columns, rows = evidence
+        story.append(CondPageBreak(120))
+        story.append(para("Offline release benchmark | before / after", section))
+        for label, note in notes:
+            story.append(Paragraph(f"<b>{escape(label)}:</b> {escape(note)}", small))
+        append_table("Offline benchmark results (not production)", columns, rows)
     doc.build(story, onFirstPage=page, onLaterPages=page)
     return buf.getvalue()
 
@@ -395,14 +501,15 @@ def render_xlsx(report: Mapping[str, Any]) -> bytes:
         cell.alignment = Alignment(vertical="center", wrap_text=True)
         ws.row_dimensions[row].height = 27 if main else 30
 
-    def new_sheet(name, columns, rows):
+    def new_sheet(name, columns, rows, *, metadata=None):
         ws = wb.create_sheet(_sheet_name(name, used))
         ws.sheet_view.showGridLines = False
         ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.sheet_properties.tabColor = _BRAND
         ncol = len(columns)
         merged_text(ws, 1, f"WEOS | {name}", max(ncol, 2), main=True)
-        merged_text(ws, 2, " | ".join(f"{k}: {v}" for k, v in _metadata(report)), max(ncol, 2))
+        meta_text = metadata if metadata is not None else " | ".join(f"{k}: {v}" for k, v in _metadata(report))
+        merged_text(ws, 2, meta_text, max(ncol, 2))
         ws.row_dimensions[2].height = 36
         for i, c in enumerate(columns, 1):
             write(ws, 4, i, c, header=True)
@@ -419,7 +526,6 @@ def render_xlsx(report: Mapping[str, Any]) -> bytes:
             ws.row_dimensions[row_no].height = max(17, min(180, 14 * max_lines+4))
         for i, width in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(i)].width = width
-        meta_text = " | ".join(f"{k}: {v}" for k, v in _metadata(report))
         ws.row_dimensions[2].height = min(84, max(32, 15 * math.ceil(len(meta_text)/max(sum(widths)-5, 20))))
         if not rows:
             merged_text(ws, 5, "No recorded rows for the selected filters.", max(ncol, 2))
@@ -438,7 +544,9 @@ def render_xlsx(report: Mapping[str, Any]) -> bytes:
     # Clear methodology and filter coverage in front. The raw sheets remain unedited.
     md_rows = [[label, value] for label, value in _metadata(report)]
     md_rows.extend([[label, note] for label, note in _notes(report)])
-    md_rows.append(["Scope", "Filters apply to all report tables. Requests, tool attempts and product selections are separate measures; do not add them."])
+    md_rows.append(["Scope", "Filters apply to production report tables. Requests, tool attempts and product selections are separate measures; do not add them."])
+    if _benchmark(report):
+        md_rows.append(["Offline release evidence", "The separate offline benchmark sheets are derived from a fixed test fixture, not the selected production period or observed traffic."])
     cover = new_sheet("Report information", ["Setting / definition", "Value"], md_rows)
     cover.column_dimensions["A"].width = 26
     cover.column_dimensions["B"].width = 95
@@ -451,30 +559,51 @@ def render_xlsx(report: Mapping[str, Any]) -> bytes:
 
     hours = _hourly_rows(report)
     if hours:
-        series, chart_note = _hourly_series(hours)
-        ws = new_sheet("Hourly graph", ["IST hour", "Transport requests", "Tool attempts"],
-                       [list(r) for r in series])
-        merged_text(ws, 30, chart_note, 3)
-        ws.row_dimensions[30].height = 42
-        chart = BarChart()
-        chart.title = "Hourly usage (IST)"
-        chart.type = "col"
-        chart.grouping = "clustered"
-        chart.overlap = 0
-        chart.y_axis.title = "Count"
-        chart.x_axis.title = "Hour of day"
-        chart.display_blanks = "gap"
-        chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=4, max_row=28), titles_from_data=True)
-        chart.set_categories(Reference(ws, min_col=1, min_row=5, max_row=28))
-        for i, color in enumerate([_BRAND, _BLUE]):
-            chart.series[i].graphicalProperties.solidFill = color
-            chart.series[i].graphicalProperties.line.noFill = True
-        chart.width = 25
-        chart.height = 12
-        ws.add_chart(chart, "E4")
+        def chart_sheet(name, labels, colors, *, classified=False):
+            series, chart_note = _hourly_series(hours, classified=classified)
+            ws = new_sheet(name, ["IST hour", *labels], [list(row) for row in series])
+            merged_text(ws, 30, chart_note, 3)
+            ws.row_dimensions[30].height = 57 if classified else 42
+            chart = BarChart()
+            chart.title = "Discovery vs estimate attempts (IST)" if classified else "Hourly usage (IST)"
+            chart.type = "col"
+            chart.grouping = "clustered"
+            chart.overlap = 0
+            chart.y_axis.title = "Count"
+            chart.x_axis.title = "Hour of day"
+            chart.display_blanks = "gap"
+            chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=4, max_row=28), titles_from_data=True)
+            chart.set_categories(Reference(ws, min_col=1, min_row=5, max_row=28))
+            for i, color in enumerate(colors):
+                chart.series[i].graphicalProperties.solidFill = color
+                chart.series[i].graphicalProperties.line.noFill = True
+            chart.width = 25
+            chart.height = 12
+            ws.add_chart(chart, "E4")
+        chart_sheet("Hourly graph", ["Transport requests", "Tool attempts"], [_BRAND, _BLUE])
+        classified = _has_classified_hours(hours)
+        if classified:
+            chart_sheet("Discovery v estimates", ["Discovery requests", "Estimate attempts"], [_TEAL, _GOLD],
+                        classified=True)
         # Export complete dated observations rather than only the aggregated graph.
-        new_sheet("Observed hours", ["Date (IST)", "Hour (IST)", "Transport requests", "Tool attempts"],
-                  [[date, hour, req, tool] for date, hour, req, tool in hours])
+        columns = ["Date (IST)", "Hour (IST)", "Transport requests", "Tool attempts"]
+        if classified:
+            columns.extend(["Discovery requests", "Estimate attempts"])
+        new_sheet("Observed hours", columns, [list(row if classified else row[:4]) for row in hours])
+
+    evidence = _benchmark(report)
+    if evidence:
+        notes, columns, rows = evidence
+        # Benchmark metadata is deliberately not the production date/filter range.
+        info = new_sheet("Offline benchmark evidence", ["Setting / definition", "Value"],
+                         [list(row) for row in notes],
+                         metadata="Offline release evidence | excluded from production counts")
+        info.column_dimensions["A"].width = 26
+        info.column_dimensions["B"].width = 95
+        for i, (_, value) in enumerate(notes, 5):
+            info.row_dimensions[i].height = max(23, 15 * math.ceil(len(value)/90))
+        new_sheet("Offline benchmark results", columns, rows,
+                  metadata="Fixed fixture | offline before/after measurements | not production observations")
 
     wb.active = 0
     out = BytesIO()

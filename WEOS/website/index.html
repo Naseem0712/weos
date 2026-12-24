@@ -7907,12 +7907,18 @@ async function loadPublicUsage(){
   const specs=[
     ['Transport requests',number(metrics.requests),'MCP and REST requests'],
     ['Tool attempts',number(metrics.toolAttempts),'Includes rejected invocations'],
-    ['Successful calculations',number(metrics.successfulCalculations),'Estimate product selections'] ,
+    ['MCP handshakes',number(metrics.handshake),'Recorded initialize requests'],
+    ['MCP discovery',number(metrics.discovery),'Product/tool discovery requests'],
+    ['Estimate attempts',number(metrics.calculationAttempts),'Estimate / comparison invocations'],
+    ['Successful calculations',number(metrics.successfulCalculations),'Estimate product selections'],
+    ['Successful tools',number(metrics.successfulTools),'Includes other tools'],
     ['Average response',metrics.averageResponseMs==null?'Unavailable':number(metrics.averageResponseMs)+' ms','Recorded elapsed time'],
     ['Observed MCP starts',number(metrics.sessions),'Not unique users'],
     ['HOLD',number(metrics.hold),'Not a completed estimate'],
-    ['Rejections',number(metrics.rejection),'Validation / policy'],
-    ['Errors',number(metrics.error),'Recorded errors']
+    ['Tool rejections',number(metrics.rejection),'Validation / policy'],
+    ['Tool errors',number(metrics.error),'Not transport HTTP errors'],
+    ['Transport rejections',number(metrics.transportRejections),'HTTP 4xx / rate limits'],
+    ['Transport errors',number(metrics.transportErrors),'HTTP 5xx']
   ];
   for(const [label,value,note] of specs){const card=el('div',null,'public-usage-card');card.append(el('small',label),el('strong',value),el('span',note));cards.append(card);}
   body.append(cards);
@@ -7924,29 +7930,33 @@ async function loadPublicUsage(){
     const rows=(Array.isArray(report.hourlyGraph)?report.hourlyGraph:[]).flatMap(r=>{
       const hour=Number(r.hour), d=typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)?Date.parse(r.date+'T00:00:00Z'):NaN;
       if(!Number.isFinite(d)||!Number.isInteger(hour)||hour<0||hour>23)return [];
-      const req=Number(r.requests), calls=Number(r.toolAttempts);
-      if(!Number.isFinite(req)||!Number.isFinite(calls)||req<0||calls<0)return [];
-      return [{date:r.date,hour,at:d/3600000+hour,req,calls}];
+      const safeCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
+      const req=safeCount(r.requests), calls=safeCount(r.toolAttempts);
+      if(req==null||calls==null)return [];
+      return [{date:r.date,hour,at:d/3600000+hour,req,calls,discovery:safeCount(r.discovery),estimate:safeCount(r.estimateAttempts)}];
     }).sort((a,b)=>a.at-b.at);
     if(!rows.length){box.append(el('p','No hourly observations for the selected range. Older daily records cannot be assigned to arbitrary hours.','public-usage-empty'));body.append(box);return;}
     const legend=el('div',null,'public-usage-legend');
-    for(const [label,color] of [['Transport requests','#276b55'],['Tool attempts','#b78c59']]){const item=el('span'),symbol=el('i');symbol.style.background=color;item.append(symbol,el('span',label));legend.append(item);}
+    const series=[['req','Transport requests','#276b55'],['calls','Tool attempts','#b78c59'],['discovery','MCP discovery','#527da8'],['estimate','Estimate attempts','#925e8d']];
+    for(const [,label,color] of series){const item=el('span'),symbol=el('i');symbol.style.background=color;item.append(symbol,el('span',label));legend.append(item);}
     box.append(legend);
     const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
     const g=(tag,attrs,label)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label!=null)n.textContent=String(label);return n;};
     const min=rows[0].at,max=rows[rows.length-1].at, span=Math.max(1,max-min+1), width=Math.max(620,Math.min(5200,span*9+95)),height=205,left=49,right=18,top=12,base=163;
-    const plot=width-left-right, step=plot/span, maxValue=Math.max(1,...rows.map(r=>Math.max(r.req,r.calls))), tickSize=Math.max(1,Math.ceil(maxValue/4)), ceiling=tickSize*4;
+    const plot=width-left-right, step=plot/span, maxValue=Math.max(1,...rows.flatMap(r=>series.map(([key])=>r[key]).filter(v=>v!=null))), tickSize=Math.max(1,Math.ceil(maxValue/4)), ceiling=tickSize*4;
     svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('width',String(width));svg.setAttribute('height',String(height));svg.setAttribute('role','img');
-    svg.setAttribute('aria-label','Hourly transport request and tool attempt counts in IST. Exact values are also in the report tables.');
+    svg.setAttribute('aria-label','Hourly transport, tool attempt, discovery and estimate attempt counts in IST. Exact values are also in the report tables.');
     for(let i=0;i<=4;i++){
       const v=i*tickSize,y=base-v/ceiling*(base-top);
       svg.append(g('line',{x1:left,x2:width-right,y1:y,y2:y,stroke:'#d5e1d5','stroke-width':1}),g('text',{x:left-7,y:y+4,'text-anchor':'end','font-size':11,fill:'#52645a'},number(v)));
     }
     const labelEvery=Math.max(1,Math.ceil(span/Math.max(2,Math.floor(plot/99))));
     for(const [i,r] of rows.entries()){
-      const cx=left+(r.at-min+.5)*step, bar=Math.max(.8,Math.min(14,step*.35));
-      for(const [value,offset,color,name] of [[r.req,-bar-.5,'#276b55','Requests'],[r.calls,.5,'#b78c59','Tool attempts']]){
-        const h=value/ceiling*(base-top), rect=g('rect',{x:cx+offset,y:base-h,height:h,width:bar,fill:color,rx:1});
+      const cx=left+(r.at-min+.5)*step, bar=Math.max(.45,Math.min(13,step*.21));
+      for(const [seriesIndex,[key,name,color]] of series.entries()){
+        const value=r[key];if(value==null)continue;
+        const offset=(seriesIndex-1.5)*bar-bar/2;
+        const h=value/ceiling*(base-top), rect=g('rect',{x:cx+offset,y:base-h,height:h,width:bar*.92,fill:color,rx:1});
         rect.append(g('title',{},r.date+' '+String(r.hour).padStart(2,'0')+':00 IST · '+name+': '+number(value)));svg.append(rect);
       }
       if((r.at-min)%labelEvery===0 || i===rows.length-1 && r.at-min>=labelEvery){
@@ -7956,7 +7966,7 @@ async function loadPublicUsage(){
     }
     svg.append(g('text',{x:left,y:198,'font-size':10,fill:'#52645a'},'Observed hours only · IST'));
     const scroll=el('div',null,'public-usage-graph-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Scrollable hourly graph');scroll.append(svg);
-    box.append(scroll,el('p','Requests and tool attempts are different measures; do not add them together. Empty hours may lack telemetry.','public-usage-range'));body.append(box);
+    box.append(scroll,el('p','Discovery is a transport subset; estimate attempts are a tool subset. Do not sum these measures. Unclassified historic hours are unavailable, not a verified zero.','public-usage-range'));body.append(box);
   }
   renderGraph();
 

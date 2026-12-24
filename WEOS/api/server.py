@@ -243,7 +243,15 @@ def _owner_public_tool_report(period, start, end, traffic, channel):
     if not owner or vendor_gst.get()!=owner:
         raise HTTPException(status_code=404,detail="Not found")
     try:
-        return build_report(period,start,end,traffic,channel)
+        report = build_report(period,start,end,traffic,channel)
+        # Release engineering benchmark is a separately labelled, checked-in
+        # aggregate measured in an isolated test environment. It is not counted
+        # as live production telemetry or customer activity.
+        from pathlib import Path
+        benchmark_file = Path(__file__).resolve().parents[1] / "factory" / "public_release_benchmark.json"
+        if benchmark_file.is_file():
+            report["releaseBenchmark"] = json.loads(benchmark_file.read_text(encoding="utf-8"))
+        return report
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
     except Exception as exc:

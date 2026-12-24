@@ -373,7 +373,13 @@ _FORMULA_ALIASES = {
 def get_formula(material_or_key: str, *, include_memory: bool = True) -> dict[str, Any] | None:
     key = (material_or_key or "").strip().lower().replace(" ", "_")
     key = _FORMULA_ALIASES.get(key, key)
-    recalled = list_baseline_formulas(include_memory=include_memory)
+    # The approved formula catalogue is immutable for one calculation.
+    # Re-read it on the next calculation, including after an approval or
+    # refinement. Return a defensive copy so consumers cannot mutate it.
+    from WEOS.factory import tenant_catalogue
+    recalled = tenant_catalogue.calculation_snapshot(
+        ("approved_material_formulas", include_memory),
+        lambda: list_baseline_formulas(include_memory=include_memory))
     for f in recalled:
         ids = {
             str(f.get("key") or "").lower(),
@@ -382,7 +388,7 @@ def get_formula(material_or_key: str, *, include_memory: bool = True) -> dict[st
             str(f.get("outputName") or "").lower(),
         }
         if key in ids or f"fx_{key}" in ids or key.replace("fx_", "") in {i.replace("fx_", "") for i in ids}:
-            return f
+            return copy.deepcopy(f)
     base = BASELINE_FORMULAS.get(key)
     if base:
         item = copy.deepcopy(base)

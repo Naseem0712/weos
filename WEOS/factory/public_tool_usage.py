@@ -28,11 +28,16 @@ CLIENTS = frozenset({"ChatGPT", "Claude", "Codex", "Claude Code", "Cursor", "VS 
                      "MCP Inspector", "Windsurf", "Cline", "WEOS website", "Other", "Unknown"})
 REASONS = frozenset({"none", "unspecified", "historical_unknown", "shower_price_review",
                      "no_public_price", "unsupported_configuration", "native_preview_unavailable",
-                     "native_engine_error", "multiple_reasons", "invalid_tool_arguments", "unknown_tool",
+                     "native_engine_error", "multiple_reasons", "clarification_required", "invalid_tool_arguments", "unknown_tool",
                      "method_not_allowed", "body_size", "rate_limit", "invalid_test_token",
                      "invalid_request", "unsupported_media", "not_found", "access_denied", "http_rejected",
-                     "server_error", "tool_error"})
+                     "server_error", "tool_error", "mcp_invalid_content_type",
+                     "mcp_json_parse_error", "mcp_invalid_jsonrpc", "mcp_unsupported_protocol",
+                     "mcp_get_post_only", "mcp_method_not_supported", "mcp_no_session_termination",
+                     "mcp_not_acceptable", "mcp_origin_rejected", "mcp_host_rejected"})
+PLATFORMS = frozenset({"Windows", "macOS", "Linux", "Android", "iOS", "Web", "Unknown"})
 REQUEST_SOURCE = ContextVar("public_tool_request_source", default=("unknown", "Unknown", ""))
+REQUEST_PLATFORM = ContextVar("public_tool_request_platform", default="Unknown")
 SCOPE = ContextVar("public_tool_usage_scope", default=None)
 _log = logging.getLogger(__name__)
 _lock = Lock()
@@ -76,6 +81,30 @@ def client_version(value, label):
     if label in {"Other", "Unknown"} or not isinstance(value, str) or len(value) > 16:
         return ""
     return value if re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", value) else ""
+
+
+def client_platform(declared=None, user_agent=None):
+    """Return broad platform labels, never retain the declaration or raw UA.
+
+    Explicit and UA labels remain self-reported hints, not verified identity.
+    No full OS/browser version, device model, fingerprint or IP is collected.
+    """
+    aliases = {"windows":"Windows", "win32":"Windows", "win64":"Windows",
+               "mac":"macOS", "macos":"macOS", "darwin":"macOS", "mac os":"macOS",
+               "linux":"Linux", "android":"Android", "ios":"iOS", "ipados":"iOS",
+               "iphone":"iOS", "ipad":"iOS", "web":"Web", "browser":"Web"}
+    if isinstance(declared, str) and len(declared) <= 32:
+        label = aliases.get(declared.strip().casefold())
+        if label: return label
+    if not isinstance(user_agent, str) or len(user_agent) > 512:
+        return "Unknown"
+    ua = user_agent.casefold()
+    if re.search(r"(?<![a-z])(?:iphone|ipad|ipod|ios)(?![a-z])", ua): return "iOS"
+    if re.search(r"(?<![a-z])android(?![a-z])", ua): return "Android"
+    if "windows nt" in ua or re.search(r"(?<![a-z])windows(?![a-z])", ua): return "Windows"
+    if "macintosh" in ua or "mac os x" in ua or re.search(r"(?<![a-z])(?:macos|darwin)(?![a-z])", ua): return "macOS"
+    if re.search(r"(?<![a-z])linux(?![a-z])", ua): return "Linux"
+    return "Unknown"
 
 
 def issue_test_credential(kind="internal"):
@@ -122,7 +151,9 @@ def record(channel, level, tool, product, outcome, elapsed, *, now=None, reason=
         reason = "none"
     elif reason not in REASONS or reason == "none":
         reason = "unspecified"
-    key = (at.date().isoformat(), at.hour, channel, level, tool, product, outcome, traffic, client, client_version(version, client), reason)
+    platform = REQUEST_PLATFORM.get() if level in {"transport", "tool"} else "Unknown"
+    if platform not in PLATFORMS: platform = "Unknown"
+    key = (at.date().isoformat(), at.hour, channel, level, tool, product, outcome, traffic, client, client_version(version, client), reason, platform)
     ms = min(300_000, max(0, round(elapsed * 1000)))
     with _lock:
         if key not in _pending and len(_pending) >= MAX_BUCKETS:
@@ -163,7 +194,8 @@ def result_reason(result):
                "shower_price_review": "shower_price_review",
                "no_public_price": "no_public_price",
                "unsupported_configuration": "unsupported_configuration",
-               "native_preview_unavailable": "native_preview_unavailable"}
+               "native_preview_unavailable": "native_preview_unavailable",
+               "clarification_required": "clarification_required"}
     return mapping.get(reason, "unspecified") if isinstance(reason, str) else "unspecified"
 
 
@@ -182,7 +214,7 @@ def product_result(product, outcome, started, reason="none"):
 def _persist(rows, today, *, prune):
     from sqlalchemy import delete, case
     from WEOS.db.engine import init_db, session_scope
-    from WEOS.db.models import PublicToolDaily as Legacy, PublicToolHourly as M
+    from WEOS.db.models import PublicToolDaily as Legacy, PublicToolHourly as M, PublicToolPlatformHourly as P
 
     if not init_db().get("ok"):
         raise RuntimeError("Usage database unavailable")
@@ -198,12 +230,26 @@ def _persist(rows, today, *, prune):
         if prune:
             s.execute(delete(M).where(M.date < earliest))
             s.execute(delete(Legacy).where(Legacy.date < earliest))
+            s.execute(delete(P).where(P.date < earliest))
             from WEOS.db.models import PublicToolTestCredential
             s.execute(delete(PublicToolTestCredential).where(PublicToolTestCredential.expires <= int(time())))
+        # Canonical aggregate remains keyed by its original columns; collapse
+        # platform variants before updating. Supplemental table is a separate
+        # reporting dimension, *not* additional requests or users.
+        canon, platform_rows = {}, {}
+        for k, (count,total,last,first) in rows.items():
+            if not earliest <= k[0] <= today: continue
+            key=k[:11]
+            a,b,c,d=canon.get(key,(0,0,last,first))
+            canon[key]=(a+count,b+total,max(c,last),min(d,first))
+            if k[3] in {"transport","tool"}:
+                pk=(k[0],k[1],k[2],k[3],k[4],k[6],k[7],k[8],k[9],k[11])
+                a,b=platform_rows.get(pk,(0,0))
+                platform_rows[pk]=(a+count,b+total)
         # Sort locking order across workers and bound each SQL statement.
         values = [dict(date=k[0], hour=k[1], channel=k[2], level=k[3], tool=k[4], product=k[5],
                        outcome=k[6], traffic=k[7], client=k[8], client_version=k[9], reason=k[10], count=v[0], elapsed_ms=v[1], last_at=v[2], first_at=v[3])
-                  for k, v in sorted(rows.items()) if earliest <= k[0] <= today]
+                  for k, v in sorted(canon.items())]
         for offset in range(0, len(values), 100):
             query = insert(M).values(values[offset:offset + 100])
             s.execute(query.on_conflict_do_update(
@@ -213,6 +259,14 @@ def _persist(rows, today, *, prune):
                       "last_at": case((M.last_at >= query.excluded.last_at, M.last_at), else_=query.excluded.last_at),
                       # Null means earlier events had no exact first time. Never invent it.
                       "first_at": case((M.first_at.is_(None), None), (M.first_at <= query.excluded.first_at, M.first_at), else_=query.excluded.first_at)}))
+        platform_values=[dict(date=k[0],hour=k[1],channel=k[2],level=k[3],tool=k[4],outcome=k[5],
+                              traffic=k[6],client=k[7],client_version=k[8],platform=k[9],count=v[0],elapsed_ms=v[1])
+                         for k,v in sorted(platform_rows.items())]
+        for offset in range(0,len(platform_values),100):
+            query=insert(P).values(platform_values[offset:offset+100])
+            s.execute(query.on_conflict_do_update(
+                index_elements=["date","hour","channel","level","tool","outcome","traffic","client","client_version","platform"],
+                set_={"count":P.count+query.excluded.count,"elapsed_ms":P.elapsed_ms+query.excluded.elapsed_ms}))
 
 
 def flush(*, now=None):

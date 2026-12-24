@@ -9,14 +9,14 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from WEOS.api.main import app
-from WEOS.db.models import PublicToolHourly, PublicToolDaily, PublicToolTestCredential
+from WEOS.db.models import PublicToolHourly, PublicToolDaily, PublicToolTestCredential, PublicToolPlatformHourly
 from WEOS.factory import public_tool_usage as usage
 from WEOS.factory.public_tool_report import build_report, resolve_period
 
 @pytest.fixture
 def db(monkeypatch,tmp_path):
     engine=create_engine("sqlite:///"+str(tmp_path/"monitor.db"))
-    for model in (PublicToolHourly,PublicToolDaily,PublicToolTestCredential):model.__table__.create(engine)
+    for model in (PublicToolHourly,PublicToolDaily,PublicToolTestCredential,PublicToolPlatformHourly):model.__table__.create(engine)
     @contextmanager
     def scope():
         with Session(engine) as s:
@@ -58,7 +58,7 @@ def test_filters_growth_exact_time_and_legacy(db):
     assert prev["rows"][0]==["Transport requests",2,1,100.0]
     client=next(t for t in r["tables"] if t["title"]=="AI client report")["rows"][0]
     assert client[1:3]==["Cursor","1.2"] and client[5:9]==["Self-reported","Verified scope","2026-12-25T08:20:00+05:30","2026-12-25T08:30:00+05:30"]
-    assert r["hourlyGraph"]==[{"date":"2026-12-25","hour":8,"requests":2,"toolAttempts":1}]
+    assert r["hourlyGraph"]==[{"date":"2026-12-25","hour":8,"requests":2,"toolAttempts":1,"discovery":1,"estimateAttempts":1}]
     full=build_report("last7",now=now)
     assert full["metrics"]["requests"]==15
     assert "private@example.com" not in json.dumps(full)

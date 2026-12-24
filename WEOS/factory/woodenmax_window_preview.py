@@ -61,8 +61,14 @@ def _woodenmax_design_cost(line, shared_product, finish, market):
     pid = line["product"]
     token = tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
-        keys = [("products", pid), ("glass", line.get("glass") or "")]
-        keys.extend(("hardware", item_id) for item_id in linked_window_hardware_ids(shared_product))
+        tenant_catalogue.prefetch_window_calculation_reads(
+            pid, line.get("sectionSeries"), system=line.get("system"), glass_id=line.get("glass"))
+        # Sliding cost selects from the full hardware catalogue as well as
+        # reading linked IDs. A complete strict snapshot avoids serial misses
+        # for shared/default hardware without changing fallback behaviour.
+        if pid in SLIDING_SERIES:
+            tenant_catalogue.prefetch_calculation_kind("hardware")
+        keys = [("hardware", item_id) for item_id in linked_window_hardware_ids(shared_product)]
         tenant_catalogue.prefetch_calculation_reads(keys)
         saved = tenant_catalogue.read("products", pid) is not None
         if saved:

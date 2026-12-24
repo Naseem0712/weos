@@ -60,7 +60,10 @@ def test_public_rest_shower_selling_tariff_without_price_overrides(product, layo
     out = r.json()
     assert out["status"] == "indicative" and out["total_before_gst"] > 0
     assert set(out) == {"product", "width_mm", "height_mm", "qty", "glass", "finish", "layout",
-                        "area_sqft", "status", "currency", "scope", "unit_before_gst", "total_before_gst", "note", "panels_per_unit"}
+                        "area_sqft", "status", "currency", "scope", "unit_before_gst", "total_before_gst", "note", "panels_per_unit",
+                        "name", "description", "product_url", "signup_url", "configuration_url", "design_preview_url",
+                        "design_preview_note", "request_quotation_url", "request_site_measurement_url", "enquiry_note",
+                        "assumptions", "confirmation_required", "estimate_mode", "assumption_note"}
     assert set(out["panels_per_unit"]) == {"fixCount", "slideCount", "openableCount"}
     for override in ({"markup": 0}, {"purchase_rate": 1}, {"customer": "not-public"}):
         assert c.post("/api/public/v1/estimate", json={**req, **override}).status_code == 422

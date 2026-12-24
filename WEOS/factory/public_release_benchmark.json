@@ -1,0 +1,52 @@
+{
+  "scope": "Same isolated computer; one fresh process per version; first measured call per product (only s25 first after import), median of three subsequent warm calls; four runs per version per product. Native compute output identical. Tenant catalogue DB reads s25 10→2, domal27 8→2, minimal 8→1, gulf35 6→2; approved formula reads 5→1 for S25, Domal and Gulf. Actual production end-to-end target remains pending.",
+  "baselineCommit": "6190b4c3cc6975210e6d5c956ed0f542041da752",
+  "fixture": {
+    "dimensionsMm": [
+      1200,
+      2100
+    ],
+    "qty": 1,
+    "finish": "black",
+    "layout": "S25/Domal/Gulf: 2-2-0; Minimal: 2",
+    "glass": "S25/Domal/Gulf: 6mm_toughened; Minimal: 10mm_toughened"
+  },
+  "rows": [
+    {
+      "product": "s25",
+      "beforeColdMs": 896.2,
+      "afterColdMs": 671.2,
+      "beforeWarmMs": 209.7,
+      "afterWarmMs": 141.0,
+      "samples": 4,
+      "parity": true
+    },
+    {
+      "product": "domal27",
+      "beforeColdMs": 176.5,
+      "afterColdMs": 129.4,
+      "beforeWarmMs": 168.1,
+      "afterWarmMs": 129.0,
+      "samples": 4,
+      "parity": true
+    },
+    {
+      "product": "minimal",
+      "beforeColdMs": 32.4,
+      "afterColdMs": 19.7,
+      "beforeWarmMs": 17.4,
+      "afterWarmMs": 8.1,
+      "samples": 4,
+      "parity": true
+    },
+    {
+      "product": "gulf35",
+      "beforeColdMs": 217.0,
+      "afterColdMs": 151.7,
+      "beforeWarmMs": 206.7,
+      "afterWarmMs": 144.7,
+      "samples": 4,
+      "parity": true
+    }
+  ]
+}

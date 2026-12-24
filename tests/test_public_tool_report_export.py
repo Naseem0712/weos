@@ -107,3 +107,110 @@ def test_export_empty_selections():
     wb = openpyxl.load_workbook(BytesIO(render_xlsx(report)))
     assert wb["Overview"]["A5"].value == "No recorded rows for the selected filters."
     assert "Hourly graph" not in wb.sheetnames
+
+
+def release_evidence_fixture():
+    """Synthetic evidence contract - never a real performance claim."""
+    report = fixture()
+    report["tables"].extend([
+        {"title": "Transport HTTP rejection categories", "columns": ["HTTP status", "Reason", "Requests"],
+         "rows": [[400, "Invalid JSON-RPC request", 3], [405, "Unsupported GET method", 2],
+                  [None, "Historical reason unavailable", 1]]},
+        {"title": "Declared client platforms", "columns": ["Client", "Version", "Platform", "Client name status"],
+         "rows": [["ChatGPT", "1.2", "Mobile (declared)", "Self-reported"], ["Unknown", None, None, "Unknown"]]},
+        {"title": "Repeat signals and load", "columns": ["Measure", "Value", "Evidence status"],
+         "rows": [["Repeat anonymous start signal", None, "Historical unavailable"], ["Mean concurrency", 0.2, "Observed"]]},
+    ])
+    report["hourlyGraph"] = [
+        {"date": "2026-12-24", "hour": 1, "requests": 3, "toolAttempts": 0,
+         "discovery": None, "estimateAttempts": 0},
+        {"date": "2026-12-25", "hour": 1, "requests": 8, "toolAttempts": 4,
+         "discovery": 5, "estimateAttempts": 3},
+        {"date": "2026-12-25", "hour": 2, "requests": 1, "toolAttempts": 0,
+         "discovery": 0, "estimateAttempts": 0},
+        {"date": "2026-12-25", "hour": 3, "requests": 1, "toolAttempts": 1,
+         "discovery": 1, "estimateAttempts": 1},
+    ]
+    report["releaseBenchmark"] = {
+        "scope": "Synthetic fixture; same isolated runtime, cold process and warm cache",
+        "baselineCommit": "abc123",
+        "fixture": {"product": "40mm casement", "dimensionsMm": [1200, 900], "layout": "Fixed",
+                    "glass": "6mm", "finish": "Matt black",
+                    "credential": "SHOULD_NOT_APPEAR_RAW"},
+        "rows": [
+            {"product": "40mm casement", "beforeColdMs": 1350, "afterColdMs": 400,
+             "beforeWarmMs": 620.1, "afterWarmMs": 19.5, "samples": 5, "parity": True,
+             "raw": "NEVER_INCLUDE"},
+            {"product": "35mm sliding", "beforeColdMs": 500, "afterColdMs": None,
+             "beforeWarmMs": None, "afterWarmMs": None, "samples": 1, "parity": False},
+        ],
+    }
+    return report
+
+
+def test_classified_graph_and_offline_benchmark_are_separate_in_native_exports():
+    report = release_evidence_fixture()
+    pages = PdfReader(BytesIO(render_pdf(report))).pages
+    content = "\n".join(p.extract_text() for p in pages).replace("\n", " ")
+    for text in (
+        "Production observations | selected filters", "Hourly discovery vs estimate attempts",
+        "Classified totals are unavailable", "Transport HTTP rejection categories",
+        "Unsupported GET method", "Declared client platforms", "Repeat signals and load",
+        "Offline release benchmark | before / after", "Isolated offline release benchmark",
+        "not observed live traffic", "Baseline commit", "abc123", "1,200 x 900",
+        "Offline benchmark results (not production)",
+    ):
+        assert text in content
+    assert "SHOULD_NOT_APPEAR_RAW" not in content and "NEVER_INCLUDE" not in content
+
+    wb = openpyxl.load_workbook(BytesIO(render_xlsx(report)))
+    assert "Transport HTTP rejection catego" in wb.sheetnames
+    assert "Declared client platforms" in wb.sheetnames
+    assert "Repeat signals and load" in wb.sheetnames
+    assert wb["Transport HTTP rejection catego"]["A5"].value == 400
+    graph = wb["Discovery v estimates"]
+    assert len(graph._charts) == 1
+    # One 01:00 bucket lacked discovery classification: not 5, not zero.
+    assert graph["A6"].value == "01:00" and graph["B6"].value is None
+    assert graph["C6"].value == 3
+    # An explicitly classified zero remains zero.
+    assert graph["A7"].value == "02:00" and graph["B7"].value == graph["C7"].value == 0
+    assert graph["A8"].value == "03:00" and graph["B8"].value == graph["C8"].value == 1
+    assert graph["A9"].value == "04:00" and graph["B9"].value is None and graph["C9"].value is None
+    raw = wb["Observed hours"]
+    assert raw["E5"].value is None and raw["F5"].value == 0
+    assert raw["E6"].value == 5 and raw["F6"].value == 3
+    benchmark = wb["Offline benchmark results"]
+    assert "offline" in benchmark["A2"].value and "2026-12-24" not in benchmark["A2"].value
+    assert benchmark["B5"].value == 1350 and benchmark["C5"].value == 400
+    assert benchmark["D5"].value == 620.1 and benchmark["E5"].data_type == "n"
+    assert benchmark["G5"].value is True and benchmark["G6"].value is False
+    assert benchmark["C6"].value is None
+    metadata = wb["Offline benchmark evidence"]
+    assert any("Dimensions (mm): 1,200 x 900" in str(c.value) for row in metadata.iter_rows() for c in row)
+    for sheet in wb:
+        for row in sheet.iter_rows():
+            assert not any(c.data_type == "f" for c in row)
+            assert not any(secret in str(c.value) for secret in ("SHOULD_NOT_APPEAR_RAW","NEVER_INCLUDE") for c in row)
+
+
+def test_release_benchmark_not_invented_when_absent_and_invalid_fields_rejected():
+    import pytest
+    report = fixture()
+    report["releaseBenchmark"] = {"rows": []}
+    wb = openpyxl.load_workbook(BytesIO(render_xlsx(report)))
+    assert "Offline benchmark evidence" not in wb
+    assert "Offline benchmark results" not in wb
+    assert "Discovery v estimates" not in wb
+    text = "\n".join(p.extract_text() for p in PdfReader(BytesIO(render_pdf(report))).pages)
+    assert "Offline release benchmark" not in text
+    assert "Hourly discovery vs estimate attempts" not in text
+
+    report = release_evidence_fixture()
+    report["hourlyGraph"][0]["discovery"] = -1
+    with pytest.raises(ValueError, match="classified hourly"):
+        render_xlsx(report)
+    report = release_evidence_fixture()
+    report["releaseBenchmark"]["rows"][0]["beforeColdMs"] = "unknown"
+    with pytest.raises(ValueError, match="offline benchmark measurement"):
+        render_pdf(report)

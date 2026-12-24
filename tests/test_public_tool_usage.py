@@ -10,14 +10,14 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from WEOS.api.main import app
-from WEOS.db.models import PublicToolDaily, PublicToolHourly, PublicToolTestCredential
+from WEOS.db.models import PublicToolDaily, PublicToolHourly, PublicToolTestCredential, PublicToolPlatformHourly
 from WEOS.factory import public_tool_usage as usage
 
 
 @pytest.fixture
 def aggregates(monkeypatch, tmp_path):
     engine = create_engine("sqlite:///" + str(tmp_path / "usage.db"))
-    for model in (PublicToolDaily, PublicToolHourly, PublicToolTestCredential):
+    for model in (PublicToolDaily, PublicToolHourly, PublicToolTestCredential, PublicToolPlatformHourly):
         model.__table__.create(engine)
 
     @contextmanager
