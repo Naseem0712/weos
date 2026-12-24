@@ -56,7 +56,6 @@ These links describe public features and examples. Actual configurations, rates,
 - [Iron Grill Fabrication Cost Calculator](https://weos.allukraft.com/software/iron-grill): Review grill size, vertical or horizontal patterns, material sections and estimated fabrication cost.
 - [Iron Fabrication Estimating Software](https://weos.allukraft.com/software/iron-fabrication): Estimate custom iron frames and grids using selected sections, material quantities, powder coating and labour costs.
 - [Glass & Metal Fabrication Design Software](https://weos.allukraft.com/software/glass-metal-fabrication): Explore fabrication workflows for glass partitions, shower enclosures, telescopic doors, railings, louvers, pergolas and fabricated grills.
-- [Cladding Design & Area Estimation Software](https://weos.allukraft.com/software/cladding-design): Review surface layout, sheet or section selections and estimated cladding material requirements.
 - [Bathroom Ventilator Design & Quotation Software](https://weos.allukraft.com/software/ventilator-design): Configure ventilator opening, selected profile, glass and vent arrangement as supported and review its own estimate.
 
 ## Costing and quotation

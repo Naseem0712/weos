@@ -14,7 +14,7 @@
   let invalidPreset=requested&&(location.hash.length>450||[...fragment.keys()].some(k=>!allowed.has(k)||fragment.getAll(k).length!==1)||
     ![...product.options].some(o=>o.value===presets.product)||!validNumeric(presets.width_mm,300,6500)||!validNumeric(presets.height_mm,300,3500)||!validNumeric(presets.qty,1,20,true));
   if(preset&&!invalidPreset){product.value=preset.product;form.elements.width.value=preset.width_mm;form.elements.height.value=preset.height_mm;form.elements.quantity.value=preset.qty;}
-  const priced=new Set(['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','iron_gate']);
+  const priced=new Set(['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','iron_gate','ventilator','skylight','folding']);
   let serial=0, url=null, finishesByLayout=null; const submit=form.querySelector('button[type=submit]');
   const actions=document.createElement('div');actions.className='buttons';actions.hidden=true;actions.setAttribute('aria-label','Request commercial review');form.append(actions);
   const reset=()=>{actions.hidden=true;actions.replaceChildren();if(url)URL.revokeObjectURL(url);url=null;drawing.removeAttribute('src');drawing.hidden=true;total.textContent='—';specs.replaceChildren();};
