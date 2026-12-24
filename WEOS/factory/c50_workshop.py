@@ -110,13 +110,18 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
                   for k in override_keys if obj.get(k)]
         if any("grill" in x or "threshold" in x or x == "no_bottom" for x in values):
             raise ValueError(f"An alternate {model} outer frame or threshold was selected. The supplied profile set does not apply.")
-        glass = str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
+        # Raw quote lines have a catalogue ID in "glass", but calculated
+        # project rows use that field for the pane schedule. Their original
+        # selection lives in options.glass; never stringify a pane list.
+        glass = next((value.strip() for value in
+                      (line.get("glass"), opts.get("glass"), line.get("glassName"))
+                      if isinstance(value, str) and value.strip()), "")
         glass_makeup = str(line.get("glassMakeup") or opts.get("glassMakeup") or "")
         if not glass.strip():
             raise ValueError("Select the glass specification before issuing cuts.")
         try:
             catalogue_makeup = str(get_glass(glass).get("makeup") or "")
-        except (FileNotFoundError, KeyError, TypeError, ValueError):
+        except (OSError, KeyError, TypeError, ValueError):
             catalogue_makeup = ""
         double = any(x in (glass + " " + glass_makeup + " " + catalogue_makeup).lower()
                      for x in ("dgu", "double", "igu", "insulated"))

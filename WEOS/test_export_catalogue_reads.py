@@ -32,3 +32,19 @@ class TestExportCatalogueReads(TestCase):
                 self.assertEqual(db.call_count, 5)
         finally:
             cat.vendor_gst.reset(token)
+
+    def test_nested_scope_reuses_reads_and_later_exports_refresh(self):
+        token = cat.vendor_gst.set("DEMO")
+        try:
+            @cat.memoize_export_catalogue_reads
+            def inner():
+                return cat.read("products", "P")
+            @cat.memoize_export_catalogue_reads
+            def outer():
+                return cat.read("products", "P"), inner()
+            with patch.object(cat, "get_json", side_effect=[{"rate": 10}, {"rate": 11}]) as db:
+                self.assertEqual(outer(), ({"rate": 10}, {"rate": 10}))
+                self.assertEqual(outer(), ({"rate": 11}, {"rate": 11}))
+                self.assertEqual(db.call_count, 2)
+        finally:
+            cat.vendor_gst.reset(token)

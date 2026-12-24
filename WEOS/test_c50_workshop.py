@@ -186,3 +186,18 @@ class C40WorkshopTests(TestCase):
         self.assertFalse(pack["lines"][1]["stockPlanPending"])
         self.assertTrue(pack["purchaseList"])
         self.assertTrue(all(not item["key"].startswith(C40_SERIES) for item in pack["purchaseList"]))
+
+class CalculatedCasementFactoryTests(TestCase):
+    def test_calculated_panes_do_not_replace_glass_selection(self):
+        raw = job(glass="dgu_6_12_6")
+        expected = plan(raw)
+        calculated = dict(raw, glass=[{"name":"Glass 1", "width":340, "height":840, "qty":1}] * 12,
+                          options={"glass":"dgu_6_12_6", "system":"casement"})
+        actual = plan(calculated)
+        self.assertEqual(actual["glazingUnit"], "DGU")
+        self.assertEqual(actual["panes"], expected["panes"])
+        self.assertEqual(actual["glassKgPerWindow"], expected["glassKgPerWindow"])
+        # No saved glass selection means HOLD, not arbitrary SGU substitution.
+        held = plan(dict(calculated, options={"system":"casement"}))
+        self.assertEqual(held["state"], "hold")
+        self.assertEqual(held["panes"], [])

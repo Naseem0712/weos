@@ -33,6 +33,8 @@ def memoize_export_catalogue_reads(func):
     """Reuse tenant catalogue lookups only within one synchronous export."""
     @wraps(func)
     def wrapped(*args, **kwargs):
+        if _export_reads.get() is not None:
+            return func(*args, **kwargs)
         token = _export_reads.set({})
         try:
             return func(*args, **kwargs)

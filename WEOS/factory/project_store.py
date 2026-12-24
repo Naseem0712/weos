@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from WEOS.paths import PACKAGE_ROOT, projects_dir
+from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 
 _log = logging.getLogger("weos.project_store")
 
@@ -225,6 +226,7 @@ def _append_history(project_id: str, action: str, version: int) -> None:
         f.write(json.dumps(entry) + "\n")
 
 
+@memoize_export_catalogue_reads
 def save_project(doc: dict[str, Any], *, bump_version: bool = True, action: str = "save") -> dict[str, Any]:
     from WEOS.factory.approved_quote_guard import enforce_write, is_frozen
 

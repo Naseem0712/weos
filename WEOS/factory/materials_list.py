@@ -12,6 +12,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from WEOS.factory.line_kind import specialty_materials_world
+from WEOS.factory.tenant_catalogue import memoize_export_catalogue_reads
 
 
 def _str(v: Any) -> str:
@@ -665,6 +666,7 @@ def _selection_conflicts(line: Mapping[str, Any], row: Mapping[str, Any]) -> lis
     return issues
 
 
+@memoize_export_catalogue_reads
 def build_quote_materials_list(
     lines: Sequence[Mapping[str, Any]],
     *,

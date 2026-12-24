@@ -44,7 +44,7 @@ test('uses a real CutList processing page before the existing materials request'
  assert.deepEqual(x.calls.urls,[[x.url,'_blank']]);
  assert.equal(x.tab.opener,null);
  assert.equal(x.calls.waits,1);
- assert.deepEqual(x.calls.api,[['/api/quote/materials-list',{method:'POST',timeoutMs:60000,body:{customer:'Test party',projectName:'Test project',projectId:'sample-project',quotationId:'Q-101',lines:[{qty:2}]}}]]);
+ assert.deepEqual(x.calls.api,[['/api/quote/materials-list',{method:'POST',timeoutMs:120000,body:{part:'order',customer:'Test party',projectName:'Test project',projectId:'sample-project',quotationId:'Q-101',lines:[{qty:2}]}}]]);
  assert.deepEqual(x.calls.writes,['<title>Materials</title><p>Report ready</p>']);
  assert.equal(x.state._materialsExportBusy,false);
  assert.equal(x.calls.busy.at(-1)[1],false);

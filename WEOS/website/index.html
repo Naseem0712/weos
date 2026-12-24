@@ -18573,10 +18573,12 @@ async function saveQuoteManual() {
           (savedPhone && savedPhone !== _mobileDigits($('projMobile')?.value)))
         throw new Error('This quote belongs to another bill-to. Start a new quote instead.');
     }
-    const saved = await saveProject(false, {issueOfflineDraft:true});
+    const saved = await saveProject(false, {issueOfflineDraft:true, timeoutMs:120000});
     return saved?.projectId || state.projectId || null;
   } catch (e) {
-    toast((e && e.message) || String(e));
+    toast(e?.name === 'RequestTimeout'
+      ? 'Save acknowledgement timed out. Your quote may have saved; reopen it to verify before retrying.'
+      : (e && e.message) || String(e));
     return null;
   } finally {
     state.manualQuoteSaving = false;
@@ -25558,7 +25560,7 @@ for (const [buttonId, part] of [['btnMaterialsList', 'order'], ['btnMaterialsCut
         part,
         lines,
       };
-      const response = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:60000});
+      const response = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:120000});
       if (tab.closed) return;
       const html = await response.text();
       const status = await processingPage;
