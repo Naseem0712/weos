@@ -5872,6 +5872,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 </dialog>
 
 <script src="/static/engineering-window-presets.js?v=1"></script>
+<script src="/static/window-design-gallery.js?v=1" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -26729,8 +26730,7 @@ function renderStockReport(data) {
     ' · <strong>Total reusable length:</strong> ' + esc(data.counts?.totalRemnantM || 0) + ' m</p>' +
     '<p><small>Reusable pieces are over approximately ' + esc(data.wastageThresholdFt || 3) +
     ' ft. Shorter pieces are counted as wastage.</small></p>' +
-    '<table><thead><tr>' + fields.map(v => '<th scope="col">' + v + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table><script src="/static/window-design-gallery.js?v=1" defer></script>
-</body></html>';
+    '<table><thead><tr>' + fields.map(v => '<th scope="col">' + v + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></body></html>';
 }
 
 if ($('btnStockViewer')) {
