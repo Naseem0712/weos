@@ -101,13 +101,13 @@ async def bind_workspace(request: Request, call_next):
     from WEOS.factory.railing_workspace_stock import verified_stock_workspace
     from WEOS.factory.tenant_catalogue import http_request, vendor_gst
 
-    anonymous_only = request.url.path.rstrip("/") in {
-        "/api/cutlist/demo", "/api/public/woodenmax/swing-estimate",
-        "/api/public/woodenmax/cnc-louver-estimate",
-        "/api/public/woodenmax/louver-gate-estimate",
-        "/api/public/woodenmax/telescopic-options",
-        "/api/public/woodenmax/telescopic-preview",
-    }
+    from WEOS.api.workspace_boundary import is_public_api
+
+    path = request.url.path.rstrip("/") or "/"
+    anonymous_only = (path == "/api/cutlist/demo"
+                      or path.startswith(("/api/public/woodenmax/", "/api/public/v1/"))
+                      or path == "/api/public/package-quote"
+                      or (path.startswith("/api/public/package-quote/") and path != "/api/public/package-quote/save"))
     token = None if anonymous_only else request.headers.get("X-WEOS-Session")
     if not anonymous_only and not token and request.method in {"GET", "HEAD"}:
         token = request.cookies.get("weos_workspace")
@@ -121,17 +121,13 @@ async def bind_workspace(request: Request, call_next):
     }
     scope = vendor_gst.set(None if public_window_path else gst)
     request_scope = http_request.set(True)
-    path = request.url.path
     write = request.method in {"POST", "PUT", "PATCH", "DELETE"}
     project_parts = path.strip("/").split("/")
     project_route = path == "/api/projects" or path.startswith("/api/projects/")
     project_id = project_parts[2] if project_route and len(project_parts) > 2 else None
     if project_id in {"import", "import-pack"} or (request.method == "POST" and path == "/api/projects/reuse-canvas"):
         project_id = None
-    private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/advance-costs/", "/api/railing/workspace-stock")) or path in {
-        "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
-        "/api/shower/quote",
-    }
+    private_resource = not is_public_api(request.method, path)
     shared_edit = write and path.startswith((
         "/api/sections/", "/api/structural/sections/", "/api/profiles/import-hardware", "/api/glass/library",
         "/api/hardware/library", "/api/railing/materials", "/api/templates",
@@ -159,7 +155,8 @@ async def bind_workspace(request: Request, call_next):
             if gate is not None:
                 return gate
         if (private_resource or shared_edit) and not gst:
-            return JSONResponse({"detail": "Sign in to your company workspace."}, status_code=401)
+            return JSONResponse({"detail": "Sign in to your company workspace."}, status_code=401,
+                                headers={"Cache-Control": "private, no-store"})
         if project_id:
             from WEOS.factory.project_store import _belongs_to_company
 
@@ -1456,6 +1453,11 @@ def health() -> dict[str, str]:
 @app.get("/api/version")
 def api_version() -> dict[str, Any]:
     """App identity + git-free build info for deploy checks."""
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    if not owner_gst() or vendor_gst.get() != owner_gst():
+        return {"name": "CutList", "app": "CutList", "version": __version__,
+                "buildRevision": BUILD_REVISION, "tagline": TAGLINE}
     return {
         "name": "CutList",
         "app": "CutList",
@@ -1486,6 +1488,11 @@ def api_products(category: str | None = None) -> dict[str, Any]:
     items = products_catalog()
     if category:
         items = [p for p in items if str(p.get("category", "")).lower() == category.lower()]
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    if not vendor_gst.get():
+        from WEOS.api.workspace_boundary import scalar_metadata
+        items = [scalar_metadata(p, ("id", "displayName", "status", "category", "productType",
+                                     "sectionSeries", "manufacturingReady")) for p in items]
     return {"products": items}
 
 
@@ -1683,6 +1690,13 @@ def api_finishes(kind: str | None = None) -> dict[str, Any]:
     from WEOS.factory.powder_finishes import palette
 
     finishes = list_finishes(kind=kind)
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    if not vendor_gst.get():
+        from WEOS.api.workspace_boundary import scalar_metadata, FINISH_FIELDS
+        return {"finishes": [scalar_metadata(f, FINISH_FIELDS) for f in finishes],
+                "powderPalette": [scalar_metadata(f, FINISH_FIELDS) for f in palette()],
+                "options": [scalar_metadata(f, FINISH_FIELDS) for f in cart_colour_options()],
+                "count": len(finishes)}
     return {
         "finishes": finishes,
         "powderPalette": palette(),
@@ -5841,10 +5855,10 @@ def api_public_package_quote(body: PublicPackageQuoteBody) -> dict[str, Any]:
     try:
         result = build_public_package_quote(payload)
     except Exception as exc:
-        _log.exception("public package-quote failed")
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _log.warning("Public package quote unavailable.")
+        raise HTTPException(status_code=400, detail="Package quote unavailable for this configuration.") from exc
     if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result.get("error") or "package quote failed")
+        raise HTTPException(status_code=400, detail="Package quote unavailable for this configuration.")
     return result
 
 
@@ -5866,7 +5880,9 @@ def api_get_public_package_quote(
 def api_save_public_package_quote(body: PublicPackageQuoteBody, request: Request) -> dict[str, Any]:
     """Save package quote + customer into WeOS project; return scan/PDF URLs (no cost fields)."""
     from WEOS.factory.public_package_quote import save_public_package_quote
+    from WEOS.factory.company_workspace import require_company_gst
 
+    require_company_gst(request)
     payload = body.model_dump()
     if payload.get("projectId"):
         _require_owned_project(str(payload["projectId"]), request)
@@ -6171,11 +6187,13 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
         prefetch_window_calculation_reads(body.product, body.sectionSeries, system=body.system, glass_id=body.glass)
         prefetch_calculation_kind("hardware")
     if body.lookupSavedRate and body.customer and (body.sellingRate is None):
+        from WEOS.factory.tenant_catalogue import vendor_gst
         saved = lookup_rate(
             body.customer,
             body.product,
             sale_unit=body.saleUnit,
             section_series=body.sectionSeries,
+            company_gst=vendor_gst.get(),
         )
         if saved:
             payload["sellingRate"] = saved.get("sellingRate")
@@ -8129,7 +8147,12 @@ def api_get_section_series(series_id: str) -> dict[str, Any]:
     from WEOS.factory.section_catalogue import get_series
 
     try:
-        return get_series(series_id)
+        result = get_series(series_id)
+        from WEOS.factory.tenant_catalogue import vendor_gst
+        if not vendor_gst.get():
+            from WEOS.api.workspace_boundary import scalar_metadata
+            return scalar_metadata(result, ("id", "title", "displayName", "productId", "engineProductId"))
+        return result
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -8558,6 +8581,10 @@ def api_glass_cart_options() -> dict[str, Any]:
     from WEOS.factory.glass_catalogue import cart_glass_options
 
     opts = cart_glass_options(merge_library=True)
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    if not vendor_gst.get():
+        from WEOS.api.workspace_boundary import scalar_metadata, GLASS_FIELDS
+        opts = [scalar_metadata(o, GLASS_FIELDS) for o in opts]
     return {"options": opts, "count": len(opts)}
 
 
@@ -8650,7 +8677,9 @@ def api_hardware_library() -> dict[str, Any]:
     if not vendor_gst.get():
         # Guest calculators can load existing wheel options, but not private
         # workshop cost defaults added to the authenticated rate editor.
-        items = [row for row in items if not str(row.get("id") or "").startswith(ID_PREFIX)]
+        from WEOS.api.workspace_boundary import scalar_metadata, HARDWARE_FIELDS
+        items = [scalar_metadata(row, HARDWARE_FIELDS) for row in items
+                 if not str(row.get("id") or "").startswith(ID_PREFIX)]
     return {"hardware": items, "count": len(items)}
 
 
@@ -8960,6 +8989,10 @@ def api_admin_health() -> dict[str, Any]:
         return isinstance(node, dict) and node.get("status") in ("READY", "CONNECTED")
 
     overall = "ok" if all(_ok(v) for v in checks.values()) else "degraded"
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    if not owner_gst() or vendor_gst.get() != owner_gst():
+        return {"status": overall, "version": __version__}
     return {"status": overall, "checks": checks, "version": __version__}
 
 
@@ -9047,7 +9080,7 @@ def api_cutlist_guest_demo(body: CutListDemoInput, request: Request) -> Response
 @app.get("/cutlist", response_class=HTMLResponse, include_in_schema=False)
 def cutlist_product_site() -> Response:
     return FileResponse(WEBSITE_DIR / "learn/index.html", media_type="text/html",
-                        headers={"Cache-Control": "public, max-age=300"})
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/cutlist/guide", response_class=HTMLResponse, include_in_schema=False)
@@ -9056,7 +9089,7 @@ def cutlist_in_app_guide() -> Response:
     page = (WEBSITE_DIR / "learn/index.html").read_text(encoding="utf-8")
     page = page.replace('<html lang="en">', '<html lang="en" class="cutlist-guide">', 1)
     return HTMLResponse(page, headers={
-        "Cache-Control": "public, max-age=60",
+        "Cache-Control": "no-store",
         "X-Robots-Tag": "noindex",
         "X-Frame-Options": "SAMEORIGIN",
         "Content-Security-Policy": "frame-ancestors 'self'",

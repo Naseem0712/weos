@@ -16,7 +16,8 @@
   const cache=new Map();
   const num=x=>x!=null && x!=='' && Number.isFinite(Number(x));
   const format=(x,suffix='')=>num(x)?amount.format(Number(x))+suffix:'—';
-  const price=x=>num(x)?money.format(Number(x)):'—';
+  const price=x=>num(x)?money.format(Number(x)):'Review required';
+  const priced=d=>d?.priceStatus==='indicative'&&num(d.unitSale)&&num(d.totalSale);
   const label=x=>String(x??'—');
   const pngBlob=svg=>URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
   const element=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
@@ -56,11 +57,11 @@
   function makeConfig(){
     const n=id=>get(id).valueAsNumber;
     return {series:get('series').value,layout:get('layout').value,widthMm:n('width'),heightMm:n('height'),
-      glass:get('glass').value,finish:get('finish').value,qty:n('qty'),markup:n('markup'),supplyOnly:get('supply').checked};
+      glass:get('glass').value,finish:get('finish').value,qty:n('qty'),supplyOnly:get('supply').checked};
   }
   function updateFields(cfg){
     get('series').value=cfg.series;setSeries(false);
-    for(const id of ['layout','glass','finish','qty','markup'])get(id).value=cfg[id];
+    for(const id of ['layout','glass','finish','qty'])get(id).value=cfg[id];
     get('width').value=cfg.widthMm;get('height').value=cfg.heightMm;get('supply').checked=cfg.supplyOnly;
   }
   function clearCanvas(resetImage){
@@ -68,7 +69,7 @@
       img.hidden=true;img.removeAttribute('src');
       if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;
     }
-    for(const id of ['area','cost','sell','total'])get(id).textContent='—';
+    for(const id of ['area','sell','total'])get(id).textContent='—';
     get('guestDetails').hidden=true;add.disabled=true;
   }
   function draw(d,cfg){
@@ -76,15 +77,15 @@
     if (typeof d.svg!=='string' || !d.svg.trim())throw Error('The engine did not return a drawing.');
     previewURL=pngBlob(d.svg);img.src=previewURL;img.alt=(d.label||'CutList design')+' · '+cfg.widthMm+' × '+cfg.heightMm+' mm';img.hidden=false;
     get('area').textContent=format(d.areaSqft,' sq ft');
-    get('cost').textContent=price(d.unitCost);get('sell').textContent=price(d.unitSale);get('total').textContent=price(d.totalSale);
+    get('sell').textContent=priced(d)?price(d.unitSale):'Review required';get('total').textContent=priced(d)?price(d.totalSale):'HOLD';
     table(get('guestCuts'),'Profile cuts per opening',['Profile','Position','Cut length','Pieces','Joint'],(d.cuts||[]).map(x=>[x.name,x.position,format(x.lengthMm,' mm'),format(x.qty),x.joint]));
     table(get('guestGlass'),'Glass cut sizes per opening',['Glass','Position','Cut size (W × H)','Pieces'],(d.glassCuts||[]).map(x=>[x.name,x.position,format(x.widthMm)+' × '+format(x.heightMm,' mm'),format(x.qty)]));
     table(get('guestMaterials'),'Materials per opening',['Material','Quantity','Unit'],(d.materials||[]).map(x=>[x.name,format(x.qty),x.unit]));
     get('guestWarnings').replaceChildren(...(d.warnings||[]).map(x=>element('li',x)));
     get('guestDetails').hidden=false;
     get('guestDraftLabel').textContent=reading!==null?'REVIEWING W'+reading:'CURRENT DESIGN · '+(d.label||'CutList');
-    get('demoStatus').textContent=num(d.totalSale)?'CutList drawing and sample costing ready.':'Drawing ready. This setup has no complete sample selling price.';
-    add.disabled=reading!==null||lines.length>=maxItems||!num(d.totalSale);
+    get('demoStatus').textContent='Drawing ready. '+(d.priceNote||'Public selling estimate requires review.');
+    add.disabled=reading!==null||lines.length>=maxItems;
   }
   function cancel(){clearTimeout(timer);if(pending)pending.abort();pending=null;requestId++;}
   function schedule(delay=220){
@@ -92,7 +93,7 @@
     clearCanvas(true);
     get('guestDraftLabel').textContent='CURRENT DESIGN';
     get('guestRetry').hidden=true;
-    if(!form.checkValidity()){get('demoStatus').textContent='Check the opening dimensions, quantity and markup.';return;}
+    if(!form.checkValidity()){get('demoStatus').textContent='Check the opening dimensions and quantity.';return;}
     const cfg=makeConfig(), key=JSON.stringify(cfg), id=requestId;
     if(cache.has(key)){current={cfg,data:cache.get(key)};draw(current.data,cfg);return;}
     get('demoStatus').textContent='Calculating the CutList drawing…';
@@ -138,10 +139,10 @@
   function renderQuote(){
     get('guestQuote').hidden=lines.length===0;
     const combine=new Map();
-    let totalCents=0,realArea=0;
+    let totalCents=0,realArea=0,heldItems=0;
     const rows=lines.map(line=>{
       const {id,data,cfg}=line;
-      totalCents+=Math.round(Number(data.totalSale)*100);
+      if(priced(data))totalCents+=Math.round(Number(data.totalSale)*100);else heldItems++;
       const lineArea=Number(data.areaSqft)*cfg.qty;realArea+=lineArea;
       for(const row of data.materials||[]){
         if(!num(row.qty))continue;
@@ -149,18 +150,18 @@
         prev.qty+=Number(row.qty)*cfg.qty;combine.set(key,prev);
       }
       return [action('W'+id+' · '+data.label,()=>review(line)),cfg.widthMm+' × '+cfg.heightMm+' mm',
-        cfg.qty,format(lineArea,' sq ft'),price(data.totalSale),
+        cfg.qty,format(lineArea,' sq ft'),priced(data)?price(data.totalSale):'HOLD · Review',
         action('Remove W'+id,()=>{
           const index=lines.findIndex(r=>r.id===id);if(index<0)return;
           URL.revokeObjectURL(lines[index].url);lines.splice(index,1);
-          if(reading===id)schedule(0);else add.disabled=!current||!num(current.data.totalSale)||reading!==null;
+          if(reading===id)schedule(0);else add.disabled=!current||reading!==null;
           renderRail();renderQuote();
         })];
     });
     table(get('guestQuoteRows'),'Sample quote lines',['Item','Opening','Qty','Total area','Amount',''],rows);
     table(get('guestCombined'),'Combined material quantities',['Material','Quantity','Unit'],Array.from(combine.values(),r=>[r.name,format(r.qty),r.unit]));
     get('guestTotalArea').textContent='Total area: '+format(realArea,' sq ft');
-    get('guestTotalSale').textContent='Quote total: '+price(totalCents/100);
+    get('guestTotalSale').textContent=heldItems?'Estimate incomplete · '+heldItems+' design(s) need review'+(heldItems<lines.length?' · Priced subtotal: '+price(totalCents/100):''):'Indicative total before GST: '+price(totalCents/100);
   }
   function next(reset){
     reading=null;
@@ -168,7 +169,7 @@
     schedule(0);
   }
   add.addEventListener('click',()=>{
-    if(!current||!num(current.data.totalSale)||reading!==null||lines.length>=maxItems)return;
+    if(!current||reading!==null||lines.length>=maxItems)return;
     if (JSON.stringify(makeConfig())!==JSON.stringify(current.cfg))return;
     lines.push({id:serial++,data:current.data,cfg:current.cfg,url:pngBlob(current.data.svg)});
     renderRail();renderQuote();next(true);get('guestRail').scrollLeft=get('guestRail').scrollWidth;

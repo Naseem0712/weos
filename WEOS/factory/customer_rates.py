@@ -43,14 +43,14 @@ def load_customer_rates(customer: str, *, company_gst: str | None = None) -> dic
         return {"customer": "", "rates": [], "updatedAt": None, "companyGst": _norm_gst(company_gst)}
     gst = _norm_gst(company_gst)
     path = customer_path(customer, gst or None)
-    # Fall back to legacy unscoped file only when reading for a logged-in GST
-    # that has no scoped rates yet (do not write back into the shared file).
+    # Legacy files may be read only with explicit matching company ownership.
+    # An unlabeled shared record is never attributed to an arbitrary workspace.
     if not path.is_file() and gst:
         legacy = rates_dir(None) / f"{_slug(customer)}.json"
         if legacy.is_file():
             try:
                 doc = json.loads(legacy.read_text(encoding="utf-8-sig"))
-                if not _norm_gst(doc.get("companyGst")) or _norm_gst(doc.get("companyGst")) == gst:
+                if _norm_gst(doc.get("companyGst")) == gst:
                     doc = dict(doc)
                     doc["companyGst"] = gst
                     return doc
@@ -60,6 +60,8 @@ def load_customer_rates(customer: str, *, company_gst: str | None = None) -> dic
         return {"customer": customer.strip(), "rates": [], "updatedAt": None, "companyGst": gst}
     doc = json.loads(path.read_text(encoding="utf-8-sig"))
     if gst:
+        if _norm_gst(doc.get("companyGst")) not in ("", gst):
+            return {"customer": customer.strip(), "rates": [], "updatedAt": None, "companyGst": gst}
         doc["companyGst"] = gst
     return doc
 

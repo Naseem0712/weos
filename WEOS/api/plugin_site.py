@@ -6,7 +6,7 @@ link points to the existing, independently hosted WEOS enquiry form.
 from pathlib import Path
 
 from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 
 router = APIRouter(include_in_schema=False)
 SITE = Path(__file__).resolve().parents[1] / "website" / "plugin"
@@ -50,3 +50,13 @@ def plugin_css():
 @router.get("/plugin/logo.png")
 def plugin_logo():
     return FileResponse(SITE / "logo.png", media_type="image/png", headers=_HEADERS)
+
+
+@router.get("/.well-known/mcp-registry-auth")
+def mcp_registry_identity():
+    # This is the public verification key only. The private signing key remains
+    # offline, outside the server and source repository.
+    return PlainTextResponse(
+        (SITE / "mcp-registry-auth").read_text(encoding="ascii"),
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )

@@ -449,7 +449,7 @@ def load_package_quote(quote_id: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def build_public_package_quote(body: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def build_public_package_quote(body: Mapping[str, Any] | None = None, *, persist: bool = True) -> dict[str, Any]:
     """Compute customer package quote + SVG. Strips all internal cost fields."""
     from WEOS.factory.design_cost import compute_design_cost
     from WEOS.factory.product_loader import load_product
@@ -541,13 +541,9 @@ def build_public_package_quote(body: Mapping[str, Any] | None = None) -> dict[st
     preview = _render_preview(line, product)
     hw_brand = _hardware_brand_public(product, lock_pack if isinstance(lock_pack, Mapping) else {})
 
-    quote_id = _str(body.get("quoteId")) or new_quote_id()
-    # Reuse prior id only if it already exists or client asks to refresh
-    if body.get("quoteId"):
-        try:
-            _quote_path(quote_id)
-        except ValueError:
-            quote_id = new_quote_id()
+    # A caller-provided identifier never grants write authority. Every new
+    # estimate receives a fresh opaque server-generated ID.
+    quote_id = new_quote_id()
 
     selection = {
         "product": product_id,
@@ -602,7 +598,6 @@ def build_public_package_quote(body: Mapping[str, Any] | None = None) -> dict[st
         "packagePrice": package_total,
         "packagePricePerUnit": package_unit,
         "packagePriceLabel": "Total Package Price",
-        "markupPercent": PACKAGE_MARKUP_PERCENT,
         "gstNote": "GST extra as applicable (via quote settings)",
         "preview": {
             "svg": preview.get("svg"),
@@ -618,27 +613,28 @@ def build_public_package_quote(body: Mapping[str, Any] | None = None) -> dict[st
     }
 
     # Persist selection + package totals only (no cost breakup / rates)
-    _save_record(
-        quote_id,
-        {
-            "quoteId": quote_id,
-            "createdAt": _now(),
-            "updatedAt": _now(),
-            "source": _str(body.get("source") or "woodenmax"),
-            "selection": selection,
-            "packagePrice": package_total,
-            "packagePricePerUnit": package_unit,
-            "currency": "INR",
-            # Internal stub for future discount simulator (not returned on public GET)
-            "_internal": {
-                "actualCost": round(cost_total, 2),
-                "actualCostPerUnit": round(per_window_cost, 2),
-                "markupPercent": PACKAGE_MARKUP_PERCENT,
-                "costEngine": design.get("costEngine"),
-                "savedAt": time.time(),
+    if persist:
+        _save_record(
+            quote_id,
+            {
+                "quoteId": quote_id,
+                "createdAt": _now(),
+                "updatedAt": _now(),
+                "source": _str(body.get("source") or "woodenmax"),
+                "selection": selection,
+                "packagePrice": package_total,
+                "packagePricePerUnit": package_unit,
+                "currency": "INR",
+                # Internal stub for future discount simulator (not returned on public GET)
+                "_internal": {
+                    "actualCost": round(cost_total, 2),
+                    "actualCostPerUnit": round(per_window_cost, 2),
+                    "markupPercent": PACKAGE_MARKUP_PERCENT,
+                    "costEngine": design.get("costEngine"),
+                    "savedAt": time.time(),
+                },
             },
-        },
-    )
+        )
     return public
 
 
@@ -646,15 +642,14 @@ def get_public_package_quote(quote_id: str, *, include_preview: bool = False) ->
     rec = load_package_quote(quote_id)
     if not rec:
         return None
-    selection = rec.get("selection") if isinstance(rec.get("selection"), Mapping) else {}
-    customer = rec.get("customer") if isinstance(rec.get("customer"), Mapping) else {}
+    from WEOS.api.workspace_boundary import scalar_metadata
+    selection = scalar_metadata(rec.get("selection") or {}, (
+        "product", "productName", "widthMm", "heightMm", "qty", "trackCount", "mesh",
+        "meshShutters", "meshType", "glassShutters", "opening", "openingLabel", "glass",
+        "glassLabel", "locking", "lockingLabel", "colour", "colourLabel", "hardwareBrand", "areaSqft"))
     out = {
         "ok": True,
         "quoteId": rec.get("quoteId") or quote_id,
-        "projectId": rec.get("projectId"),
-        "shareToken": rec.get("shareToken"),
-        "scanUrl": rec.get("scanUrl"),
-        "pdfUrl": rec.get("pdfUrl"),
         "product": selection.get("product"),
         "productName": selection.get("productName"),
         "widthMm": selection.get("widthMm"),
@@ -683,11 +678,6 @@ def get_public_package_quote(quote_id: str, *, include_preview: bool = False) ->
         "packagePricePerUnit": rec.get("packagePricePerUnit"),
         "packagePriceLabel": "Total Package Price",
         "gstNote": "GST extra as applicable (via quote settings)",
-        "customer": {
-            "name": customer.get("name"),
-            "mobile": customer.get("mobile"),
-            "address": customer.get("address"),
-        } if customer else None,
         "selection": selection,
         "updatedAt": rec.get("updatedAt"),
     }
@@ -707,12 +697,11 @@ def get_public_package_quote(quote_id: str, *, include_preview: bool = False) ->
                 "opening": selection.get("opening"),
                 "trackCount": selection.get("trackCount"),
                 "qty": selection.get("qty"),
-            }
+            },
+            persist=False,
         )
         if rebuilt.get("ok"):
             out["preview"] = rebuilt.get("preview")
-            out["packagePrice"] = rebuilt.get("packagePrice")
-            out["packagePricePerUnit"] = rebuilt.get("packagePricePerUnit")
     return out
 
 

@@ -1,9 +1,9 @@
 """Bounded, read-only adapter for CutList’s public try-it calculator.
 
-The guest works with shared catalogue profiles and stock rates only, never a
-vendor’s overrides, projects, material stock, branding or customer data.
+The native drawing and material quantities use the shared catalogue, never
+tenant stock, projects or customer data. Only the separately approved public
+seller estimate can supply a displayed price; raw cost and margin never leave.
 """
-from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
 from typing import Literal
 
@@ -21,7 +21,8 @@ class CutListDemoInput(BaseModel):
     glass: Literal["clear", "grey", "brown"] = "clear"
     finish: Literal["black", "white", "bronze"] = "black"
     qty: int = Field(default=1, ge=1, le=20)
-    markup: float = Field(default=25, ge=0, le=200, allow_inf_nan=False)
+    # Accept old cached clients' bounded numeric field, but never use or return it.
+    markup: float | None = Field(default=None, ge=0, le=200, allow_inf_nan=False, exclude=True)
     supplyOnly: bool = False
 
 
@@ -32,17 +33,12 @@ SERIES = {
 }
 GLASS = {"clear": "6mm_toughened", "grey": "6mm_grey_toughened", "brown": "6mm_brown_toughened"}
 PARTITION_FINISH = {"black": "matt_black", "bronze": "brush_gold"}
-# Illustrative public-demo allowance only, not a verified catalogue rate.
-DEMO_REDUCER_RS_PER_M = 100
-PRICED_GEOMETRY_HOLDS = {
+# Only known fabrication cautions, not arbitrary cost diagnostics, are public.
+FABRICATION_HOLDS = {
     "Confirm the S35 Gulf bottom rail run length before cutting.",
     "Confirm centre shutter cut and glass pocket with interlocks on both sides.",
     "Confirm reinforced interlock dimensions and glass bite for S35 Gulf at 5 ft or taller.",
 }
-
-
-def _amount(value):
-    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _f(value):
@@ -120,28 +116,10 @@ def _sliding(req):
     materials.append({"name":glass_info.get("name"), "qty":glass_info.get("areaSft"), "unit":"sq ft"})
 
     issues = [str(s) for s in (design.get("costIssues") or [])]
-    warnings = issues[:8]
+    warnings = [s for s in issues if s in FABRICATION_HOLDS]
     if not workshop.get("geometryVerified"):
         warnings.append("Cut and pane sizes are indicative for this setup, not ready for fabrication.")
-    allowance = 0
-    if "Missing profile rate: Glass reducer" in issues:
-        allowance = _amount(profile_metres.get("Glass reducer", 0) * DEMO_REDUCER_RS_PER_M)
-        if allowance:
-            warnings.append(f"Sample cost includes a ₹{allowance:,.2f} glass-reducer allowance "
-                            f"at ₹{DEMO_REDUCER_RS_PER_M}/m. Confirm the actual rate before ordering.")
-    covered = PRICED_GEOMETRY_HOLDS | ({"Missing profile rate: Glass reducer",
-                                       "Missing profile weight: Glass reducer"} if allowance else set())
-    raw_cost = _f(design.get("perWindowCost"))
-    has_sample_price = design.get("costComplete") or (bool(issues) and set(issues) <= covered)
-    if (
-        design.get("blockedFinalCost") or not raw_cost or not has_sample_price
-        or not cuts or not glass
-    ):
-        raw_cost = None
-        warnings.append("A complete sample price is unavailable for this configuration.")
-    else:
-        raw_cost = _amount(raw_cost + allowance)
-    return svg, label, cuts, glass, _stock_rows(materials), warnings, raw_cost
+    return svg, label, cuts, glass, _stock_rows(materials), warnings
 
 
 def _partition(req):
@@ -170,11 +148,61 @@ def _partition(req):
             if key == "track":
                 row.update(name=f"{r['label']} · {r['stockLengthFt']:g} ft", qty=r["stockCount"], unit="bars")
             materials.append(row)
-    warnings = [q["fixingNote"]]
-    cost = q["costTotal"] if q.get("costComplete") else None
-    if cost is None:
-        warnings.append("The shared catalogue does not have a complete sample cost for this selection.")
-    return partition_svg(q), "16 × 45 Telescopic partition", cuts, glass, _stock_rows(materials), warnings, cost
+    warnings = ["Verify site dimensions, fixing and hardware before cutting this partition."]
+    return partition_svg(q), "16 × 45 Telescopic partition", cuts, glass, _stock_rows(materials), warnings
+
+
+def _public_selling_estimate(req):
+    """Use only an already approved public seller-price configuration, or HOLD."""
+    from WEOS.factory.woodenmax_window_preview import (
+        FINDER_PAGE, FINISH, SLIDING_LAYOUTS, locked_window_preview,
+    )
+    from WEOS.factory.product_loader import load_product
+    from WEOS.factory.product_setup import normalize_setup
+
+    hold = {"priceStatus": "HOLD", "priceNote": "Public selling estimate requires review for this selection."}
+    if req.series == "16x45":
+        # A framed partition does not automatically equal the priced public
+        # telescopic package; glass, hardware, fit and service scope may differ.
+        return hold
+    if req.supplyOnly:
+        # No country/location is selected in this guest UI. Never substitute
+        # a different market or installation scope to obtain a price.
+        return {**hold, "priceNote": "Supply-only selling estimate requires service-location review."}
+    pid, _ = SERIES[req.series]
+    tracks = int(req.layout)
+    if (tracks, tracks, 0) not in SLIDING_LAYOUTS or req.finish not in FINISH:
+        return hold
+    try:
+        # The public package uses a single-point lock. Only quote it when the
+        # guest's unchanged native default matches; do not silently switch hardware.
+        setup = normalize_setup(load_product(pid, strict=True).get("setup") or {})
+        lock = ((setup.get("sliding") or {}).get("hardwarePack") or {}).get("lock") or {}
+        if lock.get("type") != "single_point":
+            return hold
+        result = locked_window_preview(FINDER_PAGE, req.widthMm, req.heightMm,
+                                       GLASS[req.glass], req.finish, req.qty, series=pid,
+                                       tracks=tracks, glass_count=tracks, mesh_count=0)
+        expected = {"product": pid, "widthMm": req.widthMm, "heightMm": req.heightMm,
+                    "trackCount": tracks, "glassShutters": tracks, "meshShutters": 0,
+                    "quantity": req.qty, "glass": GLASS[req.glass], "finish": req.finish,
+                    "serviceScope": "supply_installation", "currency": "INR"}
+        if any(result.get(k) != v for k, v in expected.items()):
+            return hold
+        if result.get("priceBasis") not in {"verified", "indicative"}:
+            return hold
+        price = result.get("priceBeforeGst") or {}
+        unit, total = price.get("unitPrice"), price.get("lineTotal")
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                   and isfinite(x) and x > 0 for x in (unit, total)):
+            return hold
+        return {"priceStatus": "indicative", "currency": "INR", "unitSale": unit,
+                "totalSale": total, "priceNote": "Indicative public selling estimate before GST; "
+                "standard single-point lock. Confirm service coverage and installation availability. "
+                "Not a final offer or fabrication approval."}
+    except Exception:
+        # Never carry a native calculation exception or an internal price into public output.
+        return hold
 
 
 def cutlist_demo(req: CutListDemoInput):
@@ -187,14 +215,13 @@ def cutlist_demo(req: CutListDemoInput):
         raise ValueError("Choose matt black or brushed gold for the 16 × 45 sample.")
     token = vendor_gst.set(None)
     try:
-        svg, label, cuts, glass, materials, warnings, cost = (_partition(req) if partition else _sliding(req))
+        svg, label, cuts, glass, materials, warnings = (_partition(req) if partition else _sliding(req))
+        selling = _public_selling_estimate(req)
     finally:
         vendor_gst.reset(token)
-    unit_sell = _amount(Decimal(str(cost)) * (1 + Decimal(str(req.markup)) / 100)) if cost is not None else None
     return {
         "svg":svg, "series":req.series, "label":label,
         "widthMm":req.widthMm, "heightMm":req.heightMm, "qty":req.qty,
-        "areaSqft":round(req.widthMm * req.heightMm / 92903.04, 4), "unitCost":cost,
-        "unitSale":unit_sell, "totalSale":_amount(Decimal(str(unit_sell)) * req.qty) if unit_sell is not None else None,
+        "areaSqft":round(req.widthMm * req.heightMm / 92903.04, 4), **selling,
         "cuts":cuts, "glassCuts":glass, "materials":materials, "warnings":warnings,
     }

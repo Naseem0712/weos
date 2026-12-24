@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CutList | Window Design, Costing, Quotes & Fabrication Cut Lists</title>
-<meta name="description" content="Design aluminium windows, calculate costs from your own rates, prepare quotes and export workshop cut lists. Try the CutList design and cost demo without signing in.">
+<meta name="description" content="Design aluminium windows, calculate costs from your own rates, prepare quotes and export workshop cut lists. Try the CutList design demo and available public selling estimates without signing in.">
 <meta name="theme-color" content="#0b3229">
 <link rel="canonical" href="https://weos.allukraft.com/cutlist">
 <meta property="og:type" content="website">
@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="/static/cutlist-icon-180.png">
 <link rel="manifest" href="/static/cutlist.webmanifest">
 <link rel="stylesheet" href="/static/learn/style.css?v=3">
-<script defer src="/static/learn/demo.js?v=2"></script>
+<script defer src="/static/learn/demo.js?v=public-selling-privacy1"></script>
 <script defer src="/static/cutlist-install.js?v=signup1"></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
 <li><strong>Send or make.</strong> Add customer details and preview the <strong>Quote PDF</strong>. Open <strong>Materials list</strong> or <strong>Factory PDF</strong> for workshop copies.</li>
 </ol>
 <p class="fine">Already registered? Sign in with your mobile, email or GSTIN and your PIN or password, then open Create Quote.</p><div class="actions"><a class="button primary" target="_top" href="/login">Login to your account</a><a class="button secondary" href="#walkthrough">Watch walkthroughs</a><a class="button secondary" href="#try">Practise on the demo</a></div>
-<p class="fine">The practice canvas uses sample rates and does not add anything to your workspace.</p>
+<p class="fine">The practice canvas shows indicative public estimates only where available and does not add anything to your workspace.</p>
 </section>
 <section class="hero"><div class="wrap hero-grid">
 <div>
@@ -52,7 +52,7 @@
 <div class="intro"><p class="eyebrow">01 / TRY CUTLIST</p><h2>Design, check the cuts, build a sample quote</h2>
 <p>The drawing, glass sizes and profile cuts come from the CutList engine. Add up to five different designs to compare them in one sample quote. No login needed.</p></div>
 <div class="guest-bar">
-<div><strong>Guest Design Canvas</strong><span id="guestCount">0 / 5 designs added</span><a id="guestQuoteLink" class="fine" href="#guestQuote" hidden>View quote total ↓</a></div>
+<div><strong>Guest Design Canvas</strong><span id="guestCount">0 / 5 designs added</span><a id="guestQuoteLink" class="fine" href="#guestQuote" hidden>View designs &amp; estimates ↓</a></div>
 <div id="guestRail" class="guest-rail" aria-label="Added designs"></div>
 </div>
 <div class="sandbox">
@@ -64,11 +64,10 @@
 <div class="field"><label for="height">Height (mm)</label><input id="height" type="number" inputmode="numeric" value="1200" min="500" max="2400" step="1" required></div>
 <div class="field"><label for="finish">Frame finish</label><select id="finish"><option value="black">Matt black</option><option value="white">White</option><option value="bronze">Bronze</option></select></div>
 <div class="field"><label for="glass">Glass appearance</label><select id="glass"><option value="clear">Clear</option><option value="grey">Grey tint</option><option value="brown">Brown tint</option></select></div>
-<div class="field"><label for="markup">Markup on cost (%)</label><input id="markup" type="number" inputmode="decimal" value="25" min="0" max="200" step="0.1" required></div>
 <div class="field"><label for="qty">Quantity</label><input id="qty" type="number" inputmode="numeric" value="1" min="1" max="20" step="1" required></div>
 </div>
 <label class="check"><input id="supply" type="checkbox"> Supply only (exclude installation)</label>
-<p class="fine">Demo catalogue and sample rates, before tax. Your entries stay on this page until refresh; they do not become saved customer quotes.</p>
+<p class="fine">Native design and material quantities. Available public selling estimates are indicative and before GST; unsupported configurations need review. Your entries stay on this page until refresh; they do not become saved customer quotes.</p>
 <noscript><p>Turn on JavaScript to use the demo, or <a href="/">open CutList</a>.</p></noscript>
 </form>
 <div class="preview guest-preview" aria-label="Current design">
@@ -78,9 +77,8 @@
 <img id="drawing" class="guest-drawing" hidden alt="CutList drawing">
 <div class="estimate" aria-label="Current design amounts">
 <div><span>Opening area / unit</span><strong id="area">—</strong></div>
-<div><span>Sample cost / unit</span><strong id="cost">—</strong></div>
-<div><span>Selling / unit</span><strong id="sell">—</strong></div>
-<div><span>Line amount</span><strong id="total">—</strong></div>
+<div><span>Indicative sale / unit</span><strong id="sell">—</strong></div>
+<div><span>Indicative line amount</span><strong id="total">—</strong></div>
 </div>
 <div class="actions guest-field"><button id="guestAdd" class="button primary" type="button" disabled>Add &amp; design next</button><button id="guestNew" class="button secondary" type="button">New design</button></div>
 </div>
@@ -94,7 +92,7 @@
 <p class="fine">For demonstration only. Verify the site, profiles and hardware in the full workspace before ordering materials or cutting.</p>
 </div>
 <div class="guest-details" id="guestQuote" hidden>
-<p class="eyebrow">SAMPLE QUOTE · BEFORE TAX</p><h3>All added designs</h3>
+<p class="eyebrow">DESIGN PREVIEW · INDICATIVE SELLING ESTIMATE BEFORE GST</p><h3>All added designs</h3>
 <div class="table-scroll" id="guestQuoteRows"></div>
 <div class="guest-total"><span id="guestTotalArea"></span><strong id="guestTotalSale"></strong></div>
 <details class="transcript"><summary>Combined materials for added quantities</summary><p class="fine">These quantities sum each opening’s material list. Stock cutting across items is not optimized here.</p><div class="table-scroll" id="guestCombined"></div></details>
