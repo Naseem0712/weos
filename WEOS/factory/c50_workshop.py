@@ -247,3 +247,164 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
     except (ArithmeticError, TypeError, ValueError) as exc:
         return {**result, "cuts": [], "panes": [], "checks": [str(exc) or "Check C50 opening and input measurements."]}
     return result
+
+
+# The owner confirmed both actual stock lengths for these exact workshop sets.
+# 12 ft is not interchangeable with a 3m bar or a generic 5850mm profile.
+WORKSHOP_STOCK_FT = (12, 16)
+WORKSHOP_KERF_MM = Decimal("3")
+
+
+def _stock_preference(line):
+    opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
+    raw = line.get("workshopStockLengthFt", opts.get("workshopStockLengthFt"))
+    if raw in (None, "", "auto", "mixed"):
+        return WORKSHOP_STOCK_FT
+    try:
+        length = _num(raw)
+        if length in WORKSHOP_STOCK_FT:
+            return (int(length),)
+    except Exception:
+        pass
+    return ()
+
+
+def _fit_workshop_bars(cuts, allowed):
+    """Deterministic best-fit-decreasing candidates; pick least purchased length.
+
+    The physical plan reserves a 3mm saw kerf per cut and never splits a member.
+    Compare shortest-first, longest-first (shrink to confirmed short stock when
+    possible), and a limited look-ahead mixed strategy. This is a practical
+    nesting estimate, not a claim of globally optimal bin packing.
+    """
+    sizes = tuple(Decimal(ft) * Decimal("304.8") for ft in allowed)
+    def permitted(p):
+        return tuple(s for s in sizes if s / Decimal("304.8") in p.get("allowedStockFt", allowed))
+    # Constrained selections first; automatic cuts can share compatible stock
+    # with explicit 12/16 selections without producing duplicate purchase rows.
+    pieces = sorted(cuts, key=lambda x: (len(permitted(x)), -x["lengthMm"], x["lineId"]))
+    if not sizes or any(not permitted(p) or p["lengthMm"] + WORKSHOP_KERF_MM > permitted(p)[-1] for p in pieces):
+        return None
+
+    def candidate(mode):
+        bars = []
+        for idx, p in enumerate(pieces):
+            need = p["lengthMm"] + WORKSHOP_KERF_MM
+            choices = [(b["remainingMm"] - need, n) for n, b in enumerate(bars)
+                       if b["remainingMm"] >= need and b["stockMm"] in permitted(p)]
+            if choices:
+                b = bars[min(choices)[1]]
+            else:
+                valid = [s for s in permitted(p) if s >= need]
+                size = valid[0] if mode == "short" else valid[-1]
+                if mode == "lookahead" and len(valid) > 1:
+                    # Use the longer bar if a remaining cut would fit only in it.
+                    size = valid[-1] if any(valid[-1] in permitted(z) and
+                                               valid[0] < need + z["lengthMm"] + WORKSHOP_KERF_MM <= valid[-1]
+                                               for z in pieces[idx+1:idx+25]) else valid[0]
+                b = {"stockMm": size, "remainingMm": size, "cuts": []}
+                bars.append(b)
+            b["cuts"].append(p)
+            b["remainingMm"] -= need
+        # No phantom long bar when the exact assigned cuts fit short stock.
+        for b in bars:
+            consumed = b["stockMm"] - b["remainingMm"]
+            size = next(s for s in sizes if s >= consumed and all(s in permitted(p) for p in b["cuts"]))
+            b["stockMm"], b["remainingMm"] = size, size - consumed
+        return bars
+
+    return min((candidate(k) for k in ("short","long","lookahead")),
+               key=lambda bars: (sum(b["stockMm"] for b in bars), len(bars)))
+
+
+def plan_casement_workshop_stock(rows, lines):
+    """Exact workshop stock only, grouped by section SKU and compatible finish.
+
+    Geometry review stock counts are explicitly tentative; never release a bar
+    from a group sharing reviewed or held geometry. The commercial quote nest
+    is independent and must not be replaced or repriced here.
+    """
+    from collections import defaultdict
+    groups = defaultdict(list)
+    output = []
+    for row, line in zip(rows, lines):
+        plan = row.get("c50CutPlan")
+        if not plan:
+            continue
+        row["stockPlanPending"] = True
+        allowed = _stock_preference(line)
+        if not allowed:
+            row["procurementIssues"].append("Choose workshop stock length 12 ft, 16 ft, or mixed.")
+            continue
+        if not plan.get("cuts"):
+            row["procurementIssues"].append("Exact workshop stock pending verified cuts.")
+            continue
+        try:
+            qty = _num(row.get("qty") or 1)
+            if qty <= 0 or qty != qty.to_integral_value():
+                raise ValueError("Workshop stock requires whole opening quantities.")
+            pending = plan.get("state") != "sized" or row.get("geometryVerified") is not True
+            staged = []
+            for c in plan["cuts"]:
+                if not c.get("sectionId") or not c.get("lengthM") or not c.get("weightKgPerM"):
+                    raise ValueError("Workshop section, cutting length or weight is not verified.")
+                length = _num(c["lengthM"]) * 1000
+                count = _num(c.get("pcs") or c.get("qty")) * qty
+                if length <= 0 or count <= 0 or count != count.to_integral_value():
+                    raise ValueError("Workshop cut dimensions or quantity are invalid.")
+                key = (plan["seriesId"], str(c["sectionId"]),
+                       str(row.get("colourId") or ""), str(row.get("finishFamily") or ""),
+                       str(row.get("coatingBrand") or ""))
+                name = str(c.get("name") or c["sectionId"]).replace(" (SGU)", "").replace(" (DGU)", "")
+                staged.append((key, dict(lengthMm=length, weightKgPerM=_num(c["weightKgPerM"]), name=name,
+                                         lineId=str(row.get("lineId") or row.get("serial") or ""),
+                                         label=c.get("sides"), row=row, tentative=pending,
+                                         allowedStockFt=allowed), int(count)))
+            for key, cut, count in staged:
+                groups[key].extend([cut] * count)
+            row["stockPlanPending"] = pending
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            row["procurementIssues"].append(str(exc))
+    for key, cuts in groups.items():
+        series, sku, colour, finish, brand = key
+        name = cuts[0]["name"]
+        allowed = tuple(sorted({s for cut in cuts for s in cut["allowedStockFt"]}))
+        involved = {id(p["row"]): p["row"] for p in cuts}
+        bars = _fit_workshop_bars(cuts, allowed)
+        if bars is None:
+            for row in involved.values():
+                row["stockPlanPending"] = True
+                bad = next(c for c in cuts if c["lengthMm"] + WORKSHOP_KERF_MM >
+                           Decimal(max(c["allowedStockFt"])) * Decimal("304.8"))
+                row["procurementIssues"].append(f"{sku}: {bad['lengthMm']:g} mm member plus kerf does not fit selected {max(bad['allowedStockFt'])} ft stock.")
+            continue
+        held = any(c["tentative"] for c in cuts)
+        if held:
+            for row in involved.values():
+                row["stockPlanPending"] = True
+        by_size = defaultdict(list)
+        for b in bars:
+            by_size[b["stockMm"]].append(b)
+        for size, batch in sorted(by_size.items()):
+            n = len(batch)
+            net = sum(c["lengthMm"] for b in batch for c in b["cuts"])
+            used_kg = sum(c["lengthMm"] / 1000 * c["weightKgPerM"] for b in batch for c in b["cuts"])
+            purchase_kg = size / 1000 * n * cuts[0]["weightKgPerM"]
+            remaining = sum(b["remainingMm"] for b in batch)
+            output.append(dict(key=f"{series}|{sku}|{colour}", seriesId=series, sectionId=sku,
+                               sectionName=name, profileFamily="casement", colour=colour,
+                               finishFamily=finish, coatingBrand=brand, source="exact-workshop",
+                               stdLengthM=float(size / 1000), stdLengthFt=float(size / Decimal("304.8")),
+                               allowedStockFt=list(allowed), bars=None if held else n,
+                               proposedBars=n if held else None, buyBlocked=held,
+                               usedKg=_out(used_kg), purchaseKg=None if held else _out(purchase_kg),
+                               proposedPurchaseKg=_out(purchase_kg) if held else None,
+                               purchasedMetres=None if held else float(size*n/1000),
+                               proposedPurchasedMetres=float(size*n/1000) if held else None,
+                               balanceMetres=None if held else float(remaining/1000),
+                               proposedBalanceMetres=float(remaining/1000) if held else None,
+                               netCutMetres=float(net/1000), kerfMm=float(WORKSHOP_KERF_MM),
+                               barCuts=[dict(cuts=[dict(lengthMm=float(p["lengthMm"]),lineId=p["lineId"],
+                                                       label=p["label"]) for p in b["cuts"]],
+                                             remainingMm=float(b["remainingMm"])) for b in batch]))
+    return output

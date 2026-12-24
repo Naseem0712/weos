@@ -754,10 +754,28 @@ def build_quote_materials_list(
             rows[i][k] = cost.get(k)
 
     # Expose physical fit checks without altering the commercial costing basis.
-    workshop_series_ids = {r["c50CutPlan"]["seriesId"] for r in rows if r.get("c50CutPlan")}
-    purchase = [dict(item) for item in quote_pack.get("purchaseList") or []
-                if not (str(item.get("seriesId") or item.get("series") or "").lower() in workshop_series_ids
-                        or str(item.get("key") or "").lower().split("|", 1)[0] in workshop_series_ids)]
+    # Do not use commercial generic bars for exact workshop profiles. Re-nest
+    # only non-workshop lines if present: avoids removing unrelated external
+    # fixed modules of the same series or counting the generic casement twice.
+    from WEOS.factory.c50_workshop import plan_casement_workshop_stock
+    has_workshop = any(r.get("c50CutPlan") for r in rows)
+    if has_workshop:
+        non_workshop = [ln for i, ln in generic if not rows[i].get("c50CutPlan")]
+        generic_purchase = []
+        if non_workshop:
+            try:
+                from WEOS.factory.design_cost import compute_quote_design_costs
+                generic_purchase = compute_quote_design_costs(non_workshop, persist_remnants=False,
+                                                             use_approved_stock=False).get("purchaseList") or []
+            except Exception:
+                for row in rows:
+                    if not row.get("c50CutPlan"):
+                        row["stockPlanPending"] = True
+                        row["procurementIssues"].append("Non-workshop stock nesting not available; verify before ordering.")
+        purchase = [dict(item) for item in generic_purchase]
+        purchase.extend(plan_casement_workshop_stock(rows, active))
+    else:
+        purchase = [dict(item) for item in quote_pack.get("purchaseList") or []]
     by_line = {_str(row.get("lineId")): row for row in rows if row.get("lineId")}
     for item in purchase:
         overlength = item.get("overlengthCuts") or []
@@ -883,7 +901,8 @@ def build_quote_materials_list(
         "glassSummary": sorted(glass_roll.values(), key=lambda x: str(x["name"]).lower()),
         "glassPanes": [dict(row, items=sorted(row["items"])) for _, row in sorted(pane_roll.items())],
         "purchaseList": purchase,
-        "purchaseSummary": quote_pack.get("purchaseSummary") if isinstance(quote_pack.get("purchaseSummary"), Mapping) else None,
+        "purchaseSummary": quote_pack.get("purchaseSummary") if not has_workshop and isinstance(quote_pack.get("purchaseSummary"), Mapping) else None,
+        "commercialPurchaseSummary": quote_pack.get("purchaseSummary") if has_workshop else None,
         "familyWastage": quote_pack.get("familyWastage") if isinstance(quote_pack.get("familyWastage"), Mapping) else None,
         "wastageAllocation": quote_pack.get("wastageAllocation") if isinstance(quote_pack.get("wastageAllocation"), Mapping) else None,
         "rulebook": quote_pack.get("rulebook") or "v2",

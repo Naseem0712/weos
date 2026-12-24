@@ -57,7 +57,8 @@ class C50WorkshopTests(TestCase):
         line = job(doorSize="slim")
         pack = build_quote_materials_list([line], customer="Test only")
         self.assertEqual(pack["glassPanes"][0]["pieces"], 2)
-        self.assertEqual(pack["purchaseList"], [])
+        self.assertTrue(pack["purchaseList"])
+        self.assertTrue(all(x["buyBlocked"] and x["bars"] is None and x["proposedBars"] for x in pack["purchaseList"]))
         report = render_workshop_export(pack)
         self.assertIn("305.42", report)
         self.assertIn("342 × 842", report)
@@ -113,7 +114,8 @@ class C40WorkshopTests(TestCase):
         self.assertIn("378 × 878",html)
         self.assertIn("20519 Outer frame",html)
         self.assertNotIn("Glass clip (SGU)",html)
-        self.assertEqual(pack["purchaseList"],[])
+        self.assertTrue(pack["purchaseList"])
+        self.assertTrue(all(x["source"] == "exact-workshop" for x in pack["purchaseList"]))
         import fitz
         from WEOS.factory.pdf_engine import build_factory_pdf_bytes
         with fitz.open(stream=build_factory_pdf_bytes({"lines":[line]}),filetype="pdf") as doc:
@@ -177,15 +179,15 @@ class C40WorkshopTests(TestCase):
                    casementLayout={"panels":[{"role":"fix"},{"role":"fix"}]})
         pack = build_quote_materials_list([line,opening(2)],customer="Synthetic mixed")
         report = render_workshop_export(pack)
-        self.assertIn("Stock plan pending",report)
-        self.assertIn("Do not order bars for these items", report)
+        self.assertIn("20518 Mullion / transom",report)
         self.assertIn("20518 Mullion / transom",report)
         self.assertIn("1151",report)
         self.assertNotIn("Clear span only; verify end engagement", report)
-        self.assertTrue(pack["lines"][0]["stockPlanPending"])
+        self.assertFalse(pack["lines"][0]["stockPlanPending"])
         self.assertFalse(pack["lines"][1]["stockPlanPending"])
         self.assertTrue(pack["purchaseList"])
-        self.assertTrue(all(not item["key"].startswith(C40_SERIES) for item in pack["purchaseList"]))
+        self.assertTrue(any(item.get("sectionId") == "20518" and item.get("source") == "exact-workshop" for item in pack["purchaseList"]))
+        self.assertTrue(any(not item["key"].startswith(C40_SERIES) for item in pack["purchaseList"]))
 
 class CalculatedCasementFactoryTests(TestCase):
     def test_calculated_panes_do_not_replace_glass_selection(self):

@@ -2950,6 +2950,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <option value="" selected disabled>Set tracks in Series Setup</option>
               </select>
             </div>
+            <div id="wrapWorkshopStockFt" style="display:none"><label class="l">Workshop stock</label><select id="lineWorkshopStockFt"><option value="auto">Auto · 12/16 ft</option><option value="12">12 ft</option><option value="16">16 ft</option></select></div>
             <div id="wrapTrackRailMaterial" style="display:none"><label class="l" for="lineTrackRailMaterial">Track rail</label>
               <select id="lineTrackRailMaterial" style="max-width:100%">
                 <option value="">Series default</option>
@@ -2957,15 +2958,17 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </div>
             <div id="wrapMeshType" style="display:none"><label class="l">Mesh type</label>
               <select id="lineMeshType" style="width:250px" title="In-track fabric uses mesh shutter area. Rolling and collapsible mesh use the whole window area.">
-                <option value="standard" selected>Standard mesh (in-track) ₹150/sft</option>
-                <option value="regular">Regular mesh (in-track) ₹30/sft</option>
-                <option value="classic">Classic mesh (in-track) ₹100/sft</option>
-                <option value="premium">Premium mesh (in-track) ₹220/sft</option>
+                <option value="regular" selected>Regular mesh (in-track)</option>
+                <option value="premium">Premium safety mesh · 0.7 mm wire</option>
+                <option value="standard" hidden>Standard mesh (legacy)</option>
+                <option value="classic" hidden>Classic mesh (legacy)</option>
                 <option value="rolling">Rolling mesh (one-side) ₹450/sft</option>
                 <option value="collapsible">Collapsible mesh ₹480/sft</option>
               </select>
             </div>
             <div id="wrapMeshName" style="display:none"><label class="l">Mesh name</label><input id="lineMeshName" type="text" placeholder="e.g. SS304 mesh" style="width:150px"/></div>
+            <div id="wrapMeshFinish" style="display:none"><label class="l">Mesh finish</label><select id="lineMeshFinish"><option value="Matt Black">Matt Black</option><option value="Grey">Grey</option><option value="Mill">Mill</option></select></div>
+            <div id="wrapMeshRate" style="display:none"><label class="l">Mesh rate ₹/sqft</label><input id="lineMeshRate" type="number" min="0" step="0.01" placeholder="auto" style="width:92px"/></div>
             <div class="muted" id="meshHint" style="font-size:.78rem;flex:1"></div>
           </div>
           <div id="meshShutterSummary" class="muted" style="display:none;font-size:.74rem;margin-top:.3rem"></div>
@@ -2988,7 +2991,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div><label class="l">Mesh W mm</label><input id="lineMeshW" type="number" min="1" step="1" placeholder="1200" style="width:84px"/></div>
               <div><label class="l">Mesh H mm</label><input id="lineMeshH" type="number" min="1" step="1" placeholder="1500" style="width:84px"/></div>
             </div>
-            <div><label class="l">Mesh rate ₹/sqft</label><input id="lineMeshRate" type="number" min="0" step="0.01" placeholder="auto" style="width:92px"/></div>
+
             <div class="muted" id="meshAddonHint" style="font-size:.74rem;flex:1;min-width:200px">Rolling ₹450 / Collapsible ₹480 on full window size; preview shows a bit of mesh + 38 mm members.</div>
           </div>
           <div id="casementPanelBox" style="display:none;margin-top:.45rem;padding:.5rem .6rem;border:1px dashed var(--line);border-radius:10px;background:rgba(0,0,0,.02)">
@@ -4327,7 +4330,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <div><label class="l">MS ₹/kg</label><input id="gtMsRate" type="number" step="1" value="150" style="width:64px" title="Iron purchase rate — used kg × ₹/kg"/></div>
                 <div><label class="l">MS bar kg</label><input id="gtMsBarKg" type="number" step="0.1" value="25" style="width:64px"/></div>
                 <div><label class="l">MS stock ft</label><input id="gtMsStock" type="number" step="1" value="20" style="width:56px"/></div>
-                <div><label class="l">Al ₹/16ft</label><input id="gtAlRate" type="number" step="1" value="850" style="width:64px" title="Aluminium full-bar purchase rate"/></div>
+                <div><label class="l">Al ₹/bar override</label><input id="gtAlRate" type="number" step="1" placeholder="Catalogue" style="width:90px" title="Optional full-bar rate; blank uses editable catalogue per-kg rate"/></div>
               </div>
               <div class="rt-row" id="gtLegacyMakingRates">
                 <div id="gtCoatRateField"><label class="l" for="gtCoat">Coat ₹/rft</label><input id="gtCoat" type="number" min="0" step="any" value="25" style="width:64px"/></div>
@@ -8762,6 +8765,7 @@ function captureSeriesDesignFromForm(opts) {
     displayName: (p && p.displayName) || draft.displayName || draft.product,
     system: draft.system,
     sectionSeries: draft.sectionSeries || null,
+    workshopStockLengthFt: draft.workshopStockLengthFt ?? null,
     width: draft.width,
     height: draft.height,
     glass: draft.glass,
@@ -8829,7 +8833,9 @@ function applySeriesDesignToForm(entry, opts) {
   loadTrackRailChoice(entry);
   if ($('lineHandleName')) $('lineHandleName').value = entry.handleName || '';
   if ($('lineHwBrand')) $('lineHwBrand').value = entry.hardwareBrand || '';
-  if ($('lineMeshName')) $('lineMeshName').value = entry.meshName || '';
+  if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = String(entry.workshopStockLengthFt ?? 'auto');
+  if ($('lineMeshName')) $('lineMeshName').value = (entry.meshName || '').replace(/ · (Matt Black|Grey|Mill)$/, '');
+  if ($('lineMeshFinish')) $('lineMeshFinish').value = (entry.meshName || '').match(/ · (Matt Black|Grey|Mill)$/)?.[1] || 'Matt Black';
   if ($('lineDesc')) $('lineDesc').value = entry.description || '';
   if ($('lineSeries')) $('lineSeries').value = entry.sectionSeries || '';
   if ($('lineSystem') && entry.system) $('lineSystem').value = entry.system;
@@ -9193,10 +9199,10 @@ function lineBillableQty(ln, qty) {
     const unitWeight = Number(commercial?.unitWeightKg);
     return sameSize && unitWeight > 0 ? unitWeight * q : 0;
   }
-  if (unit === 'sqft' || unit === 'sft') return (w > 0 && h > 0) ? (w * h / 1e6) * 10.7639 * q : 0;
-  if (unit === 'sqm') return (w > 0 && h > 0) ? (w * h / 1e6) * q : 0;
-  if (unit === 'rft') return (isRailCartLine(ln) ? (w / 304.8) : (2 * (w + h) / 304.8)) * q;
-  if (unit === 'rmt') return (isRailCartLine(ln) ? (w / 1000) : (2 * (w + h) / 1000)) * q;
+  if (unit === 'sqft' || unit === 'sft') return (w > 0 && h > 0) ? Number(((w * h / 1e6) * 10.7639).toFixed(3)) * q : 0;
+  if (unit === 'sqm') return (w > 0 && h > 0) ? Number((w * h / 1e6).toFixed(4)) * q : 0;
+  if (unit === 'rft') return (isRailCartLine(ln) ? (w / 304.8) : Number((2 * (w + h) / 304.8).toFixed(3))) * q;
+  if (unit === 'rmt') return (isRailCartLine(ln) ? (w / 1000) : Number((2 * (w + h) / 1000).toFixed(3))) * q;
   if (unit === 'opening' || unit === 'pc' || unit === 'nos' || unit === 'each') return q;
   return q;
 }
@@ -10752,6 +10758,28 @@ function fillMissingSizes(values, parent) {
   return widths.map(w => +w);
 }
 
+// Rebase the independent draft only when the user edits its overall dimension.
+function resizeCasementDraftToOpening(axis) {
+  if ($('lineSystem')?.value !== 'casement' || !state.draftCasementLayout?.bands?.length) return;
+  const field = axis === 'width' ? $('lineW') : $('lineH');
+  if (!(Number(field?.value) >= 200)) return;
+  const layout = state.draftCasementLayout;
+  const scale = (rows, key, total) => {
+    if (!rows.length) return;
+    const values = rows.map(row => Number(row[key]));
+    const sum = values.reduce((a,b) => a+b,0);
+    if (!(sum > 0) || values.some(v => !(v > 0))) return;
+    if (Math.abs(sum-total) < 1e-7) return;
+    let used = 0;
+    rows.forEach((row,i) => {
+      row[key] = i === rows.length-1 ? total-used : Math.round(values[i]*total/sum*1000)/1000;
+      used += row[key];
+    });
+  };
+  if (axis === 'height') scale(layout.bands, 'heightMm', casementBandHeightMm());
+  else layout.bands.forEach(b => scale(b.panels || [], 'widthMm', casementBandWidthMm()));
+  ensureCasementPanels();
+}
 function ensureCasementPanels({ render = true } = {}) {
   const layout = ensureCasementLayoutSkeleton();
   const parentW = casementBandWidthMm();
@@ -10759,7 +10787,7 @@ function ensureCasementPanels({ render = true } = {}) {
   const nBands = Math.max(1, Math.min(4, layout.bands.length));
   layout.bands = layout.bands.slice(0, nBands);
   const noneH = layout.bands.every(b => !(b && +b.heightMm > 0));
-  const heights = noneH
+  const heights = nBands === 1 || noneH
     ? equalCasementHeights(nBands, parentH)
     : fillMissingSizes(layout.bands.map(b => b && b.heightMm), parentH);
   layout.bands = layout.bands.map((band, bi) => {
@@ -10767,7 +10795,7 @@ function ensureCasementPanels({ render = true } = {}) {
       ? band.panels.slice(0, 4)
       : [defaultCasementPanel(0, 1, parentW, { role: 'openable' })];
     const noneW = panels.every(p => !(p && +p.widthMm > 0));
-    const widths = noneW
+    const widths = panels.length === 1 || noneW
       ? equalCasementWidths(panels.length, parentW)
       : fillMissingSizes(panels.map(p => p && p.widthMm), parentW);
     panels = panels.map((p, i) => ({
@@ -11155,7 +11183,7 @@ function renderPartChips() {
 // Mesh type helpers —
 // Regular, Classic, Standard and Premium use the same in-track sash geometry.
 // 'rolling' / 'collapsible' = priced add-on on full W×H · ₹450 / ₹480 (no extra track).
-const MESH_DEFAULT_RATES = { regular: 30, classic: 100, standard: 150, premium: 220, rolling: 450, collapsible: 480, sliding: 150, pleated: 480 };
+const MESH_DEFAULT_RATES = { regular: 25, classic: 100, standard: 150, premium: 110, rolling: 450, collapsible: 480, sliding: 150, pleated: 480 };
 function normalizeMeshTypeUi(v) {
   v = String(v || 'standard').toLowerCase().replace(/-/g, '_');
   if (v === 'pleated' || v === 'collapsable') return 'collapsible';
@@ -11184,13 +11212,15 @@ function applyMeshAddonVisibility() {
   const addon = meshOn && isAddonMeshType(mtype);
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('wrapMeshType', meshOn);
+  show('wrapMeshRate', meshOn);
+  show('wrapMeshFinish', meshOn && !addon);
   show('wrapMeshAddon', addon);
   show('wrapMeshCollapse', addon && mtype === 'collapsible');
   show('wrapMeshPlacement', addon && mtype === 'rolling');
   const pl = $('lineMeshPlacement') ? String($('lineMeshPlacement').value || 'left') : 'left';
   show('wrapMeshSize', addon && pl === 'custom');
   // Auto-fill catalogue rate when empty
-  if (addon && $('lineMeshRate') && String($('lineMeshRate').value || '').trim() === '') {
+  if (meshOn && $('lineMeshRate') && String($('lineMeshRate').value || '').trim() === '') {
     $('lineMeshRate').placeholder = String(defaultMeshRateForType(mtype));
   }
   // Wire mesh shutters only make sense for the sliding mesh sash
@@ -11434,6 +11464,9 @@ function applySystemUiRules(opts) {
   opts = opts || {};
   const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const minimul = selectedProductMeta()?.id === 'minimul' || $('lineSeries')?.value === 'minimul';
+  const stockChoice = sys==='casement' && ['40mm_casement_standard','50mm_casement_prestige'].includes($('lineSeries')?.value || selectedProductMeta()?.id);
+  if ($('wrapWorkshopStockFt')) $('wrapWorkshopStockFt').style.display=stockChoice?'':'none';
+  if (!stockChoice && $('lineWorkshopStockFt')) $('lineWorkshopStockFt').value='auto';
   const shutterInput = $('lineGlassShutters'), shutterPick = $('lineMinimulShutters');
   if (shutterInput && shutterPick) {
     shutterInput.hidden = minimul;
@@ -12852,7 +12885,9 @@ function syncDraftFromLine(ln) {
   if ($('secJamb')) $('secJamb').value = ss.leftJamb != null ? ss.leftJamb : '';
   if ($('secLeaf')) $('secLeaf').value = ss.leafStile != null ? ss.leafStile : '';
   if ($('lineHandleName')) $('lineHandleName').value = ln.handleName || '';
-  if ($('lineMeshName')) $('lineMeshName').value = ln.meshName || '';
+  if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = String(ln.workshopStockLengthFt ?? ln.options?.workshopStockLengthFt ?? 'auto');
+  if ($('lineMeshName')) $('lineMeshName').value = (ln.meshName || '').replace(/ · (Matt Black|Grey|Mill)$/, '');
+  if ($('lineMeshFinish')) $('lineMeshFinish').value = (ln.meshName || '').match(/ · (Matt Black|Grey|Mill)$/)?.[1] || 'Matt Black';
   // Mesh type / add-on (standard/premium/rolling/collapsible) — restore from line or options
   {
     const o = ln.options || {};
@@ -13276,6 +13311,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       })?.installationPerSft ?? null
     } : {}),
     sectionSeries,
+    workshopStockLengthFt: sys==='casement' && ['40mm_casement_standard','50mm_casement_prestige'].includes(sectionSeries) ? ($('lineWorkshopStockFt')?.value || 'auto') : null,
     productType: (p && p.productType) || null,
     category: (p && p.category) || null,
     width: +$('lineW').value,
@@ -13380,7 +13416,9 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
     handleLevel: $('lineHandleLevel') ? (parseInt($('lineHandleLevel').value) || 50) / 100 : 0.5,
     grid: currentGridSpec(),
     handleName: ($('lineHandleName') && $('lineHandleName').value.trim()) || null,
-    meshName: ($('lineMeshName') && $('lineMeshName').value.trim()) || null,
+    meshName: $('lineMesh')?.checked && isIntrackMeshType(currentMeshType())
+      ? [($('lineMeshName')?.value.trim() || (({premium:'Premium safety mesh, 0.7 mm wire',regular:'Regular mesh',classic:'Classic mesh',standard:'Standard mesh'}[currentMeshType()] || 'Mesh'))), $('lineMeshFinish')?.value || 'Matt Black'].join(' · ')
+      : ($('lineMeshName') && $('lineMeshName').value.trim()) || null,
     // Powder-coat colour is merged into the single Colour field — use its label.
     powderCoatName: colourLabel(),
     frameMaterial: ($('lineFrameMaterial') && $('lineFrameMaterial').value) || 'aluminium',
@@ -14447,6 +14485,7 @@ function previewRequestForLine(ln, useEditor = false) { return {
       mullionGapMm: ln.mullionGapMm != null ? ln.mullionGapMm : (ln.system === 'casement' ? (casementMullionFaceMm(ln) || 60) : null),
       mullionSize: ln.mullionSize || (ln.casementLayout && ln.casementLayout.mullionSize) || null,
       sectionSeries: ln.sectionSeries || null,
+      workshopStockLengthFt: ln.workshopStockLengthFt ?? ln.options?.workshopStockLengthFt ?? null,
       system: ln.system || 'sliding',
       glassShutters: ln.glassShutters != null ? ln.glassShutters : null,
       meshShutters: ln.meshShutters != null ? ln.meshShutters : null,
@@ -20717,11 +20756,11 @@ function syncFabricatedQuoteFields(world) {
   if (!sale) return;
   const kg = sale.querySelector('option[value="kg"]');
   if (kg) { kg.hidden = !special; kg.disabled = !special; }
-  // Preserve existing sqm/rft quotes; new gate/shower estimates use a real
-  // square-foot, opening or weight basis rather than a window-perimeter rate.
+  // The native gate/shower commercial engine supports square metres as well.
+  // Keep perimeter rates restricted to existing quotes.
   for (const el of sale.options) {
     if (!['sqm','rft'].includes(el.value)) continue;
-    el.hidden = special && sale.value !== el.value;
+    el.hidden = el.value === 'rft' && special && sale.value !== el.value;
     el.disabled = el.hidden;
   }
   if (!special && (sale.value === 'kg' || !sale.value)) sale.value = 'sqft';
@@ -21797,7 +21836,7 @@ function gateCfgFromUi() {
     msRatePerKg: n('gtMsRate', 150),
     msBarWeightKg: n('gtMsBarKg', 25),
     msStockFt: n('gtMsStock', 20),
-    alRatePerBar: n('gtAlRate', 850),
+    alRatePerBar: s('gtAlRate') === '' ? undefined : n('gtAlRate', null),
     alStockFt: 16,
     coatingRate: n('gtCoat', 25),
     coatingRateUnit: 'rft',
@@ -21956,10 +21995,40 @@ async function gateCalc() {
 }
 async function gateAdd(opts) {
   opts = opts || {};
-  if (!gateUiSizeValid()) return;
+  if (state._gateAdding) return;
+  if (!gateUiSizeValid()) { toast('Enter valid gate width and height before adding.'); return; }
+  state._gateAdding = true;
   clearTimeout(state._gateT);
-  const q = await gateCalc();
-  if (!q) return;
+  state._gateT = null;
+  const btn = $('btnAddLine'), asNew = $('btnAddAsNew');
+  if (btn) btn.disabled = true;
+  if (asNew) asNew.disabled = true;
+  const session = savedSessionToken(), project = state.projectId, selected = state.selectedLine;
+  try {
+  setAutoPriceStatus('Checking gate configuration before adding…');
+  await ensureGateSectionOptions();
+  if (!isGateMode() || state.view !== 'cart' || session !== savedSessionToken() ||
+      project !== state.projectId || selected !== state.selectedLine) {
+    toast('Gate draft changed before adding. Review and try again.'); return;
+  }
+  syncGateUiRows();
+  const cfg = gateCfgFromUi();
+  const configKey = value => {
+    const copy = {...value};
+    // Blade count is display-only in automatic spacing modes.
+    if ($('gtBladeCount')?.readOnly) delete copy.bladeCount;
+    return JSON.stringify(copy);
+  };
+  const before = configKey(cfg);
+  // Commit calculation is independent of cancellable drawing-preview requests.
+  const res = await readCanvasEndpoint('/api/gate/quote', {...cfg, fabricationPreview:false}, 30000);
+  if (!isGateMode() || state.view !== 'cart' || session !== savedSessionToken() ||
+      project !== state.projectId || selected !== state.selectedLine || before !== configKey(gateCfgFromUi())) {
+    toast('Gate configuration changed while calculating. Review and add again.'); return;
+  }
+  const q = res?.quote;
+  if (!q || !(q.widthMm > 0) || !(q.heightMm > 0)) throw new Error('Gate calculation did not return a valid design.');
+
   if (q.woodenmaxPreset && (q.woodenmaxPreset.ready !== true || !(q.commercial?.sellingAmount > 0))) {
     toast('Complete this layout’s workspace costs and set a real selling rate or profit percentage first.');
     return;
@@ -21968,8 +22037,8 @@ async function gateAdd(opts) {
     toast('Resolve the pattern or sale unit before adding.');
     return;
   }
-  const cfg = state.gate || gateCfgFromUi();
   const pricing = q.commercial || {};
+  state.gate = cfg;
   const descBits = [];
   if (q.description) descBits.push(q.description);
   else descBits.push((q.bayType || 'gate').replace(/_/g, ' '));
@@ -22004,7 +22073,7 @@ async function gateAdd(opts) {
   stampItemSnapshot(line, true);
   if (typeof stampQuoteGroup === 'function') stampQuoteGroup(line, typeof targetQuoteGroupForAdd === 'function' ? targetQuoteGroupForAdd() : 'Main');
   const added = ensureLineId(line);
-  const svg = state._gateLastSvg || (q && q.svg);
+  const svg = res.svg || q.svg;
   if (svg) stampLinePreviewSvg(added, svg);
   const placed = placeCartLine(added, opts);
   if (!placed.updated) resetDraftPlacementAfterAdd();
@@ -22013,7 +22082,19 @@ async function gateAdd(opts) {
   renderCart();
   scheduleSave();
   syncAddButton();
+  setAutoPriceStatus('');
   toast(q.skylight ? 'Skylight line added' : 'Gate line added');
+  } catch (e) {
+    const msg = e?.message || String(e);
+    if ($('gateErr')) $('gateErr').textContent = msg;
+    toast('Gate not added: ' + msg);
+    setAutoPriceStatus(msg, true);
+  } finally {
+    state._gateAdding = false;
+    if (btn) btn.disabled = false;
+    if (asNew) asNew.disabled = false;
+    syncAddButton();
+  }
 }
 let partitionGlassRules = null, partitionGlassRuleRequest = null;
 function loadPartitionGlassRules() {
@@ -23266,7 +23347,7 @@ $('shH').addEventListener('change',()=>{
 });
 
 const shDesignerFields={shWallSide:'halfWallSide',shWallW:'halfWallWidthMm',shWallH:'halfWallHeightMm',shSwing:'swingDirection',shReturn:'returnSide',shHwFinish:'hardwareFinish',shSlideKit:'slidingKit',shKitSets:'slidingKitSets',shVertProf:'verticalProfile',shHorizProf:'horizontalProfile',shChokProf:'chokhat',shChokCut:'chokhatCutProfile',shNewType:'glassKind',shNewColour:'glassColour',shTreatment:'glassTreatment',shFoldHardwareName:'foldHardwareName',shSoftClose:'softCloseMode',shProfileOrigin:'profileOrigin',shGlassOrigin:'glassOrigin',shButterflyTier:'butterflyTier',shHingeHeight:'hingeHeightMm',shLockFinish:'lockFinish'};
-const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / 10 ft bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle ₹ / pc (optional)',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
+const shRateFields={glassPerSqft:'Glass / stock sq ft',glassFinishPerSqft:'Finish / stock sq ft',verticalPerRft:'Frame profile / rft',verticalStockFt:'Frame stock length (ft)',verticalPerBar:'Frame / full bar',horizontalPerRft:'Sliding horizontal / rft',horizontalStockFt:'Sliding H stock length (ft)',horizontalPerBar:'Sliding H / full bar',chokhatPerBar:'Chokhat / stock bar',trackPerRft:'Track / rft',coverPlatePerRft:'Track cover / rft',giConnectorPerPc:'Sliding GI connector / pc',mitreConnectorPerPc:'45° corner connector / pc',handlePerPc:'Handle / inside + outside set (per door)',slidingKitPerSet:'A1/A2 kit / set',fixedConnectorPerPc:'SS L connector / pc',floorSpringPerDoor:'Floor spring / door',profileKgPerRft:'Profile kg/rft (weighted avg.)',hardwareKgPerSet:'Hardware kg/set'};
 $('shNewRates').innerHTML=Object.entries(shRateFields).map(([k,v])=>`<label>${v}${k.endsWith("StockFt")||k.includes("Kg")?"":" ₹"} <input data-sh-new-rate="${k}" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue default"></label>`).join('');
 const shNewRates=()=>[...$('shNewPanel').querySelectorAll('[data-sh-new-rate]')];
 function shAddExtra(row={}) {
@@ -23395,6 +23476,8 @@ function shDefaultHandleName(designer,op,frameless,style=''){
 function shNewCfg(cfg) {
  const out={...cfg,showerDesigner:true};
  for(const [id,k] of Object.entries(shDesignerFields))out[k]=$(id).value;
+ if(out.chokhatCutProfile==='slim')out.chokhat='Slim Chokhat';
+ else if(out.chokhatCutProfile==='35mm')out.chokhat='35 mm Chokhat';
  for(const k of ['halfWallWidthMm','halfWallHeightMm','slidingKitSets']) out[k]=out[k]===''?null:Number(out[k]);
  const ready=out.glassTreatment==='ready_nano', thk=Number($('shNewThk').value);
  const kind=ready?'plain':out.glassKind, colour=ready?'clear':out.glassColour;
@@ -23959,7 +24042,16 @@ async function showerCalc() {
 async function showerAdd(opts) {
   const res = await showerCalc();
   if (!res || !state.shower) return;
-  const { cfg, quote: q } = state.shower;
+  const { cfg: sourceCfg, quote: q } = state.shower;
+  const cfg = q.partitionConfig ? sourceCfg : {...sourceCfg, rates:{...(sourceCfg.rates || {})}};
+  // Capture the actual rate used, so changing a future catalogue default
+  // does not reprice this saved item on reopen/export.
+  if (!q.partitionConfig && q.showerDesigner) {
+    for (const [key, rowKey] of [['chokhatPerBar','chokhat'],['handlePerPc','handle']]) {
+      const row=(q.items || []).find(r=>r.key===rowKey);
+      if (row && row.rate!=null && !row.optionalRateBlank && cfg.rates[key]==null) cfg.rates[key]=row.rate;
+    }
+  }
   const pricing = q.commercial || {};
   if ((pricing.errors || []).length) { toast(pricing.errors.join(' · ')); return; }
   const prod = (($('lineProduct') && $('lineProduct').value) || 'shower_partition');
@@ -25022,6 +25114,9 @@ function resetIndependentItemOverrides({newQuote = false} = {}) {
   if ($('lineDescChips')) $('lineDescChips').replaceChildren();
   if ($('lineQty')) $('lineQty').value = '1';
   if ($('shQty')) $('shQty').value = '1';
+  if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = 'auto';
+  if ($('lineMeshFinish')) $('lineMeshFinish').value = 'Matt Black';
+  if ($('lineMeshType')) $('lineMeshType').value = 'regular';
   if ($('lineHandleFinish')) $('lineHandleFinish').value = 'auto';
   resetHandleDrawingForProduct();
   // Discard per-item service overrides, not company rates or the catalogue.
@@ -25213,7 +25308,7 @@ $('wmWindowGallery').onclick = event => {
   $('lineOpening').value = 'side';
   $('lineFixShutters').value = '';
   $('lineMesh').checked = withMesh;
-  if (withMesh && !isIntrackMeshType(currentMeshType())) $('lineMeshType').value = 'standard';
+  if (withMesh && !isIntrackMeshType(currentMeshType())) $('lineMeshType').value = 'regular';
   $('lineMeshShutters').value = withMesh ? '1' : '0';
   state.draftHandleOverrides = {};
   state.draftSlidingHandles = {};
@@ -25293,6 +25388,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       return;
     }
     if (id === 'lineSellRate' && $('lineProfitPct')) $('lineProfitPct').value = '';
+    if (id === 'lineW' || id === 'lineH') resizeCasementDraftToOpening(id === 'lineW' ? 'width' : 'height');
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     if (isRailingMode() || isShowerMode() || isVentMode() || isGateMode()) {
@@ -25370,6 +25466,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       return;
     }
     if (id === 'lineProfitPct') return; // input already handled the markup live
+    if (id === 'lineW' || id === 'lineH') resizeCasementDraftToOpening(id === 'lineW' ? 'width' : 'height');
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     const ln = state.lines[state.selectedLine];
@@ -25449,7 +25546,7 @@ if ($('lineMesh')) {
 }
 applyMeshNameVisibility();
 // Mesh type (standard/premium/rolling/collapsible) + add-on placement, size and rate
-['lineMeshType','lineMeshPlacement','lineMeshCollapse','lineMeshW','lineMeshH','lineMeshRate'].forEach(id => {
+['lineMeshType','lineMeshFinish','lineMeshPlacement','lineMeshCollapse','lineMeshW','lineMeshH','lineMeshRate'].forEach(id => {
   const el = $(id); if (!el) return;
   const handler = () => {
     // Restored lines may carry the previous fabric's rate snapshot.

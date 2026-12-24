@@ -216,9 +216,14 @@ def supplier_order_data(pack: Mapping) -> dict:
 
     profiles = defaultdict(float)
     profile_holds = set()
-    def add_bar(name, series, colour, length, qty, blocked=False):
+    tentative_profiles = defaultdict(float)
+    def add_bar(name, series, colour, length, qty, blocked=False, exact_finish=None, proposed=None):
         label = str(name or "Profile")
-        key = (label or "Profile", str(series or ""), order_finish(colour), str(length or "Confirm"))
+        key = (label or "Profile", str(series or ""), exact_finish or order_finish(colour), str(length or "Confirm"))
+        if blocked and proposed is not None:
+            # Display the estimate separately; never populate the orderable bar counts.
+            tentative_profiles[key] += float(proposed)
+            return
         try:
             count = float(qty)
         except (TypeError, ValueError):
@@ -230,9 +235,12 @@ def supplier_order_data(pack: Mapping) -> dict:
 
     for m in pack.get("purchaseList") or []:
         key = str(m.get("key") or "").split("|")
+        exact = m.get("source") == "exact-workshop"
+        finish = " · ".join(str(x) for x in (finish_label(m.get("colour")), m.get("finishFamily"), m.get("coatingBrand")) if x) if exact else None
         add_bar(m.get("sectionName"), key[0] if len(key) == 3 else m.get("profileFamily"),
                 key[-1] if len(key) == 3 else "", (n(m["stdLengthFt"])+" ft") if m.get("stdLengthFt") else "",
-                m.get("bars"), bool(m.get("buyBlocked") or m.get("overlengthCuts")))
+                m.get("bars"), bool(m.get("buyBlocked") or m.get("overlengthCuts")),
+                exact_finish=finish, proposed=m.get("proposedBars") if exact else None)
     for plan in pack.get("showerPurchasePlan") or []:
         add_bar(plan["spec"], "" if plan["origin"] == "Origin not specified" else plan["origin"],
                 plan["finish"], (n(plan["stock"])+" mm") if plan["stock"] else "",
@@ -259,9 +267,12 @@ def supplier_order_data(pack: Mapping) -> dict:
     glass = [[g.get("name"), n(g.get("areaSft")), "sq ft"] for g in pack.get("glassSummary") or [] if g.get("areaSft")]
     job_blocked = not pack.get("customer") or pack["customer"] == "—"
     print_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
-    supplier_held = held or profile_holds or any(row.get("stockPlanPending") for row in lines) or pack.get("showerWarehouseUnavailable")
+    supplier_held = held or profile_holds or tentative_profiles or any(row.get("stockPlanPending") for row in lines) or pack.get("showerWarehouseUnavailable")
+    tentative_rows = [[f"{name} · {series}" if series else name, finish, length, f"{n(qty)} · HOLD"]
+                      for (name,series,finish,length),qty in sorted(tentative_profiles.items())]
     sections = [
         ("Profiles / full stock", ["Profile","Colour / coating","Stock length","Full bars"], profile_rows),
+        ("Tentative workshop stock — HOLD / not orderable", ["Profile","Colour / coating","Stock length","Estimated bars"], tentative_rows),
         ("Glass / by area only", ["Material","Quantity","Unit"], glass),
         ("Other materials", ["Material","Quantity","Unit"], [[name,n(qty),unit] for (name,unit),qty in sorted(other.items())]),
         ("Hardware", ["Hardware","Quantity","Unit"], hardware),
