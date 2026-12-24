@@ -29,14 +29,14 @@
   }
   if(preset&&!invalidPreset){product.value=preset.product;form.elements.width.value=preset.width_mm;form.elements.height.value=preset.height_mm;form.elements.quantity.value=preset.qty;}
   const priced=new Set(['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','iron_gate','ventilator','skylight','folding']);
-  let serial=0, url=null, finishesByLayout=null; const submit=form.querySelector('button[type=submit]');
+  let serial=0, url=null, finishesByLayout=null, glassBySeries=null, glassSpecsBySeries=null, glassLabels={}; const submit=form.querySelector('button[type=submit]');
   const actions=document.createElement('div');actions.className='buttons';actions.hidden=true;actions.setAttribute('aria-label','Request commercial review');form.append(actions);
   const reset=()=>{actions.hidden=true;actions.replaceChildren();if(url)URL.revokeObjectURL(url);url=null;drawing.removeAttribute('src');drawing.hidden=true;total.textContent='—';specs.replaceChildren();};
-  const opts=(input,values=[])=>{input.replaceChildren(...values.map(v=>new Option(v.replaceAll('_',' '),v)));input.disabled=!values.length;input.parentElement.hidden=!values.length;};
+  const opts=(input,values=[])=>{input.replaceChildren(...values.map(v=>new Option(input===glass&&glassLabels[v]?glassLabels[v]:v.replaceAll('_',' '),v)));input.disabled=!values.length;input.parentElement.hidden=!values.length;};
   let clearLink;
   function clearRequired(message){status.textContent=message;submit.disabled=true;if(!clearLink){clearLink=document.createElement('button');clearLink.type='button';clearLink.className='btn secondary';clearLink.textContent='Clear preset and choose configuration';clearLink.addEventListener('click',()=>{preset=null;invalidPreset=false;clearLink.remove();clearLink=null;configure();});form.append(clearLink);}}
   async function configure(){if(clearLink){clearLink.remove();clearLink=null;}
-    const id=++serial;reset();finishesByLayout=null;submit.disabled=true;for(const select of [layout,glass,finish])opts(select);
+    const id=++serial;reset();finishesByLayout=null;glassBySeries=null;glassSpecsBySeries=null;glassLabels={};submit.disabled=true;for(const select of [layout,glass,finish])opts(select);
     if(invalidPreset){clearRequired('This design link contains unsupported or incomplete specifications. Clear the invalid link and select the requirements manually.');return;}
     if(!priced.has(product.value)){
       if(preset){const fixed=fixedChoices[product.value]||{};const bad=['layout','glass','finish'].some(k=>preset[k]!==undefined&&preset[k]!==fixed[k]);preset=null;
@@ -45,7 +45,11 @@
 
     const selected=product.value;status.textContent='Loading supported configuration options…';
     try {const res=await fetch('/api/public/v1/configurations?product='+encodeURIComponent(selected),{credentials:'omit',cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(id!==serial)return;
-      opts(layout,data.layouts);opts(glass,data.glass);finishesByLayout=data.finishesByLayout||null;
+      opts(layout,data.layouts);
+      glassBySeries=data.glassBySeries||null;glassSpecsBySeries=data.glassSpecificationsBySeries||null;
+      const gs=form.elements.vent_series?.value||data.series;
+      glassLabels=Object.fromEntries((glassSpecsBySeries?.[gs]||data.glassSpecifications||[]).map(g=>[g.id,g.label]));
+      opts(glass,glassBySeries?.[gs]||data.glass);finishesByLayout=data.finishesByLayout||null;
       const has=(select,value)=>[...select.options].some(o=>o.value===value);
       if(preset&&has(layout,preset.layout))layout.value=preset.layout;
       opts(finish,finishesByLayout?.[layout.value]||data.finishes);
@@ -99,5 +103,6 @@
 
     }catch(err){if(id!==serial)return;status.textContent='Native preview request failed. '+(String(err.message).startsWith('HTTP ')?err.message+'. ':'')+'Retry or open WEOS.';total.textContent='Unavailable';}
   });
-  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;syncVent();if(e.target===layout&&finishesByLayout){const before=finish.value;opts(finish,finishesByLayout[layout.value]||[]);if([...finish.options].some(o=>o.value===before))finish.value=before;}++serial;reset();status.textContent='Input changed. Generate a new native preview.';}); product.addEventListener('change',()=>{preset=null;invalidPreset=false;configure();});configure();
+  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;syncVent();
+  if(e.target===form.elements.vent_series&&glassBySeries){const prev=glass.value,gs=form.elements.vent_series.value;glassLabels=Object.fromEntries((glassSpecsBySeries?.[gs]||[]).map(g=>[g.id,g.label]));opts(glass,glassBySeries[gs]||[]);if([...glass.options].some(o=>o.value===prev))glass.value=prev;else glass.selectedIndex=-1;}if(e.target===layout&&finishesByLayout){const before=finish.value;opts(finish,finishesByLayout[layout.value]||[]);if([...finish.options].some(o=>o.value===before))finish.value=before;}++serial;reset();status.textContent='Input changed. Generate a new native preview.';}); product.addEventListener('change',()=>{preset=null;invalidPreset=false;configure();});configure();
 })();
