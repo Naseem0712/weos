@@ -1525,16 +1525,41 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 #view-publicUsage{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
 #publicUsagePanel{border-radius:20px;background:linear-gradient(145deg,#f9fcf7,#f5f4e9);border:1px solid #d2e3d8;min-width:0}
-#publicUsageBody .public-usage-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:.75rem 0}
+#publicUsagePanel [hidden]{display:none!important}
+#publicUsagePanel h3{font-size:1.04rem;margin:1.1rem 0 .45rem;color:#174a3d}
+#publicUsagePanel .public-usage-heading{font-size:.8rem;letter-spacing:.1em;font-weight:700;color:#507163;text-transform:uppercase;margin:0}
+#publicUsageBody .public-usage-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:.75rem 0}
 #publicUsageBody .public-usage-card{padding:1rem;border-radius:15px;border:1px solid #d5e1d5;background:linear-gradient(140deg,#fff,#edf5ec);display:grid;gap:.35rem;min-width:0}
-#publicUsageBody .public-usage-card strong{font-size:clamp(1.15rem,2.5vw,1.65rem);color:#174a3d;overflow-wrap:anywhere}
-#publicUsageBody .public-usage-card small,#publicUsageBody .public-usage-card span{color:#40584f;font-size:.85rem;overflow-wrap:anywhere}
-#publicUsageBody .public-usage-controls{margin:.8rem 0;padding:.8rem;border:1px solid #d5e1d5;border-radius:15px;background:#ffffffac}
-#publicUsageBody .public-usage-control-row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
-#publicUsageBody .public-usage-control-row select{width:auto;max-width:100%;min-height:38px}
-#publicUsageBody .dashboard-table-wrap{border:1px solid #d5e1d5;border-radius:12px;background:#ffffff80}
-#publicUsageBody .dashboard-table-wrap :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important;min-width:max-content}
-@media(max-width:620px){#publicUsageBody .public-usage-cards{grid-template-columns:1fr}#publicUsageBody .public-usage-card{padding:.75rem;grid-template-columns:minmax(0,1fr) auto;align-items:center}#publicUsageBody .public-usage-card span{grid-column:1/-1}}
+#publicUsageBody .public-usage-card strong{font-size:clamp(1.1rem,2.5vw,1.6rem);color:#174a3d;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#publicUsageBody .public-usage-card small,#publicUsageBody .public-usage-card span{color:#40584f;font-size:.8rem;overflow-wrap:anywhere}
+#publicUsageBody .public-usage-controls{margin:.8rem 0;padding:.85rem;border:1px solid #d5e1d5;border-radius:15px;background:#ffffffac;min-width:0}
+#publicUsageBody .public-usage-controls summary{font-weight:650;color:#174a3d;cursor:pointer}
+#publicUsageBody .public-usage-control-row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;margin-top:.6rem}
+#publicUsageBody .public-usage-control-row select{width:auto;max-width:100%;min-height:40px}
+#publicUsageBody .public-usage-filter{padding:.9rem;border:1px solid #d5e1d5;border-radius:16px;background:#ffffffb8;margin:.8rem 0}
+#publicUsageBody .public-usage-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;align-items:end}
+#publicUsageBody .public-usage-filter-grid>label{display:grid;gap:.25rem;color:#40584f;font-size:.8rem;font-weight:600;min-width:0}
+#publicUsageBody .public-usage-filter :is(select,input){width:100%;max-width:100%;min-width:0;min-height:41px;box-sizing:border-box;background:#fff}
+#publicUsageBody .public-usage-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:.8rem 0 .3rem}
+#publicUsageBody .public-usage-actions button{min-height:42px;flex:0 1 auto;white-space:normal}
+#publicUsageBody .public-usage-action-status{min-height:1rem;color:#40584f;font-size:.8rem;margin:.35rem 0 0}
+#publicUsageBody .public-usage-range{font-size:.85rem;color:#40584f;margin:.45rem 0}
+#publicUsageBody .public-usage-graph{background:#fff;border:1px solid #d5e1d5;border-radius:15px;padding:.75rem;margin:1rem 0;min-width:0}
+#publicUsageBody .public-usage-graph-scroll{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+#publicUsageBody .public-usage-graph svg{display:block;max-width:none;height:auto}
+#publicUsageBody .public-usage-legend{display:flex;gap:1.1rem;flex-wrap:wrap;color:#40584f;font-size:.82rem;margin:.3rem 0 .7rem}
+#publicUsageBody .public-usage-legend span{display:inline-flex;align-items:center;gap:.3rem}
+#publicUsageBody .public-usage-legend i{display:inline-block;width:.7rem;height:.7rem;border-radius:2px}
+#publicUsageBody .public-usage-coverage{border-left:3px solid #b08a50;background:#fbf8ee;color:#584e39;padding:.6rem .8rem;border-radius:0 8px 8px 0;font-size:.82rem;line-height:1.45;margin:.65rem 0}
+#publicUsageBody .public-usage-tables{min-width:0}
+#publicUsageBody .dashboard-table-wrap{border:1px solid #d5e1d5;border-radius:12px;background:#ffffff80;max-height:28rem;overflow:auto;width:100%;max-width:100%}
+#publicUsageBody .dashboard-table-wrap :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important;min-width:max-content;font-variant-numeric:tabular-nums}
+#publicUsageBody .dashboard-table-wrap th{position:sticky;top:0;background:#edf5ec;z-index:1}
+#publicUsageBody .dashboard-table-wrap tbody tr:nth-child(even){background:#f7faf5}
+#publicUsageBody .public-usage-empty{padding:.7rem;color:#52645a;font-size:.86rem;background:#ffffffa0;border-radius:10px}
+@media(max-width:900px){#publicUsageBody .public-usage-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){#publicUsageBody .public-usage-cards{grid-template-columns:repeat(2,minmax(0,1fr))}#publicUsageBody .public-usage-card{padding:.7rem}#publicUsageBody .public-usage-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#publicUsageBody .public-usage-filter-grid .public-usage-period{grid-column:1/-1}#publicUsageBody .public-usage-actions button{flex:1 1 42%}#publicUsageBody .public-usage-actions .public-usage-apply{flex-basis:100%}#publicUsageBody .public-usage-filter :is(input,select){font-size:16px}#publicUsageBody .public-usage-control-row select{flex-basis:100%;width:100%}}
+@media(max-width:360px){#publicUsageBody .public-usage-filter-grid{grid-template-columns:1fr}}
 
 </style>
 <style>
@@ -2353,7 +2378,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
     <section id="view-publicUsage" class="grid hidden">
       <section id="publicUsagePanel" class="panel" style="min-width:0;max-width:100%">
         <header class="row" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap">
-          <h2 style="margin:.25rem 0">MCP &amp; API monitoring</h2>
+          <div><p class="public-usage-heading">WEOS · Platform administration</p><h2 style="margin:.25rem 0">MCP &amp; API monitoring</h2></div>
           <div class="row" style="gap:.4rem;flex-wrap:wrap">
             <button type="button" class="btn ghost sm" onclick="setView('dashboard')">Back to dashboard</button>
             <button type="button" class="btn ghost sm" id="publicUsageRefresh">Refresh</button>
@@ -7751,48 +7776,233 @@ async function loadPlatformUsage() {
 }
 
 let publicUsageRequest=0;
-function clearPublicUsage(){
-  publicUsageRequest++; $('publicUsageBody')?.replaceChildren(); if($('publicUsageStatus')) $('publicUsageStatus').textContent='';
+const publicUsageDefaultFilters=()=>({period:'last30',traffic:'all',channel:'all',start:'',end:''});
+let publicUsageFilters=publicUsageDefaultFilters(), publicUsageCleanup=null;
+function clearPublicUsage(reset=true){
+  publicUsageRequest++;
+  if(publicUsageCleanup){publicUsageCleanup();publicUsageCleanup=null;}
+  if(reset)publicUsageFilters=publicUsageDefaultFilters();
+  $('publicUsageBody')?.replaceChildren();
+  if($('publicUsageStatus')) $('publicUsageStatus').textContent='';
+}
+function publicUsageQuery(filters){
+  const p=new URLSearchParams();
+  for(const k of ['period','traffic','channel'])p.set(k,filters[k]);
+  if(filters.period==='custom'){p.set('start',filters.start);p.set('end',filters.end);}
+  return p;
 }
 async function loadPublicUsage(){
-  clearPublicUsage();
+  clearPublicUsage(false);
   if(!isCompanyLoggedIn()||state.view!=='publicUsage')return;
   const seq=publicUsageRequest, token=savedSessionToken(), body=$('publicUsageBody');
-  const statusNode=$('publicUsageStatus');
-  statusNode.textContent='Loading anonymous usage counters…';
-  let stats;
-  try{stats=await api('/api/platform/public-tool-usage',{timeoutMs:8000});}
-  catch(_){if(seq===publicUsageRequest&&state.view==='publicUsage')statusNode.textContent='Owner access required or usage data temporarily unavailable.';return;}
-  if(seq!==publicUsageRequest||token!==savedSessionToken()||state.view!=='publicUsage')return;
-  $('publicUsageRefresh').onclick=loadPublicUsage;
-  const el=(tag,value)=>{const n=document.createElement(tag);if(value!=null)n.textContent=String(value);return n;};
-  const number=n=>n==null?'Not tracked':Number(n).toLocaleString('en-IN');
-  function table(title,heads,rows){
-    const h=el('h3',title), wrap=el('div'), t=el('table');
-    wrap.className='dashboard-table-wrap';wrap.style.cssText='overflow-x:auto;max-width:100%;width:100%;overscroll-behavior-x:contain';
-    wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',title);
-    t.style.cssText='min-width:760px;width:100%;white-space:nowrap;table-layout:auto';
-    const thead=el('thead'),tr=el('tr');heads.forEach(x=>{const c=el('th',x);c.scope='col';c.style.whiteSpace='nowrap';tr.append(c);});
-    thead.append(tr);t.append(thead);const tb=el('tbody');rows.forEach(values=>{const row=el('tr');values.forEach(v=>{const c=el('td',v);c.style.whiteSpace='nowrap';row.append(c);});tb.append(row);});
-    t.append(tb);wrap.append(t);body.append(h,wrap);
+  const current=()=>seq===publicUsageRequest&&token===savedSessionToken()&&state.view==='publicUsage';
+  const status=$('publicUsageStatus');
+  const selected={...publicUsageFilters}, params=publicUsageQuery(selected);
+  $('publicUsageRefresh').onclick=()=>loadPublicUsage();
+  status.textContent='Loading anonymous usage report…';
+  let report;
+  try{report=await api('/api/platform/public-tool-report?'+params,{timeoutMs:20000,cache:'no-store'});}
+  catch(error){
+    if(current()){
+      const denied=error?.httpStatus===404||error?.httpStatus===403;
+      status.textContent=denied?'Owner access required.':'Usage report unavailable. Counters are not treated as zero; refresh to retry.';
+      if(!denied && params.toString()!==publicUsageQuery(publicUsageDefaultFilters()).toString()){
+        const reset=document.createElement('button');reset.type='button';reset.className='btn ghost sm';reset.textContent='Reset filters to last 30 days';
+        reset.onclick=()=>{publicUsageFilters=publicUsageDefaultFilters();void loadPublicUsage();};body.append(reset);
+      }
+    }
+    return;
   }
+  if(!current())return;
+  if(!report||!Array.isArray(report.tables)||!report.metrics){status.textContent='Usage report response is incomplete. Refresh to retry.';return;}
 
-  const testPanel=el('div'); testPanel.className='public-usage-controls';
-  const testButton=el('button','Generate scoped identifier (1 hour)'); testButton.type='button';testButton.className='btn ghost sm';
-  const sourceChoice=el('select'); sourceChoice.setAttribute('aria-label','Credential category'); for(const [v,t] of [['internal','Internal test'],['external','Verified external integration']]){const opt=el('option',t);opt.value=v;sourceChoice.append(opt);}
-  const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it.');
-  const identifier=el('input'); identifier.type='password'; identifier.readOnly=true; identifier.hidden=true; identifier.autocomplete='off'; identifier.setAttribute('aria-label','Temporary test credential');
+  const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=String(value);if(cls)n.className=cls;return n;};
+  const number=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:2}):'Unavailable';
+  const display=v=>v==null||v===''?'Unavailable':typeof v==='number'?number(v):typeof v==='boolean'?(v?'Yes':'No'):String(v);
+  const time=v=>{if(!v)return 'Unavailable';const d=new Date(v);return Number.isFinite(d.valueOf())?d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false}):display(v);};
+  const titlePeriod={today:'Today',yesterday:'Yesterday',last7:'Last 7 days',last30:'Last 30 days',weekly:'Weekly (this week)',monthly:'Monthly (this month)',custom:'Custom date range'};
+  const titleTraffic={all:'All traffic',internal:'Internal authenticated test',external:'External credential verified',unknown:'Unknown'};
+  const titleChannel={all:'All channels',mcp:'MCP',rest:'REST API'};
+  status.textContent='Owner-only aggregate telemetry · India Standard Time (IST) · Requests and tool attempts are not unique people.';
+
+  // Filter and export controls are present even for an empty but authorized report.
+  const form=el('form',null,'public-usage-filter');
+  const filterGrid=el('div',null,'public-usage-filter-grid'), actions=el('div',null,'public-usage-actions');
+  function selectField(label,choices,value,cls){
+    const wrap=el('label',null,cls), field=el('select');field.setAttribute('aria-label',label);
+    for(const [v,t] of Object.entries(choices)){const opt=el('option',t);opt.value=v;field.append(opt);}
+    field.value=value;wrap.append(el('span',label),field);filterGrid.append(wrap);return {wrap,field};
+  }
+  const period=selectField('Report period',titlePeriod,selected.period,'public-usage-period').field;
+  const traffic=selectField('Traffic attribution',titleTraffic,selected.traffic).field;
+  const channel=selectField('Channel',titleChannel,selected.channel).field;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const datePart=name=>today.find(p=>p.type===name)?.value||'';
+  const todayIst=[datePart('year'),datePart('month'),datePart('day')].join('-');
+  const earliestCustom=new Date(Date.parse(todayIst+'T00:00:00Z')-89*86400000).toISOString().slice(0,10);
+  function dateField(label,value){
+    const wrap=el('label'), field=el('input');field.type='date';field.value=value;field.min=earliestCustom;field.max=todayIst;field.setAttribute('aria-label',label);
+    wrap.append(el('span',label),field);filterGrid.append(wrap);return {wrap,field};
+  }
+  const start=dateField('Start date (IST)',selected.start||report.startDate||todayIst);
+  const end=dateField('End date (IST)',selected.end||report.endDate||todayIst);
+  const apply=el('button','Apply filters','btn sm public-usage-apply');apply.type='submit';
+  const pdfBtn=el('button','Download PDF','btn ghost sm');pdfBtn.type='button';
+  const xlsxBtn=el('button','Download Excel (.xlsx)','btn ghost sm');xlsxBtn.type='button';
+  const actionStatus=el('p',null,'public-usage-action-status');actionStatus.setAttribute('role','status');
+  let exporting=false;
+  const readSelection=()=>({period:period.value,traffic:traffic.value,channel:channel.value,start:start.field.value,end:end.field.value});
+  function syncFilters(showDirty){
+    const custom=period.value==='custom';
+    for(const f of [start,end]){f.wrap.hidden=!custom;f.field.disabled=!custom;f.field.required=custom;}
+    const dirty=publicUsageQuery(readSelection()).toString()!==params.toString();
+    pdfBtn.disabled=dirty||exporting;xlsxBtn.disabled=dirty||exporting;
+    if(showDirty&&!exporting)actionStatus.textContent=dirty?'Apply the changed filters before exporting.':'';
+  }
+  form.addEventListener('change',()=>syncFilters(true));
+  form.addEventListener('input',()=>syncFilters(true));
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!current())return;
+    const f=readSelection();
+    if(f.period==='custom'&&(!f.start||!f.end||f.start>f.end||f.end>todayIst||f.start<earliestCustom)){
+      actionStatus.textContent='Choose a valid date range within the latest 90 retained days (IST).';return;
+    }
+    publicUsageFilters=f;void loadPublicUsage();
+  };
+  async function exportReport(format){
+    if(!current()||exporting||publicUsageQuery(readSelection()).toString()!==params.toString())return;
+    exporting=true;syncFilters(false);apply.disabled=true;
+    actionStatus.textContent=format==='pdf'?'Preparing WEOS PDF…':'Preparing WEOS Excel workbook…';
+    try{
+      // This uses existing owner-authenticated API fetch; credentials are never in query strings.
+      const query=new URLSearchParams(params);query.set('format',format);
+      const blob=await api('/api/platform/public-tool-report/export?'+query,{timeoutMs:90000,cache:'no-store'});
+      if(!current())return;
+      if(!(blob instanceof Blob)||blob.size<4)throw Error('The server did not return a report file.');
+      const magic=new Uint8Array(await blob.slice(0,5).arrayBuffer());
+      if(!current())return;
+      if(format==='pdf'&&String.fromCharCode(...magic)!=='%PDF-' || format==='xlsx'&&(magic[0]!==0x50||magic[1]!==0x4b||magic[2]!==0x03||magic[3]!==0x04))
+        throw Error('The server returned an unexpected file format.');
+      const safeDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:'report';
+      const url=URL.createObjectURL(blob), a=el('a');
+      a.href=url;a.download='WEOS_MCP_API_'+safeDate(report.startDate)+'_to_'+safeDate(report.endDate)+'.'+format;
+      document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      actionStatus.textContent=(format==='pdf'?'PDF':'Excel')+' download started.';
+    }catch(error){if(current())actionStatus.textContent=error?.httpStatus===404||error?.httpStatus===403?'Owner access required.':'Report download failed. Please retry.';}
+    finally{if(current()){exporting=false;apply.disabled=false;syncFilters(false);}}
+  }
+  pdfBtn.onclick=()=>exportReport('pdf');xlsxBtn.onclick=()=>exportReport('xlsx');
+  actions.append(apply,pdfBtn,xlsxBtn);
+  form.append(filterGrid,actions,actionStatus);
+  syncFilters(false);body.append(form);
+  const filterLabel=[titlePeriod[selected.period],titleTraffic[selected.traffic],titleChannel[selected.channel]].join(' · ');
+  body.append(el('p','Selected: '+filterLabel+' · '+display(report.startDate)+' to '+display(report.endDate)+' (IST)','public-usage-range'));
+  body.append(el('p','Generated: '+time(report.generatedAtIst)+' IST · Last recorded call in this range: '+time(report.metrics.lastCallIst)+' IST','public-usage-range'));
+  body.append(el('p','Reporting retains up to 90 days going forward. Historical details that were not captured or were previously pruned remain unavailable.','public-usage-range'));
+  if(report.coverageNote)body.append(el('div',report.coverageNote,'public-usage-coverage'));
+
+  const metrics=report.metrics;
+  const cards=el('div',null,'public-usage-cards');
+  const specs=[
+    ['Transport requests',number(metrics.requests),'MCP and REST requests'],
+    ['Tool attempts',number(metrics.toolAttempts),'Includes rejected invocations'],
+    ['Successful calculations',number(metrics.successfulCalculations),'Estimate product selections'] ,
+    ['Average response',metrics.averageResponseMs==null?'Unavailable':number(metrics.averageResponseMs)+' ms','Recorded elapsed time'],
+    ['Observed MCP starts',number(metrics.sessions),'Not unique users'],
+    ['HOLD',number(metrics.hold),'Not a completed estimate'],
+    ['Rejections',number(metrics.rejection),'Validation / policy'],
+    ['Errors',number(metrics.error),'Recorded errors']
+  ];
+  for(const [label,value,note] of specs){const card=el('div',null,'public-usage-card');card.append(el('small',label),el('strong',value),el('span',note));cards.append(card);}
+  body.append(cards);
+  for(const note of [report.attribution,report.sessionCountMeaning])if(note)body.append(el('p',note,'public-usage-range'));
+
+  // Plot only the recorded hourly buckets. An unobserved hour is not assumed zero.
+  function renderGraph(){
+    const box=el('section',null,'public-usage-graph');box.append(el('h3','Hourly traffic · IST'));
+    const rows=(Array.isArray(report.hourlyGraph)?report.hourlyGraph:[]).flatMap(r=>{
+      const hour=Number(r.hour), d=typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)?Date.parse(r.date+'T00:00:00Z'):NaN;
+      if(!Number.isFinite(d)||!Number.isInteger(hour)||hour<0||hour>23)return [];
+      const req=Number(r.requests), calls=Number(r.toolAttempts);
+      if(!Number.isFinite(req)||!Number.isFinite(calls)||req<0||calls<0)return [];
+      return [{date:r.date,hour,at:d/3600000+hour,req,calls}];
+    }).sort((a,b)=>a.at-b.at);
+    if(!rows.length){box.append(el('p','No hourly observations for the selected range. Older daily records cannot be assigned to arbitrary hours.','public-usage-empty'));body.append(box);return;}
+    const legend=el('div',null,'public-usage-legend');
+    for(const [label,color] of [['Transport requests','#276b55'],['Tool attempts','#b78c59']]){const item=el('span'),symbol=el('i');symbol.style.background=color;item.append(symbol,el('span',label));legend.append(item);}
+    box.append(legend);
+    const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
+    const g=(tag,attrs,label)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label!=null)n.textContent=String(label);return n;};
+    const min=rows[0].at,max=rows[rows.length-1].at, span=Math.max(1,max-min+1), width=Math.max(620,Math.min(5200,span*9+95)),height=205,left=49,right=18,top=12,base=163;
+    const plot=width-left-right, step=plot/span, maxValue=Math.max(1,...rows.map(r=>Math.max(r.req,r.calls))), tickSize=Math.max(1,Math.ceil(maxValue/4)), ceiling=tickSize*4;
+    svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('width',String(width));svg.setAttribute('height',String(height));svg.setAttribute('role','img');
+    svg.setAttribute('aria-label','Hourly transport request and tool attempt counts in IST. Exact values are also in the report tables.');
+    for(let i=0;i<=4;i++){
+      const v=i*tickSize,y=base-v/ceiling*(base-top);
+      svg.append(g('line',{x1:left,x2:width-right,y1:y,y2:y,stroke:'#d5e1d5','stroke-width':1}),g('text',{x:left-7,y:y+4,'text-anchor':'end','font-size':11,fill:'#52645a'},number(v)));
+    }
+    const labelEvery=Math.max(1,Math.ceil(span/Math.max(2,Math.floor(plot/99))));
+    for(const [i,r] of rows.entries()){
+      const cx=left+(r.at-min+.5)*step, bar=Math.max(.8,Math.min(14,step*.35));
+      for(const [value,offset,color,name] of [[r.req,-bar-.5,'#276b55','Requests'],[r.calls,.5,'#b78c59','Tool attempts']]){
+        const h=value/ceiling*(base-top), rect=g('rect',{x:cx+offset,y:base-h,height:h,width:bar,fill:color,rx:1});
+        rect.append(g('title',{},r.date+' '+String(r.hour).padStart(2,'0')+':00 IST · '+name+': '+number(value)));svg.append(rect);
+      }
+      if((r.at-min)%labelEvery===0 || i===rows.length-1 && r.at-min>=labelEvery){
+        const label=span>24?r.date.slice(5)+' '+String(r.hour).padStart(2,'0')+':00':String(r.hour).padStart(2,'0')+':00';
+        svg.append(g('text',{x:cx,y:181,'text-anchor':'middle','font-size':10,fill:'#52645a'},label));
+      }
+    }
+    svg.append(g('text',{x:left,y:198,'font-size':10,fill:'#52645a'},'Observed hours only · IST'));
+    const scroll=el('div',null,'public-usage-graph-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Scrollable hourly graph');scroll.append(svg);
+    box.append(scroll,el('p','Requests and tool attempts are different measures; do not add them together. Empty hours may lack telemetry.','public-usage-range'));body.append(box);
+  }
+  renderGraph();
+
+  const tables=el('div',null,'public-usage-tables');
+  function table(item){
+    const title=display(item?.title), heads=Array.isArray(item?.columns)?item.columns:[], rows=Array.isArray(item?.rows)?item.rows:[];
+    if(!heads.length)return;
+    const heading=el('h3',title);tables.append(heading);
+    if(!rows.length){tables.append(el('p','No records in the selected range.','public-usage-empty'));return;}
+    const wrap=el('div',null,'dashboard-table-wrap'), t=el('table');
+    wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',title);
+    t.style.cssText='min-width:'+Math.min(2400,Math.max(300,heads.length*108))+'px;width:100%;table-layout:auto';
+    const thead=el('thead'),tr=el('tr');
+    for(const head of heads){const th=el('th',display(head));th.scope='col';tr.append(th);}
+    thead.append(tr);t.append(thead);
+    const tb=el('tbody');
+    for(const values of rows){if(!Array.isArray(values))continue;const row=el('tr');for(let idx=0;idx<heads.length;idx++)row.append(el('td',display(values[idx])));tb.append(row);}
+    t.append(tb);wrap.append(t);tables.append(wrap);
+  }
+  for(const item of report.tables)table(item);
+  body.append(tables);
+  if(metrics.requests===0&&metrics.toolAttempts===0)body.append(el('p','No recorded requests or tool attempts for these filters. You may export this empty report.','public-usage-empty'));
+
+  // Manual owner-only integration controls: no call is made on report load/refresh/export.
+  const testPanel=el('details',null,'public-usage-controls');
+  testPanel.append(el('summary','Manual integration verification & scoped identifiers'));
+  const testButton=el('button','Generate scoped identifier (1 hour)','btn ghost sm');testButton.type='button';
+  const sourceChoice=el('select');sourceChoice.setAttribute('aria-label','Credential category');
+  for(const [v,t] of [['internal','Internal test'],['external','Verified external integration']]){const opt=el('option',t);opt.value=v;sourceChoice.append(opt);}
+  const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it. The manual verification button creates five internal test requests.','public-usage-range');
+  const identifier=el('input');identifier.type='password';identifier.readOnly=true;identifier.hidden=true;identifier.autocomplete='off';identifier.setAttribute('aria-label','Temporary test credential');
   identifier.style.maxWidth='100%';
-  const copyTest=el('button','Copy test identifier'); copyTest.type='button'; copyTest.className='btn ghost sm';copyTest.hidden=true;
-  const testResult=el('p'); testResult.setAttribute('role','status');
-  const verifyButton=el('button','Run internal verification (5 requests)'); verifyButton.type='button';verifyButton.className='btn ghost sm';
+  const copyTest=el('button','Copy test identifier','btn ghost sm');copyTest.type='button';copyTest.hidden=true;
+  const testResult=el('p');testResult.setAttribute('role','status');
+  const verifyButton=el('button','Run internal verification (5 requests)','btn ghost sm');verifyButton.type='button';
+  let testExpiry;
+  const eraseTest=()=>{clearTimeout(testExpiry);identifier.value='';identifier.hidden=true;copyTest.hidden=true;delete copyTest.dataset.header;};
+  publicUsageCleanup=eraseTest;
   verifyButton.onclick=async()=>{
     verifyButton.disabled=true;
-    try {
+    try{
       const {token:credential}=await api('/api/platform/public-tool-test-token?kind=internal',{method:'POST',body:{}});
-      if(seq!==publicUsageRequest || token!==savedSessionToken() || state.view!=='publicUsage') return;
+      if(!current())return;
       const h={'X-WEOS-Test-Token':credential,'X-WEOS-Client':'WEOS website','Content-Type':'application/json','Accept':'application/json, text/event-stream'};
       const rpc=async(method,params,id)=>{
+        if(!current())throw Error('Workspace changed');
         const r=await fetch('/mcp',{method:'POST',headers:h,body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
         const data=await r.json();return r.ok&&Boolean(data.result)&&!data.result.isError;
       };
@@ -7800,119 +8010,35 @@ async function loadPublicUsage(){
       results.push(['Handshake',await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'WEOS website',version:'1.0.0'}},1)]);
       results.push(['Discovery',await rpc('tools/list',{},2)]);
       results.push(['MCP product list',await rpc('tools/call',{name:'get_products',arguments:{}},3)]);
+      if(!current())return;
       const hold=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:1200,height_mm:2100})});
       results.push(['Shower HOLD',hold.ok&&(await hold.json()).status==='HOLD']);
+      if(!current())return;
       const reject=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:-1,height_mm:2100})});
       results.push(['Invalid-size rejection',reject.status===422]);
-      if(seq===publicUsageRequest && token===savedSessionToken() && state.view==='publicUsage')
-        testResult.textContent=results.map(([name,ok])=>name+': '+(ok?'PASS':'FAIL')).join(' · ')+' · Refresh counters after 30 seconds.';
-    }catch(_){testResult.textContent='Internal verification did not finish. Check counters and connection; no success assumed.';}
+      if(current())testResult.textContent=results.map(([name,ok])=>name+': '+(ok?'PASS':'FAIL')).join(' · ')+' · Refresh counters after 30 seconds.';
+    }catch(_){if(current())testResult.textContent='Internal verification did not finish. Check counters and connection; no success assumed.';}
     finally{verifyButton.disabled=false;}
   };
-  let testExpiry;
   testButton.onclick=async()=>{
-    testButton.disabled=true; identifier.type='password';identifier.value=''; identifier.hidden=true; copyTest.hidden=true;
-    clearTimeout(testExpiry);
-    try {
-      const result=await api('/api/platform/public-tool-test-token?kind='+sourceChoice.value,{method:'POST',body:{}});
-      if (seq!==publicUsageRequest || token!==savedSessionToken() || state.view!=='publicUsage') return;
-      identifier.value=result.token; identifier.hidden=false; copyTest.hidden=false;
-      testResult.textContent='Credential active for one hour. Header: '+result.header; copyTest.dataset.header=result.header;
-      testExpiry=setTimeout(()=>{identifier.value='';identifier.hidden=true;copyTest.hidden=true;testResult.textContent='Test identifier expired.';},result.expiresInSeconds*1000);
-    } catch (_) { testResult.textContent='Test identifier could not be issued.'; }
-    finally { testButton.disabled=false; }
+    testButton.disabled=true;eraseTest();identifier.type='password';
+    try{
+      const kind=sourceChoice.value==='external'?'external':'internal';
+      const result=await api('/api/platform/public-tool-test-token?kind='+kind,{method:'POST',body:{}});
+      if(!current())return;
+      identifier.value=result.token;identifier.hidden=false;copyTest.hidden=false;
+      testResult.textContent='Credential active for one hour. Header: '+result.header;copyTest.dataset.header=result.header;
+      testExpiry=setTimeout(()=>{eraseTest();if(current())testResult.textContent='Test identifier expired.';},result.expiresInSeconds*1000);
+    }catch(_){if(current())testResult.textContent='Test identifier could not be issued.';}
+    finally{testButton.disabled=false;}
   };
-  copyTest.onclick=async()=>{try{await navigator.clipboard.writeText(identifier.value);testResult.textContent='Copied. Use only in the '+copyTest.dataset.header+' request header.';}catch(_){identifier.type='text';identifier.select();testResult.textContent='Copy the selected credential manually.';}};
-  const controlRow=el('div');controlRow.className='public-usage-control-row';controlRow.append(sourceChoice,testButton,verifyButton);testPanel.append(controlRow,testInfo,identifier,copyTest,testResult);body.append(testPanel);
-  const status = $('publicUsageStatus');
-  try {
-    const rows = Array.isArray(stats.rows) ? stats.rows : [];
-    status.textContent = 'India time · Last 30 days · Calls, not unique people. Updated in batches; restart or service failure can cause incomplete counts. No personal user data is collected in this report. Only valid scoped credentials verify internal/external traffic. Uncredentialed traffic (even recognized clients) and historical counts remain unknown. Client names/versions are self-reported.';
-    function group(level, makeKey) {
-      const groups = new Map();
-      for (const r of rows.filter(r=>r.level===level)) {
-        const fields=makeKey(r), key=fields.join('|');
-        const row=groups.get(key)||{fields, success:0, hold:0, error:0, rejected:0,rate_limited:0,total:0,ms:0};
-        const n=Number(r.calls)||0;
-        if (['success','hold','error','rejected','rate_limited'].includes(r.outcome)) row[r.outcome]+=n;
-        row.total+=n; row.ms+=(Number(r.averageMs)||0)*n; groups.set(key,row);
-      }
-      return [...groups.values()].map(r=>[...r.fields,number(r.total),number(r.success),number(r.hold),number(r.error),number(r.rejected),number(r.rate_limited),r.total?(100*r.success/r.total).toFixed(1)+'%':'—',r.total?Math.round(r.ms/r.total)+' ms':'—']);
-    }
-    const headings=['Calls','Success','HOLD','Error','Rejected','Rate limited','Success rate','Avg time (approx.)'];
-    if (!rows.length) { status.textContent += ' No recorded calls yet.'; return; }
-    const trafficLabel=r=>({internal:'Internal · authenticated test',external:'External · credential verified',unknown:'Unknown'}[r.traffic]||'Unknown');
-    const trafficTypes=['internal','external','unknown'];
-    function breakdown(level) {
-      const g=group(level,r=>[trafficLabel(r)]);
-      return trafficTypes.map(type=>{const label=trafficLabel({traffic:type});return g.find(row=>row[0]===label)||[label,0,0,0,0,0,0,'—','—'];});
-    }
-    const cardStrip=el('div');cardStrip.className='public-usage-cards';
-    for(const type of trafficTypes){
-      const trafficRows=rows.filter(r=>(r.traffic||'unknown')===type);
-      const sum=level=>trafficRows.filter(r=>r.level===level).reduce((n,r)=>n+Number(r.calls||0),0);
-      const card=el('div');card.className='public-usage-card';
-      card.append(el('small',trafficLabel({traffic:type})),el('strong',number(sum('transport'))+' requests'),el('span',number(sum('tool'))+' tool attempts'));
-      cardStrip.append(card);
-    }
-    body.prepend(cardStrip);
-    table('Traffic breakdown · transport requests', ['Traffic',...headings],breakdown('transport'));
-    table('Traffic breakdown · tool attempts (includes rejected invocations)', ['Traffic',...headings],breakdown('tool'));
-    body.append(el('p','Last recorded call (IST): '+(stats.lastCallIst?new Date(stats.lastCallIst).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false}):'Not recorded in historical data')));
-    body.append(el('p','Observed anonymous MCP session starts: '+number(stats.anonymousSessionStarts)+' · '+(stats.sessionCountMeaning||'')));
-    const transportLabel=r=>({mcp_handshake:'Handshake / initialize',mcp_discovery:'Discovery',mcp_tool_call:'Tool-call request',mcp_notification:'Notification / ping',mcp_other:'Other MCP',transport:'HTTP / historical unclassified'}[r.tool]||r.tool);
-    table('MCP transport stages', ['Traffic','Stage',...headings],group('transport',r=>[trafficLabel(r),r.channel.toUpperCase()+' · '+transportLabel(r)]));
-    function periodKey(date,period) {
-      if(period==='month')return date.slice(0,7);
-      if(period==='day')return date;
-      const dt=new Date(date+'T00:00:00Z'); dt.setUTCDate(dt.getUTCDate()-((dt.getUTCDay()+6)%7));
-      return dt.toISOString().slice(0,10);
-    }
-    for(const [period,title] of [['day','Daily tool report'],['week','Weekly tool report (week starts Monday)'],['month','Monthly tool report']]){
-      table(title,['Period','Channel','Traffic',...headings],group('tool',r=>[periodKey(r.date,period),r.channel.toUpperCase(),trafficLabel(r)]));
-    }
-    const hourly=Array.isArray(stats.hourly)?stats.hourly:[];
-    if (hourly.length) {
-      const groups=new Map();
-      for (const r of hourly) {
-        const hour=String(r.hour).padStart(2,'0')+':00';
-        const key=[r.date,hour,r.channel,r.level].join('|');
-        const item=groups.get(key)||{fields:[r.date,hour,r.channel.toUpperCase(),r.level],internal:0,external:0,unknown:0};
-        const typ=['internal','external','unknown'].includes(r.traffic)?r.traffic:'unknown';
-        item[typ]+=Number(r.calls)||0;groups.set(key,item);
-      }
-      table('Hourly traffic · latest two days (IST)', ['Date','Hour','Channel','Measure','Internal','External','Unknown','Total'],
-        [...groups.values()].map(r=>[...r.fields,number(r.internal),number(r.external),number(r.unknown),number(r.internal+r.external+r.unknown)]));
-    } else body.append(el('p','Hourly statistics will appear after new traffic. Older daily counts have no recorded hour.'));
-    table('Public transport · daily requests (including handshake/discovery)', ['Date','Channel','Traffic',...headings],
-      group('transport',r=>[r.date,r.channel.toUpperCase(),trafficLabel(r)]));
-    table('Public tools · daily calls', ['Date','Channel','Traffic','Tool',...headings],
-      group('tool',r=>[r.date,r.channel.toUpperCase(),trafficLabel(r),r.tool]));
-    table('AI clients · tool calls (self-reported, when recognized)', ['Channel','Traffic','Client','Version',...headings],
-      group('tool',r=>[r.channel.toUpperCase(),trafficLabel(r),r.client||'Unknown',r.clientVersion||'Unavailable']));
-    const reasonLabels={historical_unknown:'Historical reason unavailable',unspecified:'Reason unavailable',shower_price_review:'Public shower pricing review',no_public_price:'No verified public selling price',unsupported_configuration:'Unsupported size / configuration',native_preview_unavailable:'Native preview unavailable',native_engine_error:'Native engine error',multiple_reasons:'Multiple reasons (see product detail)',invalid_tool_arguments:'Invalid tool arguments',unknown_tool:'Unknown tool',method_not_allowed:'Method not allowed',body_size:'Request size exceeds limit',rate_limit:'Rate limit',invalid_test_token:'Invalid / expired test identifier',invalid_request:'Invalid request',unsupported_media:'Unsupported media type',not_found:'Not found',access_denied:'Access denied',http_rejected:'Other HTTP rejection',server_error:'Server error',tool_error:'Tool error'};
-    const reasons=(level)=> {
-      const groups=new Map();
-      for(const r of rows.filter(r=>r.level===level&&['hold','rejected','rate_limited','error'].includes(r.outcome))){
-        const fields=[r.channel.toUpperCase(),trafficLabel(r),r.tool,r.product,r.outcome.toUpperCase(),reasonLabels[r.reason]||'Reason unavailable'];
-        const k=fields.join('|');const g=groups.get(k)||{fields,n:0};g.n+=Number(r.calls)||0;groups.set(k,g);
-      }
-      return [...groups.values()].sort((a,b)=>b.n-a.n).map(g=>[...g.fields,number(g.n)]);
-    };
-    for(const [level,title] of [['tool','Tool HOLD / rejection / error reasons'],['product','Product HOLD / error reasons'],['transport','Transport rejection / error reasons']]) {
-      const detail=reasons(level);
-      if(detail.length)table(title,['Channel','Traffic','Tool','Product','Outcome','Reason','Calls'],detail);
-    }
-    const calculated=rows.filter(r=>r.level==='product'&&['calculate_estimate','compare_products','marketing_preview'].includes(r.tool));
-    const demand=new Map();for(const r of calculated){const key=[trafficLabel(r),r.product,r.tool].join('|');const v=demand.get(key)||{f:[trafficLabel(r),r.product,r.tool],n:0};v.n+=Number(r.calls)||0;demand.set(key,v);}
-    const demandRows=[...demand.values()].sort((a,b)=>b.n-a.n).map(v=>[...v.f,number(v.n)]);
-    if(demandRows.length)table('Product demand · calculation / preview requests (not orders)',['Traffic','Product','Operation','Calls'],demandRows);
-    table('Product selections · totals for the period', ['Channel','Traffic','Tool','Product',...headings],
-      group('product',r=>[r.channel.toUpperCase(),trafficLabel(r),r.tool,r.product]));
-    body.append(el('p', 'Transport requests, tool calls and product selections are separate measures; do not add them together. Compare can include several product selections.'));
-  } catch (_) {
-    if (seq === publicUsageRequest && token === savedSessionToken() && state.view === 'publicUsage') status.textContent='Public tool usage temporarily unavailable; not treated as zero.';
-  }
+  copyTest.onclick=async()=>{
+    if(!current()||!identifier.value)return;
+    try{await navigator.clipboard.writeText(identifier.value);if(current())testResult.textContent='Copied. Use only in the '+copyTest.dataset.header+' request header.';}
+    catch(_){if(current()){identifier.type='text';identifier.select();testResult.textContent='Copy the selected credential manually.';}}
+  };
+  const controlRow=el('div',null,'public-usage-control-row');controlRow.append(sourceChoice,testButton,verifyButton);
+  testPanel.append(controlRow,testInfo,identifier,copyTest,testResult);body.append(testPanel);
 }
 
 

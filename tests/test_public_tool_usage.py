@@ -54,7 +54,7 @@ def test_aggregate_persistence_retention_and_no_raw_rows(aggregates):
     assert "private@example.com" not in json.dumps(rows)
     assert usage.summary(now=now+timedelta(days=29))["rows"][0]["calls"] == 3
     assert usage.summary(now=now+timedelta(days=30))["rows"] == []
-    usage.flush(now=now + timedelta(days=30))
+    usage.flush(now=now + timedelta(days=90))
     with Session(aggregates) as s:
         assert not list(s.scalars(select(PublicToolHourly)))
 
@@ -165,9 +165,9 @@ def test_unavailable_database_does_not_lose_buffer_or_block_request(monkeypatch)
     usage.record("rest", "tool", "get_products", "all", "success", .001, now=now)
     assert calls == []  # public hot path has no persistence I/O
     usage.flush(now=now)
-    assert len(calls) == 1 and next(iter(usage._pending.values())) == (1, 1, int(now.timestamp()))
+    assert len(calls) == 1 and next(iter(usage._pending.values())) == (1, 1, int(now.timestamp()), int(now.timestamp()))
     usage.record("rest", "tool", "get_products", "all", "success", .003, now=now)
-    assert len(calls) == 1 and next(iter(usage._pending.values())) == (2, 4, int(now.timestamp()))
+    assert len(calls) == 1 and next(iter(usage._pending.values())) == (2, 4, int(now.timestamp()), int(now.timestamp()))
 
 
 def test_attribution_credentials_hourly_and_historical(aggregates, monkeypatch):

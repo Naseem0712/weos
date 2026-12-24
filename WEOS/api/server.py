@@ -235,6 +235,43 @@ def api_platform_public_tool_usage(days: int = Query(30, ge=1, le=30)):
         raise HTTPException(status_code=503, detail="Public tool usage is temporarily unavailable") from exc
 
 
+def _owner_public_tool_report(period, start, end, traffic, channel):
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    from WEOS.factory.public_tool_report import build_report
+    owner=owner_gst()
+    if not owner or vendor_gst.get()!=owner:
+        raise HTTPException(status_code=404,detail="Not found")
+    try:
+        return build_report(period,start,end,traffic,channel)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail="Public tool report temporarily unavailable") from exc
+
+
+@app.get("/api/platform/public-tool-report")
+def api_platform_public_tool_report(period: str = Query("last30",max_length=16), start: str | None = Query(None,max_length=10),
+        end: str | None = Query(None,max_length=10), traffic: str = Query("all",max_length=10), channel: str = Query("all",max_length=8)):
+    return JSONResponse(_owner_public_tool_report(period,start,end,traffic,channel),headers={"Cache-Control":"private, no-store"})
+
+
+@app.get("/api/platform/public-tool-report/export")
+def api_platform_public_tool_report_export(format: Literal["pdf","xlsx"], period: str = Query("last30",max_length=16),
+        start: str | None = Query(None,max_length=10), end: str | None = Query(None,max_length=10),
+        traffic: str = Query("all",max_length=10), channel: str = Query("all",max_length=8)):
+    report=_owner_public_tool_report(period,start,end,traffic,channel)
+    try:
+        from WEOS.factory.public_tool_report_export import render_pdf,render_xlsx
+        content=render_pdf(report) if format=="pdf" else render_xlsx(report)
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail="Report export temporarily unavailable") from exc
+    mime="application/pdf" if format=="pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    filename=f'WEOS-MCP-API-{report["startDate"]}-to-{report["endDate"]}.{format}'
+    return Response(content,media_type=mime,headers={"Cache-Control":"private, no-store",
+        "Content-Disposition":f'attachment; filename="{filename}"',"X-Content-Type-Options":"nosniff"})
+
+
 @app.post("/api/platform/public-tool-test-token")
 def api_platform_public_tool_test_token(kind: Literal["internal", "external"] = "internal"):
     """Owner-only, temporary credential; grants no workspace or pricing access."""

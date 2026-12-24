@@ -513,6 +513,7 @@ class PublicToolHourly(Base):
     count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     elapsed_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     last_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    first_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class PublicToolTestCredential(Base):

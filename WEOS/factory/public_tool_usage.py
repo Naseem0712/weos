@@ -13,7 +13,7 @@ from time import monotonic
 
 from WEOS.factory.platform_usage import IST
 
-RETENTION_DAYS = 30
+RETENTION_DAYS = 90
 FLUSH_SECONDS = 30
 MAX_BUCKETS = 5000
 TOOLS = frozenset({"get_products", "get_configurations", "calculate_estimate",
@@ -25,7 +25,7 @@ PRODUCTS = frozenset({"c40", "c50", "s25", "domal27", "s29", "gulf35", "minimal"
 OUTCOMES = frozenset({"success", "hold", "error", "rejected", "rate_limited"})
 TRAFFIC = frozenset({"internal", "external", "unknown"})
 CLIENTS = frozenset({"ChatGPT", "Claude", "Codex", "Claude Code", "Cursor", "VS Code", "Gemini",
-                     "MCP Inspector", "Windsurf", "Cline", "WEOS website", "Unknown"})
+                     "MCP Inspector", "Windsurf", "Cline", "WEOS website", "Other", "Unknown"})
 REASONS = frozenset({"none", "unspecified", "historical_unknown", "shower_price_review",
                      "no_public_price", "unsupported_configuration", "native_preview_unavailable",
                      "native_engine_error", "multiple_reasons", "invalid_tool_arguments", "unknown_tool",
@@ -49,7 +49,7 @@ def cutoff(today):
     return (datetime.fromisoformat(today).date() - timedelta(days=RETENTION_DAYS - 1)).isoformat()
 
 
-def client_label(value):
+def client_label(value, *, explicit=False):
     """Only recognized app names, never raw client-provided strings or versions."""
     if not isinstance(value, str) or len(value) > 128:
         return "Unknown"
@@ -65,12 +65,15 @@ def client_label(value):
         return aliases[name]
     # Match standard product/version user agents only, without retaining the version.
     match = re.fullmatch(r"([a-z][a-z0-9 -]{0,32})/[0-9][a-z0-9.+_-]{0,40}", name)
-    return aliases.get(match.group(1), "Unknown") if match else "Unknown"
+    label = aliases.get(match.group(1), "Unknown") if match else "Unknown"
+    # Only a supplied clientInfo/header earns the generic Other category.
+    # Never retain arbitrary unrecognized client names or their versions.
+    return "Other" if explicit and name and label == "Unknown" else label
 
 
 def client_version(value, label):
     # Numeric release versions only; no arbitrary client text or build metadata.
-    if label == "Unknown" or not isinstance(value, str) or len(value) > 16:
+    if label in {"Other", "Unknown"} or not isinstance(value, str) or len(value) > 16:
         return ""
     return value if re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", value) else ""
 
@@ -124,8 +127,8 @@ def record(channel, level, tool, product, outcome, elapsed, *, now=None, reason=
     with _lock:
         if key not in _pending and len(_pending) >= MAX_BUCKETS:
             return
-        count, total, last = _pending.get(key, (0, 0, 0))
-        _pending[key] = (count + 1, total + ms, max(last, int(at.timestamp())))
+        count, total, last, first = _pending.get(key, (0, 0, 0, int(at.timestamp())))
+        _pending[key] = (count + 1, total + ms, max(last, int(at.timestamp())), min(first, int(at.timestamp())))
 
 
 def result_outcome(result):
@@ -199,7 +202,7 @@ def _persist(rows, today, *, prune):
             s.execute(delete(PublicToolTestCredential).where(PublicToolTestCredential.expires <= int(time())))
         # Sort locking order across workers and bound each SQL statement.
         values = [dict(date=k[0], hour=k[1], channel=k[2], level=k[3], tool=k[4], product=k[5],
-                       outcome=k[6], traffic=k[7], client=k[8], client_version=k[9], reason=k[10], count=v[0], elapsed_ms=v[1], last_at=v[2])
+                       outcome=k[6], traffic=k[7], client=k[8], client_version=k[9], reason=k[10], count=v[0], elapsed_ms=v[1], last_at=v[2], first_at=v[3])
                   for k, v in sorted(rows.items()) if earliest <= k[0] <= today]
         for offset in range(0, len(values), 100):
             query = insert(M).values(values[offset:offset + 100])
@@ -207,7 +210,9 @@ def _persist(rows, today, *, prune):
                 index_elements=["date", "hour", "channel", "level", "tool", "product", "outcome", "traffic", "client", "client_version", "reason"],
                 set_={"count": M.count + query.excluded.count,
                       "elapsed_ms": M.elapsed_ms + query.excluded.elapsed_ms,
-                      "last_at": case((M.last_at >= query.excluded.last_at, M.last_at), else_=query.excluded.last_at)}))
+                      "last_at": case((M.last_at >= query.excluded.last_at, M.last_at), else_=query.excluded.last_at),
+                      # Null means earlier events had no exact first time. Never invent it.
+                      "first_at": case((M.first_at.is_(None), None), (M.first_at <= query.excluded.first_at, M.first_at), else_=query.excluded.first_at)}))
 
 
 def flush(*, now=None):
@@ -230,11 +235,11 @@ def flush(*, now=None):
             _log.warning("Public tool daily aggregate flush unavailable.")
             earliest = cutoff(today)
             with _lock:
-                for key, (count, total, last) in rows.items():
+                for key, (count, total, last, first) in rows.items():
                     if key[0] < earliest or (key not in _pending and len(_pending) >= MAX_BUCKETS):
                         continue
-                    a, b, c = _pending.get(key, (0, 0, 0))
-                    _pending[key] = (a + count, b + total, max(c, last))
+                    a, b, c, d = _pending.get(key, (0, 0, 0, first))
+                    _pending[key] = (a + count, b + total, max(c, last), min(d, first))
     finally:
         _flush_lock.release()
 

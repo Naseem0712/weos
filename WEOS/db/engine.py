@@ -201,6 +201,8 @@ def init_db() -> dict[str, Any]:
 
                 _initialised = False
                 Base.metadata.create_all(engine)
+                # Add first-observation timestamp without rewriting earlier usage buckets.
+                ensure_legacy_columns("public_tool_hourly", {"first_at": "BIGINT"})
                 _schema_engine = engine
                 _initialised = True
                 _last_error = None

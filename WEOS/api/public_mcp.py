@@ -292,7 +292,7 @@ def install(app):
         channel = "mcp" if path == "/mcp" else "rest"
         started = monotonic()
         outcome, reason = "error", "server_error"
-        label = usage.client_label(request.headers.get("x-weos-client"))
+        label = usage.client_label(request.headers.get("x-weos-client"), explicit=True)
         if label == "Unknown":
             label = usage.client_label(request.headers.get("user-agent"))
         if label == "Unknown" and channel == "rest" and request.headers.get("origin") == "https://weos.allukraft.com":
@@ -376,7 +376,7 @@ def install(app):
                         params = body.get("params")
                         info = params.get("clientInfo") if isinstance(params, dict) else None
                         if isinstance(info, dict):
-                            reported=usage.client_label(info.get("name"))
+                            reported=usage.client_label(info.get("name"), explicit=True)
                             if reported!="Unknown":
                                 label=reported
                                 version=usage.client_version(info.get("version"),label)
