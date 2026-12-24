@@ -331,11 +331,11 @@ def quote_shower_design(cfg, q):
             q["handleName"]=label
         else:
             style = str(q.get("handleType") or "").lower()
-            label = str(q.get("handleName") or "").casefold()
+            handle_label = str(q.get("handleName") or "").casefold()
             # New explicitly selected styles use catalogue rates; arbitrary/custom
             # handles and legacy default-name handles retain optional rate behaviour.
             default_handle_rate = (TOWEL_HANDLE_RATES.get(finish_key) if style == "towel"
-                                   else 850 if style == "pull" and label in ("d-type", "slim d-type", "slim d type") else None)
+                                   else 850 if style == "pull" and handle_label in ("d-type", "slim d-type", "slim d type") else None)
             handle_rate = _n(rates.get("handlePerPc"),default_handle_rate)
             row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",
                 handle_rate if handle_rate is not None else 0,hardware=True,optionalRateBlank=handle_rate is None)

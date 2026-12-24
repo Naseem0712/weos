@@ -24,6 +24,7 @@ def test_slim_chokhat_and_towel_set_rate(finish,bar,handle):
     q=compute_shower(cfg)
     rows={r["key"]:r for r in q["items"]}
     assert q["chokhat"]=="Slim Chokhat"
+    assert q["glassLabel"]=="8 mm clear fluted toughened"
     assert rows["chokhat"]["rate"]==bar and rows["chokhat"]["stockLengthMm"]==3000
     assert rows["handle"]["rate"]==handle and rows["handle"]["qty"]==1
     q=compute_shower({**cfg,"handleType":"pull","handleName":"D-type","rates":{"chokhatPerBar":2500}})
