@@ -3504,6 +3504,18 @@ def gate_customer_spec_rows(
     if q.get("sharedPrivacyScreen"):
         d = q["screenLayout"]
         spec = q["screenSpec"]
+        if d.get("runs"):
+            rows=[("", "Multi-side aluminium louver screen (nominal plot)"),
+                  ("LAYOUT",f'{len(d["runs"])} runs; {q["sharedBayCount"]} panels; {q["wallPostCount"]} shared posts; {q["areaSft"]:.2f} sq.ft. nominal area'),
+                  ("POSTS",f'{spec["postProfile"]} · {spec["frameworkFinish"]}'),
+                  ("FIXING",f'{spec["plate"]}; {spec["anchorsPerPost"]} × {spec["anchor"]} per support')]
+            for r in d["runs"]:
+                rows.append((r["id"],f'{r["lengthMm"]:g} mm; turn {r["turnDeg"]:+g}° (left + / right −)'))
+                for p in r["panels"]:
+                    extras=", ".join(f'{a["name"]} × {a["qty"]:g}' for a in p["hardware"]+p["charges"])
+                    rows.append((p["id"],f'{p["type"].title()} clear panel {p["widthMm"]:g} × {p["heightMm"]:g} mm; {p["gapMm"]:g} mm gaps; {p["louverProfile"]} ({p["louverFinish"]}); {p["railProfile"]}' + (f'; {extras}' if extras else "")))
+            rows.append(("VERIFICATION","Nominal plot only. Verify actual site measurements, corner post orientation and fixing, joints, sliding frame/overlap/track, hardware capacity and anchor suitability before fabrication."))
+            return rows
         return [("","Fixed aluminium horizontal louver screen"),
                 ("SIZE",f'{q["widthMm"]:g} × {q["heightMm"]:g} mm'),
                 ("LAYOUT",f'{d["bayCount"]} equal clear bays, {q["wallPostCount"]} shared posts; {d["gapMm"]:g} mm open gaps (partial screening)'),

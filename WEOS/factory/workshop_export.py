@@ -252,7 +252,7 @@ def supplier_order_data(pack: Mapping) -> dict:
             kind = m.get("kind")
             if kind == "section_total" and m.get("stock") and m.get("pcs"):
                 count = float(m["pcs"]) * scale if m.get("partitionStock") else m["pcs"]
-                add_bar(m.get("name"), m.get("origin"), m.get("colour") or row.get("colourId") or row.get("colour"), m["stock"], count)
+                add_bar(m.get("name"), m.get("origin"), m.get("colour") or row.get("colourId") or row.get("colour"), m["stock"], None if m.get("plotStockHold") else count, bool(m.get("plotStockHold")), proposed=count if m.get("plotStockHold") else None)
             elif kind in {"mesh", "roof_cover", "floor"} and m.get("name"):
                 quantity = (m.get("areaSft") if kind == "mesh" else m.get("pcs") or m.get("qty"))
                 if kind == "floor":

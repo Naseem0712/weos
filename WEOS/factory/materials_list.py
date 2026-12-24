@@ -131,10 +131,10 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
     scale = max(_f(line.get("qty") or line.get("quantity") or q.get("qty"), 1), 1)
     grouped = {}
     for m in materials:
-        key = (m["sectionId"], m["role"], m["cutLengthM"], m["ends"])
+        key = (m["sectionId"], m["role"], m["cutLengthM"], m["ends"], m["sides"] if q.get("screenLayout",{}).get("runs") else None)
         if key not in grouped:
             grouped[key] = dict(m, pcs=0, qty=0, lengthM=0, weightKg=0,
-                                sides=m["roleLabel"])
+                                sides=m["sides"] if q.get("screenLayout",{}).get("runs") else m["roleLabel"])
         dest = grouped[key]
         dest["pcs"] += m["pcs"] * scale
         dest["qty"] += m["qty"] * scale
@@ -144,37 +144,34 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
         else:
             dest["weightKg"] += _f(m["weightKg"]) * scale
     materials = list(grouped.values())
-    # Section roll-up rows for factory (used kg + purchase kg)
-    for sid, nest in nests.items():
-        if not isinstance(nest, Mapping):
+    # Section roll-up rows for factory (used kg + purchase kg).
+    # Shared-screen mixed stock remains separate by actual purchased length.
+    for sid, source_nest in nests.items():
+        if not isinstance(source_nest, Mapping):
             continue
-        materials.append({
-            "kind": "section_total",
-            "name": f"TOTAL {_str(nest.get('sectionName') or sid)}",
-            "seriesId": "structural",
-            "sectionId": nest.get("sectionId",sid) if q.get("sharedPrivacyScreen") else sid,
-            "role": "section_total",
-            "pcs": nest.get("bars"),
-            "unit": "bars",
-            "lengthM": nest.get("usedM"),
-            "cutLengthM": nest.get("usedM"),
-            "weightKg": nest.get("usedKg"),
-            "purchaseKg": nest.get("purchaseKg"),
-            "bars": nest.get("bars"),
-            "stock": f"{_f(nest.get('stockLengthFt')):g} ft",
-            "rate": nest.get("purchaseRate"),
-            "rateUnit": nest.get("purchaseRateUnit"),
-            "amount": (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
-            "colour": _str(nest.get("finish")) if q.get("sharedPrivacyScreen") else _colour_label(line),
-            "remarks": f"used {nest.get('usedKg')} kg · purchase {nest.get('purchaseKg')} kg · bars {nest.get('bars')}" + (f" · coating {nest.get('coatingBasisQty'):g} {nest.get('coatingUnit')} × {nest.get('coatingRate'):g}" if q.get("sharedPrivacyScreen") and nest.get("coatingRate") is not None else ""),
-        })
+        stock_groups = source_nest.get("stockBreakdown") if q.get("sharedPrivacyScreen") else None
+        for group in stock_groups or [source_nest]:
+            nest = {**source_nest, **group}
+            materials.append({
+                "kind": "section_total", "name": f"TOTAL {_str(nest.get('sectionName') or sid)}",
+                "seriesId": "structural", "sectionId": nest.get("sectionId",sid) if q.get("sharedPrivacyScreen") else sid,
+                "role": "section_total", "pcs": nest.get("bars"), "unit": "bars",
+                "lengthM": nest.get("usedM"), "cutLengthM": nest.get("usedM"),
+                "weightKg": nest.get("usedKg"), "purchaseKg": nest.get("purchaseKg"), "bars": nest.get("bars"),
+                "stock": f"{_f(nest.get('stockLengthFt')):g} ft",
+                "rate": nest.get("purchaseRate"), "rateUnit": nest.get("purchaseRateUnit"),
+                "amount": (nest.get("purchaseAmount") or 0)+(nest.get("coatingAmount") or 0) if stock_groups and nest.get("purchaseAmount") is not None else (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
+                "colour": _str(nest.get("finish")) if q.get("sharedPrivacyScreen") else _colour_label(line),
+                "remarks": f"used {nest.get('usedKg')} kg · purchase {nest.get('purchaseKg')} kg · bars {nest.get('bars')}" + (f" · coating {nest.get('coatingBasisQty'):g} {nest.get('coatingUnit')} × {nest.get('coatingRate'):g}" if q.get("sharedPrivacyScreen") and nest.get("coatingRate") is not None else ""),
+                **({"mixedScreenStock":True,"plotStockHold":bool(q.get("screenLayout",{}).get("runs"))} if stock_groups else {}),
+            })
     hardware: list[dict[str, Any]] = []
     for h in q.get("hardware") or []:
-        if not isinstance(h, Mapping):
+        if not isinstance(h, Mapping) or (q.get("sharedPrivacyScreen") and h.get("isCharge")):
             continue
         hardware.append({
             "kind": "hardware",
-            "name": _str(h.get("name") or h.get("catalogueId")),
+            "name": _str(h.get("name") or h.get("catalogueId")) + (f" · {h['panelId']}" if q.get("screenLayout",{}).get("runs") and h.get("panelId") else ""),
             "qty": _f(h.get("qty")) * scale,
             "unit": "PC",
             "rate": h.get("unitRate"),
@@ -804,7 +801,7 @@ def build_quote_materials_list(
             key = _str(m.get("name")).lower()
             if not key:
                 continue
-            identity = (key, m.get("seriesId"), m.get("sectionId"), m.get("colour"), m.get("unit"))
+            identity = (key, m.get("seriesId"), m.get("sectionId"), m.get("colour"), m.get("unit"), m.get("stock") if m.get("mixedScreenStock") else None)
             slot = mat_roll.setdefault(
                 identity,
                 {

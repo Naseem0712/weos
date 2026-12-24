@@ -567,6 +567,13 @@ def draw_line_elevation(
         or is_surface_cart_line(line)
     )
     if special:
+        # Shared-screen plots are authored as native geometry; use the exact
+        # same primitives as the preview, independent of optional SVG libraries.
+        if is_gate_cart_line(line):
+            q=(line.get("options") or {}).get("gateQuote") or line.get("gate") or {}
+            if (q.get("screenLayout") or {}).get("runs"):
+                from WEOS.factory.shared_screen_runs import plot_rl_drawing
+                return _embed_rl_drawing(c,plot_rl_drawing(q),x,y,box_w,box_h)
         if gate_quote_vector is not None:
             try:
                 if _embed_rl_drawing(c, gate_quote_vector, x, y, box_w, box_h):
@@ -653,6 +660,8 @@ def _gate_customer_pdf_rows(q, line, cfg):
     from WEOS.factory.gate_engine import gate_customer_spec_rows, _role_location_label
     from WEOS.factory.structural_catalogue import get_structural_section
 
+    if q.get("sharedPrivacyScreen"):
+        return gate_customer_spec_rows(q,line=line,cfg=cfg)
     fills = q.get("fillMetas") or []
     mode = q.get("louverSpacingMode") or cfg.get("louverSpacingMode")
     custom = mode == "custom_members" or bool(cfg.get("customMembers"))

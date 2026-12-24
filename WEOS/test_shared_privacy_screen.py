@@ -62,7 +62,7 @@ class SharedScreen(TestCase):
         self.assertEqual({n["finish"] for n in groups},{"Black","Exterior Teak Wood"})
         self.assertEqual(len(groups),2)
         for n in q["nests"].values():
-            self.assertEqual(n["coatingBasisQty"],n["bars"]*n["stockLengthMm"]/304.8)
+            self.assertEqual(n["coatingBasisQty"],n["purchaseM"]/0.3048)
             self.assertEqual(n["coatingAmount"],round(n["coatingBasisQty"]*35,2))
         self.assertEqual(q["cost"]["breakdown"]["coating"],sum(n["coatingAmount"] for n in q["nests"].values()))
         m=_materials_rows_for_gate({"options":{"gate":c,"gateQuote":q},"qty":1},product=None)
@@ -84,3 +84,79 @@ class SharedScreen(TestCase):
         for n in q["nests"].values():
             self.assertEqual(n["coatingUnit"],"kg")
             self.assertAlmostEqual(n["coatingAmount"],round(n["purchaseKg"]*n["coatingRate"],2),places=2)
+    def test_multi_side_plot_native_quote(self):
+        from WEOS.api.server import api_gate_quote
+        from WEOS.factory.project_engine import _gate_line_result
+        c=self.config()
+        s=c["sharedPrivacyScreen"]
+        s["runs"]=[
+            {"lengthMm":3000,"turnDeg":90,"panels":[{"heightMm":1200,"gapMm":50},{"heightMm":1000,"gapMm":45}]},
+            {"lengthMm":1800,"turnDeg":-30,"panels":[{"heightMm":1250,"type":"sliding","slidingScopeConfirmed":True,"hardware":[{"name":"Test verified track package","qty":1,"rate":1200}],"charges":[{"name":"Site handling","qty":1,"rate":500}]}]},
+            {"lengthMm":1900,"panels":[{"heightMm":1250,"louverSectionId":"al_sil_150367_1_2","includeRails":False}]},
+        ]
+        r=api_gate_quote(c);q=r["quote"]
+        self.assertTrue(q["ok"],q["incomplete"])
+        self.assertFalse(q["geometryVerified"])
+        self.assertEqual(q["wallPostCount"],5)
+        self.assertEqual(q["sharedBayCount"],4)
+        self.assertEqual(q["cost"]["breakdown"]["additionalCharges"],500)
+        self.assertEqual(q["screenLayout"]["runs"][0]["panels"][0]["widthMm"],1350)
+        self.assertAlmostEqual(q["screenLayout"]["runs"][1]["end"][1],1800)
+        self.assertIn("PLAN",r["svg"])
+        self.assertIn("R2-P1",format_gate_description(q,c))
+        self.assertIn("sliding",format_gate_description(q,c).lower())
+        line={"product":"gates_privacy","productType":"gate","options":{"gate":c},"width":6700,"height":1250,"qty":1,"commercialPricing":True,"quoteMarkupPct":80}
+        result=_gate_line_result(line)
+        self.assertEqual(result["options"]["gate"]["sharedPrivacyScreen"]["runs"],s["runs"])
+        self.assertEqual(result["commercialTotal"],q["commercial"]["sellingAmount"])
+        s["runs"][1]["panels"][0]["slidingScopeConfirmed"]=False
+        blocked=api_gate_quote(c)["quote"]
+        self.assertFalse(blocked["ok"])
+        self.assertIsNone(blocked["commercial"]["sellingAmount"])
+    def test_exact_repeat_stock_12_16(self):
+        from WEOS.factory.shared_screen_stock import mixed_screen_nest
+        from WEOS.factory.structural_catalogue import get_structural_section
+        from WEOS.factory.gate_engine import _cut_row
+        p=get_structural_section("al_sil_150367_1_2")
+        p.update(purchaseRate=410,purchaseRateUnit="kg")
+        for qty,rft in [(55,296),(10,56)]:
+            cut=_cut_row(design_id="blade",bay_id=None,leaf_id=None,role="horizontal_louver",section=p,cut_mm=1404,pcs=qty)
+            n=mixed_screen_nest([cut],p,1)
+            self.assertAlmostEqual(n["purchaseM"]/0.3048,rft)
+            self.assertEqual(sum(len(b["cuts"]) for b in n["nest"]["bars"]),qty)
+            self.assertTrue(all(b["remainingMm"]>=0 for b in n["nest"]["bars"]))
+    def test_native_plot_pdf_and_supplier(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from WEOS.factory.project_engine import _gate_line_result
+        from WEOS.factory.marqt_pdf import render_marqt_pdf
+        from WEOS.factory.materials_list import build_quote_materials_list
+        from WEOS.factory.workshop_export import supplier_order_data, render_workshop_export
+        c=self.config()
+        c["sharedPrivacyScreen"]["runs"]=[{"lengthMm":3000,"turnDeg":90,"panels":[{"heightMm":1200},{"heightMm":1000}]},{"lengthMm":2000,"panels":[{"heightMm":1200,"gapMm":45}]}]
+        line={"product":"gates_privacy","productType":"gate","options":{"gate":c},"width":5000,"height":1200,"qty":1,"commercialPricing":True,"quoteMarkupPct":80}
+        result=_gate_line_result(line)
+        blob=render_marqt_pdf({},{"customer":"Synthetic plot test","quoteNumber":"TEST-PLOT","lines":[result]})
+        text="\n".join(p.extract_text() for p in PdfReader(BytesIO(blob)).pages)
+        self.assertIn("PLAN",text)
+        self.assertIn("ELEVATION",text)
+        self.assertIn("R1-P1",text)
+        self.assertIn("R2-P1",text)
+        self.assertIn("FIXING",text)
+        self.assertIn("1350",text)
+        self.assertNotIn("costAmount",text)
+        pack=build_quote_materials_list([result],include_elevations=True)
+        data=supplier_order_data(pack)
+        self.assertTrue(any("Tentative" in section[0] for section in data["sections"]))
+        html=render_workshop_export(pack,part="factory")
+        self.assertIn("DO NOT CUT",html)
+        self.assertIn("R1-P1",html)
+        self.assertIn("R2-P1",html)
+
+    def test_closed_plot_shared_corner(self):
+        c=self.config()
+        c["sharedPrivacyScreen"]["runs"]=[{"lengthMm":2000,"turnDeg":90,"panels":[{"heightMm":1200}]} for _ in range(4)]
+        q=compute_gate(c)
+        self.assertTrue(q["screenLayout"]["closedPlot"])
+        self.assertEqual(q["wallPostCount"],4)
+        self.assertEqual([h["qty"] for h in q["hardware"]],[4,16])

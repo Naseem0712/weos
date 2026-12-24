@@ -4145,7 +4145,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div id="gtSharedPrivacy" style="display:none">
                 <p class="muted">Fixed horizontal screen with shared posts. Configurable finishes and fixings. Open gaps, not opaque. Verify site/structural fixing before manufacturing.</p>
                 <div class="rt-row">
-                  <div><label>Nominal bays</label><input id="gtScreenBays" type="number" min="1" max="100" value="5"></div>
+                  <div><label>Layout</label><select id="gtScreenMode"><option value="straight">Straight</option><option value="plot">Multi-side plot</option></select></div><div><label>Nominal bays (straight)</label><input id="gtScreenBays" type="number" min="1" max="100" value="5"></div>
                   <div><label>Clear gap mm</label><input id="gtScreenGap" type="number" min="0" value="50"></div>
                 </div><div class="rt-row">
                   <div><label>Post profile</label><select id="gtScreenPost"></select></div>
@@ -4170,6 +4170,13 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                   <div><label>Anchor/pc</label><input id="gtScreenAnchor" type="number" min="0" step="any"></div>
                   <div><label>Labour/sft</label><input id="gtScreenLabour" type="number" min="0" step="any"></div>
                   <div><label>Installation/sft</label><input id="gtScreenInstall" type="number" min="0" step="any"></div>
+                </div>
+                <div id="gtScreenPlot" style="display:none">
+                  <p class="muted">Run length is nominal outside size. Turn is to the next run (+ left, − right). Leave panel clear width blank for equal division of remaining clearance. All dimensions mm. Corner and sliding fabrication details HOLD.</p>
+                  <div id="gtScreenRunRows"></div>
+                  <button type="button" id="gtScreenAddRun" class="btn ghost sm">+ Add run</button>
+                  <div id="gtScreenPlotCharges"></div>
+                  <button type="button" id="gtScreenAddCharge" class="btn ghost sm">+ Plot charge</button>
                 </div>
               </div>
               <div class="rt-row" id="gtFixedFrameFitFields" style="display:none">
@@ -21199,6 +21206,7 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
     el.replaceChildren(new Option('Select exact profile',''),...all.filter(p=>p.material==='aluminium'&&p.shape==='hollow_rect').map(p=>new Option(p.pickerLabel||p.name,p.sectionId)));
     if([...el.options].some(o=>o.value===prior)) el.value=prior;
   }
+  refreshScreenPlotProfiles();
   syncWoodenMaxSetup(all);
   syncSkyProfileTurns();
   return all;
@@ -21260,6 +21268,7 @@ function populateGateTools(cfg) {
   state._gateSizeUnit = u;
   set('gtBayType', cfg.sharedPrivacyScreen ? 'shared_privacy' : cfg.skylight ? 'iron_skylight' : cfg.bayType);
   const scr=cfg.sharedPrivacyScreen||{};
+  restoreScreenPlot(scr);
   $('gtScreenRails').value=scr.includeRails===false?'no':'yes';
   for(const [id,k,def] of [['gtScreenBays','bayCount',5],['gtScreenGap','targetGapMm',50],['gtScreenPost','postSectionId','al_sil_150379_2_0'],['gtScreenLouver','louverSectionId','al_sil_150367_1_2'],['gtScreenRail','railSectionId',''],['gtScreenBase','baseAluminiumRatePerKg',''],['gtScreenBlack','frameworkCoatingRate',scr.frameworkCoatingRatePerKg??scr.blackCoatingRatePerKg??''],['gtScreenTeak','louverCoatingRate',scr.louverCoatingRatePerKg??scr.teakCoatingRatePerKg??''],['gtScreenFrameworkUnit','frameworkCoatingUnit','kg'],['gtScreenLouverUnit','louverCoatingUnit','kg'],['gtScreenFrameworkFinish','frameworkFinish','Black'],['gtScreenLouverFinish','louverFinish','Exterior Teak Wood'],['gtScreenPlateW','plateWidthMm',200],['gtScreenPlateH','plateHeightMm',200],['gtScreenPlateT','plateThicknessMm',12],['gtScreenAnchorD','anchorDiameterMm',10],['gtScreenAnchorL','anchorLengthMm',100],['gtScreenAnchorN','anchorsPerPost',4],['gtScreenPlate','plateRatePerPc',''],['gtScreenAnchor','anchorRatePerPc',''],['gtScreenLabour','labourRatePerSft',''],['gtScreenInstall','installationRatePerSft','']]){
     $(id).dataset.saved=scr[k]??def;$(id).value=scr[k]??def;
@@ -21676,6 +21685,42 @@ function restoreSkyGlass(k={}) {
   (k.panels || []).forEach(addSkyAccess);
   syncRoofGlassBenchmark();
 }
+function screenPlotRow(tag,html){
+  const d=document.createElement('div');d.className='rt-row';d.dataset[tag]='1';d.innerHTML=html;return d;
+}
+function screenPlotProfile(value){
+  const values=(state._gateSecs||[]).filter(p=>p.material==='aluminium'&&p.shape==='hollow_rect');
+  return '<option value="">Use main profile</option>'+values.map(p=>'<option value="'+esc(p.sectionId)+'" '+(p.sectionId===value?'selected':'')+'>'+esc(p.pickerLabel||p.name)+'</option>').join('');
+}
+function addScreenPlotItem(host,v={}){
+  host.appendChild(screenPlotRow('plotItem','<input data-name placeholder="Named hardware / charge" value="'+esc(v.name||'')+'"><input data-qty type="number" min="0.0001" step="any" placeholder="Qty" value="'+esc(v.qty??1)+'"><input data-rate type="number" min="0" step="any" placeholder="Rate" value="'+esc(v.rate??'')+'"><button type="button" data-delete>Remove</button>'));
+}
+function addScreenPlotPanel(run,p={}){
+  const el=screenPlotRow('plotPanel','<div><label>Clear W (blank=auto)</label><input type="number" data-width value="'+esc(p.widthMm??'')+'" min="1"></div><div><label>H</label><input type="number" data-height value="'+esc(p.heightMm??'')+'" min="1"></div><div><label>Clear gap</label><input type="number" data-gap value="'+esc(p.gapMm??'')+'" min="0.1"></div><div><label>Panel type</label><select data-type><option value="fixed">Fixed</option><option value="sliding">Sliding</option></select></div><div><label>Louver</label><select data-louver>'+screenPlotProfile(p.louverSectionId)+'</select></div><div><label>Rail</label><select data-rail>'+screenPlotProfile(p.railSectionId)+'</select><label><input type="checkbox" data-includerail> Separate rails</label></div><div><label>Louver finish (blank=main)</label><input data-finish value="'+esc(p.louverFinish||'')+'"></div><div><label><input type="checkbox" data-scope> Complete nominal sliding costs entered</label></div><div data-hardware></div><button type="button" data-addhw>+ Named hardware / material</button><div data-charges></div><button type="button" data-addcharge>+ Additional charge</button><button type="button" data-delete>Remove panel</button>');
+  el.querySelector('[data-louver]').dataset.saved=p.louverSectionId||'';el.querySelector('[data-rail]').dataset.saved=p.railSectionId||'';el.querySelector('[data-type]').value=p.type||'fixed';el.querySelector('[data-includerail]').checked=p.includeRails!==false;el.querySelector('[data-scope]').checked=p.slidingScopeConfirmed===true;
+  (p.hardware||[]).forEach(v=>addScreenPlotItem(el.querySelector('[data-hardware]'),v));
+  (p.charges||[]).forEach(v=>addScreenPlotItem(el.querySelector('[data-charges]'),v));
+  run.querySelector('[data-panels]').append(el);
+}
+function addScreenPlotRun(r={}){
+  const el=screenPlotRow('plotRun','<div><label>Run length mm</label><input type="number" data-length min="1" step="any" value="'+esc(r.lengthMm??'')+'"></div><div><label>Turn to next (+L/−R)</label><input type="number" data-turn min="-180" max="180" step="any" value="'+esc(r.turnDeg??0)+'"></div><button type="button" data-delete>Remove run</button><div data-panels></div><button type="button" data-addpanel>+ Add panel</button>');
+  $('gtScreenRunRows').append(el);(r.panels||[{}]).forEach(p=>addScreenPlotPanel(el,p));
+}
+function restoreScreenPlot(scr={}){
+  $('gtScreenMode').value=Array.isArray(scr.runs)?'plot':'straight';
+  $('gtScreenRunRows').replaceChildren();$('gtScreenPlotCharges').replaceChildren();
+  (scr.runs||[]).forEach(addScreenPlotRun);
+  (scr.plotCharges||[]).forEach(v=>addScreenPlotItem($('gtScreenPlotCharges'),v));
+}
+function readScreenPlot(){
+  const val=(e,key)=>e.querySelector('[data-'+key+']')?.value??'';
+  const num=(e,key)=>val(e,key)===''?undefined:Number(val(e,key));
+  const items=e=>[...e.querySelectorAll(':scope > [data-plot-item]')].map(a=>({name:val(a,'name'),qty:num(a,'qty'),rate:num(a,'rate')}));
+  return {runs:[...$('gtScreenRunRows').querySelectorAll(':scope > [data-plot-run]')].map(r=>({lengthMm:num(r,'length'),turnDeg:num(r,'turn'),panels:[...r.querySelectorAll('[data-plot-panel]')].map(p=>({widthMm:num(p,'width'),heightMm:num(p,'height'),gapMm:num(p,'gap'),type:val(p,'type'),louverSectionId:val(p,'louver')||undefined,railSectionId:val(p,'rail')||undefined,includeRails:p.querySelector('[data-includerail]').checked,louverFinish:val(p,'finish')||undefined,slidingScopeConfirmed:p.querySelector('[data-scope]').checked,hardware:items(p.querySelector('[data-hardware]')),charges:items(p.querySelector('[data-charges]'))}))})),plotCharges:items($('gtScreenPlotCharges'))};
+}
+function refreshScreenPlotProfiles(){
+  $('gtScreenRunRows')?.querySelectorAll('select[data-louver],select[data-rail]').forEach(el=>{const prior=el.value||el.dataset.saved||'';el.innerHTML=screenPlotProfile(prior);el.value=prior;});
+}
 function syncGateUiRows() {
   const bay = ($('gtBayType') && $('gtBayType').value) || '';
   const uncoated = $('lineColour')?.value === 'none';
@@ -21705,6 +21750,8 @@ function syncGateUiRows() {
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtSharedPrivacy', shared);
+  show('gtScreenPlot', shared && $('gtScreenMode').value==='plot');
+  if(shared && $('gtScreenMode').value==='plot' && !$('gtScreenRunRows').children.length) addScreenPlotRun();
   $('gtScreenRail').disabled=$('gtScreenRails').value==='no';
   show('gtPatternChoice', !diagonal && !shared);
   show('gtSkylight', roof);
@@ -21807,7 +21854,7 @@ function gateCfgFromUi() {
       ...fabricatedRateInputs(),finish:s('gtScreenFrameworkFinish')+' / '+s('gtScreenLouverFinish'),sharedPrivacyScreen:{
         bayCount:n('gtScreenBays'),targetGapMm:n('gtScreenGap'),postSectionId:s('gtScreenPost'),louverSectionId:s('gtScreenLouver'),railSectionId:s('gtScreenRail'),includeRails:s('gtScreenRails')!=='no',
         baseAluminiumRatePerKg:optional('gtScreenBase'),frameworkCoatingRate:optional('gtScreenBlack'),louverCoatingRate:optional('gtScreenTeak'),frameworkCoatingUnit:s('gtScreenFrameworkUnit'),louverCoatingUnit:s('gtScreenLouverUnit'),frameworkFinish:s('gtScreenFrameworkFinish'),louverFinish:s('gtScreenLouverFinish'),plateWidthMm:n('gtScreenPlateW'),plateHeightMm:n('gtScreenPlateH'),plateThicknessMm:n('gtScreenPlateT'),anchorDiameterMm:n('gtScreenAnchorD'),anchorLengthMm:n('gtScreenAnchorL'),anchorsPerPost:n('gtScreenAnchorN'),
-        plateRatePerPc:optional('gtScreenPlate'),anchorRatePerPc:optional('gtScreenAnchor'),labourRatePerSft:n('gtScreenLabour'),installationRatePerSft:n('gtScreenInstall')}};
+        plateRatePerPc:optional('gtScreenPlate'),anchorRatePerPc:optional('gtScreenAnchor'),labourRatePerSft:n('gtScreenLabour'),installationRatePerSft:n('gtScreenInstall'),...($('gtScreenMode').value==='plot'?readScreenPlot():{})}};
   }
   const gapMm = Math.max(0, n('gtGap', 25));
   const bladeEl = $('gtBladeCount');
@@ -22133,7 +22180,7 @@ async function gateAdd(opts) {
     productId: 'gates_privacy',
     productType: 'gate',
     category: q.skylight ? 'Iron fabrication' : 'Gates',
-    displayName: q.sharedPrivacyScreen ? 'Fixed aluminium horizontal louver screen' : q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : q.fixedFrameThrough ? 'Aluminium vertical louvers' : 'Gate / Privacy screen',
+    displayName: q.screenLayout?.runs ? 'Multi-side aluminium louver screen' : q.sharedPrivacyScreen ? 'Fixed aluminium horizontal louver screen' : q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : q.fixedFrameThrough ? 'Aluminium vertical louvers' : 'Gate / Privacy screen',
     width: q.openingWidthMm ?? q.widthMm,
     height: q.openingHeightMm ?? q.heightMm,
     qty: cfg.qty || 1,
@@ -24572,6 +24619,19 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
+$('gtScreenMode').addEventListener('change',()=>{syncGateUiRows();queueFabricatedQuote('gate',65);});
+$('gtScreenAddRun').addEventListener('click',()=>{addScreenPlotRun();});
+$('gtScreenAddCharge').addEventListener('click',()=>addScreenPlotItem($('gtScreenPlotCharges')));
+$('gtScreenPlot').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.hasAttribute('data-delete')) b.closest('[data-plot-item],[data-plot-panel],[data-plot-run]')?.remove();
+  else if(b.hasAttribute('data-addpanel')) addScreenPlotPanel(b.closest('[data-plot-run]'));
+  else if(b.hasAttribute('data-addhw')) addScreenPlotItem(b.closest('[data-plot-panel]').querySelector('[data-hardware]'));
+  else if(b.hasAttribute('data-addcharge')) addScreenPlotItem(b.closest('[data-plot-panel]').querySelector('[data-charges]'));
+  queueFabricatedQuote('gate');
+});
+$('gtScreenPlot').addEventListener('input',()=>queueFabricatedQuote('gate'));
+$('gtScreenPlot').addEventListener('change',()=>queueFabricatedQuote('gate'));
 ['gtScreenRails','gtScreenFrameworkUnit','gtScreenLouverUnit','gtScreenFrameworkFinish','gtScreenLouverFinish','gtScreenPlateW','gtScreenPlateH','gtScreenPlateT','gtScreenAnchorD','gtScreenAnchorL','gtScreenAnchorN','gtScreenBays','gtScreenGap','gtScreenPost','gtScreenLouver','gtScreenRail','gtScreenBase','gtScreenBlack','gtScreenTeak','gtScreenPlate','gtScreenAnchor','gtScreenLabour','gtScreenInstall','gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
