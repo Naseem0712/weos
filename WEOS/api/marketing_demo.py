@@ -105,17 +105,19 @@ def build(req):
 
 def _finish(response,svg,materials,price):
     image=_image(svg)
-    if not image: return response|{'note':'Native preview unavailable for this selection; use the signed-in product workflow.'}
+    if not image: return response|{'reason':'native_preview_unavailable','note':'Native preview unavailable for this selection; use the signed-in product workflow.'}
     response.update(svg=image,materials=materials)
     if price and all(isinstance(price.get(k),(int,float)) and price[k]>0 for k in ('unitPrice','lineTotal')):
         response.update(status='indicative',currency='INR',unit_before_gst=price['unitPrice'],total_before_gst=price['lineTotal'],note='Indicative selling estimate before GST. Not a final offer or fabrication release.')
+    if response['status']=='HOLD':
+        response['reason']='shower_price_review' if response['product'].startswith('shower') else 'no_public_price'
     return response
 
 async def _marketing_preview(req: Demo):
     async with slots:
         token=vendor_gst.set(None)
         try: return await run_in_threadpool(build,req)
-        except ValueError: return {'product':req.product,'status':'HOLD','note':'The selected dimensions or configuration are not supported by this public preview. Review the full WEOS workspace.'}
+        except ValueError: return {'product':req.product,'status':'HOLD','reason':'unsupported_configuration','note':'The selected dimensions or configuration are not supported by this public preview. Review the full WEOS workspace.'}
         except Exception: return {'product':req.product,'status':'HOLD','note':'Native engine preview did not complete. Retry or contact WEOS support.','reason':'native_engine_error'}
         finally: vendor_gst.reset(token)
 

@@ -494,3 +494,30 @@ class PublicToolDaily(Base):
     outcome: Mapped[str] = mapped_column(String(16), primary_key=True)
     count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     elapsed_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class PublicToolHourly(Base):
+    """Bounded anonymous counters; old daily rows remain separate."""
+    __tablename__ = "public_tool_hourly"
+    date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(5), primary_key=True)
+    level: Mapped[str] = mapped_column(String(10), primary_key=True)
+    tool: Mapped[str] = mapped_column(String(24), primary_key=True)
+    product: Mapped[str] = mapped_column(String(24), primary_key=True)
+    outcome: Mapped[str] = mapped_column(String(16), primary_key=True)
+    traffic: Mapped[str] = mapped_column(String(10), primary_key=True)
+    client: Mapped[str] = mapped_column(String(24), primary_key=True)
+    client_version: Mapped[str] = mapped_column(String(16), primary_key=True)
+    reason: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    elapsed_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class PublicToolTestCredential(Base):
+    """Expiring credential hashes, never joined to telemetry or workspace records."""
+    __tablename__ = "public_tool_test_credential"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    expires: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)

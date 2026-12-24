@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from mcp.server.fastmcp.exceptions import ToolError
 from starlette.concurrency import run_in_threadpool
 
 from WEOS.factory import tenant_catalogue, public_tool_usage as usage
@@ -23,17 +24,24 @@ class ObservedMCP(FastMCP):
         tool = name if name in usage.TOOLS and name not in ("transport", "marketing_preview", "unknown") else "unknown"
         started = monotonic()
         scope = usage.SCOPE.set(("mcp", tool))
-        outcome = "error"
+        outcome, reason = "error", "tool_error"
         try:
             result = await super().call_tool(name, arguments)
             outcome = usage.result_outcome(result)
+            reason = usage.result_reason(result)
             if tool == "get_configurations":
                 product = arguments.get("product")
                 if isinstance(product, str):
-                    usage.product_result(product, outcome, started)
+                    usage.product_result(product, outcome, started, reason)
             return result
+        except ToolError as exc:
+            if tool == "unknown":
+                outcome, reason = "rejected", "unknown_tool"
+            elif isinstance(exc.__cause__, (ValidationError, ValueError)):
+                outcome, reason = "rejected", "invalid_tool_arguments"
+            raise
         finally:
-            usage.record("mcp", "tool", tool, "all", outcome, monotonic() - started)
+            usage.record("mcp", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
             usage.SCOPE.reset(scope)
 
 
@@ -156,13 +164,14 @@ slots = asyncio.Semaphore(2)
 
 async def evaluate(req):
     started = monotonic()
-    outcome = "error"
+    outcome, reason = "error", "native_engine_error"
     try:
         result = await _evaluate(req)
         outcome = usage.result_outcome(result)
+        reason = usage.result_reason(result)
         return result
     finally:
-        usage.product_result(req.product, outcome, started)
+        usage.product_result(req.product, outcome, started, reason)
 
 
 async def _evaluate(req):
@@ -203,16 +212,17 @@ router = APIRouter(prefix="/api/public/v1")
 async def rest_call(tool, handler, *args, product=None):
     started = monotonic()
     scope = usage.SCOPE.set(("rest", tool))
-    outcome = "error"
+    outcome, reason = "error", "tool_error"
     try:
         result = (await handler(*args) if asyncio.iscoroutinefunction(handler)
                   else await run_in_threadpool(handler, *args))
         outcome = usage.result_outcome(result)
+        reason = usage.result_reason(result)
         return result
     finally:
         if product is not None:
-            usage.product_result(product, outcome, started)
-        usage.record("rest", "tool", tool, "all", outcome, monotonic() - started)
+            usage.product_result(product, outcome, started, reason)
+        usage.record("rest", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
         usage.SCOPE.reset(scope)
 
 
@@ -281,12 +291,25 @@ def install(app):
             return await call_next(request)
         channel = "mcp" if path == "/mcp" else "rest"
         started = monotonic()
-        outcome = "error"
+        outcome, reason = "error", "server_error"
+        label = usage.client_label(request.headers.get("x-weos-client"))
+        if label == "Unknown":
+            label = usage.client_label(request.headers.get("user-agent"))
+        if label == "Unknown" and channel == "rest" and request.headers.get("origin") == "https://weos.allukraft.com":
+            label = "WEOS website"
+        version = usage.client_version(request.headers.get("x-weos-client-version"), label)
+        if not version:
+            ua = request.headers.get("user-agent", "")
+            if "/" in ua and usage.client_label(ua)==label:
+                version=usage.client_version(ua.rsplit("/",1)[-1],label)
+        source = usage.REQUEST_SOURCE.set(("unknown", label, version))
+        request.state.public_transport_kind = "mcp_other" if channel=="mcp" else "transport"
         try:
             response = await _protect(request, call_next, path)
             status = response.status_code
             outcome = ("rate_limited" if status == 429 else "rejected" if 400 <= status < 500
                        else "error" if status >= 500 else "success")
+            reason = getattr(request.state, "public_rejection_reason", usage.http_reason(status)) if outcome != "success" else "none"
             # REST validation and pre-handler rate limits never enter rest_call.
             # Retain the fixed route's aggregate outcome, never the failed body.
             if channel == "rest" and outcome in ("rejected", "rate_limited"):
@@ -297,10 +320,11 @@ def install(app):
                         "/api/public/v1/compare": "compare_products",
                         "/api/public/v1/marketing-preview": "marketing_preview"}.get(path)
                 if tool:
-                    usage.record("rest", "tool", tool, "all", outcome, monotonic() - started)
+                    usage.record("rest", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
             return response
         finally:
-            usage.record(channel, "transport", "transport", "all", outcome, monotonic() - started)
+            usage.record(channel, "transport", request.state.public_transport_kind, "all", outcome, monotonic() - started, reason=reason)
+            usage.REQUEST_SOURCE.reset(source)
 
     async def _protect(request, call_next, path):
         if path == "/mcp" or path.startswith("/api/public/v1/"):
@@ -319,6 +343,52 @@ def install(app):
                 buckets.popitem(last=False)
             if count > 120:
                 return JSONResponse({"detail": "Retry later."}, 429)
+            # Public traffic never inherits company authentication. Test tokens
+            # exist exclusively to label anonymous telemetry and expire after one hour.
+            test_token = request.headers.get("x-weos-test-token")
+            external_token = request.headers.get("x-weos-external-token")
+            traffic, label, version = usage.REQUEST_SOURCE.get()
+            if test_token is not None or external_token is not None:
+                kind = "internal" if test_token is not None else "external"
+                try:
+                    valid = (not (test_token is not None and external_token is not None)
+                             and await run_in_threadpool(usage.valid_test_credential, test_token if kind=="internal" else external_token, kind))
+                except Exception:
+                    valid = False
+                if not valid:
+                    request.state.public_rejection_reason = "invalid_test_token" if kind=="internal" else "access_denied"
+                    usage.REQUEST_SOURCE.set(("unknown", label, version))
+                    return JSONResponse({"detail": "Invalid or expired telemetry credential."}, 401)
+                traffic = kind
+            # Classify only the method and recognized client/version; don't retain
+            # JSON-RPC IDs, prompts, input bodies or raw client metadata.
+            if path == "/mcp" and request.method == "POST":
+                try:
+                    body = await request.json()
+                    method = body.get("method") if isinstance(body, dict) else None
+                    if method == "initialize":
+                        from mcp.types import InitializeRequest
+                        try:
+                            InitializeRequest.model_validate({"method":"initialize","params":body.get("params")})
+                            request.state.public_transport_kind = "mcp_handshake"
+                        except ValidationError:
+                            request.state.public_transport_kind = "mcp_other"
+                        params = body.get("params")
+                        info = params.get("clientInfo") if isinstance(params, dict) else None
+                        if isinstance(info, dict):
+                            reported=usage.client_label(info.get("name"))
+                            if reported!="Unknown":
+                                label=reported
+                                version=usage.client_version(info.get("version"),label)
+                    elif method in ("tools/list","resources/list","prompts/list","resources/templates/list"):
+                        request.state.public_transport_kind = "mcp_discovery"
+                    elif method == "tools/call":
+                        request.state.public_transport_kind = "mcp_tool_call"
+                    elif method in ("notifications/initialized", "notifications/cancelled", "ping"):
+                        request.state.public_transport_kind = "mcp_notification"
+                except (ValueError, TypeError):
+                    pass
+            usage.REQUEST_SOURCE.set((traffic, label, version))
             request.scope["headers"] = [(k, v) for k, v in request.scope["headers"]
-                                        if k.lower() not in (b"cookie", b"x-weos-session", b"authorization")]
+                                        if k.lower() not in (b"cookie", b"x-weos-session", b"authorization", b"x-weos-test-token", b"x-weos-external-token", b"x-weos-client", b"x-weos-client-version")]
         return await call_next(request)

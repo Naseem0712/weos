@@ -2216,6 +2216,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <button type="button" onclick="setView('projects')">Saved quotes</button>
             <button type="button" onclick="setView('master')">Payments</button>
             <button type="button" id="dashV60BusinessButton" hidden onclick="$('dashV60BusinessHeading').scrollIntoView({block:'start'})">Company figures</button>
+            <button type="button" id="dashV60PublicUsageButton" hidden onclick="setView('publicUsage')">MCP &amp; API monitoring</button>
             <button type="button" id="dashV60VendorButton" hidden onclick="$('ownerVendorDirectory').open=true;$('ownerVendorDirectory').scrollIntoView({block:'start'})">Vendor accounts</button>
           </nav>
         </header>
@@ -2336,6 +2337,19 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
     </section>
 
     <!-- PROJECT SETUP (customer / quote print details — once per project, editable anytime) -->
+    <section id="view-publicUsage" class="grid hidden">
+      <section id="publicUsagePanel" class="panel" style="min-width:0;max-width:100%">
+        <header class="row" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap">
+          <h2 style="margin:.25rem 0">MCP &amp; API monitoring</h2>
+          <div class="row" style="gap:.4rem;flex-wrap:wrap">
+            <button type="button" class="btn ghost sm" onclick="setView('dashboard')">Back to dashboard</button>
+            <button type="button" class="btn ghost sm" id="publicUsageRefresh">Refresh</button>
+          </div>
+        </header>
+        <p id="publicUsageStatus" role="status"></p>
+        <div id="publicUsageBody" style="min-width:0;max-width:100%"></div>
+      </section>
+    </section>
     <section id="view-setup" class="grid hidden">
       <div class="panel">
         <strong>Customer details</strong>
@@ -6591,6 +6605,7 @@ function wipeLoggedOutUi({keepOffline=false}={}) {
 function clearWorkspaceSession(options) {
   void window.CutListCatalogueCache?.clear();
   clearPlatformUsage();
+  clearPublicUsage();
   wipeLoggedOutUi(options);
 }
 function updateWorkspacePill() {
@@ -7190,7 +7205,7 @@ function setView(v, options = {}) {
   if(v!=='cart')$('livePreview')?._dismissLens?.();
   if (v === 'learning') v = 'engines';
   if (cancelScrollRestore) cancelScrollRestore();
-  const needLogin = ['dashboard','setup','master','projects','customers','cart'];
+  const needLogin = ['dashboard','setup','master','projects','customers','cart','publicUsage'];
   if (v === 'admin') v = 'library';
   let loginArea = options.loginArea || '';
   if (needLogin.includes(v) && !isCompanyLoggedIn()) {
@@ -7204,13 +7219,14 @@ function setView(v, options = {}) {
     $('labourAccountList')?.replaceChildren();
   }
   document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('active', b.dataset.view===v || (v==='library' && b.dataset.view==='library')));
-  ['dashboard','setup','master','projects','cart','library','product','admin','customers','company','scan','templates','engines'].forEach(id => {
+  ['dashboard','setup','master','projects','cart','library','product','admin','customers','company','scan','templates','engines','publicUsage'].forEach(id => {
     const el = $('view-'+id); if (!el) return;
     if (id === 'admin' && v === 'library') { el.classList.remove('hidden'); return; }
     el.classList.toggle('hidden', id!==v);
   });
   const titles = {
     dashboard:['Dashboard','This month vs last · this year vs last · follow-up queue'],
+    publicUsage:['MCP & API monitoring','Anonymous traffic, performance and integration diagnostics'],
     setup:['Project Settings','Customer details, quote text and imports'],
     master:['Payments & Ledger','Review advances, GST and balance for each project'],
     projects:['Saved Quotes','Open, duplicate or archive a quote'],
@@ -7229,6 +7245,7 @@ function setView(v, options = {}) {
   closeSideNav();
   if (v==='dashboard') { loadDashboard(); loadPlatformUsage(); }
   else clearPlatformUsage();
+  if(v==='publicUsage') loadPublicUsage(); else clearPublicUsage();
   if (v==='setup') { refreshSetupSummary(); loadSetupList(); renderPackageQuotes(); renderSetupDiscount(); lookupSetupClient(); refreshQuoteCopySuggestions(); }
   if (v==='master') initMasterLedger();
   if (v==='projects') loadProjects();
@@ -7577,6 +7594,7 @@ function clearPlatformUsage() {
   $('dashV60Description').textContent = 'Track orders, payments and daily operations from one place.';
   $('dashV60VendorButton').hidden = true;
   $('dashV60BusinessButton').hidden = true;
+  $('dashV60PublicUsageButton').hidden = true;
 }
 async function loadPlatformUsage() {
   clearPlatformUsage();
@@ -7611,6 +7629,7 @@ async function loadPlatformUsage() {
       wrap.tabIndex = 0;
     }
     const t = el('table');
+    if (headings.length >= 7 && !overview) { t.style.minWidth='720px'; t.style.whiteSpace='nowrap'; }
     t.setAttribute('aria-label', title);
     if (overview) {
       t.className = 'dashboard-card-table dashboard-overview';
@@ -7715,15 +7734,87 @@ async function loadPlatformUsage() {
   $('dashV60Description').textContent = 'Monitor workspace use and vendor accounts, alongside your own company performance.';
   $('dashV60VendorButton').hidden = false;
   $('dashV60BusinessButton').hidden = false;
-  // Keep public usage separate from authenticated workspace counts.
-  body.append(el('h3', 'Public MCP / API usage · anonymous'));
-  const status = el('p', 'Loading anonymous usage counters…');
-  body.append(status);
+  $('dashV60PublicUsageButton').hidden = false;
+}
+
+let publicUsageRequest=0;
+function clearPublicUsage(){
+  publicUsageRequest++; $('publicUsageBody')?.replaceChildren(); if($('publicUsageStatus')) $('publicUsageStatus').textContent='';
+}
+async function loadPublicUsage(){
+  clearPublicUsage();
+  if(!isCompanyLoggedIn()||state.view!=='publicUsage')return;
+  const seq=publicUsageRequest, token=savedSessionToken(), body=$('publicUsageBody');
+  const statusNode=$('publicUsageStatus');
+  statusNode.textContent='Loading anonymous usage counters…';
+  let stats;
+  try{stats=await api('/api/platform/public-tool-usage',{timeoutMs:8000});}
+  catch(_){if(seq===publicUsageRequest&&state.view==='publicUsage')statusNode.textContent='Owner access required or usage data temporarily unavailable.';return;}
+  if(seq!==publicUsageRequest||token!==savedSessionToken()||state.view!=='publicUsage')return;
+  $('publicUsageRefresh').onclick=loadPublicUsage;
+  const el=(tag,value)=>{const n=document.createElement(tag);if(value!=null)n.textContent=String(value);return n;};
+  const number=n=>n==null?'Not tracked':Number(n).toLocaleString('en-IN');
+  function table(title,heads,rows){
+    const h=el('h3',title), wrap=el('div'), t=el('table');
+    wrap.className='dashboard-table-wrap';wrap.style.cssText='overflow-x:auto;max-width:100%;width:100%;overscroll-behavior-x:contain';
+    wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',title);
+    t.style.cssText='min-width:760px;width:100%;white-space:nowrap;table-layout:auto';
+    const thead=el('thead'),tr=el('tr');heads.forEach(x=>{const c=el('th',x);c.scope='col';c.style.whiteSpace='nowrap';tr.append(c);});
+    thead.append(tr);t.append(thead);const tb=el('tbody');rows.forEach(values=>{const row=el('tr');values.forEach(v=>{const c=el('td',v);c.style.whiteSpace='nowrap';row.append(c);});tb.append(row);});
+    t.append(tb);wrap.append(t);body.append(h,wrap);
+  }
+
+  const testPanel=el('div'); testPanel.className='dashboard-table-wrap';
+  const testButton=el('button','Generate scoped identifier (1 hour)'); testButton.type='button';
+  const sourceChoice=el('select'); sourceChoice.setAttribute('aria-label','Credential category'); for(const [v,t] of [['internal','Internal test'],['external','Verified external integration']]){const opt=el('option',t);opt.value=v;sourceChoice.append(opt);}
+  const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it.');
+  const identifier=el('input'); identifier.type='password'; identifier.readOnly=true; identifier.hidden=true; identifier.autocomplete='off'; identifier.setAttribute('aria-label','Temporary test credential');
+  identifier.style.maxWidth='100%';
+  const copyTest=el('button','Copy test identifier'); copyTest.type='button'; copyTest.hidden=true;
+  const testResult=el('p'); testResult.setAttribute('role','status');
+  const verifyButton=el('button','Run internal verification (5 requests)'); verifyButton.type='button';
+  verifyButton.onclick=async()=>{
+    verifyButton.disabled=true;
+    try {
+      const {token:credential}=await api('/api/platform/public-tool-test-token?kind=internal',{method:'POST',body:{}});
+      if(seq!==publicUsageRequest || token!==savedSessionToken() || state.view!=='publicUsage') return;
+      const h={'X-WEOS-Test-Token':credential,'X-WEOS-Client':'WEOS website','Content-Type':'application/json','Accept':'application/json, text/event-stream'};
+      const rpc=async(method,params,id)=>{
+        const r=await fetch('/mcp',{method:'POST',headers:h,body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
+        const data=await r.json();return r.ok&&Boolean(data.result)&&!data.result.isError;
+      };
+      const results=[];
+      results.push(['Handshake',await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'WEOS website',version:'1.0.0'}},1)]);
+      results.push(['Discovery',await rpc('tools/list',{},2)]);
+      results.push(['MCP product list',await rpc('tools/call',{name:'get_products',arguments:{}},3)]);
+      const hold=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:1200,height_mm:2100})});
+      results.push(['Shower HOLD',hold.ok&&(await hold.json()).status==='HOLD']);
+      const reject=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:-1,height_mm:2100})});
+      results.push(['Invalid-size rejection',reject.status===422]);
+      if(seq===publicUsageRequest && token===savedSessionToken() && state.view==='publicUsage')
+        testResult.textContent=results.map(([name,ok])=>name+': '+(ok?'PASS':'FAIL')).join(' · ')+' · Refresh counters after 30 seconds.';
+    }catch(_){testResult.textContent='Internal verification did not finish. Check counters and connection; no success assumed.';}
+    finally{verifyButton.disabled=false;}
+  };
+  let testExpiry;
+  testButton.onclick=async()=>{
+    testButton.disabled=true; identifier.value=''; identifier.hidden=true; copyTest.hidden=true;
+    clearTimeout(testExpiry);
+    try {
+      const result=await api('/api/platform/public-tool-test-token?kind='+sourceChoice.value,{method:'POST',body:{}});
+      if (seq!==publicUsageRequest || token!==savedSessionToken() || state.view!=='publicUsage') return;
+      identifier.value=result.token; identifier.hidden=false; copyTest.hidden=false;
+      testResult.textContent='Credential active for one hour. Header: '+result.header; copyTest.dataset.header=result.header;
+      testExpiry=setTimeout(()=>{identifier.value='';identifier.hidden=true;copyTest.hidden=true;testResult.textContent='Test identifier expired.';},result.expiresInSeconds*1000);
+    } catch (_) { testResult.textContent='Test identifier could not be issued.'; }
+    finally { testButton.disabled=false; }
+  };
+  copyTest.onclick=async()=>{try{await navigator.clipboard.writeText(identifier.value);testResult.textContent='Copied. Use only in the '+copyTest.dataset.header+' request header.';}catch(_){identifier.type='text';identifier.select();testResult.textContent='Copy the selected credential manually.';}};
+  testPanel.append(sourceChoice,testButton,testInfo,identifier,copyTest,verifyButton,testResult);body.append(testPanel);
+  const status = $('publicUsageStatus');
   try {
-    const stats = await api('/api/platform/public-tool-usage', {timeoutMs:8000});
-    if (seq !== platformUsageRequest || token !== savedSessionToken() || state.view !== 'dashboard') return;
     const rows = Array.isArray(stats.rows) ? stats.rows : [];
-    status.textContent = 'India time · Last 30 days · Calls, not unique people. Updated in batches; restart or service failure can cause incomplete counts. No individual user data is collected in this report.';
+    status.textContent = 'India time · Last 30 days · Calls, not unique people. Updated in batches; restart or service failure can cause incomplete counts. No personal user data is collected in this report. Only valid scoped credentials verify internal/external traffic. Uncredentialed traffic (even recognized clients) and historical counts remain unknown. Client names/versions are self-reported.';
     function group(level, makeKey) {
       const groups = new Map();
       for (const r of rows.filter(r=>r.level===level)) {
@@ -7733,19 +7824,67 @@ async function loadPlatformUsage() {
         if (['success','hold','error','rejected','rate_limited'].includes(r.outcome)) row[r.outcome]+=n;
         row.total+=n; row.ms+=(Number(r.averageMs)||0)*n; groups.set(key,row);
       }
-      return [...groups.values()].map(r=>[...r.fields,number(r.total),number(r.success),number(r.hold),number(r.error),number(r.rejected),number(r.rate_limited),r.total?Math.round(r.ms/r.total)+' ms':'—']);
+      return [...groups.values()].map(r=>[...r.fields,number(r.total),number(r.success),number(r.hold),number(r.error),number(r.rejected),number(r.rate_limited),r.total?(100*r.success/r.total).toFixed(1)+'%':'—',r.total?Math.round(r.ms/r.total)+' ms':'—']);
     }
-    const headings=['Calls','Success','HOLD','Error','Rejected','Rate limited','Avg time (approx.)'];
+    const headings=['Calls','Success','HOLD','Error','Rejected','Rate limited','Success rate','Avg time (approx.)'];
     if (!rows.length) { status.textContent += ' No recorded calls yet.'; return; }
-    table('Public transport · daily requests (including handshake/discovery)', ['Date','Channel',...headings],
-      group('transport',r=>[r.date,r.channel.toUpperCase()]));
-    table('Public tools · daily calls', ['Date','Channel','Tool',...headings],
-      group('tool',r=>[r.date,r.channel.toUpperCase(),r.tool]));
-    table('Product selections · totals for the period', ['Channel','Tool','Product',...headings],
-      group('product',r=>[r.channel.toUpperCase(),r.tool,r.product]));
+    const trafficLabel=r=>({internal:'Internal · authenticated test',external:'External · credential verified',unknown:'Unknown'}[r.traffic]||'Unknown');
+    table('Traffic breakdown · transport requests', ['Traffic',...headings],group('transport',r=>[trafficLabel(r)]));
+    table('Traffic breakdown · tool calls', ['Traffic',...headings],group('tool',r=>[trafficLabel(r)]));
+    body.append(el('p','Last recorded call (IST): '+(stats.lastCallIst?new Date(stats.lastCallIst).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false}):'Not recorded in historical data')));
+    body.append(el('p','Observed anonymous MCP session starts: '+number(stats.anonymousSessionStarts)+' · '+(stats.sessionCountMeaning||'')));
+    const transportLabel=r=>({mcp_handshake:'Handshake / initialize',mcp_discovery:'Discovery',mcp_tool_call:'Tool-call request',mcp_notification:'Notification / ping',mcp_other:'Other MCP',transport:'HTTP / historical unclassified'}[r.tool]||r.tool);
+    table('MCP transport stages', ['Traffic','Stage',...headings],group('transport',r=>[trafficLabel(r),r.channel.toUpperCase()+' · '+transportLabel(r)]));
+    function periodKey(date,period) {
+      if(period==='month')return date.slice(0,7);
+      if(period==='day')return date;
+      const dt=new Date(date+'T00:00:00Z'); dt.setUTCDate(dt.getUTCDate()-((dt.getUTCDay()+6)%7));
+      return dt.toISOString().slice(0,10);
+    }
+    for(const [period,title] of [['day','Daily tool report'],['week','Weekly tool report (week starts Monday)'],['month','Monthly tool report']]){
+      table(title,['Period','Channel','Traffic',...headings],group('tool',r=>[periodKey(r.date,period),r.channel.toUpperCase(),trafficLabel(r)]));
+    }
+    const hourly=Array.isArray(stats.hourly)?stats.hourly:[];
+    if (hourly.length) {
+      const groups=new Map();
+      for (const r of hourly) {
+        const hour=String(r.hour).padStart(2,'0')+':00';
+        const key=[r.date,hour,r.channel,r.level].join('|');
+        const item=groups.get(key)||{fields:[r.date,hour,r.channel.toUpperCase(),r.level],internal:0,external:0,unknown:0};
+        const typ=['internal','external','unknown'].includes(r.traffic)?r.traffic:'unknown';
+        item[typ]+=Number(r.calls)||0;groups.set(key,item);
+      }
+      table('Hourly traffic · latest two days (IST)', ['Date','Hour','Channel','Measure','Internal','External','Unknown','Total'],
+        [...groups.values()].map(r=>[...r.fields,number(r.internal),number(r.external),number(r.unknown),number(r.internal+r.external+r.unknown)]));
+    } else body.append(el('p','Hourly statistics will appear after new traffic. Older daily counts have no recorded hour.'));
+    table('Public transport · daily requests (including handshake/discovery)', ['Date','Channel','Traffic',...headings],
+      group('transport',r=>[r.date,r.channel.toUpperCase(),trafficLabel(r)]));
+    table('Public tools · daily calls', ['Date','Channel','Traffic','Tool',...headings],
+      group('tool',r=>[r.date,r.channel.toUpperCase(),trafficLabel(r),r.tool]));
+    table('AI clients · tool calls (self-reported, when recognized)', ['Channel','Traffic','Client','Version',...headings],
+      group('tool',r=>[r.channel.toUpperCase(),trafficLabel(r),r.client||'Unknown',r.clientVersion||'Unavailable']));
+    const reasonLabels={historical_unknown:'Historical reason unavailable',unspecified:'Reason unavailable',shower_price_review:'Public shower pricing review',no_public_price:'No verified public selling price',unsupported_configuration:'Unsupported size / configuration',native_preview_unavailable:'Native preview unavailable',native_engine_error:'Native engine error',multiple_reasons:'Multiple reasons (see product detail)',invalid_tool_arguments:'Invalid tool arguments',unknown_tool:'Unknown tool',method_not_allowed:'Method not allowed',body_size:'Request size exceeds limit',rate_limit:'Rate limit',invalid_test_token:'Invalid / expired test identifier',invalid_request:'Invalid request',unsupported_media:'Unsupported media type',not_found:'Not found',access_denied:'Access denied',http_rejected:'Other HTTP rejection',server_error:'Server error',tool_error:'Tool error'};
+    const reasons=(level)=> {
+      const groups=new Map();
+      for(const r of rows.filter(r=>r.level===level&&['hold','rejected','rate_limited','error'].includes(r.outcome))){
+        const fields=[r.channel.toUpperCase(),trafficLabel(r),r.tool,r.product,r.outcome.toUpperCase(),reasonLabels[r.reason]||'Reason unavailable'];
+        const k=fields.join('|');const g=groups.get(k)||{fields,n:0};g.n+=Number(r.calls)||0;groups.set(k,g);
+      }
+      return [...groups.values()].sort((a,b)=>b.n-a.n).map(g=>[...g.fields,number(g.n)]);
+    };
+    for(const [level,title] of [['tool','Tool HOLD / rejection / error reasons'],['product','Product HOLD / error reasons'],['transport','Transport rejection / error reasons']]) {
+      const detail=reasons(level);
+      if(detail.length)table(title,['Channel','Traffic','Tool','Product','Outcome','Reason','Calls'],detail);
+    }
+    const calculated=rows.filter(r=>r.level==='product'&&['calculate_estimate','compare_products','marketing_preview'].includes(r.tool));
+    const demand=new Map();for(const r of calculated){const key=[trafficLabel(r),r.product,r.tool].join('|');const v=demand.get(key)||{f:[trafficLabel(r),r.product,r.tool],n:0};v.n+=Number(r.calls)||0;demand.set(key,v);}
+    const demandRows=[...demand.values()].sort((a,b)=>b.n-a.n).map(v=>[...v.f,number(v.n)]);
+    if(demandRows.length)table('Product demand · calculation / preview requests (not orders)',['Traffic','Product','Operation','Calls'],demandRows);
+    table('Product selections · totals for the period', ['Channel','Traffic','Tool','Product',...headings],
+      group('product',r=>[r.channel.toUpperCase(),trafficLabel(r),r.tool,r.product]));
     body.append(el('p', 'Transport requests, tool calls and product selections are separate measures; do not add them together. Compare can include several product selections.'));
   } catch (_) {
-    if (seq === platformUsageRequest && token === savedSessionToken() && state.view === 'dashboard') status.textContent='Public tool usage temporarily unavailable; not treated as zero.';
+    if (seq === publicUsageRequest && token === savedSessionToken() && state.view === 'publicUsage') status.textContent='Public tool usage temporarily unavailable; not treated as zero.';
   }
 }
 

@@ -33,7 +33,7 @@ def is_public_api(method: str, path: str) -> bool:
     if path.startswith("/api/public/quote/"):
         # Existing customer OTP/share gate applies before handlers.
         return True
-    if path in {"/api/platform/usage", "/api/platform/public-tool-usage",
+    if path in {"/api/platform/usage", "/api/platform/public-tool-usage", "/api/platform/public-tool-test-token",
                 "/api/platform/vendors", "/api/platform/vendor-guide",
                 "/api/platform/vendor-recovery/lookup", "/api/platform/vendor-recovery/send",
                 "/api/platform/vendor-guide/send", "/api/platform/vendors/action"}:

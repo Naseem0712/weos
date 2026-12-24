@@ -1,7 +1,11 @@
-"""Anonymous public tool statistics: bounded daily counters, not request logs."""
+"""Anonymous public tool statistics: bounded hourly counters, not request logs."""
 from __future__ import annotations
 
 import logging
+import hashlib
+import re
+import secrets
+from time import time
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from threading import Lock
@@ -13,12 +17,22 @@ RETENTION_DAYS = 30
 FLUSH_SECONDS = 30
 MAX_BUCKETS = 5000
 TOOLS = frozenset({"get_products", "get_configurations", "calculate_estimate",
-                   "validate_configuration", "compare_products", "marketing_preview", "unknown", "transport"})
+                   "validate_configuration", "compare_products", "marketing_preview", "unknown", "transport", "mcp_handshake", "mcp_discovery", "mcp_tool_call", "mcp_notification", "mcp_other"})
 PRODUCTS = frozenset({"c40", "c50", "s25", "domal27", "s29", "gulf35", "minimal",
                       "telescopic", "shower16x45", "shower_frameless", "folding", "glass_partition",
                       "railing", "staircase", "aluminium_louver", "iron_gate", "iron_grill",
                       "cladding", "pergola", "skylight", "ventilator", "all"})
 OUTCOMES = frozenset({"success", "hold", "error", "rejected", "rate_limited"})
+TRAFFIC = frozenset({"internal", "external", "unknown"})
+CLIENTS = frozenset({"ChatGPT", "Claude", "Codex", "Claude Code", "Cursor", "VS Code", "Gemini",
+                     "MCP Inspector", "Windsurf", "Cline", "WEOS website", "Unknown"})
+REASONS = frozenset({"none", "unspecified", "historical_unknown", "shower_price_review",
+                     "no_public_price", "unsupported_configuration", "native_preview_unavailable",
+                     "native_engine_error", "multiple_reasons", "invalid_tool_arguments", "unknown_tool",
+                     "method_not_allowed", "body_size", "rate_limit", "invalid_test_token",
+                     "invalid_request", "unsupported_media", "not_found", "access_denied", "http_rejected",
+                     "server_error", "tool_error"})
+REQUEST_SOURCE = ContextVar("public_tool_request_source", default=("unknown", "Unknown", ""))
 SCOPE = ContextVar("public_tool_usage_scope", default=None)
 _log = logging.getLogger(__name__)
 _lock = Lock()
@@ -35,19 +49,83 @@ def cutoff(today):
     return (datetime.fromisoformat(today).date() - timedelta(days=RETENTION_DAYS - 1)).isoformat()
 
 
-def record(channel, level, tool, product, outcome, elapsed, *, now=None):
+def client_label(value):
+    """Only recognized app names, never raw client-provided strings or versions."""
+    if not isinstance(value, str) or len(value) > 128:
+        return "Unknown"
+    name = value.strip().casefold()
+    aliases = {"chatgpt": "ChatGPT", "openai chatgpt": "ChatGPT", "chatgpt desktop": "ChatGPT",
+               "claude": "Claude", "claude desktop": "Claude", "claude-ai": "Claude",
+               "claude code": "Claude Code", "claude-code": "Claude Code", "codex": "Codex",
+               "codex-cli": "Codex", "cursor": "Cursor", "vscode": "VS Code", "vs code": "VS Code",
+               "visual studio code": "VS Code", "gemini": "Gemini", "gemini-cli": "Gemini",
+               "mcp inspector": "MCP Inspector", "mcp-inspector": "MCP Inspector",
+               "windsurf": "Windsurf", "cline": "Cline", "weos website": "WEOS website"}
+    if name in aliases:
+        return aliases[name]
+    # Match standard product/version user agents only, without retaining the version.
+    match = re.fullmatch(r"([a-z][a-z0-9 -]{0,32})/[0-9][a-z0-9.+_-]{0,40}", name)
+    return aliases.get(match.group(1), "Unknown") if match else "Unknown"
+
+
+def client_version(value, label):
+    # Numeric release versions only; no arbitrary client text or build metadata.
+    if label == "Unknown" or not isinstance(value, str) or len(value) > 16:
+        return ""
+    return value if re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", value) else ""
+
+
+def issue_test_credential(kind="internal"):
+    """Called only after verified platform owner authentication. One-hour scope."""
+    from sqlalchemy import delete
+    from WEOS.db.engine import init_db, session_scope
+    from WEOS.db.models import PublicToolTestCredential as M
+    if not init_db().get("ok"):
+        raise RuntimeError("Test credential storage unavailable")
+    if kind not in ("internal", "external"):
+        raise ValueError("Invalid credential type")
+    token = secrets.token_urlsafe(32)
+    now = int(time())
+    with session_scope() as session:
+        session.execute(delete(M).where(M.expires <= now))
+        session.add(M(digest=hashlib.sha256(token.encode()).hexdigest(), kind=kind, expires=now + 3600))
+    return {"token": token, "expiresInSeconds": 3600, "header": "X-WEOS-Test-Token" if kind=="internal" else "X-WEOS-External-Token", "traffic": kind}
+
+
+def valid_test_credential(token, kind="internal"):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return False
+    from WEOS.db.engine import init_db, session_scope
+    from WEOS.db.models import PublicToolTestCredential as M
+    if not init_db().get("ok"):
+        return False
+    with session_scope() as session:
+        row = session.get(M, hashlib.sha256(token.encode()).hexdigest())
+        return bool(row and row.kind == kind and row.expires > int(time()))
+
+
+def record(channel, level, tool, product, outcome, elapsed, *, now=None, reason="none"):
+
     """Only fixed labels, a date and aggregate integer counters enter telemetry."""
     if channel not in ("mcp", "rest") or level not in ("transport", "tool", "product"):
         return
     if tool not in TOOLS or product not in PRODUCTS or outcome not in OUTCOMES:
         return
-    key = (day(now), channel, level, tool, product, outcome)
+    at = (now or datetime.now(timezone.utc)).astimezone(IST)
+    traffic, client, version = REQUEST_SOURCE.get()
+    if traffic not in TRAFFIC or client not in CLIENTS:
+        traffic, client, version = "unknown", "Unknown", ""
+    if outcome == "success":
+        reason = "none"
+    elif reason not in REASONS or reason == "none":
+        reason = "unspecified"
+    key = (at.date().isoformat(), at.hour, channel, level, tool, product, outcome, traffic, client, client_version(version, client), reason)
     ms = min(300_000, max(0, round(elapsed * 1000)))
     with _lock:
         if key not in _pending and len(_pending) >= MAX_BUCKETS:
             return
-        count, total = _pending.get(key, (0, 0))
-        _pending[key] = (count + 1, total + ms)
+        count, total, last = _pending.get(key, (0, 0, 0))
+        _pending[key] = (count + 1, total + ms, max(last, int(at.timestamp())))
 
 
 def result_outcome(result):
@@ -63,16 +141,45 @@ def result_outcome(result):
     return "success"
 
 
-def product_result(product, outcome, started):
+def result_reason(result):
+    if isinstance(result, tuple) and len(result) == 2:
+        result = result[1]
+    if not isinstance(result, dict):
+        return "unspecified"
+    if isinstance(result.get("results"), list):
+        reasons = {result_reason(item) for item in result["results"] if result_outcome(item) != "success"}
+        return next(iter(reasons)) if len(reasons) == 1 else "multiple_reasons" if reasons else "none"
+    if result.get("status") != "HOLD":
+        return "none"
+    reason = result.get("reason")
+    mapping = {"Layout only. Public shower pricing requires review.": "shower_price_review",
+               "No verified public estimate for this selection.": "no_public_price",
+               "Check size and configuration against available options.": "unsupported_configuration",
+               "Public estimate unavailable. Request review.": "native_engine_error",
+               "native_engine_error": "native_engine_error",
+               "shower_price_review": "shower_price_review",
+               "no_public_price": "no_public_price",
+               "unsupported_configuration": "unsupported_configuration",
+               "native_preview_unavailable": "native_preview_unavailable"}
+    return mapping.get(reason, "unspecified") if isinstance(reason, str) else "unspecified"
+
+
+def http_reason(status):
+    return {400:"invalid_request", 401:"access_denied", 403:"access_denied", 404:"not_found",
+            405:"method_not_allowed", 413:"body_size", 415:"unsupported_media",
+            422:"invalid_tool_arguments", 429:"rate_limit"}.get(status, "server_error" if status >= 500 else "http_rejected")
+
+
+def product_result(product, outcome, started, reason="none"):
     scope = SCOPE.get()
     if scope and product in PRODUCTS and product != "all":
-        record(scope[0], "product", scope[1], product, outcome, monotonic() - started)
+        record(scope[0], "product", scope[1], product, outcome, monotonic() - started, reason=reason)
 
 
 def _persist(rows, today, *, prune):
-    from sqlalchemy import delete
+    from sqlalchemy import delete, case
     from WEOS.db.engine import init_db, session_scope
-    from WEOS.db.models import PublicToolDaily as M
+    from WEOS.db.models import PublicToolDaily as Legacy, PublicToolHourly as M
 
     if not init_db().get("ok"):
         raise RuntimeError("Usage database unavailable")
@@ -87,16 +194,20 @@ def _persist(rows, today, *, prune):
             raise RuntimeError("Unsupported usage database")
         if prune:
             s.execute(delete(M).where(M.date < earliest))
+            s.execute(delete(Legacy).where(Legacy.date < earliest))
+            from WEOS.db.models import PublicToolTestCredential
+            s.execute(delete(PublicToolTestCredential).where(PublicToolTestCredential.expires <= int(time())))
         # Sort locking order across workers and bound each SQL statement.
-        values = [dict(date=k[0], channel=k[1], level=k[2], tool=k[3], product=k[4],
-                       outcome=k[5], count=v[0], elapsed_ms=v[1])
+        values = [dict(date=k[0], hour=k[1], channel=k[2], level=k[3], tool=k[4], product=k[5],
+                       outcome=k[6], traffic=k[7], client=k[8], client_version=k[9], reason=k[10], count=v[0], elapsed_ms=v[1], last_at=v[2])
                   for k, v in sorted(rows.items()) if earliest <= k[0] <= today]
         for offset in range(0, len(values), 100):
             query = insert(M).values(values[offset:offset + 100])
             s.execute(query.on_conflict_do_update(
-                index_elements=["date", "channel", "level", "tool", "product", "outcome"],
+                index_elements=["date", "hour", "channel", "level", "tool", "product", "outcome", "traffic", "client", "client_version", "reason"],
                 set_={"count": M.count + query.excluded.count,
-                      "elapsed_ms": M.elapsed_ms + query.excluded.elapsed_ms}))
+                      "elapsed_ms": M.elapsed_ms + query.excluded.elapsed_ms,
+                      "last_at": case((M.last_at >= query.excluded.last_at, M.last_at), else_=query.excluded.last_at)}))
 
 
 def flush(*, now=None):
@@ -119,31 +230,49 @@ def flush(*, now=None):
             _log.warning("Public tool daily aggregate flush unavailable.")
             earliest = cutoff(today)
             with _lock:
-                for key, (count, total) in rows.items():
+                for key, (count, total, last) in rows.items():
                     if key[0] < earliest or (key not in _pending and len(_pending) >= MAX_BUCKETS):
                         continue
-                    a, b = _pending.get(key, (0, 0))
-                    _pending[key] = (a + count, b + total)
+                    a, b, c = _pending.get(key, (0, 0, 0))
+                    _pending[key] = (a + count, b + total, max(c, last))
     finally:
         _flush_lock.release()
 
 
 def summary(*, now=None, days=30):
-    from sqlalchemy import select
+    from sqlalchemy import select, func
     from WEOS.db.engine import init_db, session_scope
-    from WEOS.db.models import PublicToolDaily as M
+    from WEOS.db.models import PublicToolDaily as Legacy, PublicToolHourly as M
     if not init_db().get("ok"):
         raise RuntimeError("Usage database unavailable")
     today = day(now)
     days = max(1, min(RETENTION_DAYS, days))
     start = (datetime.fromisoformat(today).date() - timedelta(days=days - 1)).isoformat()
     with session_scope() as s:
-        rows = list(s.scalars(select(M).where(M.date >= start, M.date <= today)
-                              .order_by(M.date.desc(), M.channel, M.level, M.tool, M.product, M.outcome)))
-        data = [dict(date=r.date, channel=r.channel, level=r.level, tool=r.tool,
-                     product=r.product, outcome=r.outcome, calls=r.count,
-                     averageMs=round(r.elapsed_ms / r.count) if r.count else None) for r in rows]
+        # Aggregate daily for the long-range report; only the most recent two
+        # calendar days carry hourly detail. Legacy observations have no hour.
+        fields = [M.date, M.channel, M.level, M.tool, M.product, M.outcome, M.traffic, M.client, M.client_version, M.reason]
+        rows = s.execute(select(*fields, func.sum(M.count), func.sum(M.elapsed_ms), func.max(M.last_at))
+                         .where(M.date >= start, M.date <= today).group_by(*fields)
+                         .order_by(M.date.desc())).all()
+        data = [dict(zip(("date","channel","level","tool","product","outcome","traffic","client","clientVersion","reason"), r[:10]),
+                     calls=r[10], averageMs=round(r[11]/r[10]) if r[10] else None, lastCallIst=datetime.fromtimestamp(r[12],IST).isoformat()) for r in rows]
+        olds = s.scalars(select(Legacy).where(Legacy.date >= start, Legacy.date <= today))
+        data.extend(dict(date=r.date, channel=r.channel, level=r.level, tool=r.tool,
+                     product=r.product, outcome=r.outcome, traffic="unknown", client="Unknown", clientVersion="", lastCallIst=None,
+                     reason="none" if r.outcome=="success" else "historical_unknown",
+                     calls=r.count, averageMs=round(r.elapsed_ms/r.count) if r.count else None) for r in olds)
+        hour_start = max(start, (datetime.fromisoformat(today).date()-timedelta(days=1)).isoformat())
+        hour_fields = [M.date,M.hour,M.channel,M.level,M.traffic,M.tool]
+        hours = s.execute(select(*hour_fields,func.sum(M.count)).where(M.date>=hour_start,M.date<=today,
+                          M.level.in_(("transport","tool"))).group_by(*hour_fields)
+                          .order_by(M.date.desc(),M.hour.desc())).all()
+        hourly = [dict(date=r[0],hour=r[1],channel=r[2],level=r[3],traffic=r[4],tool=r[5],calls=r[6]) for r in hours]
     return {"timezone": "Asia/Kolkata", "retentionDays": RETENTION_DAYS, "days": days,
             "startDate": start, "endDate": today, "flushIntervalSeconds": FLUSH_SECONDS,
             "unit": "calls, not unique users", "mode": "best effort; unflushed counts can be lost on abrupt restart",
-            "scope": "public MCP and REST v1 only", "rows": data}
+            "scope": "public MCP and REST v1 only", "rows": data, "hourly": hourly,
+            "lastCallIst": max((r["lastCallIst"] for r in data if r.get("lastCallIst")), default=None),
+            "anonymousSessionStarts": sum(r["calls"] for r in data if r["level"]=="transport" and r["tool"]=="mcp_handshake" and r["outcome"]=="success"),
+            "sessionCountMeaning": "Successful MCP initialize HTTP requests only; stateless transport has no durable session identity. Reconnects/retries can repeat; REST anonymous session count unavailable.",
+            "attribution": "Internal and external require the respective valid scoped credential; other traffic is unknown, including all historical data. Recognized client labels and version are self-reported, not verified identities."}

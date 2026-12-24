@@ -28,3 +28,9 @@ options for each product before requesting a specific layout.
 POST bodies require Content-Length and are capped at 32 KiB. Each worker limits
 requests to 120 per minute per client address and two concurrent estimates.
 Monitor saturation and proxy address handling before a broad rollout.
+
+### Owner-only telemetry panel
+
+The company dashboard's **MCP & API monitoring** shortcut opens a separate owner-only view. Its counters are transport requests, actual tool calls and product selections (do not add these together). Hourly counts show the latest two calendar days (IST); daily, Monday-based weekly and calendar-month reports are limited to the 30-day retention window. Historic daily counts remain unknown and cannot be backfilled with client, hour or reason detail.
+
+Owner-issued one-hour scoped identifiers are optional: use the returned header `X-WEOS-Test-Token` only for internal testing, or `X-WEOS-External-Token` only for an owner-approved external integration. The two credentials cannot be interchanged and grant no workspace or pricing access. The public endpoints remain anonymous; an uncredentialed connection is **unknown** even if it supplies a recognized application name. `X-WEOS-Client` and `X-WEOS-Client-Version` are optional self-reported metadata; only known application names and bounded numeric release versions are recorded. MCP initialize clientInfo is recognized for that request only; stateless HTTP does not associate later calls with it. No raw inputs, prompts, credentials, customer details, IPs or user identity are retained by the analytics. Temporary verifiers are separate and expire; counts never reference them. Successful initialize HTTP requests are observed anonymous session starts, not unique sessions or people; REST session counts are unavailable. HTTP status counters are distinct from engineering HOLD/SDK tool rejection counters. Unknown or historical reasons are explicitly labeled unavailable, not guessed.

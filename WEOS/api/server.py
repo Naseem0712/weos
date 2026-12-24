@@ -235,6 +235,21 @@ def api_platform_public_tool_usage(days: int = Query(30, ge=1, le=30)):
         raise HTTPException(status_code=503, detail="Public tool usage is temporarily unavailable") from exc
 
 
+@app.post("/api/platform/public-tool-test-token")
+def api_platform_public_tool_test_token(kind: Literal["internal", "external"] = "internal"):
+    """Owner-only, temporary credential; grants no workspace or pricing access."""
+    from WEOS.factory.platform_usage import owner_gst
+    from WEOS.factory.tenant_catalogue import vendor_gst
+    from WEOS.factory.public_tool_usage import issue_test_credential
+    owner = owner_gst()
+    if not owner or vendor_gst.get() != owner:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        return JSONResponse(issue_test_credential(kind), headers={"Cache-Control": "private, no-store"})
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Test credential temporarily unavailable") from exc
+
+
 from WEOS.factory.approved_quote_guard import ApprovedQuoteConflict
 
 
