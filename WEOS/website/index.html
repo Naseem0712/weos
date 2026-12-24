@@ -2167,6 +2167,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 @media(prefers-reduced-motion:no-preference){#view-dashboard .dash-v60-actions button{transition:transform .18s,background .18s}#view-dashboard .dash-v60-actions button:hover{transform:translateY(-1px)}}
 @media print{#view-dashboard #dashLive:not(.hidden){background:#fff;box-shadow:none;padding:0}#view-dashboard .dash-v60-hero{color:#19342f;background:#fff;border-color:#aaa}#view-dashboard .dash-v60-hero :is(h2,p,.dash-eyebrow){color:#19342f}}
 </style>
+<link rel="stylesheet" href="/static/window-design-gallery.css?v=1">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -3306,6 +3307,23 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <button class="btn ghost sm" type="button" id="btnLoadSeriesDesign" title="Load the selected saved design">Load</button>
               <button class="btn ghost sm" type="button" id="btnDeleteSeriesDesign" title="Delete the selected saved design">Delete</button>
             </div>
+          </div>
+          <div id="nativeWindowLibraryShell" class="native-window-library">
+            <button type="button" id="nativeWindowLibraryToggle" class="btn ghost sm" aria-expanded="false" aria-controls="nativeWindowLibraryPanel">▦ Window design library</button>
+            <section id="nativeWindowLibraryPanel" hidden aria-label="Engineering design presets">
+              <div class="native-window-library-toolbar">
+                <label>Series<select id="nativeWindowLibrarySeries" aria-label="Compatible profile series"></select></label>
+                <label>Find a design<input type="search" id="nativeWindowLibrarySearch" placeholder="Fixed, top hung, mesh…" autocomplete="off"/></label>
+              </div>
+              <p id="nativeWindowLibraryStatus" role="status" aria-live="polite">Loading native design library…</p>
+              <div id="nativeWindowLibraryCards" class="native-window-library-cards"></div>
+              <div id="nativeWindowLibraryPager" class="native-window-library-pager" hidden>
+                <button type="button" id="nativeWindowLibraryPrev" class="btn ghost sm">Previous</button>
+                <span id="nativeWindowLibraryPage"></span>
+                <button type="button" id="nativeWindowLibraryNext" class="btn ghost sm">Next</button>
+              </div>
+              <p class="muted" style="font-size:.71rem;margin:.25rem 0">Choose a layout, then enter the actual width and height. Pricing and fabrication checks use your current workspace. Templates are not production approval.</p>
+            </section>
           </div>
           <!-- Composable add-on: glass replacement (louvers / sheet) — not a product-type change -->
           <div id="addFeatureBox" style="margin-top:.55rem;padding:.55rem .65rem;border:1px dashed var(--line);border-radius:10px;background:rgba(0,0,0,.015)">
@@ -9254,6 +9272,7 @@ function captureSeriesDesignFromForm(opts) {
     topShape: draft.topShape || 'flat',
     curveRiseMm: draft.curveRiseMm,
     saleUnit: draft.saleUnit,
+    nativeWindowPresetId:draft.nativeWindowPresetId||null,
     savedAt: new Date().toISOString(),
   };
 }
@@ -13067,6 +13086,7 @@ function clearSlidingFixedDraft() {
 // cost defaults, catalogue hardware and saved designs available for intentional reuse.
 function resetWindowGeometryDraft({system = $('lineSystem')?.value, resetFill = false} = {}) {
   clearSlidingFixedDraft();
+  state.draftNativeWindowPresetId=null;
   state.draftPartitions = [];
   state.draftHandleOverrides = {};
   state.draftSlidingHandles = {};
@@ -13377,6 +13397,7 @@ function syncCasementMullionFaceInput() {
 
 function syncDraftFromLine(ln) {
   if (!ln) return;
+  state.draftNativeWindowPresetId=ln.nativeWindowPresetId||ln.options?.nativeWindowPresetId||null;
   if (productWorldOf(null, ln) === 'pergola' && $('pergolaTools')) restorePergolaConfig(ln.options?.pergola);
   state.draftPartitions = Array.isArray(ln.partitions) ? ln.partitions.map(p => ({...p})) : [];
   if ($('partSide')) $('partSide').value = '';
@@ -13903,6 +13924,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
   return {
     product: $('lineProduct').value,
     productId: $('lineProduct').value,
+    ...(state.draftNativeWindowPresetId ? {nativeWindowPresetId:state.draftNativeWindowPresetId} : {}),
     windowServiceRates: quoteDraftWindowServiceRates(sys, dw, forceNew),
     ...(dw === 'window' && windowServiceRateSystem(sys) && $('quoteSupplyOnly')?.checked ? {
       supplyOnly:true, quoteBaseInstallRate: validatedWindowServiceRates({
@@ -26707,7 +26729,8 @@ function renderStockReport(data) {
     ' · <strong>Total reusable length:</strong> ' + esc(data.counts?.totalRemnantM || 0) + ' m</p>' +
     '<p><small>Reusable pieces are over approximately ' + esc(data.wastageThresholdFt || 3) +
     ' ft. Shorter pieces are counted as wastage.</small></p>' +
-    '<table><thead><tr>' + fields.map(v => '<th scope="col">' + v + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></body></html>';
+    '<table><thead><tr>' + fields.map(v => '<th scope="col">' + v + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table><script src="/static/window-design-gallery.js?v=1" defer></script>
+</body></html>';
 }
 
 if ($('btnStockViewer')) {

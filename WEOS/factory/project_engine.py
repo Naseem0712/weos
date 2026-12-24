@@ -155,6 +155,18 @@ def _persist_window_options(
     cl = lo.get("casementLayout") or line.get("casementLayout") or (_opts_in or {}).get("casementLayout")
     if isinstance(cl, Mapping) and cl:
         options["casementLayout"] = dict(cl)
+    # Explicit gallery marker survives recalculation and reopening; no marker
+    # is inferred from historic or arbitrary casement layouts.
+    series_id=options.get("sectionSeries")
+    if series_id=="40mm_casement_standard":
+        from WEOS.factory.design_cost import c40_gallery_preset_marker
+        present,marker=c40_gallery_preset_marker(line)
+        if present and marker:
+            options["nativeWindowPresetId"]=marker
+        elif present:
+            # Preserve a malformed marker as a review condition, not silently
+            # falling back to a historically unmarked estimate after save.
+            options["nativeWindowPresetId"]="INVALID_C40_GALLERY"
     if lo.get("productType") or line.get("productType"):
         options["productType"] = lo.get("productType") or line.get("productType")
     # Pleated / rolling mesh add-on (type · placement · size · rate · amount)

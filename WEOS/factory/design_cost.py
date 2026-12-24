@@ -1750,6 +1750,85 @@ def _glass_cost(line: Mapping[str, Any], *, width_mm: float, height_mm: float, q
     return out
 
 
+def c40_gallery_preset_marker(line):
+    """Return (present, validated id) for explicit CX gallery recipes only."""
+    import re
+    options=line.get("options") if isinstance(line.get("options"),Mapping) else {}
+    vals=[x for x in (line.get("nativeWindowPresetId"),options.get("nativeWindowPresetId"))
+          if x is not None and x!=""]
+    if not vals:
+        return False,None
+    if any(not isinstance(x,str) or not re.fullmatch(r"CX[0-9]{3}",x) for x in vals) or len(set(vals))!=1:
+        return True,None
+    marker=vals[0]; number=int(marker[2:])
+    # The native gallery excluded five-column preview truncation and one duplicate.
+    if not 1<=number<=68 or number in {4,6,9,33,54}:
+        return True,None
+    return True,marker
+
+
+def _c40_gallery_hold(marker,reason,*,candidate=None):
+    result={"ok":True,"costEngine":"live","system":"casement","reason":"c40_gallery_workshop_hold",
+            "blockedFinalCost":True,"costComplete":False,"geometryVerified":False,
+            "costIssues":[reason],"total":0.0,"unitTotal":0.0,"suggestedRate":None,
+            "nativeWindowPresetId":marker}
+    if candidate:
+        panes=candidate.get("panes") or []
+        result["glass"]={"panes":panes,"paneCount":len(panes),"areaBasis":"HOLD — workshop candidate only"}
+    return result
+
+
+def _c40_gallery_layout_supported(line,layout,cm,series_id,glass_kind,mull_ov,door_ov):
+    """Check the actual selected setup, not dimensions inferred from preset name."""
+    opts=line.get("options") if isinstance(line.get("options"),Mapping) else {}
+    bands=(layout or {}).get("bands")
+    if not isinstance(bands,(list,tuple)) or not 1<=len(bands)<=3:
+        return False
+    if any(not isinstance(b,Mapping) or not isinstance(b.get("panels"),(list,tuple))
+           or not 1<=len(b["panels"])<=4 for b in bands):
+        return False
+    for b in bands:
+        for p in b["panels"]:
+            if (not isinstance(p,Mapping) or p.get("role") not in {"fix","openable","top_hung"}
+                    or p.get("doorSize") not in (None,"","slim")
+                    or p.get("mullionSize") not in (None,"","slim")
+                    or p.get("profileSeries") not in (None,"",series_id)):
+                return False
+            split=p.get("subdivision")
+            if split:
+                if not isinstance(split,Mapping) or split.get("axis") not in {"horizontal","vertical"}:
+                    return False
+                children=split.get("children")
+                if not isinstance(children,(list,tuple)) or len(children)!=2 or any(
+                    not isinstance(c,Mapping) or c.get("role") not in {"fix","openable","top_hung"}
+                    or c.get("profileSeries") not in (None,"",series_id) for c in children):
+                    return False
+    for obj in (line,opts,layout or {}):
+        if obj.get("frameVariant") not in (None,"","plain") or obj.get("outerFrameType") not in (None,"","plain") or obj.get("frameType") not in (None,"","plain"):
+            return False
+        if obj.get("topShape") not in (None,"","flat","rectangular","rectangle") or obj.get("curveRiseMm"):
+            return False
+        if str(obj.get("frameMaterial") or "aluminium").lower() not in {"aluminium","aluminum","al"}:
+            return False
+        pf=obj.get("panelFill")
+        if isinstance(pf,Mapping) and pf.get("fillType") not in (None,"","glass"):
+            return False
+    if (line.get("partitions") or opts.get("partitions") or mull_ov not in ("","slim")
+            or door_ov not in ("","slim")):
+        return False
+    frame=cm.get("outerFrame") or {}
+    if (frame.get("activeVariant") not in (None,"","plain")
+        or (cm.get("mullions") or {}).get("active") not in (None,"","slim")
+        or (cm.get("doors") or {}).get("active") not in (None,"","slim")):
+        return False
+    # Owner-approved workshop rule is for specific physical sections. Vendor
+    # rates may differ, but a changed section face/depth does not inherit it.
+    active=_active_casement_sections(cm,series_id=series_id,glass_kind=glass_kind)
+    dimensions={"frame":(38.6,40),"mullion":(53.5,40),"door":(40,50.8)}
+    return all(abs(_f(active[k].get("wMm"))-wh[0])<.1 and abs(_f(active[k].get("hMm"))-wh[1])<.1
+               for k,wh in dimensions.items())
+
+
 def compute_casement_design_cost(
     line: Mapping[str, Any],
     *,
@@ -1795,6 +1874,19 @@ def compute_casement_design_cost(
     )
     glass_kind = _str(line.get("glass") or line.get("glassName") or opts.get("glass") or "")
 
+    gallery_present,gallery_id=c40_gallery_preset_marker(line)
+    gallery_c40=series_id=="40mm_casement_standard" and gallery_present
+    gallery_issues=[]
+    if gallery_c40:
+        if not gallery_id:
+            return _c40_gallery_hold(None,"Invalid or unsupported C40 gallery preset ID.")
+        # A calculated saved row can carry a pane array, not the original ID.
+        glass_kind=next((v for v in (line.get("glass"),opts.get("glass"),line.get("glassName"))
+                         if isinstance(v,str) and v.strip()),"")
+        if not _c40_gallery_layout_supported(line,layout,norm["casement"],series_id,glass_kind,mull_ov,door_ov):
+            return _c40_gallery_hold(gallery_id,"Selected C40 gallery layout or profile variant has no verified rectangular plain/slim workshop rule.")
+        if not glass_kind:
+            return _c40_gallery_hold(gallery_id,"Select the actual glazing specification.")
     from WEOS.factory.mixed_casement_slider import has_sliding_bay, build_sliding_bay_materials
 
     mixed = has_sliding_bay(layout)
@@ -1828,7 +1920,7 @@ def compute_casement_design_cost(
     # Match only the supplied standard C50 profile set. Alternate profile/track
     # sets keep their existing estimator and are not certified by this rule.
     if not mixed and (series_id == "50mm_casement_prestige"
-            or (series_id == "40mm_casement_standard" and (line.get("_externalFixedModule") or
+            or (series_id == "40mm_casement_standard" and (gallery_c40 or line.get("_externalFixedModule") or
                  any(isinstance(p.get("subdivision"),Mapping) and "firstRatio" in p["subdivision"] for b in (layout or {}).get("bands",[]) for p in b.get("panels",[]) if isinstance(p,Mapping))))) and mull_ov in ("", "slim") and door_ov in ("", "slim"):
         cm = norm["casement"]
         frame = cm.get("outerFrame") or {}
@@ -1845,6 +1937,16 @@ def compute_casement_design_cost(
                 "glass": glass_kind, "casementLayout": layout})
             if candidate and candidate["panes"] and all(c["lengthM"] for c in candidate["cuts"]):
                 workshop = candidate
+    if gallery_c40:
+        if not workshop or workshop.get("state") not in {"sized","review"}:
+            return _c40_gallery_hold(gallery_id,"Native C40 workshop geometry could not verify this modified layout.")
+        # C40 DGU bead is explicitly approximate in workshop_20519.json;
+        # never reuse an SGU clip rate or invent a DGU purchase rate.
+        if workshop.get("glazingUnit")=="DGU":
+            return _c40_gallery_hold(gallery_id,"C40 DGU exact clip profile, weight and catalogue rate require confirmation; no DGU price issued.",candidate=workshop)
+        expected=_flatten_layout(layout,width_mm=W,height_mm=H)
+        if len(workshop.get("panes") or [])!=len(expected):
+            return _c40_gallery_hold(gallery_id,"Native C40 workshop pane count differs from the selected gallery layout.")
     if workshop:
         panes = workshop["panes"]
         order = dict(leafSizes=[], subdivisionMullions=None, localDivision=False,
@@ -2007,7 +2109,18 @@ def compute_casement_design_cost(
         mixed_issues.append("One or more host or sliding profile rates are missing.")
     if mixed and order["panes"] and not _f(glass.get("unitRate")):
         mixed_issues.append("Glass rate is missing.")
-    if order["localDivision"] or mixed_issues:
+    if gallery_c40:
+        gallery_clips=[p for p in case_profiles if p.get("use")=="glass_clip"]
+        if cuts.get("missingClip") or any(not _f(p.get("aluminiumPerM")) for p in gallery_clips):
+            gallery_issues.append("Exact C40 SGU glass clip catalogue rate is missing; verify before final costing.")
+        if any(not _f(p.get("aluminiumPerM")) for p in case_profiles):
+            gallery_issues.append("One or more C40 profile rates are missing.")
+        if not _f(glass.get("unitRate")):
+            gallery_issues.append("Selected glazing catalogue rate is missing.")
+        required_hardware=[h for h in hw_lines if h.get("name") in {"Mullion connectors","Casement corner cleat","Casement wings angle"} or str(h.get("name","")).startswith(("Casement handle","Top-hung friction stay"))]
+        if any(h["qty"]>0 and h["unitRate"]<=0 for h in required_hardware):
+            gallery_issues.append("One or more required C40 casement hardware rates are missing.")
+    if order["localDivision"] or mixed_issues or gallery_issues:
         suggested_rate = None  # concept layout only, not a verified factory configuration
     engine = "live" if (profile_net > 0 or hw_amt > 0 or glass_amt > 0 or mesh_amt > 0 or labour_amt > 0 or install_amt > 0) else "stub"
     try:
@@ -2029,6 +2142,10 @@ def compute_casement_design_cost(
             "blockedFinalCost": bool(mixed_issues), "budgetEstimateTotal": round(total,2) if mixed_issues else None,
             "geometryVerified": not mixed_issues, "separateRailCuts": mixed_parts["rail_cuts"]}
            if mixed_parts else {}),
+        **({"nativeWindowPresetId":gallery_id,"geometryVerified":True,
+            "costComplete":not gallery_issues,"blockedFinalCost":bool(gallery_issues),
+            "costIssues":gallery_issues,"budgetEstimateTotal":round(total,2) if gallery_issues else None}
+           if gallery_c40 else {}),
         "missingClip": cuts["missingClip"],
         "missingMaterialRates": [p["name"] for p in case_profiles if not _f(p.get("aluminiumPerM"))],
         "system": "casement",

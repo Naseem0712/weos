@@ -272,6 +272,18 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
     if vent_cfg:
         return _ventilator_preset_materials(line,vent_cfg,include_elevations)
     opts = line.get("options") or {}
+    from WEOS.factory.design_cost import c40_gallery_preset_marker
+    marker_present,_=c40_gallery_preset_marker(line)
+    if marker_present and (line.get("sectionSeries") or opts.get("sectionSeries") or product_id_of(line))=="40mm_casement_standard":
+        gallery_cost=design if isinstance(design,Mapping) else compute_design_cost(line)
+        if gallery_cost.get("reason")=="c40_gallery_workshop_hold":
+            checks=list(gallery_cost.get("costIssues") or ["C40 gallery workshop profile needs verification."])
+            # A held DGU or modified variant must never inherit a generic
+            # standard stock plan or issue the unverified bead dimensions.
+            return {"product":_product_label(line),"colour":_colour_label(line),
+                    "qty":_f(line.get("qty") or line.get("quantity"),1),"materials":[],"hardware":[],"glass":{},
+                    "c50CutPlan":{"state":"hold","seriesId":"40mm_casement_standard","cuts":[],"panes":[],"checks":checks},
+                    "geometryVerified":False,"stockPlanPending":True,"procurementWarnings":checks}
     cfg = opts.get("shower") if isinstance(opts, Mapping) else None
     if not isinstance(cfg, Mapping):
         cfg = line.get("shower")
