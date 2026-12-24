@@ -968,10 +968,27 @@ def _load_shared_structural_catalogue() -> dict[str, Any]:
     return _with_declared_rectangular_profile(build_structural_catalogue(persist=True))
 
 
+def _apply_standard_material_rates(pack: dict[str, Any]) -> dict[str, Any]:
+    # Editable shared seed rates are tax-exclusive. Existing explicit tenant
+    # catalogue rates are merged afterward and never overwritten.
+    defaults_path = structural_dir() / "structural_rate_defaults.json"
+    defaults = json.loads(defaults_path.read_text(encoding="utf-8"))
+    rows = []
+    for raw in pack["sections"]:
+        row = dict(raw)
+        key = str(row.get("materialFamily") or row.get("material") or "")
+        rate = defaults.get(key)
+        if rate and row.get("purchaseRate") is None:
+            row.update(purchaseRate=rate["purchaseRate"], purchaseRateUnit=rate["purchaseRateUnit"])
+            _mark_missing(row)
+        rows.append(row)
+    return {**pack, "sections": rows}
+
+
 def load_structural_catalogue() -> dict[str, Any]:
     from WEOS.factory.tenant_catalogue import merge, vendor_gst
 
-    pack = _load_shared_structural_catalogue()
+    pack = _apply_standard_material_rates(_load_shared_structural_catalogue())
     if not vendor_gst.get():
         return pack
     sections = merge("structural", [{**s, "id": s["sectionId"]} for s in pack["sections"]])

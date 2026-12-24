@@ -116,7 +116,7 @@ def shower_workshop_row(line, cfg, *, include_elevations):
         origin = str(origins.get(key) or q.get("profileOrigin") or cfg.get("profileOrigin") or "Origin not specified")
         row = dict(kind="profile_requirement", key=key, name=spec, role=label,
                    position=pos, lengthMm=span, pcs=pcs, ends=angle, colour=finish,
-                   origin=origin, stockLengthMm=3000 if mixed_slim else (src.get("stockLengthFt") or 0)*FT,
+                   origin=origin, stockLengthMm=3000 if mixed_slim else (src.get("stockLengthMm") or (src.get("stockLengthFt") or 0)*FT),
                    cutVerified=cut_verified, separateAssemblyBars=bool(mixed_slim and key=="chokhat"),
                    offcutEligible=bool(mixed_slim and (cfg.get("colour") or cfg.get("color"))))
         sections.append(row)
@@ -233,7 +233,7 @@ def shower_workshop_row(line, cfg, *, include_elevations):
     hardware = [dict(name=r["label"]+(" · "+hardware_meta if hardware_meta else ""),qty=r["qty"],unit=r["unit"])
                 for r in sources.values() if r.get("hardware")]
     if mixed_slim:
-        hardware = [h for h in hardware if not h["name"].startswith("45° joint connector")]
+        hardware = [h for h in hardware if not h["name"].startswith(("45° joint connector", "45° connectors: Slim Chokhat"))]
         hardware += [dict(name="45° connectors: door + fixed frames",qty=8,unit="pc"),
                      dict(name="45° connectors: Slim Chokhat",qty=2,unit="pc")]
     all_verified = 0 < verified_panels == len(panes) and bool(sections) and all(s["cutVerified"] for s in sections)

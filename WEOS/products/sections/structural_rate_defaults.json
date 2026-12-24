@@ -1,0 +1,9 @@
+{
+  "aluminium": {
+    "purchaseRate": 410,
+    "purchaseRateUnit": "kg",
+    "taxIncluded": false,
+    "effectiveDate": "2026-12-24",
+    "source": "Owner-supplied standard structural aluminium purchase rate; company-specific rates remain editable."
+  }
+}

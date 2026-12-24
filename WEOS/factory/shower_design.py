@@ -19,6 +19,13 @@ CHOKHAT_STOCK_RATES = {"matt_black": 3500, "black": 3500, "black_texture": 3500,
                        "glossy_rose_gold": 3800, "rose_gold_glossy": 3800}
 
 
+SLIM_CHOKHAT_STOCK_MM = 3000.0
+SLIM_CHOKHAT_RATES = {"matt_black": 1950, "black": 1950, "black_texture": 1950,
+                     "brush_gold": 2250, "brushed_gold": 2250, "rose_gold": 2250,
+                     "glossy_rose_gold": 2250, "rose_gold_glossy": 2250}
+TOWEL_HANDLE_RATES = {key: (750 if amount == 1950 else 1250) for key, amount in SLIM_CHOKHAT_RATES.items()}
+TOWEL_HANDLE_RATES["gold"] = 1250
+
 def shower_profile_stock_count(members, stock_mm, *, section="profile"):
     """Pack whole members into purchasable lengths without mixing sections."""
     stock_mm=float(stock_mm)
@@ -98,6 +105,11 @@ def geometry_settings(cfg, q):
 def quote_shower_design(cfg, q):
     from WEOS.factory.shower_geometry import shower_geometry, outer_shower_jambs
     rates = dict(cfg.get("rates") or {})
+    selected_chokhat = cfg.get("chokhatCutProfile")
+    chokhat_name = ({"slim": "Slim Chokhat", "35mm": "35 mm Chokhat"}.get(selected_chokhat)
+                    or cfg.get("chokhat") or "22×50 mm")
+    finish_key = str(cfg.get("powderCoatId") or q.get("colour") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    slim = chokhat_name.casefold().replace(" ", "") == "slimchokhat"
     defaults = partition_catalogue()
     frameless = q["frameless"]
     thk = shower_glass_thickness(cfg, frameless=frameless)
@@ -263,18 +275,30 @@ def quote_shower_design(cfg, q):
                    else [q["heightMm"]]*len(jambs) if folding else [q["widthMm"],*outer_jambs.values(),*returns])
         if meeting_jamb:
             members.append(meeting_jamb["length_mm"])
-        bars = shower_chokhat_stock_count(members)
+        stock_mm = SLIM_CHOKHAT_STOCK_MM if slim else CHOKHAT_STOCK_MM
+        stock_ft = stock_mm / FT
+        from WEOS.factory.shower_workshop import _mixed_slim_bays, CHOKHAT_CUT_PROFILES
+        standard_profile = str(q.get("verticalProfile") or "").replace("×","x").replace(" ","").lower() in {"16x45","16x45mm","16x45slim","16x45mmslim"}
+        mixed_slim = _mixed_slim_bays({**q, "panels": panels}, standard_profile, CHOKHAT_CUT_PROFILES["slim"] if slim else None)
+        if mixed_slim:
+            members = [mixed_slim["widthMm"], mixed_slim["heightMm"], mixed_slim["heightMm"]]
+        bars = shower_chokhat_stock_count(members, stock_mm)
+        if mixed_slim:
+            # Same separate assembly bars as native workshop stock plan.
+            bars = len(members)
         chok = sum(members)/FT  # weight uses installed length, not billable full bars
-        name=cfg.get("chokhat") or "22×50 mm"
+        name=chokhat_name
         finish = str(cfg.get("powderCoatId") or q.get("colour") or "").strip().lower().replace("-","_").replace(" ","_")
         # Catalogue rate is for the standard chokhat; a custom section needs its own rate.
         standard = str(name).replace("×","x").replace(" ","").casefold() in ("22x50","22x50mm")
-        stock_rate = _n(rates.get("chokhatPerBar"),CHOKHAT_STOCK_RATES.get(finish) if standard else None)
+        stock_rate = _n(rates.get("chokhatPerBar"), SLIM_CHOKHAT_RATES.get(finish) if slim else CHOKHAT_STOCK_RATES.get(finish) if standard else None)
         jamb_label=("Outer Door Frame (Profile Chokhat) · vertical jambs: "+", ".join(jambs)) if folding else (
             "Outer Frame (Profile Chokhat)" if q["operation"]=="fixed" else "Outer Door Frame (Profile Chokhat)")
-        row("chokhat",f"{jamb_label} · {name} · 10 ft stock",bars,"bar",stock_rate,
-            installedRft=round(chok,3),stockLengthFt=10,wasteRft=round(max(bars*10-chok,0),3))
-        if not folding:
+        row("chokhat",f"{jamb_label} · {name} · {'3000 mm (nominal 10 ft)' if slim else '10 ft'} stock",bars,"bar",stock_rate,
+            installedRft=round(chok,3),stockLengthFt=stock_ft,stockLengthMm=stock_mm,wasteRft=round(max(bars*stock_ft-chok,0),3))
+        if mixed_slim:
+            row("chokhatConnector","45° connectors: Slim Chokhat",2,"pc",mitre_connector_rate,hardware=True)
+        elif not folding:
             mitre_connectors += (sum(1 for run in runs for member in run["outerFrameMembers"] if member.get("side"))
                                  if runs else len(outer_jambs)+len(returns))
     row("mitreConnector","45° joint connector · 1 per corner",mitre_connectors,"pc",mitre_connector_rate,hardware=True)
@@ -306,7 +330,13 @@ def quote_shower_design(cfg, q):
             q["hiddenWheelName"]=str(cfg.get("hiddenWheelName") or "Concealed wheels").strip()[:120] or "Concealed wheels"
             q["handleName"]=label
         else:
-            handle_rate = _n(rates.get("handlePerPc"),None)
+            style = str(q.get("handleType") or "").lower()
+            label = str(q.get("handleName") or "").casefold()
+            # New explicitly selected styles use catalogue rates; arbitrary/custom
+            # handles and legacy default-name handles retain optional rate behaviour.
+            default_handle_rate = (TOWEL_HANDLE_RATES.get(finish_key) if style == "towel"
+                                   else 850 if style == "pull" and label in ("d-type", "slim d-type", "slim d type") else None)
+            handle_rate = _n(rates.get("handlePerPc"),default_handle_rate)
             row("handle",f"Handle · {q['handleName']}",1 if folding else len(moving),"pc",
                 handle_rate if handle_rate is not None else 0,hardware=True,optionalRateBlank=handle_rate is None)
     close_mode=str(cfg.get("softCloseMode") or "standard").strip().lower()
@@ -351,6 +381,6 @@ def quote_shower_design(cfg, q):
              foldingStackSide=model["hinge_side"] if folding else None, foldingJambs=jambs,
              foldingHardwareName=kit_name if folding else None, fixCount=sum(p["role"]=="fix" for p in panels),
              slideCount=sum(p["role"]=="sliding" for p in moving),openableCount=sum(p["role"]=="openable" for p in moving),
-             chokhat=(cfg.get("chokhat") or "22×50 mm") if outer or jambs else None, outerJambsMm=outer_jambs, hingedLeaf=hinge_leaf, meetingChokhat=meeting_jamb,
+             chokhat=chokhat_name if outer or jambs else None, outerJambsMm=outer_jambs, hingedLeaf=hinge_leaf, meetingChokhat=meeting_jamb,
              items=items,bomDetails=items,missingRateLabels=[r["label"] for r in items if r.get("needsRate")])
     return q

@@ -13,7 +13,7 @@ class MeshGrades(unittest.TestCase):
                         width=1500, height=1200, trackCount=3, qty=2, glassShutters=2,
                         mesh=True, meshShutters=2, glass="6mm_toughened", colour="white")
             original = compute_design_cost(dict(base, meshType="standard"))
-            for kind, rate in (("regular", 30), ("classic", 100), ("standard", 150)):
+            for kind, rate in (("regular", 25), ("premium", 110), ("classic", 100), ("standard", 150)):
                 with self.subTest(series=series, kind=kind):
                     line = dict(base, meshType=kind)
                     result = compute_design_cost(line)

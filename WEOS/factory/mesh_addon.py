@@ -3,7 +3,7 @@
 In-track (sliding shutters)
   Regular / Classic / Standard / Premium — fabric for the same in-track sash.
   Use verified fabric cuts when present; otherwise estimate per mesh shutter.
-  Rates: Regular ₹30 · Classic ₹100 · Standard ₹150 · Premium ₹220 per sft.
+  Current: Regular ₹25 · Premium safety (0.7 mm wire) ₹110 per sft. Legacy Classic/Standard retained.
 
 Add-ons (no extra track)
   ``rolling`` — charged on full W×H · ₹450/sft.
@@ -29,7 +29,7 @@ MESH_TYPES: dict[str, str] = {
     "regular": "Regular mesh (in-track)",
     "classic": "Classic mesh (in-track)",
     "standard": "Standard mesh (in-track)",
-    "premium": "Premium mesh (in-track)",
+    "premium": "Premium safety mesh (0.7 mm wire, in-track)",
     "sliding": "Standard mesh (in-track)",  # legacy alias → standard
     "rolling": "Rolling mesh",
     "collapsible": "Collapsible mesh",
@@ -50,10 +50,10 @@ MESH_COLLAPSE_STYLES: dict[str, str] = {
 
 # Default fabric rates ₹ / sft
 DEFAULT_MESH_RATES: dict[str, float] = {
-    "regular": 30.0,
+    "regular": 25.0,
     "classic": 100.0,
     "standard": 150.0,
-    "premium": 220.0,
+    "premium": 110.0,
     "sliding": 150.0,
     "rolling": 450.0,
     "collapsible": 480.0,
@@ -337,11 +337,14 @@ def mesh_addon_amount(line: Mapping[str, Any] | None) -> float:
 
 def mesh_fabric_material_row(fabric: Mapping[str, Any]) -> dict[str, Any]:
     """Row for materials list / design_cost.mesh."""
+    name = str(fabric.get("typeLabel") or "Mesh")
+    if fabric.get("name"):
+        name += " · " + str(fabric["name"])
     return {
         "kind": "mesh",
         "category": "mesh",
-        "name": str(fabric.get("typeLabel") or "Mesh"),
-        "catalogueName": str(fabric.get("typeLabel") or "Mesh"),
+        "name": name,
+        "catalogueName": name,
         "qty": round(float(fabric.get("areaSqft") or 0.0), 4),
         "pcs": int(fabric.get("meshShutters") or 1),
         "fabricCutsMm": fabric.get("fabricCutsMm"),
