@@ -5,3 +5,7 @@ from __future__ import annotations
 from WEOS.api.server import app
 
 __all__ = ["app"]
+
+from WEOS.api.public_mcp import install
+
+install(app)
