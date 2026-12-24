@@ -1523,6 +1523,19 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 .gate-custom-member .sec-picker > select[data-custom-section]{width:1px;min-height:0}
 #sharedMaterialRow.hidden,#windowFrameMaterialField[hidden],#shLegacySaleUnit[hidden],#shLegacySell[hidden]{display:none!important}
 
+#view-publicUsage{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+#publicUsagePanel{border-radius:20px;background:linear-gradient(145deg,#f9fcf7,#f5f4e9);border:1px solid #d2e3d8;min-width:0}
+#publicUsageBody .public-usage-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:.75rem 0}
+#publicUsageBody .public-usage-card{padding:1rem;border-radius:15px;border:1px solid #d5e1d5;background:linear-gradient(140deg,#fff,#edf5ec);display:grid;gap:.35rem;min-width:0}
+#publicUsageBody .public-usage-card strong{font-size:clamp(1.15rem,2.5vw,1.65rem);color:#174a3d;overflow-wrap:anywhere}
+#publicUsageBody .public-usage-card small,#publicUsageBody .public-usage-card span{color:#40584f;font-size:.85rem;overflow-wrap:anywhere}
+#publicUsageBody .public-usage-controls{margin:.8rem 0;padding:.8rem;border:1px solid #d5e1d5;border-radius:15px;background:#ffffffac}
+#publicUsageBody .public-usage-control-row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
+#publicUsageBody .public-usage-control-row select{width:auto;max-width:100%;min-height:38px}
+#publicUsageBody .dashboard-table-wrap{border:1px solid #d5e1d5;border-radius:12px;background:#ffffff80}
+#publicUsageBody .dashboard-table-wrap :is(th,td){white-space:nowrap!important;overflow-wrap:normal!important;min-width:max-content}
+@media(max-width:620px){#publicUsageBody .public-usage-cards{grid-template-columns:1fr}#publicUsageBody .public-usage-card{padding:.75rem;grid-template-columns:minmax(0,1fr) auto;align-items:center}#publicUsageBody .public-usage-card span{grid-column:1/-1}}
+
 </style>
 <style>
 #view-projects,#view-projects>.panel,.weos-project-list{min-width:0;max-width:100%;box-sizing:border-box}
@@ -7764,15 +7777,15 @@ async function loadPublicUsage(){
     t.append(tb);wrap.append(t);body.append(h,wrap);
   }
 
-  const testPanel=el('div'); testPanel.className='dashboard-table-wrap';
-  const testButton=el('button','Generate scoped identifier (1 hour)'); testButton.type='button';
+  const testPanel=el('div'); testPanel.className='public-usage-controls';
+  const testButton=el('button','Generate scoped identifier (1 hour)'); testButton.type='button';testButton.className='btn ghost sm';
   const sourceChoice=el('select'); sourceChoice.setAttribute('aria-label','Credential category'); for(const [v,t] of [['internal','Internal test'],['external','Verified external integration']]){const opt=el('option',t);opt.value=v;sourceChoice.append(opt);}
   const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it.');
   const identifier=el('input'); identifier.type='password'; identifier.readOnly=true; identifier.hidden=true; identifier.autocomplete='off'; identifier.setAttribute('aria-label','Temporary test credential');
   identifier.style.maxWidth='100%';
-  const copyTest=el('button','Copy test identifier'); copyTest.type='button'; copyTest.hidden=true;
+  const copyTest=el('button','Copy test identifier'); copyTest.type='button'; copyTest.className='btn ghost sm';copyTest.hidden=true;
   const testResult=el('p'); testResult.setAttribute('role','status');
-  const verifyButton=el('button','Run internal verification (5 requests)'); verifyButton.type='button';
+  const verifyButton=el('button','Run internal verification (5 requests)'); verifyButton.type='button';verifyButton.className='btn ghost sm';
   verifyButton.onclick=async()=>{
     verifyButton.disabled=true;
     try {
@@ -7798,7 +7811,7 @@ async function loadPublicUsage(){
   };
   let testExpiry;
   testButton.onclick=async()=>{
-    testButton.disabled=true; identifier.value=''; identifier.hidden=true; copyTest.hidden=true;
+    testButton.disabled=true; identifier.type='password';identifier.value=''; identifier.hidden=true; copyTest.hidden=true;
     clearTimeout(testExpiry);
     try {
       const result=await api('/api/platform/public-tool-test-token?kind='+sourceChoice.value,{method:'POST',body:{}});
@@ -7810,7 +7823,7 @@ async function loadPublicUsage(){
     finally { testButton.disabled=false; }
   };
   copyTest.onclick=async()=>{try{await navigator.clipboard.writeText(identifier.value);testResult.textContent='Copied. Use only in the '+copyTest.dataset.header+' request header.';}catch(_){identifier.type='text';identifier.select();testResult.textContent='Copy the selected credential manually.';}};
-  testPanel.append(sourceChoice,testButton,testInfo,identifier,copyTest,verifyButton,testResult);body.append(testPanel);
+  const controlRow=el('div');controlRow.className='public-usage-control-row';controlRow.append(sourceChoice,testButton,verifyButton);testPanel.append(controlRow,testInfo,identifier,copyTest,testResult);body.append(testPanel);
   const status = $('publicUsageStatus');
   try {
     const rows = Array.isArray(stats.rows) ? stats.rows : [];
@@ -7829,8 +7842,22 @@ async function loadPublicUsage(){
     const headings=['Calls','Success','HOLD','Error','Rejected','Rate limited','Success rate','Avg time (approx.)'];
     if (!rows.length) { status.textContent += ' No recorded calls yet.'; return; }
     const trafficLabel=r=>({internal:'Internal · authenticated test',external:'External · credential verified',unknown:'Unknown'}[r.traffic]||'Unknown');
-    table('Traffic breakdown · transport requests', ['Traffic',...headings],group('transport',r=>[trafficLabel(r)]));
-    table('Traffic breakdown · tool calls', ['Traffic',...headings],group('tool',r=>[trafficLabel(r)]));
+    const trafficTypes=['internal','external','unknown'];
+    function breakdown(level) {
+      const g=group(level,r=>[trafficLabel(r)]);
+      return trafficTypes.map(type=>{const label=trafficLabel({traffic:type});return g.find(row=>row[0]===label)||[label,0,0,0,0,0,0,'—','—'];});
+    }
+    const cardStrip=el('div');cardStrip.className='public-usage-cards';
+    for(const type of trafficTypes){
+      const trafficRows=rows.filter(r=>(r.traffic||'unknown')===type);
+      const sum=level=>trafficRows.filter(r=>r.level===level).reduce((n,r)=>n+Number(r.calls||0),0);
+      const card=el('div');card.className='public-usage-card';
+      card.append(el('small',trafficLabel({traffic:type})),el('strong',number(sum('transport'))+' requests'),el('span',number(sum('tool'))+' tool attempts'));
+      cardStrip.append(card);
+    }
+    body.prepend(cardStrip);
+    table('Traffic breakdown · transport requests', ['Traffic',...headings],breakdown('transport'));
+    table('Traffic breakdown · tool attempts (includes rejected invocations)', ['Traffic',...headings],breakdown('tool'));
     body.append(el('p','Last recorded call (IST): '+(stats.lastCallIst?new Date(stats.lastCallIst).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',hour12:false}):'Not recorded in historical data')));
     body.append(el('p','Observed anonymous MCP session starts: '+number(stats.anonymousSessionStarts)+' · '+(stats.sessionCountMeaning||'')));
     const transportLabel=r=>({mcp_handshake:'Handshake / initialize',mcp_discovery:'Discovery',mcp_tool_call:'Tool-call request',mcp_notification:'Notification / ping',mcp_other:'Other MCP',transport:'HTTP / historical unclassified'}[r.tool]||r.tool);
