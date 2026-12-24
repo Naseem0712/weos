@@ -28,7 +28,8 @@ function scenario(options={}) {
     if (endpoint==='/api/stock') return {counts:{remnantPieces:1,totalRemnantM:3.8268},wastageThresholdFt:3,remnants:[{series:'27mm_domal',section:'2 track',colour:'black_texture',lengthM:3.8268,lengthFt:12.56,id:'test-stock'}]};
     return {text:async()=>'<title>Materials</title><p>Report ready</p>'};
   };
-  const fn=new Function('window','$','state','serializeCartLines','isLineCancelled','toast','setButtonBusy','exportPartyName','projectNameForPayload','api','setTimeout','esc',page.slice(from,until));
+  const transport=page.slice(page.indexOf('function compactQuoteTransport('),page.indexOf('async function ensureProjectRecord('));
+  const fn=new Function('window','$','state','serializeCartLines','isLineCancelled','toast','setButtonBusy','exportPartyName','projectNameForPayload','api','setTimeout','esc',transport+page.slice(from,until));
   fn(win,$,state,x=>x,x=>x.cancelled,x=>calls.toast.push(x),(...x)=>calls.busy.push(x),()=> 'Test party',()=> 'Test project',api,timer,String);
   return {button,stockButton,state,tab,calls,nodes,url};
 }

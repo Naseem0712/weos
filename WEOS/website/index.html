@@ -8741,7 +8741,10 @@ function seriesDesignEntryKey(bucket, name) {
 function seriesDesignLabel(entry) {
   if (!entry) return '';
   const rawName = String(entry.name || 'default');
-  const nice = rawName.toLowerCase() === 'last' ? 'Last used' : rawName;
+  // Older app versions implicitly saved presets. Keep them available without
+  // trusting their geometry automatically; only a deliberate Load can use them.
+  const nice = (rawName.toLowerCase() === 'last' ? 'Last used' : rawName) +
+    (entry.explicitSave === true ? '' : ' (legacy; review)');
   const bits = [nice];
   if (entry.product || entry.productId) bits.push(entry.displayName || entry.product || entry.productId);
   if (entry.sectionSeries) bits.push(entry.sectionSeries);
@@ -8860,22 +8863,26 @@ function refreshSeriesDesignSelect(preferredKey) {
     if (as !== bs) return as - bs;
     return String(a.entry.name || '').localeCompare(String(b.entry.name || ''));
   });
-  const cur = preferredKey || sel.value || '';
+  const cur = preferredKey === undefined ? (sel.value || '') : (preferredKey || '');
   sel.innerHTML = '<option value="">— pick a saved design —</option>' +
     entries.map(x => `<option value="${esc(x.key)}">${esc(seriesDesignLabel(x.entry))}</option>`).join('');
   if (cur && Array.from(sel.options).some(o => o.value === cur)) sel.value = cur;
-  else {
-    const match = entries.find(x => seriesDesignBucketKey(x.entry) === bucket);
-    sel.value = match ? match.key : '';
-  }
+  else sel.value = '';
 }
 function saveCurrentSeriesDesign(opts) {
   opts = opts || {};
-  const entry = captureSeriesDesignFromForm(opts);
+  // Only the explicit Save design action may persist a layout preset.
+  if (opts.explicit !== true) return null;
+  const name = String(($('lineSavedDesignName') && $('lineSavedDesignName').value) || '').trim();
+  if (!name) { toast('Enter a design name first'); $('lineSavedDesignName')?.focus(); return null; }
+  const entry = captureSeriesDesignFromForm({name});
+  if (!confirmSlidingFixedDraft(entry)) return null;
+  entry.explicitSave = true;
   const bucket = seriesDesignBucketKey(entry);
   if (!bucket) { toast('Pick a product first'); return null; }
   const key = seriesDesignEntryKey(bucket, entry.name);
   const map = loadSeriesDesignMap();
+  if (map[key] && !window.confirm('Replace the saved design "' + entry.name + '"?')) return null;
   map[key] = entry;
   saveSeriesDesignMap(map);
   refreshSeriesDesignSelect(key);
@@ -8913,41 +8920,12 @@ function deleteSelectedSeriesDesign() {
   refreshSeriesDesignSelect('');
   toast('Saved design deleted');
 }
-function findSeriesDesignKeyForBucket(bucket) {
-  if (!bucket) return '';
-  const map = loadSeriesDesignMap();
-  const keys = Object.keys(map).filter(k => seriesDesignBucketKey(map[k]) === bucket);
-  if (!keys.length) return '';
-  const named = keys.find(k => String((map[k] && map[k].name) || '').toLowerCase() !== 'last');
-  return named || keys[0];
-}
-function autosnapSeriesDesignForBucket(bucket) {
-  if (!bucket) return;
-  try {
-    const map = loadSeriesDesignMap();
-    const snap = captureSeriesDesignFromForm({ name: 'last' });
-    const parts = String(bucket).split('|');
-    snap.name = 'last';
-    snap.product = parts[0] || snap.product;
-    snap.productId = snap.product;
-    snap.system = parts[1] || snap.system;
-    snap.sectionSeries = parts[2] || null;
-    map[seriesDesignEntryKey(bucket, 'last')] = snap;
-    saveSeriesDesignMap(map);
-  } catch (_) {}
-}
-function maybeAutoloadSeriesDesign() {
-  const bucket = seriesDesignBucketKey(typeof currentLineDraft === 'function' ? currentLineDraft() : {});
-  if (!bucket) return false;
-  const matchKey = findSeriesDesignKeyForBucket(bucket);
-  if (!matchKey) {
-    refreshSeriesDesignSelect('');
-    return false;
-  }
-  const map = loadSeriesDesignMap();
-  applySeriesDesignToForm(map[matchKey], { keepDims: true });
-  refreshSeriesDesignSelect(matchKey);
-  return true;
+function clearSeriesDesignSelection({refresh = true} = {}) {
+  // Never apply legacy/default/named geometry implicitly, even if the bucket matches.
+  // Existing saved designs remain in the owner-scoped localStorage untouched.
+  if ($('lineSavedDesignName')) $('lineSavedDesignName').value = '';
+  if ($('lineSavedDesign')) $('lineSavedDesign').value = '';
+  if (refresh) refreshSeriesDesignSelect('');
 }
 function syncCurvedTopUi() {
   const on = !!($('lineCurvedTop') && $('lineCurvedTop').checked);
@@ -17697,40 +17675,46 @@ function adoptServerLines(incoming, { allowShrink = false } = {}) {
 
 let pendingNamedProject = null;
 async function ensureProject() {
+  return (await ensureProjectRecord()).projectId;
+}
+// Preserve the authoritative snapshot; avoid transmitting its identical
+// compatibility alias twice (serialized historical snapshots can be large).
+function compactQuoteTransport(body) {
+  if (!body || !Array.isArray(body.lines)) return body;
+  return {...body, lines:body.lines.map(line => {
+    if (!line || typeof line !== 'object') return line;
+    const copy = {...line};
+    if (copy.itemSnapshot && copy.item_snapshot &&
+        (copy.itemSnapshot === copy.item_snapshot ||
+         JSON.stringify(copy.itemSnapshot) === JSON.stringify(copy.item_snapshot))) delete copy.item_snapshot;
+    return copy;
+  })};
+}
+async function ensureProjectRecord({body, timeoutMs} = {}) {
   const session = savedSessionToken();
   if (pendingNamedProject && pendingNamedProject.session === session) return pendingNamedProject.promise;
   const active = {session};
   pendingNamedProject = active;
-  active.promise = ensureSingleProject().finally(() => {
+  active.promise = ensureSingleProject({body, timeoutMs}).finally(() => {
     if (pendingNamedProject === active) pendingNamedProject = null;
   });
   return active.promise;
 }
-async function ensureSingleProject() {
+async function ensureSingleProject({body, timeoutMs} = {}) {
   if (typeof requireCompanyLogin === 'function' && !state.projectId && !requireCompanyLogin()) {
     throw new Error('Log in first');
   }
   if (state.projectId) {
     const id = state.projectId;
-    await api('/api/projects/'+id);
-    return id;
+    const doc = await api('/api/projects/'+id, {timeoutMs});
+    return doc;
   }
   if (!requireNamedQuoteSave()) throw new Error('Project title is required to save.');
   const creationSession = savedSessionToken();
-  const doc = await api('/api/projects', {method:'POST', body:{
-    name: projectNameForPayload(),
-    customer: $('cartCustomer').value || '',
-    lines: serializeCartLines(state.lines),
-    status: 'draft',
-    packageQuotes: packageQuotesPayload(),
-    masterJobId: state.masterJobId || undefined,
-    quoteDiscount: state.quoteDiscount || emptyQuoteDiscount(),
-    quoteCharges: state.quoteCharges || {},
-    cartQuoteGroups: ensureCartQuoteGroups(),
-    activeQuoteGroup: state.activeQuoteGroup || 'Main',
-    ...projectBillTo()
-  }});
-  if (creationSession !== savedSessionToken()) throw new Error('Your workspace changed. Reopen the saved quote.');
+  const doc = await api('/api/projects', {method:'POST', timeoutMs:timeoutMs ?? 120000,
+    body:compactQuoteTransport({... (body || quoteSavePayload()), status:'draft'})});
+  if (creationSession !== savedSessionToken() || (state.projectId && state.projectId !== doc.projectId))
+    throw new Error('The open workspace or quote changed. Reopen the saved quote.');
   state.projectId = doc.projectId;
   if (doc.masterJobId) state.masterJobId = doc.masterJobId;
   if (doc.quotationId && $('projQuoteNo')) $('projQuoteNo').value = doc.quotationId;
@@ -17738,7 +17722,7 @@ async function ensureSingleProject() {
   updatePdfLinks();
   syncProjectHeader();
   toast('Created '+(doc.quotationId || doc.projectId));
-  return doc.projectId;
+  return doc;
 }
 
 function adoptSavedProject(doc) {
@@ -17798,12 +17782,21 @@ async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) 
         state._confirmedQuoteSave = null;
         (state.lines || []).forEach(ensureLineId);
         persistCartSession();
-        if (!state.projectId) await ensureProject();
+        // A new named quote already saves the complete cart in its POST.
+        // Never immediately repeat that large payload in a second PUT.
+        if (!state.projectId && pendingNamedProject) await ensureProject();
         const body = quoteSavePayload();
-        const sentKey = cartContextDraftKey(body);
         const session = savedSessionToken(), savingId = state.projectId;
-        doc = await api('/api/projects/'+savingId, {method:'PUT', body, timeoutMs, headers: { ...(issueOfflineDraft ? {'X-WEOS-Issue-Offline-Draft':'yes'} : {}), ...(state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}) }});
-        if (session !== savedSessionToken() || state.projectId !== savingId)
+        let sentKey = cartContextDraftKey(body);
+        if (!savingId) {
+          doc = await ensureProjectRecord({body, timeoutMs});
+          sentKey = cartContextDraftKey({...body,
+            masterJobId: doc.masterJobId || state.masterJobId || body.masterJobId,
+            quotationId: doc.quotationId || body.quotationId});
+        } else {
+          doc = await api('/api/projects/'+savingId, {method:'PUT', body:compactQuoteTransport(body), timeoutMs, headers: { ...(issueOfflineDraft ? {'X-WEOS-Issue-Offline-Draft':'yes'} : {}), ...(state._cartContextBaseline?.projectId === state.projectId && state._cartContextBaseline?.updatedAt ? {'X-WEOS-Project-Revision':state._cartContextBaseline.updatedAt} : {}) }});
+        }
+        if (session !== savedSessionToken() || state.projectId !== (savingId || doc?.projectId))
           throw new Error('The open quote changed. Reopen it to check the saved copy.');
         const unchanged = sentKey === cartContextDraftKey();
         adoptSavedProject(doc);
@@ -18580,9 +18573,7 @@ function addDraftLineToCart(overrides, opts) {
   if (internalVendorCost !== null) vendorQuoteLineCost.set(placed.line, {
     amount: internalVendorCost, signature: vendorCostSignature(placed.line), session: savedSessionToken(),
   });
-  if (!opts.silentSeries) {
-    try { saveCurrentSeriesDesign({ silent: true, name: ($('lineSavedDesignName') && $('lineSavedDesignName').value) || 'default' }); } catch (_) {}
-  }
+  // Adding an item to the quote never creates or overwrites a saved design.
   if (!opts.skipReset && !placed.updated) resetDraftPlacementAfterAdd();
   if (!opts.skipRender) {
     invalidatePdfCache();
@@ -24846,12 +24837,10 @@ if ($('btnRailHwLoad')) $('btnRailHwLoad').onclick=()=>{
   railingCalc();
   $('railStockInlineStatus').textContent='Company setup loaded.';
 };
-if ($('btnSaveSeriesDesign')) $('btnSaveSeriesDesign').onclick = () => saveCurrentSeriesDesign();
+if ($('btnSaveSeriesDesign')) $('btnSaveSeriesDesign').onclick = () => saveCurrentSeriesDesign({explicit:true});
 if ($('btnLoadSeriesDesign')) $('btnLoadSeriesDesign').onclick = () => loadSelectedSeriesDesign({ keepDims: true });
 if ($('btnDeleteSeriesDesign')) $('btnDeleteSeriesDesign').onclick = () => deleteSelectedSeriesDesign();
-if ($('lineSavedDesign')) $('lineSavedDesign').addEventListener('change', () => {
-  if ($('lineSavedDesign').value) loadSelectedSeriesDesign({ keepDims: true });
-});
+// Selection only chooses a preset. The Load button applies it.
 if ($('lineCurvedTop')) {
   $('lineCurvedTop').addEventListener('change', () => {
     syncCurvedTopUi();
@@ -25026,6 +25015,7 @@ function resetDraftPlacementAfterAdd() {
   // Clear one-off placement so the next opening is a new location (windows, doors, railings, etc.).
   clearSlidingFixedDraft();
   if (designerWorld() === 'window') resetWindowGeometryDraft({resetFill:true});
+  clearSeriesDesignSelection({refresh:false});
   const keepDesc = ($('lineDesc') && $('lineDesc').value) || '';
   state.selectedLine = null;
   state._previewLineId = null;
@@ -25178,10 +25168,7 @@ $('lineProductFamily')?.addEventListener('focus', () => {
   try { state._seriesDesignBucketBefore = seriesDesignBucketKey(currentLineDraft()); } catch (_) {}
 });
 $('lineProductFamily')?.addEventListener('change', e => {
-  // Capture the old family while its product and real panel model still exist.
-  // The subsequent product change performs the clean geometry reset.
-  autosnapSeriesDesignForBucket(state._seriesDesignBucketBefore || seriesDesignBucketKey(currentLineDraft()));
-  state._seriesDesignBucketBefore = '';
+  // Product change performs the clean geometry reset. No draft is saved on switching.
   if (paletteRecord($('lineColour').value)) $('lineColour').value = 'black_texture';
   renderCartProductOptions(e.target.value);
   $('lineProduct')?.dispatchEvent(new Event('change'));
@@ -25288,7 +25275,6 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
     }
     if (id === 'lineProduct') {
       const prevBucket = state._seriesDesignBucketBefore || '';
-      autosnapSeriesDesignForBucket(prevBucket);
       resetWindowGeometryDraft({system:systemForProduct(selectedProductMeta()),resetFill:true});
       applyProductSystem({ rebindSeries: true });
       resetHandleDrawingForProduct();
@@ -25298,20 +25284,17 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       deselectCartIfSeriesChanged(prevBucket);
       invalidatePdfCache();
       // Never mutate a selected cart line's product — that overwrote series A when designing series B.
-      maybeAutoloadSeriesDesign();
-      refreshSeriesDesignSelect();
+      clearSeriesDesignSelection();
       forceCanvasRebuild('product-change');
     }
     if (id === 'lineSeries') {
       const prevBucket = state._seriesDesignBucketBefore || '';
-      autosnapSeriesDesignForBucket(prevBucket);
       resetWindowGeometryDraft({resetFill:true});
       fillLineTrackOptions();
       loadTrackRailChoice();
       if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
       deselectCartIfSeriesChanged(prevBucket);
-      maybeAutoloadSeriesDesign();
-      refreshSeriesDesignSelect();
+      clearSeriesDesignSelection();
       forceCanvasRebuild('series-change');
     }
     if (id === 'lineFrameMaterial') applyFrameMaterialUi();
@@ -25634,7 +25617,7 @@ for (const [buttonId, part] of [['btnMaterialsList', 'order'], ['btnMaterialsCut
         part,
         lines,
       };
-      const response = await api('/api/quote/materials-list', {method:'POST', body, timeoutMs:120000});
+      const response = await api('/api/quote/materials-list', {method:'POST', body:compactQuoteTransport(body), timeoutMs:120000});
       if (tab.closed) return;
       const html = await response.text();
       const status = await processingPage;

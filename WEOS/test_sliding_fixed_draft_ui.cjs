@@ -72,7 +72,7 @@ assert.equal(nodes.lineColour.value,'white'); assert.equal(nodes.lineGlass.value
 assert.ok(effects.includes('fill'));
 assert.match(block("if ($('btnCanvasNewDesign'))", "if ($('btnCanvasCustomer'))"), /resetDraftPlacementAfterAdd\(\)/);
 assert.match(block('function resetDraftPlacementAfterAdd()', 'function currentQuoteCopy()'), /resetWindowGeometryDraft/);
-assert.match(block("if (id === 'lineProduct')", "if (id === 'lineFrameMaterial')"), /resetWindowGeometryDraft[\s\S]*?maybeAutoloadSeriesDesign/);
+assert.match(block("if (id === 'lineProduct')", "if (id === 'lineFrameMaterial')"), /resetWindowGeometryDraft[\s\S]*?clearSeriesDesignSelection/);
 assert.match(block("$('lineProductFamily')?.addEventListener('change'", '// Selling rate behaves'), /dispatchEvent\(new Event\('change'\)\)/);
 assert.match(block('function addDraftLineToCart(', "$('btnSaveRate').onclick"),/if \(!confirmSlidingFixedDraft\(draft\)\) return;[\s\S]*?placeCartLine\(/);
 console.log('PASS fixed-shutter draft isolation, invalid indices rejection, explicit all-fixed confirmation, and saved-line restoration path.');

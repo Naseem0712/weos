@@ -179,6 +179,47 @@ def _line_fields(ln: Mapping[str, Any]) -> tuple[str, str, str, str]:
     return prod, disp, ptype, desc
 
 
+def _recent_copy_documents(gst: str | None):
+    """Bounded, read-only quote history for suggestions.
+
+    Never call the mutable full-project open path for this optional UI. It can
+    rehydrate/collapse historical records and save them, plus fetch every full
+    quote over a separate connection. A single exact-key batch keeps the
+    existing most-recent-25 scope; final ownership is checked again per row.
+    """
+    import json
+    from WEOS.db.durable_store import get_json_many
+    from WEOS.factory.project_store import (
+        _belongs_to_company, _project_db_key, list_projects, project_path,
+    )
+
+    try:
+        items = list_projects(company_gst=gst or None, sort="updatedAt", order="desc", limit=25)
+    except Exception:
+        return
+    ids = list(dict.fromkeys(str((row or {}).get("projectId") or "").strip()
+                            for row in items[:25]))
+    ids = [pid for pid in ids if pid]
+    try:
+        records = get_json_many([_project_db_key(pid) for pid in ids]) or {}
+    except Exception:
+        records = {}
+    for pid in ids:
+        doc = records.get(_project_db_key(pid))
+        if not isinstance(doc, Mapping):
+            # The local cache may contain a legacy/unsynced quote. Do not
+            # re-open it or retry storage per project on a failed batch.
+            try:
+                doc = json.loads(project_path(pid).read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                continue
+        if not isinstance(doc, Mapping) or not _belongs_to_company(doc, gst, include_unscoped=False):
+            continue
+        if str(doc.get("status") or "").casefold() == "archived":
+            continue
+        yield pid, doc
+
+
 def _from_saved_projects(
     needles: list[str],
     skip_names: list[str],
@@ -186,23 +227,7 @@ def _from_saved_projects(
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     desc_b: dict[str, dict[str, Any]] = {}
     terms_b: dict[str, dict[str, Any]] = {}
-    try:
-        from WEOS.factory.project_store import list_projects
-
-        items = list_projects(company_gst=gst or None, sort="updatedAt", order="desc", limit=25)
-    except Exception:
-        items = []
-
-    for item in items[:25]:
-        pid = str((item or {}).get("projectId") or "").strip()
-        if not pid:
-            continue
-        try:
-            from WEOS.factory.project_store import load_project
-
-            doc = load_project(pid)
-        except Exception:
-            continue
+    for pid, doc in _recent_copy_documents(gst):
         qid = str(doc.get("quotationId") or pid)
         cover = _useful_copy(str(doc.get("description") or ""), min_len=18)
         terms = _useful_copy(str(doc.get("terms") or ""), min_len=24)

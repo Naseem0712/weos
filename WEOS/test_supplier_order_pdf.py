@@ -39,11 +39,17 @@ class SupplierOrderPdfTests(TestCase):
     def test_same_supplier_projection_and_downloaded_pdf(self):
         pack = self.pack()
         data = supplier_order_data(pack)
-        html = render_workshop_export(pack, part="order")
         pdf = build_supplier_order_pdf(pack)
+        with patch("WEOS.factory.supplier_order_pdf.render_supplier_order_pdf", return_value=pdf):
+            html = render_workshop_export(pack, part="order")
         text = self.extract(pdf)
-        embedded = re.search(r'href="data:application/pdf;base64,([A-Za-z0-9+/=]+)"', html)
+        embedded = re.search(r'<script type="application/octet-stream" id="native-order-bytes">([A-Za-z0-9+/=]+)</script>', html)
         self.assertTrue(embedded)
+        self.assertEqual(b64decode(embedded[1]), pdf)
+        self.assertNotIn('href="data:application/pdf', html)
+        self.assertIn('URL.createObjectURL(new Blob([bytes]', html)
+        self.assertIn('Download PDF', html)
+        self.assertIn('Open PDF', html)
         self.assertEqual(self.extract(b64decode(embedded[1])), text)
         for value in ("TEST CUSTOMER", "Profile A", "Profile HOLD", "Missing stock", "HOLD",
                       "12.5", "Section L7", "Hinge", "Full-stock profile quantities"):

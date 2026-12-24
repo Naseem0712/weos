@@ -468,7 +468,36 @@ body.print-order #cuts,body.print-order .workshop-header,body.print-cuts #order{
             try:
                 from WEOS.factory.supplier_order_pdf import render_supplier_order_pdf
                 encoded = base64.b64encode(render_supplier_order_pdf(order_data)).decode("ascii")
-                native_link = f'<a download="{order_title}.pdf" href="data:application/pdf;base64,{encoded}">Download PDF</a>'
+                native_link = (
+                    f'<a id="native-order-download" download="{order_title}.pdf" aria-disabled="true">Download PDF</a> '
+                    '<a id="native-order-view" target="_blank" rel="noopener" aria-disabled="true">Open PDF</a>'
+                    '<span id="native-order-status" role="status"></span>'
+                    f'<script type="application/octet-stream" id="native-order-bytes">{encoded}</script>'
+                    """<script>
+(function(){
+  const download=document.getElementById('native-order-download');
+  const view=document.getElementById('native-order-view');
+  const status=document.getElementById('native-order-status');
+  try {
+    const binary=atob(document.getElementById('native-order-bytes').textContent.trim());
+    const bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+    // Use the exact original PDF bytes; no second request or rendering.
+    // Blob URLs support ordinary browser downloads and opening the PDF viewer.
+    const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    download.href=url;
+    view.href=url;
+    download.removeAttribute('aria-disabled');
+    view.removeAttribute('aria-disabled');
+  } catch(e) {
+    status.textContent='PDF download could not be prepared. Reopen this report and retry; the HTML report remains available.';
+    status.className='hold';
+  }
+  // Deliberately do not revoke the URL on click: the download or viewer may
+  // still be reading the Blob. The browser releases it with the document.
+})();
+</script>"""
+                )
             except Exception:
                 logging.getLogger(__name__).exception("Native supplier order PDF generation failed")
                 native_link = '<span class="hold">PDF generation failed. Reopen this report and retry; the HTML report remains available.</span>'
