@@ -661,7 +661,14 @@ def _gate_customer_pdf_rows(q, line, cfg):
     from WEOS.factory.structural_catalogue import get_structural_section
 
     if q.get("sharedPrivacyScreen"):
-        return gate_customer_spec_rows(q,line=line,cfg=cfg)
+        rows = gate_customer_spec_rows(q,line=line,cfg=cfg)
+        weight = float((q.get("weight") or {}).get("aluminiumKg") or 0)
+        qty = max(float(q.get("qty") or line.get("qty") or 1),1)
+        label = (f"Estimated known aluminium profiles: {weight/qty:.2f} kg / unit; excludes base plates, anchors and other hardware"
+                 if weight > 0 else "Aluminium profile weight pending verification; assembly weight unknown")
+        # Explicit unit weight row prevents the generic gate renderer from
+        # misclassifying an incomplete assembly subtotal as actual weight.
+        return rows[:1] + [("UNIT WEIGHT",label)] + rows[1:]
     fills = q.get("fillMetas") or []
     mode = q.get("louverSpacingMode") or cfg.get("louverSpacingMode")
     custom = mode == "custom_members" or bool(cfg.get("customMembers"))

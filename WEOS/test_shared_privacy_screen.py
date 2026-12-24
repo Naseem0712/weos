@@ -160,3 +160,21 @@ class SharedScreen(TestCase):
         self.assertTrue(q["screenLayout"]["closedPlot"])
         self.assertEqual(q["wallPostCount"],4)
         self.assertEqual([h["qty"] for h in q["hardware"]],[4,16])
+
+    def test_shared_screen_pdf_partial_weight(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from WEOS.factory.project_engine import _gate_line_result
+        from WEOS.factory.marqt_pdf import render_marqt_pdf
+        for plot in (False,True):
+            c=self.config()
+            c["qty"]=2
+            if plot: c["sharedPrivacyScreen"]["runs"]=[{"lengthMm":3000,"turnDeg":90,"panels":[{"heightMm":1200}]},{"lengthMm":2000,"panels":[{"heightMm":1200}]}]
+            line={"product":"gates_privacy","productType":"gate","options":{"gate":c},"width":5000 if plot else 7620,"height":1200 if plot else 1219.2,"qty":2,"commercialPricing":True,"quoteMarkupPct":80}
+            result=_gate_line_result(line)
+            blob=render_marqt_pdf({},{"customer":"Synthetic weight test","quoteNumber":"TEST-WEIGHT","lines":[result]})
+            text=" ".join(" ".join(p.extract_text() for p in PdfReader(BytesIO(blob)).pages).split())
+            kg=result["gate"]["weight"]["aluminiumKg"]/2
+            self.assertIn(f"Estimated known aluminium profiles: {kg:.2f} kg / unit",text)
+            self.assertIn("excludes base plates, anchors and other hardware",text)
+            self.assertNotIn("kg actual",text)
