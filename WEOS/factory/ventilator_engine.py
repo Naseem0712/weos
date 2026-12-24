@@ -151,7 +151,11 @@ def format_ventilator_description(
     colour = _s(q.get("colour") or cfg.get("colour"), "matt_black").replace("_", " ")
     mode = _s(q.get("mode") or cfg.get("mode"), "split")
     bits = ["Bathroom ventilator", f"{mm_n(w)}×{mm_n(h)} mm", glass, colour]
-    if mode == "full_cutout":
+    if q.get("layoutPreset"):
+        bits.append(str(q["layoutPreset"]).replace("_"," "))
+        if q.get("exhaust"):
+            bits.append(f"fan Ø{mm_n(q.get('fanDiameterMm') or 200)} mm")
+    elif mode == "full_cutout":
         bits.append(f"fan cut-out Ø{mm_n(q.get('fanDiameterMm') or cfg.get('fanDiameterMm') or 200)} mm")
     else:
         louvers_side = _s(q.get("louversSide") or cfg.get("louversSide"), "left")
@@ -314,7 +318,7 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
     bom_total = money_n(sum(_f(it.get("amount")) for it in items) + extras_total)
     selling_per_unit = _f(cfg.get("manualRatePerUnit") or cfg.get("sellingRate") or cfg.get("sellingPerUnit"), 0.0)
     markup = cfg.get("markupPercent")
-    if markup not in (None, ""):
+    if markup not in (None, "") and not cfg.get("layoutPreset"):
         from math import isfinite
         pct = float(markup)
         if not isfinite(pct) or not 0 <= pct <= 10000:
@@ -324,7 +328,7 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if bom_total <= 0 or billable <= 0:
             raise ValueError("Ventilator cost is unavailable.")
         selling_per_unit = money_n(bom_total * qty * (1 + pct / 100) / billable)
-    selling_total = (money_n(bom_total * qty * (1 + pct / 100)) if markup not in (None, "")
+    selling_total = (money_n(bom_total * qty * (1 + pct / 100)) if markup not in (None, "") and not cfg.get("layoutPreset")
                      else money_n(selling_per_unit * billable) if selling_per_unit else money_n(0))
 
     left_role = louvers_fill if louvers_side == "left" else remain_fill
@@ -354,7 +358,7 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
             "heightMm": mm_n(height_mm),
         })
 
-    return {
+    result = {
         "productType": "bathroom_ventilator",
         "mode": mode,
         "widthMm": mm_n(width_mm),
@@ -414,6 +418,19 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         "sellingTotal": selling_total,
         "qty": qty,
     }
+    if cfg.get("layoutPreset"):
+        from WEOS.factory.ventilator_presets import apply_preset
+        result = apply_preset(cfg, result)
+        if markup not in (None, ""):
+            pct = float(markup)
+            if not math.isfinite(pct) or not 0 <= pct <= 10000:
+                raise ValueError("Enter a valid markup percentage.")
+            if any(row["rate"] <= 0 for row in result["items"]):
+                raise ValueError("Ventilator material rates are incomplete. Complete costing before applying markup.")
+            result["sellingTotal"] = money_n(result["bomTotal"] * qty * (1+pct/100))
+            result["sellingPerUnit"] = money_n(result["sellingTotal"] / billable)
+            result["manualRatePerUnit"] = result["sellingPerUnit"]
+    return result
 
 
 def _frame_d(x: float, y: float, w: float, h: float, t: float) -> str:
@@ -633,6 +650,9 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION, _dim_line_h, _dim_line_v
 
     q = quote if isinstance(quote, Mapping) and quote else compute_ventilator(cfg)
+    if q.get("presetPlan"):
+        from WEOS.factory.ventilator_presets import preset_svg
+        return preset_svg(cfg,q)
     width = _f(q.get("widthMm"), 600)
     height = _f(q.get("heightMm"), 450)
     if width <= 0 or height <= 0:

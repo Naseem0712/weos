@@ -220,12 +220,57 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
     }
 
 
+def _ventilator_preset_config(line):
+    opts=line.get("options") or {}
+    cfg=opts.get("ventilator") if isinstance(opts,Mapping) else None
+    if not isinstance(cfg,Mapping): cfg=line.get("ventilator")
+    return cfg if isinstance(cfg,Mapping) and cfg.get("layoutPreset") else None
+
+
+def _ventilator_preset_materials(line,cfg,include_elevations=False):
+    # Do not send a ventilator through generic window nesting or silently issue
+    # an ordinary rectangular pane where a special fan cutout is required.
+    from base64 import b64encode
+    from WEOS.factory.ventilator_engine import compute_ventilator,ventilator_svg
+    opts=line.get("options") or {}
+    q=opts.get("ventilatorQuote") if isinstance(opts,Mapping) else None
+    out={"product":"Casement ventilator","qty":_f(line.get("qty") or line.get("quantity"),1),
+         "geometryVerified":False,"stockPlanPending":True,"materials":[],"hardware":[],"glass":{},
+         "colour":_colour_label(line),"procurementWarnings":["HOLD: confirm ventilator profile stock and vendor deductions before ordering or cutting."]}
+    try:
+        if not isinstance(q,Mapping) or not q.get("presetPlan"):
+            q=compute_ventilator(cfg)
+        plan=q["presetPlan"]
+        out["materials"]=[dict(c,kind="profile",cutLengthM=c.get("lengthM"),colour=q["colour"]) for c in plan["cuts"]]
+        order_keys={"mullion_connector","casement_hardware","handle","hinge"}
+        out["hardware"]=[{"name":r["label"],"qty":r["qty"],"unit":r["unit"]} for r in q["items"] if r["key"] in order_keys]
+        panes=[]
+        for p in plan["panes"]:
+            p=dict(p)
+            if p.get("cutout"):
+                hole=p["cutout"]
+                p["position"]+=f" · Ø{hole['diameterMm']:g} mm central cutout; verify before toughening"
+                p["templateRequired"]=True
+            panes.append(p)
+        out["glass"]={"name":q["glassLabel"],"panes":panes,
+                      "areaSft":sum(p["widthMm"]*p["heightMm"] for p in panes)/92903.04}
+        out["procurementWarnings"].extend(plan["checks"])
+        if include_elevations:
+            out["elevationData"]="data:image/svg+xml;base64,"+b64encode(ventilator_svg(cfg,q).encode()).decode()
+    except (ValueError,TypeError,KeyError):
+        out["procurementWarnings"].append("Exact saved ventilator preset plan unavailable; reopen for verification.")
+    return out
+
+
 def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any] | None = None,
                             include_elevations: bool = False) -> dict[str, Any]:
     """One quote line → materials, hardware, glass with catalogue names."""
     from WEOS.factory.design_cost import compute_design_cost
     from WEOS.factory.quote_item_snapshot import product_id_of
 
+    vent_cfg=_ventilator_preset_config(line)
+    if vent_cfg:
+        return _ventilator_preset_materials(line,vent_cfg,include_elevations)
     opts = line.get("options") or {}
     cfg = opts.get("shower") if isinstance(opts, Mapping) else None
     if not isinstance(cfg, Mapping):
@@ -695,7 +740,7 @@ def build_quote_materials_list(
     # Dedicated product lists bypass window nesting, so no window profiles
     # can leak into estimates even if a saved line has a stale window series.
     generic = [(i, ln if ln.get("lineId") or ln.get("id") else {**ln, "lineId": f"L{i+1}"})
-               for i, ln in enumerate(active) if not specialty_materials_world(ln)]
+               for i, ln in enumerate(active) if not specialty_materials_world(ln) and not _ventilator_preset_config(ln)]
     quote_pack: dict[str, Any] = {}
     packed_by_index: dict[int, Mapping[str, Any]] = {}
     try:

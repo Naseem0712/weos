@@ -507,6 +507,17 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
         price = customer_price(raw_cost, qty, finish=finish)
     else:
         notes.append("This configuration needs a custom quotation.")
+    # Safe categorical diagnostics only; never expose private rates or BOM.
+    reason=None
+    if price is None:
+        if design.get("missingMaterialRates") or design.get("missingClip"):
+            reason="catalogue_components_missing"
+        elif (design.get("glass") or {}).get("rateSource")!="catalogue":
+            reason="glass_tariff_missing"
+        elif design.get("costIssues"):
+            reason="design_validation_pending"
+        else:
+            reason="no_public_price"
     specs = product.get("specifications") or {}
     window_specs = [{"label": "Profile series", "value": "50 mm Euro / Prestige casement" if product_id == EURO_50 else "40 mm Standard casement"}]
     _append_spec(window_specs, "Outer frame", specs.get("track"))
@@ -521,5 +532,6 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
         "glassShutters": 1, "meshShutters": 0, "quantity": qty,
         "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
         "priceBasis": "indicative" if price else "unavailable", "priceNotes": notes,
+        **({"publicPriceReason":reason} if reason else {}),
         "windowSpecs": window_specs, "previewSvg": svg, "currency": "INR", "priceBeforeGst": price,
     }

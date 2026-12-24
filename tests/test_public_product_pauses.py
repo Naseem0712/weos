@@ -6,7 +6,8 @@ from WEOS.api.public_discovery import DETAILS
 import pytest
 
 def test_hidden_public_and_new_products():
-    ids={x['product'] for x in get_products()['products']}
+    rows=get_products()['products'];ids={x['product'] for x in rows}
+    assert next(x for x in rows if x['product']=='ventilator')['family']=='casement'
     assert ids==set(DETAILS) and {'ventilator','folding','skylight'}<=ids
     assert 'cladding' not in ids and 'upvc' not in ids
     app=FastAPI();app.include_router(router)

@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from mcp.server.fastmcp.exceptions import ToolError
 from starlette.concurrency import run_in_threadpool
 
@@ -89,22 +89,40 @@ PRODUCTS = {
 LAYOUTS = ["auto", "1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
 
 
+VENT_FIELDS = ("vent_series","fan_diameter_mm","divider_width_mm","top_height_mm","orientation","exhaust")
+
+def vent_kwargs(req):
+    return {("series" if k=="vent_series" else k):getattr(req,k) for k in VENT_FIELDS if getattr(req,k,None) is not None}
+
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     product: Product
     width_mm: float = Field(gt=0, le=10000)
     height_mm: float = Field(gt=0, le=10000)
     qty: int = Field(default=1, ge=1, le=50)
-    layout: str | None = Field(default=None, max_length=24)
+    layout: str | None = Field(default=None, max_length=25)
     glass: str | None = Field(default=None, max_length=36, pattern="^[a-z0-9_]+$")
     finish: str | None = Field(default=None, max_length=24)
     request_mode: Literal["confirmed", "illustrative"] = Field(default="illustrative", description="Confirmed: require all applicable selections, no guessing. Illustrative: labelled default scenario only; report every assumption.")
+
+    vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
+    fan_diameter_mm: float | None = Field(default=None, gt=0, le=2400)
+    divider_width_mm: float | None = Field(default=None, gt=0, le=2400)
+    top_height_mm: float | None = Field(default=None, gt=0, le=2400)
+    orientation: Literal["left","right"] | None = None
+    exhaust: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_vent_only(self):
+        if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
+            raise ValueError("Ventilator-specific options require the ventilator product")
+        return self
 
 
 @mcp.tool(annotations=READ)
 def get_products() -> dict[str, object]:
     """Find the relevant WEOS window, door, shower, partition, iron gate, grill or aluminium louver product. Return named series, public feature pages and signup links. Call get_configurations before estimating; never infer product specifications."""
-    return {"products": [{"product": k, "family": v[0], "tier": v[1], "series": v[2], **product_details(k)}
+    return {"products": [{"product": k, "family": "casement" if k=="ventilator" else v[0], "tier": v[1], "series": v[2], **product_details(k)}
                          for k, v in PRODUCTS.items()]}
 
 
@@ -157,6 +175,38 @@ def _get_configurations(product: Product) -> dict[str, object]:
                              and product != "minimal" else "shutters" if product == "minimal" else "opening"}
 
 
+class PublicSelectionError(ValueError):
+    def __init__(self, reason, note):
+        super().__init__(note)
+        self.reason=reason
+        self.note=note
+
+def check_choices(options, layout, glass, finish):
+    if layout not in options["layouts"]:
+        raise PublicSelectionError("unsupported_layout","Selected opening/layout is not available for this series. Choose an exact supported layout from get_configurations.")
+    if glass not in (options["glass"] or [None]):
+        raise PublicSelectionError("unsupported_glass","Selected glass make-up or thickness is not available in this series' public catalogue. Ask for a compatible selection or custom quotation; do not substitute.")
+    if finish not in (options.get("finishes") or [None]):
+        raise PublicSelectionError("unsupported_finish","Selected finish is not available for this public series. Choose an exact supported finish from get_configurations.")
+
+def selection_hold(product, exc):
+    if isinstance(exc,PublicSelectionError):
+        return {"product":product,"status":"HOLD","reason":exc.reason,"note":exc.note}
+    # Only exact known native messages map to public diagnostic codes. Never
+    # serialize arbitrary exception messages, raw inputs or catalogue rates.
+    known={
+      "Enter valid width and height in millimetres.":("unsupported_dimensions","Width and height must be valid millimetre values within the native preview bounds."),
+      "Choose compatible glazing from the series catalogue.":("unsupported_glass","Glazing is not compatible with the selected series' public catalogue."),
+      "Choose a supported casement layout.":("unsupported_layout","The requested casement layout is unsupported by the current series."),
+      "The selected Euro layout could not be produced.":("native_layout_mismatch","Native drawing did not reproduce the requested casement layout. No fallback or price was released."),
+      "The selected Euro handing could not be produced.":("native_handing_mismatch","Native drawing did not reproduce the selected hinge direction. No fallback or price was released."),
+      "50 mm Euro profile data is unavailable.":("series_catalogue_missing","The matching casement series catalogue was unavailable."),
+      "Profile or track data is unavailable.":("series_catalogue_missing","The matching profile or track catalogue was unavailable."),
+      "Preview is unavailable for this size and layout.":("native_layout_mismatch","The native drawing did not reproduce this requested size and layout."),
+    }
+    reason,note=known.get(str(exc),("unsupported_configuration","The selected size or configuration could not be processed. Exact cause was not verified; request review."))
+    return {"product":product,"status":"HOLD","reason":reason,"note":note}
+
 def compute(req, options=None):
     product = req.product
     family, _, series = PRODUCTS[product]
@@ -165,14 +215,13 @@ def compute(req, options=None):
     layout = req.layout if req.layout is not None else options["layouts"][0]
     glass = req.glass if req.glass is not None else options.get("defaultGlass", next(iter(options["glass"]), None))
     finish = req.finish if req.finish is not None else next(iter(options.get("finishes", [])), None)
-    if layout not in options["layouts"] or glass not in (options["glass"] or [None]) or finish not in (options.get("finishes") or [None]):
-        raise ValueError("Unsupported options")
+    check_choices(options,layout,glass,finish)
     out = dict(product=product, width_mm=w, height_mm=h, qty=qty, glass=glass, finish=finish,
                layout=layout, area_sqft=round(w*h*qty/92903.04, 3))
     if family == "ventilator":
         from WEOS.factory.ventilator_public import estimate
-        result=estimate(w,h,qty,layout,glass,finish)
-        if result["status"]=="HOLD": result["note"]=result.pop("reason"); result["reason"]="no_public_price"
+        result=estimate(w,h,qty,layout,glass,finish,**vent_kwargs(req))
+        if result["status"]=="HOLD": result["note"]=result.pop("reason"); result["reason"]=result.pop("hold_code","no_public_price")
         return result
     if family == "skylight":
         from WEOS.factory.public_skylight import skylight_public_preview
@@ -182,7 +231,7 @@ def compute(req, options=None):
         return dict(out,status="indicative",currency="INR",scope=q["serviceScope"],unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design=q.get("design"),note=q["notice"])
     if family == "folding":
         from WEOS.factory.folding_public import estimate
-        result=estimate(w,h,qty,layout,glass,finish)
+        result=estimate(w,h,qty,layout,glass,finish,**vent_kwargs(req))
         if result["status"]=="HOLD": result["note"]=result.pop("reason");result["reason"]="no_public_price"
         return result
     if family == "gate":
@@ -222,7 +271,7 @@ def compute(req, options=None):
         q = locked_window_preview(FINDER_PAGE, w, h, glass, finish, qty, series=series, **args)
     price = q.get("priceBeforeGst")
     if not price or not price.get("lineTotal", 0) > 0:
-        return dict(out, status="HOLD", reason="No verified public estimate for this selection.")
+        return dict(out, status="HOLD", reason=q.get("publicPriceReason") or "no_public_price", note="No verified public selling estimate for this selection. Confirm matching catalogue and engineering details.")
     return dict(out, status="indicative", currency="INR", scope=q.get("serviceScope", out.get("scope")),
                 unit_before_gst=price["unitPrice"], total_before_gst=price["lineTotal"],
                 note="Indicative selling estimate before GST; not purchase costs or a final offer. Confirm dimensions, glass, hardware, service coverage and installation availability before ordering.")
@@ -254,14 +303,14 @@ async def _evaluate(req):
                     return add_context(req, options, missing)
                 try:
                     result = compute(req, options=options)
-                except ValueError:
-                    result = {"product": req.product, "status": "HOLD", "reason": "Check size and configuration against available options."}
+                except ValueError as exc:
+                    result = selection_hold(req.product,exc)
                 except Exception:
                     result = {"product": req.product, "status": "HOLD", "reason": "Public estimate unavailable. Request review."}
                 return add_context(req, options, result)
             return await run_in_threadpool(run)
-        except ValueError:
-            return {"product": req.product, "status": "HOLD", "reason": "Check size and configuration against available options."}
+        except ValueError as exc:
+            return selection_hold(req.product,exc)
         except Exception:
             return {"product": req.product, "status": "HOLD", "reason": "Public estimate unavailable. Request review."}
         finally:

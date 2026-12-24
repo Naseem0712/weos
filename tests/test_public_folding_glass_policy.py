@@ -48,7 +48,7 @@ def test_frosted_vent_native_fixed_and_exact_top_hung_handle_seller_prices(monke
     from WEOS.factory.ventilator_engine import compute_ventilator
     token=vendor_gst.set(SELLER)
     try:
-        raw=compute_ventilator(dict(widthMm=600,heightMm=450,qty=2,mode="split",
+        raw=compute_ventilator(dict(widthMm=600,heightMm=450,qty=2,mode="split",layoutPreset="split",
                   louversSide="left",louversFill="glass",remainFill="top_hung",colour="matt_black",
                   sectionSeries="40mm_casement_standard",minimumBillingSqft=4,glassId="5mm_frosted_tuff",
                   glassColour="frosted",glassLabel="5 mm frosted toughened",glassThicknessMm=5,

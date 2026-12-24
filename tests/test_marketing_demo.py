@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from WEOS.api import marketing_demo as m
 
 PATH='/api/public/v1/marketing-preview'
-ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst','budget_min_before_gst','budget_max_before_gst','budget_basis','budget_measure','budget_quantity','design','width_mm','height_mm','series','billable_sqft','nominal_leaf_count','nominal_leaf_width_mm','material','layout_requested','billable_width_mm','billable_height_mm','glass_allowance_sqft','leaf_count','geometry_status','price_basis'}
+ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst','budget_min_before_gst','budget_max_before_gst','budget_basis','budget_measure','budget_quantity','design','width_mm','height_mm','series','billable_sqft','nominal_leaf_count','nominal_leaf_width_mm','material','layout_requested','billable_width_mm','billable_height_mm','glass_allowance_sqft','leaf_count','geometry_status','price_basis','selected_dimensions','clear_bays','fabrication_note'}
 PRICED=(set(m.PRODUCTS)-{'aluminium_louver','iron_grill'})|{'glass_partition'}
 RANGES={'railing','staircase','aluminium_louver','iron_grill','pergola'}
 DIMENSIONS={'railing':(2600,1100),'staircase':(1800,1080),'ventilator':(600,450),'cladding':(2000,1500),'pergola':(3000,2400),'skylight':(3000,2400),'telescopic':(3000,2100)}
@@ -42,3 +42,16 @@ def test_svg_attacks():
 
 if __name__=='__main__':
     test_all_native_product_previews();test_strict_inputs_and_hold();test_svg_attacks();print('PASS 21 native products, 9 strict input fixtures, 1 unsupported layout, 12 SVG attack fixtures')
+
+def test_c40_specific_diagnostics():
+    from WEOS.api.public_mcp import Request, compute, selection_hold
+    from WEOS.factory.public_tool_usage import result_reason
+    for field, bad, reason in (("layout","3-2-1","unsupported_layout"),("glass","dgu_5_8_5","unsupported_glass"),("finish","brush_gold","unsupported_finish")):
+        body=dict(product="c40",width_mm=1200,height_mm=1500)|{field:bad}
+        with __import__('pytest').raises(ValueError) as e: compute(Request(**body))
+        r=selection_hold("c40",e.value)
+        assert result_reason(r)==reason
+        app=FastAPI();app.include_router(m.router)
+        assert TestClient(app).post(PATH,json=body).json()["reason"]==reason
+    assert result_reason(selection_hold("c40",ValueError("The selected Euro handing could not be produced.")))=="native_handing_mismatch"
+    assert "PRIVATE RATE" not in str(selection_hold("c40",ValueError("PRIVATE RATE 123")))

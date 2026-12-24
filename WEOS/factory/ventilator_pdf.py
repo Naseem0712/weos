@@ -64,6 +64,67 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
     height = _f(q.get("heightMm") or line.get("height"), 450)
     if width <= 1.0 or height <= 1.0:
         return False
+    if q.get("layoutPreset") or _cfg.get("layoutPreset"):
+        # Same exact versioned plan as the live preview; never fall back to
+        # the legacy two-column C50 illustration for an advanced preset.
+        c.saveState()
+        try:
+            plan=q["presetPlan"]
+            scale=min((box_w-24)/width,(box_h-42)/height)
+            ox=x+(box_w-width*scale)/2; oy=y+21
+            def box(bx,by,bw,bh,fill=True):
+                c.rect(ox+bx*scale,oy+(height-by-bh)*scale,bw*scale,bh*scale,fill=int(fill),stroke=1)
+            def fan(bx,by,bw,bh,d):
+                cx=ox+(bx+bw/2)*scale; cy=oy+(height-by-bh/2)*scale
+                r=d*scale/2
+                c.setFillColorRGB(1,1,1);c.circle(cx,cy,r,stroke=1,fill=1)
+                c.setFillColorRGB(.96,.97,.98);c.circle(cx,cy,r*.92,stroke=1,fill=1)
+                for j in range(6):
+                    c.saveState();c.translate(cx,cy);c.rotate(j*60)
+                    blade=c.beginPath();blade.moveTo(r*.16,0)
+                    blade.curveTo(r*.32,r*.24,r*.48,r*.48,r*.76,r*.23)
+                    blade.curveTo(r*.85,-r*.04,r*.55,-r*.11,r*.29,-r*.20)
+                    blade.close();c.setFillColorRGB(.56,.59,.62);c.drawPath(blade,fill=1,stroke=1);c.restoreState()
+                c.setFillColorRGB(.31,.33,.36);c.circle(cx,cy,r*.18,stroke=1,fill=1)
+                c.setFont("Helvetica",6);c.setFillColorRGB(.35,.35,.35)
+                c.drawCentredString(cx,cy,f"Ø{d:g} mm HOLD")
+            c.setStrokeColorRGB(.1,.1,.1);c.setLineWidth(.5)
+            c.setFillColorRGB(.92,.92,.92);box(0,0,width,height)
+            for p in plan["panels"]:
+                bx,by,bw,bh=p["x"],p["y"],p["widthMm"],p["heightMm"]
+                role=p["role"];c.setFillColorRGB(.85,.87,.92)
+                if role.startswith("louvers"):
+                    c.setFillColorRGB(1,1,1);box(bx,by,bw,bh)
+                    # Illustration only; unverified blade pitch remains HOLD.
+                    for j in range(1,p["illustrativeSlats"]+1):
+                        row=by+bh*j/(p["illustrativeSlats"]+2)
+                        c.setFillColorRGB(.8,.8,.8);box(bx,row,bw,bh/22)
+                else:
+                    box(bx,by,bw,bh)
+                    if role=="top_hung":
+                        sash=p["sash"];sx,sy,sw,sh=sash["x"],sash["y"],sash["widthMm"],sash["heightMm"]
+                        t=min(sash["faceMm"],sw/3,sh/3)
+                        c.setFillColorRGB(.85,.87,.92);box(sx,sy,sw,sh)
+                        box(sx+t,sy+t,sw-2*t,sh-2*t,False)
+                        if q.get("handle"):
+                            c.circle(ox+(sx+sw/2)*scale,oy+(height-sy-sh+t)*scale,max(1,t*scale/4),stroke=1,fill=0)
+                        for hx in hinge_centers_span_mm(sw,q.get("hingesPerDoor") or 2):
+                            c.setFillColorRGB(.8,.8,.8);box(sx+hx-6,sy,12,4)
+                if p.get("fan"): fan(bx,by,bw,bh,p["fan"]["diameterMm"])
+                c.setFillColorRGB(.15,.15,.15);c.setFont("Helvetica",6)
+                c.drawCentredString(ox+(bx+bw/2)*scale,oy+(height-by-bh)*scale+2,role.replace("_"," "))
+            for d in plan["dividers"]:
+                c.setFillColorRGB(.92,.92,.92);box(d["x"],d["y"],d["width"],d["height"])
+            c.setFillColorRGB(.1,.1,.1);c.setFont("Helvetica",7)
+            c.drawCentredString(x+box_w/2,y+7,f"{width:g} × {height:g} mm · {plan['preset'].replace('_',' ')}")
+            if plan["geometryState"]=="HOLD":
+                c.setFillColorRGB(.75,.15,.05);c.drawCentredString(x+box_w/2,y+box_h-8,"HOLD: verify fabrication")
+        except Exception:
+            c.setFillColorRGB(.75,.15,.05);c.setFont("Helvetica",8)
+            c.drawString(x+5,y+box_h/2,"HOLD: exact ventilator preset preview unavailable")
+        finally:
+            c.restoreState()
+        return True
     mode = _s(q.get("mode"), "split").lower()
     if mode in ("full", "cutout", "cut-out", "round", "fan_cut"):
         mode = "full_cutout"

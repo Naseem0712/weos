@@ -3,9 +3,9 @@ from typing import Literal
 import re
 from xml.etree import ElementTree as ET
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
-from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call
+from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold
 from WEOS.factory.tenant_catalogue import vendor_gst
 from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
 
@@ -17,9 +17,22 @@ class Demo(BaseModel):
     width_mm: float = Field(ge=300,le=6500)
     height_mm: float = Field(ge=300,le=3500)
     qty: int = Field(default=1, ge=1,le=20)
-    layout: str|None = Field(default=None,max_length=24)
+    layout: str|None = Field(default=None,max_length=25)
     glass: str|None = Field(default=None,max_length=36,pattern=r'^[a-z0-9_]+$')
     finish: str|None = Field(default=None,max_length=24)
+
+    vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
+    fan_diameter_mm: float | None = Field(default=None, gt=0, le=2400)
+    divider_width_mm: float | None = Field(default=None, gt=0, le=2400)
+    top_height_mm: float | None = Field(default=None, gt=0, le=2400)
+    orientation: Literal["left","right"] | None = None
+    exhaust: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_vent_only(self):
+        if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
+            raise ValueError("Ventilator-specific options require the ventilator product")
+        return self
 
 EXTRAS={'folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator'}
 
@@ -49,7 +62,7 @@ def build(req):
         r=Request(product=p,width_mm=w,height_mm=h,qty=n,layout=req.layout,glass=req.glass,finish=req.finish)
         f,_,series=PRODUCTS[p]; options=get_configurations(p)
         layout=r.layout or options['layouts'][0]; glass=r.glass or options.get('defaultGlass',options['glass'][0]); finish=r.finish or options.get('finishes',[None])[0]
-        if layout not in options['layouts'] or glass not in options['glass'] or finish not in options.get('finishes',[None]): raise ValueError('Unsupported selection')
+        check_choices(options,layout,glass,finish)
         response.update(layout=layout,glass=glass,finish=finish)
         if f=='shower':
             from WEOS.factory.shower_engine import shower_svg,compute_shower
@@ -72,15 +85,15 @@ def build(req):
         else:
             from WEOS.factory.woodenmax_window_preview import FINDER_PAGE,locked_window_preview
             args=dict(opening=layout) if f=='casement' else dict(zip(('tracks','glass_count','mesh_count'),map(int,layout.split('-'))))
-            q=locked_window_preview(FINDER_PAGE,w,h,glass,finish,n,series=series,**args); svg=q.get('previewSvg'); price=q.get('priceBeforeGst'); response['scope']=q.get('serviceScope'); materials=['Aluminium outer frame','Glass','Compatible opening hardware'] if f=='casement' else ['Aluminium track and sash','Glass shutters','Interlock and operating hardware']
+            q=locked_window_preview(FINDER_PAGE,w,h,glass,finish,n,series=series,**args); svg=q.get('previewSvg'); price=q.get('priceBeforeGst'); response['scope']=q.get('serviceScope'); response.update(reason=q['publicPriceReason']) if q.get('publicPriceReason') else None; materials=['Aluminium outer frame','Glass','Compatible opening hardware'] if f=='casement' else ['Aluminium track and sash','Glass shutters','Interlock and operating hardware']
     elif p in EXTRAS:
         if p in {'ventilator','skylight','folding'}:
             from WEOS.api.public_mcp import compute, _get_configurations
             opt=_get_configurations(p); layout=req.layout or opt['layouts'][0]; glass=req.glass or opt.get('defaultGlass'); finish=req.finish or next(iter(opt.get('finishes',[])),None)
             if p=='ventilator':
                 from WEOS.factory.ventilator_public import estimate
-                q=estimate(w,h,n,layout,glass,finish,include_svg=True);image=_image(q.pop('svg',None))
-                return response|q|{'svg':image,'materials':['40mm casement profile system','Selected glass and fittings'],'note':q.get('note') or q.get('reason'),'reason':'no_public_price'} if q['status']=='HOLD' else response|q|{'svg':image,'materials':['40mm casement profile system','Selected glass and fittings']}
+                q=estimate(w,h,n,layout,glass,finish,include_svg=True,**vent_kwargs(req));image=_image(q.pop('svg',None));hold_code=q.pop('hold_code','no_public_price')
+                return response|q|{'svg':image,'materials':[('50mm' if q.get('series')=='50mm_casement_prestige' else '40mm')+' casement profile system','Selected glass and fittings'],'note':q.get('note') or q.get('reason'),'reason':hold_code} if q['status']=='HOLD' else response|q|{'svg':image,'materials':[('50mm' if q.get('series')=='50mm_casement_prestige' else '40mm')+' casement profile system','Selected glass and fittings']}
             if p=='skylight':
                 from WEOS.factory.public_skylight import skylight_public_preview
                 q=skylight_public_preview(w,h,n,layout,glass,finish); response.update(layout=layout,glass=glass,finish=finish,design=q.get('design'),scope=q['serviceScope'],price_review_note=q.get('reason') or q['notice']);out=_finish(response,q.get('svg'),['MS roof frame and grid','Selected laminated glass','Pressure-plate fixing system'],q.get('priceBeforeGst'));
@@ -156,7 +169,7 @@ def _finish(response,svg,materials,price):
         if budget:
             response.update(budget,status='indicative_range',note=budget['budget_basis']+' Verify site and structural suitability before fabrication.')
         else:
-            response['reason']='no_public_price'
+            response.setdefault('reason','no_public_price')
             response['note']=response.pop('price_review_note',MISSING.get(response['product'],'No verified public tariff for this selection. Request a measured quote.'))+' Native design remains available.'
     return response
 
@@ -164,7 +177,7 @@ async def _marketing_preview(req: Demo):
     async with slots:
         token=vendor_gst.set(None)
         try: return await run_in_threadpool(build,req)
-        except ValueError: return {'product':req.product,'status':'HOLD','reason':'unsupported_configuration','note':'The selected dimensions or configuration are not supported by this public preview. Review the full WEOS workspace.'}
+        except ValueError as exc: return selection_hold(req.product,exc)
         except Exception: return {'product':req.product,'status':'HOLD','note':'Native engine preview did not complete. Retry or contact WEOS support.','reason':'native_engine_error'}
         finally: vendor_gst.reset(token)
 

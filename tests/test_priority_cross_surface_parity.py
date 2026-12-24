@@ -40,3 +40,20 @@ def test_three_surface_parity(public_gate_tariffs):
             if field in w: assert w[field]==r.get(field),(product,field)
         assert all(term not in str(w).lower() for term in ("purchase_rate","totalcost","markuppercent","customer_id","customername"))
         print(product, r["status"], "parity verified")
+      for layout, extra in [
+          ("fixed_full",{}),("fixed",{"divider_width_mm":440,"orientation":"right"}),("split",{"divider_width_mm":460,"orientation":"left"}),
+          ("full_cutout",{"fan_diameter_mm":150}),("side_louver",{"divider_width_mm":400,"exhaust":True,"fan_diameter_mm":180,"orientation":"right"}),
+          ("top_hung_fan_bottom_fixed",{"divider_width_mm":400,"top_height_mm":500,"fan_diameter_mm":150,"orientation":"right"})]:
+        req={"product":"ventilator","width_mm":1000,"height_mm":900,"qty":1,"layout":layout,
+             "vent_series":"50mm_casement_prestige","glass":"5mm_clear_toughened","finish":"matt_black",**extra}
+        r=c.post("/api/public/v1/estimate",json=req).json()
+        w=c.post("/api/public/v1/marketing-preview",json=req).json()
+        m=c.post("/mcp",headers={"Accept":"application/json, text/event-stream"},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"calculate_estimate","arguments":{"request":req}}}).json()["result"]["structuredContent"]
+        assert r["status"]==w["status"]==m["status"]
+        assert r["selected_dimensions"]==w["selected_dimensions"]==m["selected_dimensions"]
+        assert r.get("total_before_gst")==w.get("total_before_gst")==m.get("total_before_gst")
+        assert w["svg"] and "data-layout-preset" in w["svg"]
+        print("ventilator",layout,r["status"],"parity verified")
+      bad={"product":"c40","width_mm":1000,"height_mm":900,"fan_diameter_mm":150}
+      assert c.post("/api/public/v1/estimate",json=bad).status_code==422
+      assert c.post("/api/public/v1/marketing-preview",json=bad).status_code==422

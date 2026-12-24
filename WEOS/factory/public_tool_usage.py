@@ -28,6 +28,7 @@ CLIENTS = frozenset({"ChatGPT", "Claude", "Codex", "Claude Code", "Cursor", "VS 
                      "MCP Inspector", "Windsurf", "Cline", "WEOS website", "Other", "Unknown"})
 REASONS = frozenset({"none", "unspecified", "historical_unknown", "shower_price_review",
                      "no_public_price", "unsupported_configuration", "native_preview_unavailable",
+                     "unsupported_layout","unsupported_glass","unsupported_finish","unsupported_dimensions","native_layout_mismatch","native_handing_mismatch","series_catalogue_missing","catalogue_components_missing","glass_tariff_missing","design_validation_pending","fan_package_missing","louver_package_missing",
                      "native_engine_error", "multiple_reasons", "clarification_required", "invalid_tool_arguments", "unknown_tool",
                      "method_not_allowed", "body_size", "rate_limit", "invalid_test_token",
                      "invalid_request", "unsupported_media", "not_found", "access_denied", "http_rejected",
@@ -196,6 +197,7 @@ def result_reason(result):
                "unsupported_configuration": "unsupported_configuration",
                "native_preview_unavailable": "native_preview_unavailable",
                "clarification_required": "clarification_required"}
+    if isinstance(reason,str) and reason in REASONS: return reason
     return mapping.get(reason, "unspecified") if isinstance(reason, str) else "unspecified"
 
 

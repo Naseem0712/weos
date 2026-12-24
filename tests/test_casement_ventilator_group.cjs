@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const s=fs.readFileSync('WEOS/website/index.html','utf8');
+const f=s.slice(s.indexOf('function cartProductFamily('),s.indexOf('function cartProductChoices('));
+const w=s.slice(s.indexOf('function quoteWorkTypeAllows('),s.indexOf('function renderCartProductOptions('));
+const ctx={_worldFromBits:(type,id)=>id==='bathroom_ventilator'?'ventilator':id==='gates_privacy'?'gate':null,systemForProduct:p=>p.id==='bathroom_ventilator'?'ventilator':'sliding',quoteWorkType:()=> 'all'};
+vm.createContext(ctx);vm.runInContext(f+w,ctx);
+const vent={id:'bathroom_ventilator',productType:'bathroom_ventilator'};
+assert.equal(ctx.cartProductFamily(vent),'casement');
+assert.equal(ctx.quoteWorkTypeAllows(vent,'windows'),true);
+assert.equal(ctx.quoteWorkTypeAllows(vent,'ventilator'),true);
+assert.equal(ctx.quoteWorkTypeAllows({id:'s25',productType:'sliding'},'ventilator'),false);
+assert.equal(ctx.cartProductFamily({id:'gates_privacy',productType:'gate'}),'gate');
+assert(s.includes("systemForProduct(product)==='ventilator') return []"));
+console.log('PASS: casement family grouping, legacy ventilator preference, offline unsupported selection excluded');

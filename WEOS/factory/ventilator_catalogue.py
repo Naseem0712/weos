@@ -232,7 +232,7 @@ def enrich_config(cfg):
         rates.setdefault("glassPerSqft", glass)
     handle = (_exact_handle_rate(cfg) if not cfg.get("_legacyPricing") and "handlePerPc" not in rates
               and cfg.get("handle", True) and cfg.get("remainFill", "top_hung") == "top_hung"
-              and cfg.get("mode", "split") == "split" else None)
+              and (cfg.get("mode", "split") == "split" or cfg.get("layoutPreset") in {"split","top_hung_fan_bottom_fixed"}) else None)
     if handle is not None:
         rates.setdefault("handlePerPc", handle)
     hinges = ((cm.get("hardwarePack") or {}).get("hinges") or {})

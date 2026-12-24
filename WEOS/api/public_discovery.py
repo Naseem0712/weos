@@ -23,7 +23,7 @@ DETAILS = {
     'iron_gate': ('Iron louver gate', 'iron-gate', 'Standard coated supply package with supported gate movement, louver orientation and pattern.', 'Confirm sliding/swing/folding movement, louver orientation, pattern, support and site clearance.'),
     'iron_grill': ('Standard MS security grill', 'iron-grill', 'Category-level planning range; actual grid, section and fitting require a measured quote.', 'Confirm grille pattern, sections, openings, finish and fixing with a fabricator.'),
     'aluminium_louver': ('Fixed aluminium facade louvers', 'aluminium-louvers', 'Category-level planning range; native sample depicts fixed horizontal blades.', 'Confirm blade orientation, face, spacing, frame/support sections and coating with a fabricator.'),
-    'ventilator': ('40 mm bathroom ventilator', 'ventilator-design', 'Native physical dimensions with minimum 4 sqft billable per opening; selected compatible glass and hardware.', 'Confirm split fixed or top-hung layout, glazing and finish.'),
+    'ventilator': ('Casement ventilator design presets', 'ventilator-design', 'A predefined casement configuration with actual physical size and minimum 4 sqft billable per opening; selected compatible glass and hardware.', 'Confirm C40/C50, layout, exact divider dimensions, fan diameter where used, glazing and finish.'),
     'skylight': ('Laminated glass skylight', 'pergola-skylight', 'Native standard roof grid; fixed shading glazing or provisional access cell. Structural and operation details require review.', 'Confirm laminated make-up, dimensions, fixed/manual/motorized opening and structural supports.'),
     'folding': ('Aluminium folding door planning', 'folding-door', 'Standard aluminium folding selling budget with minimum 8 ft width and height; separately included selected glass allowance. Dedicated fabrication BOM remains unverified.', 'Confirm overall opening and preferred leaf count. Each leaf maximum 4 ft.'),
     'glass_partition': ('16×45 mm 1+1 glass partition', 'glass-partition', 'Standard 1+1 supply package, fixed and sliding glass panels.', 'Confirm 1+1 layout, glazing, finish and whether installation is required.'),
@@ -46,7 +46,7 @@ def configuration_details(product, options):
             'clarification_questions':['What are the exact overall opening width and height in mm, and quantity?',base['selection_question'],
                  'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'],
             'estimate_guidance':'Use confirmed mode for a real user configuration. Ask for missing selections; use illustrative mode only for a clearly labelled sample. Never silently substitute unsupported specifications.',
-            'preview_limits':{'width_mm':[300,6500],'height_mm':[300,3500],'quantity_max':20},
+            'preview_limits':{'width_mm':[300,2400] if product=='ventilator' else [300,6500],'height_mm':[300,2400] if product=='ventilator' else [300,3500],'quantity_max':20},
             'enquiry_url':marketing_url('/software/enquiry')}
 
 
@@ -59,7 +59,14 @@ def _default_values(req, options):
 
 def unspecified(req, options):
     # A quantity of 1 is a reasonable illustrative default, never a measured assumption.
-    return [k for k in supported_inputs(options) if k not in req.model_fields_set or getattr(req,k,None) is None]
+    fields=supported_inputs(options)
+    if req.product=='ventilator':
+        fields+=['vent_series']
+        if req.layout in ('split','fixed','side_louver','top_hung_fan_bottom_fixed'): fields+=['divider_width_mm','orientation']
+        if req.layout=='side_louver': fields+=['exhaust']
+        if req.layout=='top_hung_fan_bottom_fixed': fields+=['top_height_mm']
+        if req.layout in ('full_cutout','top_hung_fan_bottom_fixed') or (req.layout=='side_louver' and req.exhaust): fields+=['fan_diameter_mm']
+    return [k for k in fields if k not in req.model_fields_set or getattr(req,k,None) is None]
 
 
 def clarification(req, options):
@@ -84,6 +91,9 @@ def add_context(req, options, result):
     if (req.product!='folding' and 'width_mm' in result and 'height_mm' in result and 'layout' in result and
             300<=result['width_mm']<=6500 and 300<=result['height_mm']<=3500 and 1<=result.get('qty',0)<=20):
         config={k:result.get(k) for k in ('product','width_mm','height_mm','qty','layout','glass','finish')}
+        if req.product=='ventilator':
+            d=result.get('selected_dimensions',{})
+            config.update(vent_series=result.get('series'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=str(d['exhaust']).lower() if 'exhaust' in d else None)
         result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})
         result['design_preview_note']='Prefilled exact configuration; click Generate native preview to see the drawing. Native geometry can still require review; this is not manufacturing approval.'
     else:
@@ -100,6 +110,9 @@ def add_context(req, options, result):
     missing=unspecified(req,options)
     if req.request_mode=='illustrative' and missing:
         defaults=_default_values(req,options)
+        if req.product=='ventilator':
+            d=result.get('selected_dimensions',{})
+            defaults.update(vent_series=result.get('series','40mm_casement_standard'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=d.get('exhaust'))
         result['assumptions']={k:result.get(k,defaults.get(k)) for k in missing}
         result['confirmation_required']=missing
         result['estimate_mode']='illustrative_default_scenario'
