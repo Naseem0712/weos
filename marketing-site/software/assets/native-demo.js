@@ -3,24 +3,56 @@
   const form=document.querySelector('[data-native-demo]'); if(!form)return;
   const product=form.elements.product, layout=form.elements.layout, glass=form.elements.glass, finish=form.elements.finish;
   const status=form.querySelector('[role=status]'), drawing=form.querySelector('[data-native-image]'), total=form.querySelector('[data-native-price]'), specs=form.querySelector('[data-native-specs]');
+  // Presets are non-identifying configuration only; fragments are never sent to the server until the user clicks Generate.
+  const fragment=new URLSearchParams(location.hash.slice(1));
+  const allowed=new Set(['preview','product','width_mm','height_mm','qty','layout','glass','finish']);
+  const requested=fragment.get('preview')==='1';
+  const validNumeric=(v,min,max,whole=false)=>/^\d+(?:\.\d+)?$/.test(v||'')&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max&&(!whole||Number.isInteger(Number(v)));
+  const fixedChoices={glass_partition:{layout:'1+1',glass:'8mm_toughened',finish:'matt_black'},iron_grill:{layout:'fixed'},aluminium_louver:{layout:'fixed'}};
+  const presets=Object.fromEntries(fragment.entries());
+  let preset=requested?presets:null;
+  let invalidPreset=requested&&(location.hash.length>450||[...fragment.keys()].some(k=>!allowed.has(k)||fragment.getAll(k).length!==1)||
+    ![...product.options].some(o=>o.value===presets.product)||!validNumeric(presets.width_mm,300,6500)||!validNumeric(presets.height_mm,300,3500)||!validNumeric(presets.qty,1,20,true));
+  if(preset&&!invalidPreset){product.value=preset.product;form.elements.width.value=preset.width_mm;form.elements.height.value=preset.height_mm;form.elements.quantity.value=preset.qty;}
   const priced=new Set(['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','iron_gate']);
   let serial=0, url=null, finishesByLayout=null; const submit=form.querySelector('button[type=submit]');
-  const reset=()=>{if(url)URL.revokeObjectURL(url);url=null;drawing.removeAttribute('src');drawing.hidden=true;total.textContent='—';specs.replaceChildren();};
+  const actions=document.createElement('div');actions.className='buttons';actions.hidden=true;actions.setAttribute('aria-label','Request commercial review');form.append(actions);
+  const reset=()=>{actions.hidden=true;actions.replaceChildren();if(url)URL.revokeObjectURL(url);url=null;drawing.removeAttribute('src');drawing.hidden=true;total.textContent='—';specs.replaceChildren();};
   const opts=(input,values=[])=>{input.replaceChildren(...values.map(v=>new Option(v.replaceAll('_',' '),v)));input.disabled=!values.length;input.parentElement.hidden=!values.length;};
-  async function configure(){
+  let clearLink;
+  function clearRequired(message){status.textContent=message;submit.disabled=true;if(!clearLink){clearLink=document.createElement('button');clearLink.type='button';clearLink.className='btn secondary';clearLink.textContent='Clear preset and choose configuration';clearLink.addEventListener('click',()=>{preset=null;invalidPreset=false;clearLink.remove();clearLink=null;configure();});form.append(clearLink);}}
+  async function configure(){if(clearLink){clearLink.remove();clearLink=null;}
     const id=++serial;reset();finishesByLayout=null;submit.disabled=true;for(const select of [layout,glass,finish])opts(select);
-    if(!priced.has(product.value)){status.textContent='Ready for a native design preview. A published budget or measured-quote requirement will be shown.';submit.disabled=false;return;}
+    if(invalidPreset){clearRequired('This design link contains unsupported or incomplete specifications. Clear the invalid link and select the requirements manually.');return;}
+    if(!priced.has(product.value)){
+      if(preset){const fixed=fixedChoices[product.value]||{};const bad=['layout','glass','finish'].some(k=>preset[k]!==undefined&&preset[k]!==fixed[k]);preset=null;
+        if(bad){clearRequired('The linked layout or finish is unavailable in this native preview. No fallback was generated.');return;}}
+      status.textContent='Ready for a native design preview. A published budget or measured-quote requirement will be shown.';submit.disabled=false;return;}
+
     const selected=product.value;status.textContent='Loading supported configuration options…';
     try {const res=await fetch('/api/public/v1/configurations?product='+encodeURIComponent(selected),{credentials:'omit',cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(id!==serial)return;
-      opts(layout,data.layouts);opts(glass,data.glass);finishesByLayout=data.finishesByLayout||null;opts(finish,finishesByLayout?.[layout.value]||data.finishes);if(data.defaultGlass&&data.glass.includes(data.defaultGlass))glass.value=data.defaultGlass;status.textContent='Choose options and generate a native preview.';submit.disabled=false;
+      opts(layout,data.layouts);opts(glass,data.glass);finishesByLayout=data.finishesByLayout||null;
+      const has=(select,value)=>[...select.options].some(o=>o.value===value);
+      if(preset&&has(layout,preset.layout))layout.value=preset.layout;
+      opts(finish,finishesByLayout?.[layout.value]||data.finishes);
+      if(data.defaultGlass&&data.glass.includes(data.defaultGlass))glass.value=data.defaultGlass;
+      if(preset){const selectedPreset=preset;preset=null;
+        const fields={layout,glass,finish};let bad=false;
+        for(const [key,select] of Object.entries(fields)){const value=selectedPreset[key];if(select.disabled){if(value!==undefined)bad=true;}else if(!has(select,value))bad=true;else select.value=value;}
+        if(bad){status.textContent='The linked configuration does not match available native options. No drawing generated. Select compatible options to continue.';for(const select of Object.values(fields))if(!select.disabled)select.selectedIndex=-1;submit.disabled=false;return;}
+        status.textContent='Exact linked configuration loaded. Click Generate native preview when ready.';submit.disabled=false;return;
+      }
+      status.textContent='Choose options and generate a native preview.';submit.disabled=false;
     }catch(_){if(id===serial)status.textContent='Configuration options unavailable. Please refresh or open WEOS.';}
   }
   function add(text){const item=document.createElement('li');item.textContent=text;specs.append(item);}
   form.addEventListener('submit',async e=>{
-    e.preventDefault();const id=++serial;reset();status.textContent='Generating with the native WEOS engine…';
+    e.preventDefault();if([layout,glass,finish].some(el=>!el.disabled&&!el.value)){status.textContent='Select the required configuration options before generating.';return;}const id=++serial;reset();status.textContent='Generating with the native WEOS engine…';
     const body={product:product.value,width_mm:Number(form.elements.width.value),height_mm:Number(form.elements.height.value),qty:Number(form.elements.quantity.value)};
     if(!layout.disabled)body.layout=layout.value;if(!glass.disabled)body.glass=glass.value;if(!finish.disabled)body.finish=finish.value;
     try {const res=await fetch('/api/public/v1/marketing-preview',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!res.ok)throw Error('HTTP '+res.status);const result=await res.json();if(id!==serial)return;
+      const mismatch=result.svg&&(result.product!==body.product||!Array.isArray(result.size_mm)||result.size_mm[0]!==body.width_mm||result.size_mm[1]!==body.height_mm||result.qty!==body.qty||['layout','glass','finish'].some(k=>body[k]!==undefined&&result[k]!==body[k]&&!(k==='layout'&&body[k]==='auto')));
+      if(mismatch){status.textContent='The native drawing did not match the selected specification. No fallback was displayed; request a measured quotation.';total.textContent='HOLD — review required';return;}
       if(result.svg){url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));drawing.src=url;drawing.hidden=false;}
       if(result.size_mm)add(result.size_mm.join(' × ')+' mm · '+result.qty+' unit(s)');if(Number.isFinite(result.area_sqft))add('Gross area: '+result.area_sqft+' sq ft');
       if(result.layout)add('Layout: '+result.layout);if(result.glass)add('Glass: '+result.glass.replaceAll('_',' '));if(result.finish)add('Finish: '+result.finish.replaceAll('_',' '));
@@ -32,7 +64,14 @@
       }
       else total.textContent='Measured selling quote required';
       status.textContent=result.note||'Native preview unavailable. Review in WEOS.';
+      // Request contact only through the existing consent form; no automatic submission or user tracking.
+      const config={product:body.product,width_mm:body.width_mm,height_mm:body.height_mm,qty:body.qty};
+      for(const k of ['layout','glass','finish'])if(typeof result[k]==='string')config[k]=result[k];
+      for(const [intent,label] of [['quote','Request quotation'],['measurement','Request site measurement']]){
+        const a=document.createElement('a');a.className='btn secondary';a.href='/software/enquiry#'+new URLSearchParams({intent,...config});a.textContent=label;actions.append(a);}
+      actions.hidden=false;
+
     }catch(err){if(id!==serial)return;status.textContent='Native preview request failed. '+(String(err.message).startsWith('HTTP ')?err.message+'. ':'')+'Retry or open WEOS.';total.textContent='Unavailable';}
   });
-  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;if(e.target===layout&&finishesByLayout){const before=finish.value;opts(finish,finishesByLayout[layout.value]||[]);if([...finish.options].some(o=>o.value===before))finish.value=before;}++serial;reset();status.textContent='Input changed. Generate a new native preview.';}); product.addEventListener('change',configure);configure();
+  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;if(e.target===layout&&finishesByLayout){const before=finish.value;opts(finish,finishesByLayout[layout.value]||[]);if([...finish.options].some(o=>o.value===before))finish.value=before;}++serial;reset();status.textContent='Input changed. Generate a new native preview.';}); product.addEventListener('change',()=>{preset=null;invalidPreset=false;configure();});configure();
 })();

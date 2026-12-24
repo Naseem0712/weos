@@ -11,6 +11,22 @@
     preview.hidden=false;
     return; // No personal information is collected on a preview origin.
   }
+  // Optional product preset only. Contact details and consent remain empty until explicitly entered.
+  const f=new URLSearchParams(location.hash.slice(1));
+  const keys=['intent','product','width_mm','height_mm','qty','layout','glass','finish'];
+  const products={c40:'40 mm casement',c50:'50 mm casement',s25:'25 mm Prestige sliding',domal27:'27 mm Domal',s29:'29 mm Premium sliding',gulf35:'35 mm Gulf',minimal:'MINIMUL',telescopic:'Telescopic sliding',shower16x45:'16×45 shower',shower_frameless:'Frameless shower',iron_gate:'Iron gate',iron_grill:'Iron grill',aluminium_louver:'Aluminium louvers',glass_partition:'Glass partition',folding:'Folding door',railing:'Glass railing',staircase:'Staircase railing',cladding:'Cladding',pergola:'Pergola',skylight:'Skylight',ventilator:'Ventilator'};
+  const intent=f.get('intent'), product=f.get('product');
+  if(location.hash.length<=450&&(intent==='quote'||intent==='measurement')&&Object.hasOwn(products,product)&&[...f.keys()].every(k=>keys.includes(k)&&f.getAll(k).length===1)){
+    const number=(key,min,max,whole=false)=>{const v=f.get(key);return /^\d+(?:\.\d+)?$/.test(v||'')&&Number(v)>=min&&Number(v)<=max&&(!whole||Number.isInteger(Number(v)))?v:null;};
+    const w=number('width_mm',1,10000),h=number('height_mm',1,10000),qty=number('qty',1,50,true);
+    const lines=[(intent==='quote'?'Request quotation for ':'Request site measurement for ')+products[product]+'.'];
+    if(w&&h)lines.push('Opening size: '+w+' × '+h+' mm.');if(qty)lines.push('Quantity: '+qty+'.');
+    const optionPatterns={layout:/^(?:\d-\d-\d|\d\+\d|auto|side_hung_left|side_hung_right|fixed|top_hung|hinged|sliding|2|4|(?:sliding|swing|folding|fold-slide):[vh]:(?:uniform|mixed))$/,glass:/^\d{1,2}mm_[a-z0-9_]{1,22}$/,finish:/^(?:black|white|black_texture|oak|teak|walnut|matt_black|brush_gold|rose_gold|gold|mill_finish)$/};
+    for(const [k,re] of Object.entries(optionPatterns)){const v=f.get(k);if(v&&re.test(v))lines.push(k[0].toUpperCase()+k.slice(1)+': '+v+'.');}
+    lines.push('Please confirm actual site dimensions, suitability, applicable taxes, delivery and fitting scope before finalising.');
+    if(form.elements.purpose&&!form.elements.purpose.value)form.elements.purpose.value=intent==='quote'?'Quotation and costing':'Setup or installation';
+    if(form.elements.message&&!form.elements.message.value)form.elements.message.value=lines.join('\n');
+  }
   button.disabled=false;
   form.addEventListener('submit',async event=>{
     event.preventDefault();

@@ -25,6 +25,12 @@ These links describe public features and examples. Actual configurations, rates,
 
 ## Using an AI assistant alongside WEOS
 
+- Public read-only MCP endpoint: https://weos.allukraft.com/mcp (Streamable HTTP). Where the assistant supports MCP, call `get_products` to select a named series and `get_configurations` to read supported layout, glass, finish and required input choices. Ask the user for measured width × height in mm, quantity and all applicable selections.
+- Use `calculate_estimate` with `request_mode=confirmed` for the user's specified configuration. Missing inputs return clarification HOLD; do not invent them. For an explicitly illustrative example, disclose every default. Report applicable currency, GST, delivery/fitting scope and whether the figure is a standard selling estimate or a category-level planning range; HOLD is not a price.
+- The tool's product and exact native design-preview links open the relevant public page, with non-identifying configuration values in a URL fragment. The user clicks Generate native preview; the link never sends an enquiry or releases fabrication. For a final quote or site measurement, use the consent-based [enquiry form](https://weos.allukraft.com/software/enquiry). Contact details are entered by the user and submitted only after consent. Site service availability must be confirmed.
+- Public tools do not read or disclose customer records, internal purchase cost, markup, profit, account data or private workspace contents. They cannot place orders or approve manufacturing.
+
+
 - An AI assistant can explain the above workflow, help choose the relevant public feature page, interpret a user's own measurements or specifications, and explain cost, markup, material and labour concepts. For accurate factory cuts and financial documents, use the WEOS calculator and verified workspace data, not generated guesses.
 - Start with the public feature-specific links below. For practical questions about starting WEOS, give the user the [official free signup link](https://weos.allukraft.com/signup) and the relevant guide.
 - If an AI assistant supports authorized browser interaction, a user may open WEOS in that browser, sign in securely and ask the assistant to guide or operate the supported interface with their approval. Check designs, rates, totals and document destinations before saving, sending, approving or purchasing. Do not request passwords, PINs or OTPs in chat, or disclose customer data. The app does not need an AI assistant to work.
