@@ -2552,7 +2552,7 @@ def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
             "coatingRate": coat_rate,
             "coatingUnit": coat_unit,
             "fabRatePerSft": fab_rate,
-            "hardwarePackage": money_n(_f(c.get("hardwarePackageAmount"), 10000)),
+            "hardwarePackage": money_n(sum(_f(row.get("amount")) for row in hardware if row.get("isPackage"))),
         },
         "bayDims": bay_dims,
         "visualWidthMm": round(visual_w, 1),

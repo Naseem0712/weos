@@ -11,7 +11,7 @@ class FixedLouverFit(TestCase):
         s = get_structural_section("al_rect_63x38x1_2")
         self.assertEqual((s["widthMm"],s["heightMm"],s["thicknessMm"]),(63,38,1.2))
         self.assertIsNone(s["weightKgPerM"])
-        self.assertIsNone(s["purchaseRate"])
+        self.assertEqual((s["purchaseRate"],s["purchaseRateUnit"]),(410,"kg"))
 
     def test_lalit_exact_cuts_and_sales(self):
         lines=[]

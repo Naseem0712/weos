@@ -4142,6 +4142,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </div>
               <div class="rt-row" id="gtFixedFrameFitFields" style="display:none">
                 <label class="l"><input type="checkbox" id="gtFixedFrameThrough"> Full-width top/bottom; verticals inside (no support rods)</label>
+                <label class="l"><input type="checkbox" id="gtFixedSupportRods"> Optional support rods — use only when required by the fabrication design</label>
                 <div><label class="l" for="gtFixedFitDeduction">Total fitting deduction W/H (mm)</label><input id="gtFixedFitDeduction" type="number" min="0" step="any" value="5" style="width:70px"></div>
               </div>
               <div class="rt-row">
@@ -4335,7 +4336,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="rt-row" id="gtLegacyMakingRates">
                 <div id="gtCoatRateField"><label class="l" for="gtCoat">Coat ₹/rft</label><input id="gtCoat" type="number" min="0" step="any" value="25" style="width:64px"/></div>
                 <div><label class="l">Fab ₹/sft</label><input id="gtFab" type="number" step="1" value="150" style="width:64px"/></div>
-                <div><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
+                <div id="gtHwPackageField"><label class="l">HW package</label><input id="gtHwPkg" type="number" step="1" value="10000" style="width:80px"/></div>
               </div>
               <div class="muted" style="font-size:.72rem;margin:.2rem 0">Material cost = actual BOM (used × rate / bars). Set <b>Your selling rate</b> or Profit % on the quote panel — changing sell does not change cost.</div>
               <details class="gate-quote-specs" style="margin:.35rem 0">
@@ -21202,6 +21203,7 @@ function populateGateTools(cfg) {
   state._gateSizeUnit = u;
   set('gtBayType', cfg.skylight ? 'iron_skylight' : cfg.bayType);
   $('gtFixedFrameThrough').checked = cfg.fixedFrameThrough === true;
+  if ($('gtFixedSupportRods')) $('gtFixedSupportRods').checked = cfg.bayType==='fixed_louvers' && !cfg.fixedFrameThrough && cfg.omitSupportRods!==true && Number(cfg.supportRodCount)>0;
   set('gtFixedFitDeduction', cfg.fixedFitDeductionMm ?? 5);
   if (cfg.skylight) restoreSkyGlass(cfg.skylight);
   set('gtInfill', cfg.fillType === 'grill' || cfg.bayType === 'fixed_grill' ? 'grill' : 'louvers');
@@ -21676,6 +21678,8 @@ function syncGateUiRows() {
   show('gtChokhatField', !fixed);
   show('gtFrameSectionField', fixed || chokhat);
   show('gtFixedFrameFitFields', bay === 'fixed_louvers' && !state._woodenmaxPreset);
+  show('gtHwPackageField', !fixed);
+  if ($('gtFixedSupportRods')) $('gtFixedSupportRods').disabled=$('gtFixedFrameThrough').checked;
   show('gtPostField', !fixed && $('gtChokhat').value === '0');
   show('gtSwingSideField', mixed);
   show('gtHingesField', !fixed && (!sliding || mixed));
@@ -21841,7 +21845,9 @@ function gateCfgFromUi() {
     coatingRate: n('gtCoat', 25),
     coatingRateUnit: 'rft',
     fabRatePerSft: n('gtFab', 150),
-    hardwarePackageAmount: n('gtHwPkg', 10000),
+    hardwarePackageAmount: bay.startsWith('fixed_') || roof ? 0 : n('gtHwPkg', 10000),
+    hardwareUsePackage: !(bay.startsWith('fixed_') || roof),
+    omitSupportRods: bay==='fixed_louvers' && !$('gtFixedSupportRods')?.checked,
     supportRodCount: 2,
     supportDiaMm: 12,
     mitreOuter: true,
@@ -24491,7 +24497,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtFixedFrameThrough','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {
@@ -25114,6 +25120,7 @@ function resetIndependentItemOverrides({newQuote = false} = {}) {
   if ($('lineDescChips')) $('lineDescChips').replaceChildren();
   if ($('lineQty')) $('lineQty').value = '1';
   if ($('shQty')) $('shQty').value = '1';
+  if ($('gtFixedSupportRods')) $('gtFixedSupportRods').checked = false;
   if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = 'auto';
   if ($('lineMeshFinish')) $('lineMeshFinish').value = 'Matt Black';
   if ($('lineMeshType')) $('lineMeshType').value = 'regular';
