@@ -83,13 +83,15 @@ def prepare_terms(doc: Mapping[str, Any], raw: Mapping[str, Any]) -> dict[str, A
             raise ValueError("Choose approval or manufacturing as the delivery timeline start.")
         terms["deliveryPaymentTiming"] = delivery_timing
         terms["deliveryAnchor"] = anchor
-    for name in ("manufacturingAt", "deliveredAt", "installedAt"):
+    for name in ("manufacturingAt", "deliveredAt", "installedAt", "handoverAt"):
         value = order_date(raw.get(name, saved.get(name)))
         if value is not None:
             terms[name] = value.isoformat()
-    actuals = [terms[name] for name in ("manufacturingAt", "deliveredAt", "installedAt") if name in terms]
+    if terms.get("handoverAt") and order_date(terms["handoverAt"]) > datetime.now(IST).date():
+        raise ValueError("Actual handover cannot be in the future.")
+    actuals = [terms[name] for name in ("manufacturingAt", "deliveredAt", "installedAt", "handoverAt") if name in terms]
     if actuals != sorted(actuals):
-        raise ValueError("Manufacturing, delivery and installation dates must be in order.")
+        raise ValueError("Manufacturing, delivery, installation and handover dates must be in order.")
     return terms
 
 

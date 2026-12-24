@@ -357,7 +357,15 @@ def company_dashboard(company_gst: str) -> dict[str, Any]:
     tenure = _tenure_series(hot, advances, fy=this_fy, adv_by_pid=adv_by_pid, first_adv=first_adv)
     approved = _approved_list(hot, adv_by_pid=adv_by_pid, first_adv=first_adv, limit=40)
 
+    try:
+        from WEOS.factory.dashboard_business import dashboard_business
+        business = dashboard_business(gst, projects, now=now, advances=advances)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("Business stage totals unavailable", exc_info=True)
+        business = {"state":"unverified"}
     return {
+        "business": business,
         "ok": True,
         "loggedIn": True,
         "gstNo": gst,

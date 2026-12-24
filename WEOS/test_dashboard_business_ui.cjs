@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'), fs=require('node:fs'),vm=require('node:vm');
+const s=fs.readFileSync(__dirname+'/website/index.html','utf8'), elements={dashCards:{},dashGrowth:{},dashTenureChart:{}};
+const ctx=vm.createContext({$:id=>elements[id],esc:v=>String(v??''),money:(v,c)=>c+' '+v});
+vm.runInContext(s.slice(s.indexOf('function businessStageCard('),s.indexOf('function renderTenureChart('))+';this.render=renderDashboardGrowth;this.tenure=renderBusinessTenure;',ctx);
+const m=amount=>({amount,count:1});
+const compare=(current,previous,trend)=>({current,previous,trend,difference:current-previous,percent:previous?100*(current-previous)/previous:null});
+const g={currency:'INR',expected:m(1000),running:m(240000),handover:m(185000),approved:m(425000),received:m(150000),receivable:m(275000),currentReceivable:m(90000),priorReceivable:m(185000),labourAgreed:m(20000),labourPaid:m(10000),labourDue:m(10000),monthComparison:compare(240000,185000,'green'),yearComparison:compare(425000,500000,'red'),priorProjects:[{customer:'Prior buyer',balance:185000,received:0}],monthlySeries:[{label:'Dec 26',ordersAmount:240000,collectionAmount:150000}]};
+const b={groups:[g],labourStatus:'available',monthLabel:'Dec 26',lastMonthLabel:'Nov 26',fyLabel:'2026-27',lastFyLabel:'2025-26',reviewCount:1};
+ctx.render({business:b});ctx.tenure(b);
+for(const text of ['Expected business','Running projects','Handed over','Total approved business','Received collection','Total customer receivable','Previous FY receivable','Labour still payable','275000'])assert(elements.dashCards.innerHTML.includes(text),text);
+assert(elements.dashGrowth.innerHTML.includes('dash-compare-bar green')&&elements.dashGrowth.innerHTML.includes('dash-compare-bar red')&&elements.dashGrowth.innerHTML.includes('Prior buyer'));
+assert(elements.dashTenureChart.innerHTML.includes('150000'));
+ctx.render({business:{...b,groups:[{...g,monthComparison:compare(0,0,'yellow')}],labourStatus:'unverified'}});
+assert(elements.dashGrowth.innerHTML.includes('dash-compare-bar yellow')&&elements.dashCards.innerHTML.includes('—'));
+ctx.render({business:{state:'unverified'}});
+assert(elements.dashCards.innerHTML.includes('could not be verified'));
+console.log('PASS: stages, balances, three trend colors, prior list, and unverified data labels.');

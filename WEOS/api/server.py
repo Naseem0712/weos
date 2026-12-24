@@ -614,6 +614,7 @@ class OrderTermsBody(BaseModel):
     manufacturingAt: str | None = None
     deliveredAt: str | None = None
     installedAt: str | None = None
+    handoverAt: str | None = None
 
 
 class OrderAdjustmentBody(BaseModel):
@@ -2194,6 +2195,7 @@ def api_list_projects(
     fy: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    financials: bool = False,
 ) -> dict[str, Any]:
     from WEOS.factory.company_index import query_projects
     from WEOS.factory.customer_proposal import pending_project_ids
@@ -2218,8 +2220,16 @@ def api_list_projects(
     except Exception:
         _log.warning("Pending proposal indicators unavailable")
         pending = set()
+    financial = {}
+    if financials:
+        try:
+            from WEOS.factory.saved_quote_financials import saved_quote_financials
+            financial = saved_quote_financials(g, items)
+        except Exception:
+            _log.warning("Saved quote balances unavailable", exc_info=True)
     return {
-        "projects": [{**row, "hasCustomerProposal": row.get("projectId") in pending} for row in items],
+        "projects": [{**row, "hasCustomerProposal": row.get("projectId") in pending,
+                      **({"financial": financial.get(row.get("projectId"), {"state": "unverified"})} if financials else {})} for row in items],
         "total": packed.get("total") or 0,
         "fy": packed.get("fy"),
         "availableFy": packed.get("availableFy") or [],

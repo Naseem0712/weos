@@ -1525,7 +1525,19 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 </style>
 <style>
+#view-projects,#view-projects>.panel,.weos-project-list{min-width:0;max-width:100%;box-sizing:border-box}
 .weos-project-list{overflow:auto;margin-top:.8rem}
+.weos-project-table{width:100%;min-width:0!important;table-layout:fixed}
+.weos-project-table td,.weos-project-table th{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.weos-project-table th:nth-child(2){width:19%}.weos-project-table th:nth-child(4),.weos-project-table th:nth-child(5),.weos-project-table th:nth-child(7){width:6%}
+.weos-project-table th:last-child{width:29%}
+.weos-project-finance{display:grid;gap:.2rem;margin-top:.25rem;font-size:.8rem;line-height:1.3}
+.weos-project-finance small,.weos-project-profit small{color:var(--muted)}
+.weos-project-balance{font-size:1.02rem;font-weight:800;color:var(--green)}
+.weos-project-profit{max-width:100%;min-width:0;overflow-wrap:anywhere;margin-top:.4rem}
+.weos-project-profit summary{cursor:pointer;font-weight:650;color:var(--green)}
+.weos-profit-private{padding:.55rem;border:1px solid var(--line);border-radius:9px;margin-top:.35rem;font-size:.76rem;display:grid;gap:.3rem}
+.weos-project-actions .btn,.weos-project-more,.weos-project-profit summary{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .weos-project-table .weos-project-action-cell{vertical-align:top;min-width:14rem}
 .weos-project-actions,.weos-ledger-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
 .weos-project-actions .btn,.weos-ledger-actions .btn{min-height:38px;text-align:center;justify-content:center;margin:0}
@@ -1544,7 +1556,17 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 .weos-customer-arrow{color:var(--green);font-size:1.1rem}
 @media(max-width:850px){
  .weos-project-list{overflow:visible}
- .weos-project-table,.weos-project-table tbody{display:block;width:100%}
+ .weos-project-table,.weos-project-table tbody{display:block;width:100%;min-width:0!important;max-width:100%;box-sizing:border-box}
+ #view-projects>.panel>.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+ #view-projects>.panel>.row>*{min-width:0;max-width:100%}
+ #view-projects>.panel>.row :is(input,select,button){min-width:0;max-width:100%;width:100%;box-sizing:border-box;margin-top:0!important}
+ .weos-project-table .weos-project-row{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+ .weos-project-table .weos-project-row>td[data-label="Project"],.weos-project-table .weos-project-row>td[data-label="Total"]{grid-column:1/-1}
+ .weos-project-table .weos-project-action-cell,.weos-project-actions{min-width:0;max-width:100%}
+ .weos-project-actions .btn,.weos-project-more{flex:1 1 8rem;min-width:0;max-width:100%;box-sizing:border-box}
+ .weos-project-more summary{white-space:normal;text-align:center;display:flex;justify-content:center;align-items:center;min-height:44px}
+ .weos-project-actions .weos-project-more[open]{flex-basis:100%}
+ .weos-project-overflow .btn{flex:1 1 8rem}
  .weos-project-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  .weos-project-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem .7rem;padding:.8rem;margin-bottom:.7rem;border:1px solid var(--line);border-radius:12px}
  .weos-project-table .weos-project-row>td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
@@ -2037,6 +2059,33 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 #view-dashboard #dashFollowup .fu-row.high{border-left-color:#b45324}
 #view-dashboard #dashFollowup .fu-row.medium{border-left-color:#b18b43}
 #view-dashboard #dashGrowth{padding:10px 13px}
+#view-dashboard .dash-stage-heading{grid-column:1/-1;margin:.25rem 0 0;font-size:.86rem;font-weight:700;letter-spacing:.015em}
+#view-dashboard #dashCards .dash-stage-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:4px 12px;min-height:0;align-items:start;align-content:center;padding:12px 14px;border-radius:12px}
+#view-dashboard #dashCards .dash-stage-card .k{font-size:.8rem;line-height:1.25;text-transform:none;letter-spacing:0;margin-top:3px}
+#view-dashboard #dashCards .dash-stage-card .v{text-align:right;font-size:clamp(1.04rem,1.8vw,1.54rem);line-height:1.15;letter-spacing:-.035em}
+#view-dashboard #dashCards .dash-stage-card .v2{grid-column:1/-1;font-size:.71rem;font-weight:500;margin:0;line-height:1.22}
+@media(max-width:720px){#view-dashboard #dashCards:has(.dash-stage-card){grid-template-columns:minmax(0,1fr)!important;gap:7px}
+ #view-dashboard #dashCards .dash-stage-card{min-height:0;padding:11px 12px}
+ #view-dashboard #dashCards .dash-stage-card .v{font-size:1.18rem}
+ #view-dashboard #dashCards .dash-stage-card .dash-v60-count{font-size:.65rem;margin-top:1px}}
+@media(min-width:721px){#view-dashboard #dashCards:has(.dash-stage-card){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#view-dashboard .dash-stage-card[data-tone="due"] .v{color:#a33b28}
+#view-dashboard .dash-stage-card[data-tone="expected"] .v{color:#966900}
+#view-dashboard .dash-stage-card .v2{font-weight:500}
+#view-dashboard .dash-comp-group{padding:.55rem 0;display:grid;gap:.65rem}
+#view-dashboard .dash-compare{display:grid;gap:.35rem;padding:.55rem;border-radius:10px;background:#ffffffa8;min-width:0}
+#view-dashboard .dash-compare .dash-compare-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem;font-size:.78rem;align-items:center}
+#view-dashboard .dash-compare-track{grid-column:1/-1;height:10px;border-radius:999px;background:#d9e1dd;overflow:hidden}
+#view-dashboard .dash-compare-bar{height:100%;border-radius:999px;background:#779088}
+#view-dashboard .dash-compare-bar.green{background:#13764c}
+#view-dashboard .dash-compare-bar.yellow{background:#d3a428}
+#view-dashboard .dash-compare-bar.red{background:#bb4938}
+#view-dashboard .dash-compare-label{font-size:.74rem;font-weight:700}
+#view-dashboard .dash-prior{border-top:1px solid #d8e1dc;padding:.4rem 0;margin:.3rem 0;overflow-wrap:anywhere;min-width:0;max-width:100%}
+#view-dashboard .dash-prior>summary{font-weight:650;cursor:pointer;min-height:40px;display:flex;align-items:center}
+#view-dashboard .dash-prior-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem;padding:.5rem 0;border-top:1px solid #dde4df;font-size:.78rem}
+
 #view-dashboard #platformUsage{background:linear-gradient(140deg,#f6fffae6,#e7f3e9c9);border-radius:21px}
 #view-dashboard #platformUsage h3{font-size:.85rem;margin:14px 0 6px;color:var(--dash-ink)}
 #view-dashboard #platformUsage .dashboard-overview{display:block;min-width:0;width:100%;margin:0;border-spacing:0}
@@ -2170,6 +2219,9 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <button type="button" id="dashV60VendorButton" hidden onclick="$('ownerVendorDirectory').open=true;$('ownerVendorDirectory').scrollIntoView({block:'start'})">Vendor accounts</button>
           </nav>
         </header>
+        <div class="dash-v60-section-heading" id="dashV60BusinessHeading"><h2>Business overview</h2><span>Actual approved business · all saved records</span></div>
+        <div class="grid cards" id="dashCards" aria-label="Business performance metrics"></div>
+        <div class="panel" id="dashGrowth" style="margin-top:.2rem"></div>
         <section class="panel" id="platformUsage" hidden aria-labelledby="platformUsageTitle">
           <div class="row dashboard-head" style="align-items:center;justify-content:space-between;gap:.5rem">
             <h2 id="platformUsageTitle" style="margin:.2rem 0">Platform overview · workspace activity</h2>
@@ -2240,19 +2292,16 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <p id="vendorRecoveryStatus" role="status" aria-live="polite"></p>
           </details>
         </section>
-        <div class="dash-v60-section-heading" id="dashV60BusinessHeading"><h2>Business performance</h2><span>Monthly &amp; financial year</span></div>
-        <div class="grid cards" id="dashCards" aria-label="Business performance metrics"></div>
-        <div class="panel" id="dashGrowth" style="margin-top:.2rem"></div>
         <div class="dash-v60-content">
           <div class="panel dash-v60-chart">
             <strong>FY tenure — orders by month</strong>
-            <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem">Indian FY Apr–Mar. Quotes with advances count as approved orders.</p>
+            <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem">Indian FY Apr–Mar. Actual approval and dated site adjustments only.</p>
             <div id="dashTenureChart" style="min-height:180px"></div>
           </div>
           <div class="panel dash-v60-approved">
-            <strong>Approved / advance-backed</strong>
-            <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem" id="dashApprovedNote">Status approved, or any advance already received.</p>
-            <div id="dashApprovedList" class="dashboard-table-wrap" role="region" aria-label="Approved and advance-backed quotes" tabindex="0" style="max-height:280px;overflow:auto"></div>
+            <strong>Approved orders and handover</strong>
+            <p class="muted" style="margin:.2rem 0 .55rem;font-size:.75rem" id="dashApprovedNote">Only actual approved orders, not drafts with an advance.</p>
+            <div id="dashApprovedList" class="dashboard-table-wrap" role="region" aria-label="Approved orders and handover" tabindex="0" style="max-height:280px;overflow:auto"></div>
           </div>
           <div class="panel dash-v60-followup">
             <div class="row dashboard-head" style="justify-content:space-between;margin-bottom:.6rem">
@@ -4987,8 +5036,9 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <label>Manufacturing started <input id="cpManufacturingAt" type="date"/></label>
                 <label>Delivered <input id="cpDeliveredAt" type="date"/></label>
                 <label>Installed <input id="cpInstalledAt" type="date"/></label>
+                <label>Project handed over <input id="cpHandoverAt" type="date"/></label>
               </div>
-              <button class="btn sm" type="button" id="cpOrderSave">Save order terms</button>
+              <button class="btn sm" type="button" id="cpOrderSave">Save order terms</button> <button class="btn ghost sm" type="button" id="cpOrderHandover">Mark handed over today</button>
               <div id="cpOrderAdditions" hidden style="margin:.7rem 0">
                 <strong>Site addition</strong>
                 <form id="cpOrderAddForm" class="row" style="flex-wrap:wrap;gap:.5rem">
@@ -5032,6 +5082,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </div>
             <p id="cpCostStatus" aria-live="polite"></p>
             <div id="cpCostSummary" class="cp-cost-grid"></div>
+            <button class="btn ghost sm" id="cpProfitClose" type="button" hidden>Confirm final project profit</button>
             <p id="cpCostPhase" class="muted"></p>
             <p id="cpCostCurrency" class="muted"></p>
             <form id="cpCostForm">
@@ -5044,6 +5095,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                       <option value="labour-deal">Labour agreement</option>
                       <option value="labour-payment">Labour payment</option>
                       <option value="labour-handover">Labour handover</option>
+                      <option value="profit-close">Close project profit (after handover)</option>
                       <option value="overhead">Extra cost / overhead</option>
                       <option value="extra-income">Extra income not in order total</option>
                       <option value="revenue-deduction">Revenue deduction not in order total</option>
@@ -9815,8 +9867,8 @@ async function loadDashboard({verifyOn401 = true} = {}) {
     const d = await api('/api/dashboard?' + qs.toString(), { timeoutMs: 20000 });
     if (session !== savedSessionToken()) return;
     renderDashboardGrowth(d);
-    renderTenureChart(d && d.tenure);
-    renderApprovedList(d && d.approved);
+    renderBusinessTenure(d?.business);
+    renderApprovedList({items:d?.business?.approvedRows||[],note:'Actual approved amounts (including site adjustments) · dated handover shown separately.'});
     renderFollowupQueue(d && d.followUps);
     renderRecentProjectRows(d.recentProjects || []);
     if (body) body.dataset.loaded = '1';
@@ -9849,28 +9901,79 @@ function growthLine(label, block) {
   const countBit = b.count != null ? `<span class="dash-v60-count">${b.count} jobs</span>` : '';
   return `<div class="card"><div class="k">${label}</div><div class="v">${money(b.amount)}${countBit}</div><div class="v2 ${cls}">${sign}${pct}% ${word} · ${money(b.change)}</div></div>`;
 }
+function businessStageCard(label,metric,currency,note,tone='') {
+  const amount=metric?.amount;
+  return `<div class="card dash-stage-card" data-tone="${esc(tone)}"><div class="k">${esc(label)}</div><div class="v">${amount==null?'—':esc(money(amount,currency))}${metric?.count!=null?`<span class="dash-v60-count">${esc(metric.count)} records</span>`:''}</div><div class="v2 muted">${esc(note)}</div></div>`;
+}
+function dashboardComparison(title,data,currency,currentLabel,previousLabel) {
+  const d=data||{}, current=Number(d.current)||0, previous=Number(d.previous)||0;
+  const trend=['green','yellow','red'].includes(d.trend)?d.trend:'yellow';
+  const max=Math.max(Math.abs(current),Math.abs(previous),1);
+  const row=(label,value,style='')=>`<div class="dash-compare-row"><span>${esc(label)}</span><strong>${esc(money(value,currency))}</strong><div class="dash-compare-track"><div class="dash-compare-bar ${style}" style="width:${100*Math.abs(value)/max}%"></div></div></div>`;
+  const change=d.percent==null?(previous===0?'No previous baseline':'Percentage unavailable'):(d.percent>0?'+':'')+Number(d.percent).toFixed(2)+'%';
+  return `<div class="dash-compare"><strong>${esc(title)}</strong>${row(currentLabel,current,trend)}${row(previousLabel,previous)}<div class="dash-compare-label" style="color:${trend==='green'?'#13764c':trend==='red'?'#bb4938':'#886200'}">${esc(change)} · Difference ${esc(money(d.difference,currency))}</div></div>`;
+}
 function renderDashboardGrowth(d) {
-  const o = d || {};
-  const om = (o.orders && o.orders.month) || {};
-  const oy = (o.orders && o.orders.year) || {};
-  const cm = (o.collection && o.collection.month) || {};
-  const cy = (o.collection && o.collection.year) || {};
-  const xm = (o.orderClear && o.orderClear.month) || {};
-  const xy = (o.orderClear && o.orderClear.year) || {};
-  if ($('dashCards')) {
-    $('dashCards').innerHTML = [
-      growthLine('This month — orders passed', om),
-      growthLine('This year — orders passed', oy),
-      growthLine('This month — collection', cm),
-      growthLine('This year — collection', cy),
-      growthLine('This month — order clear', xm),
-      growthLine('This year — order clear', xy),
-    ].join('');
+  const b=d?.business;
+  if(!b||b.state==='unverified'){
+    $('dashCards').innerHTML='<p class="muted">Business balances could not be verified. Refresh to retry; no zero totals assumed.</p>';
+    $('dashGrowth').textContent='';
+    return;
   }
-  if ($('dashGrowth')) {
-    const fy = o.fy ? (' This FY ' + o.fy + (o.lastFy ? (' vs last FY ' + o.lastFy) : '') + '.') : '';
-    $('dashGrowth').innerHTML = `<p class="muted" style="margin:0;font-size:.8rem">Month vs last month · year vs last financial year.${fy} Green = growth, copper = less. Quotes with advances count as approved orders. Collection = advances. Order clear = fully paid jobs.</p>`;
-  }
+  const groups=b.groups||[];
+  const cards=groups.map(g=>{
+    const c=g.currency;
+    const stage=(label,metric,note,tone)=>businessStageCard(label,metric,c,note,tone);
+    return `<h3 class="dash-stage-heading">${esc(c)} · Business pipeline</h3>`+
+    stage('Expected business',g.expected,'Open unapproved quotations','expected')+
+    stage('Running projects',g.running,'Approved, handover not recorded')+
+    stage('Handed over',g.handover,'Completed/handover date recorded')+
+    `<h3 class="dash-stage-heading">${esc(c)} · Collection &amp; outstanding</h3>`+
+    stage('Total approved business',g.approved,'Running plus handed over')+
+    stage('Received collection',g.received,'Payments against approved quotes, net of refunds')+
+    (g.unapprovedReceipts?.amount?stage('Other receipts (unapproved)',g.unapprovedReceipts,'Received but not approved business'):'')+
+    stage('Total customer receivable',g.receivable,'Amount still to collect against approved business','due')+
+    stage('Current FY receivable',g.currentReceivable,'Unpaid on current-FY approved orders','due')+
+    stage('Previous FY receivable',g.priorReceivable,'Unpaid from prior financial years, separate','due')+
+    (g.undatedReceivable?.amount?stage('Undated approval receivable',g.undatedReceivable,'Approval date not verified','due'):'')+
+    (g.customerCredit?.amount?stage('Customer credit / overpaid',g.customerCredit,'Not offset against other customers'):'')+
+    `<h3 class="dash-stage-heading">${esc(c)} · Labour liabilities</h3>`+
+    stage('Labour agreed',b.labourStatus==='available'?g.labourAgreed:null,'All linked labour agreements')+
+    stage('Labour paid',b.labourStatus==='available'?g.labourPaid:null,'Payments allocated to agreements')+
+    stage('Labour still payable',b.labourStatus==='available'?g.labourDue:null,'Outstanding amounts across agreements','due');
+  }).join('');
+  $('dashCards').innerHTML=cards||'<p class="muted">No verified business figures yet.</p>';
+  const comps=groups.map(g=>`<div class="dash-comp-group"><strong>${esc(g.currency)} · Actual approved turnover</strong>
+    ${dashboardComparison('Month comparison',g.monthComparison,g.currency,b.monthLabel,b.lastMonthLabel)}
+    ${dashboardComparison('Financial year comparison',g.yearComparison,g.currency,'FY '+b.fyLabel,'FY '+b.lastFyLabel)}
+    <details class="dash-prior"><summary>Previous financial years · pending customer balances</summary>${(g.priorProjects||[]).map(p=>`<div class="dash-prior-row"><div><strong>${esc(p.customer||'Customer')}</strong><br>${esc(p.name||'')} · ${esc(p.quoteId||'')}<br><small>Received ${esc(money(p.received,g.currency))} · approved ${esc(p.approvedAt)}</small></div><strong>${esc(money(p.balance,g.currency))}</strong></div>`).join('')||'<p class="muted">No verified previous-year balance.</p>'}</details>
+    </div>`).join('');
+  $('dashGrowth').innerHTML=`<p class="muted" style="font-size:.78rem">Current month/FY to date vs full previous month/FY. Green = growth, yellow = unchanged, red = decline. Drafts (including advances) are not approved turnover. Labour dues reflect recorded agreements; other unpaid supplier bills are not separately tracked by this ledger.</p>${comps}
+  ${b.reviewCount?'<p class="muted">'+esc(b.reviewCount)+' quote(s) need approved balance or source verification; their amount is not included.</p>':''}
+  ${b.missingDateCount?'<p class="muted">'+esc(b.missingDateCount)+' approval/adjustment date(s) missing or invalid; period comparisons incomplete.</p>':''}
+  ${b.excludedTestCount?'<small>Excluded '+esc(b.excludedTestCount)+' explicitly labelled benchmark / test quotations.</small>':''}
+  ${b.labourStatus!=='available'?'<p>Labour balance temporarily unverified.</p>':''}`;
+}
+function renderBusinessTenure(b) {
+  const box=$('dashTenureChart');if(!box)return;
+  const groups=b?.groups||[];
+  if(!groups.length){box.textContent='No verified monthly business history.';return;}
+  const W=570,H=190,baseline=139,slot=44,bw=15;
+  box.innerHTML=groups.map(g=>{
+    const months=g.monthlySeries||[];
+    if(!months.length)return '';
+    const max=Math.max(1,...months.flatMap(m=>[Math.abs(Number(m.ordersAmount)||0),Math.abs(Number(m.collectionAmount)||0)]));
+    const bars=months.map((m,i)=>{
+      const x=20+i*slot,bar=(val,offset,col,label)=>{
+        const value=Number(val)||0, h=Math.round(Math.abs(value)/max*(value<0?24:108));
+        return `<rect x="${x+offset}" y="${value<0?baseline:baseline-h}" width="${bw}" height="${h}" rx="2" fill="${col}"><title>${esc(m.label)} ${label} ${esc(money(value,g.currency))}</title></rect>`;
+      };
+      return bar(m.ordersAmount,0,'#13764c','approved')+bar(m.collectionAmount,18,'#d3a428','collection')+`<text x="${x+14}" y="182" text-anchor="middle" font-size="9" fill="#485751">${esc(m.label)}</text>`;
+    }).join('');
+    return `<strong>${esc(g.currency)} · FY ${esc(b.fyLabel)}</strong><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Verified approved business and collected payments by month">
+    <text x="20" y="12" font-size="10" fill="#13764c">Approved turnover</text><text x="145" y="12" font-size="10" fill="#a17a13">Payments received</text>
+    <line x1="15" x2="550" y1="${baseline}" y2="${baseline}" stroke="#a0aaa4"/>${bars}</svg>`;
+  }).join('')||'<p class="muted">No verified monthly business history.</p>';
 }
 function renderTenureChart(tenure) {
   const box = $('dashTenureChart'); if (!box) return;
@@ -9904,13 +10007,13 @@ function renderApprovedList(approved) {
   const box = $('dashApprovedList'); if (!box) return;
   const items = (approved && approved.items) || [];
   if ($('dashApprovedNote')) $('dashApprovedNote').textContent = (approved && approved.note) || 'Approved or advance-backed jobs this FY.';
-  if (!items.length) { box.innerHTML = '<p class="muted">No approved / advance-backed quotes in this FY yet</p>'; return; }
+  if (!items.length) { box.innerHTML = '<p class="muted">No verified approved orders yet</p>'; return; }
   box.innerHTML = `<table class="dashboard-card-table" role="table" aria-label="Approved quotes"><thead role="rowgroup"><tr role="row"><th scope="col">Date</th><th scope="col">Customer</th><th scope="col">Quote</th><th scope="col">Amount</th><th scope="col">Why</th></tr></thead><tbody role="rowgroup">${
     items.map(r => `<tr role="row">
       <td role="cell" data-label="Date">${esc(r.orderDate || '—')}</td>
       <td role="cell" data-label="Customer" data-wide>${esc(r.customer||'')}<div class="muted" style="font-size:.7rem">${esc(r.name||'')}</div></td>
       <td role="cell" data-label="Quote" data-wide>${esc(r.quotationId||r.projectId||'')}</td>
-      <td role="cell" data-label="Amount">${money(r.amount)}${r.advance?('<div class="muted" style="font-size:.7rem">adv '+money(r.advance)+'</div>'):''}</td>
+      <td role="cell" data-label="Amount">${money(r.amount,r.currency)}${r.advance!=null?('<div class="muted" style="font-size:.7rem">received '+money(r.advance,r.currency)+'</div>'):''}${r.balance!=null?('<div style="font-size:.75rem">Balance '+money(r.balance,r.currency)+'</div>'):''}</td>
       <td role="cell" data-label="Why" data-wide><span class="pill">${esc(r.reason||r.effectiveStatus||'')}</span></td>
     </tr>`).join('')
   }</tbody></table>`;
@@ -9968,17 +10071,44 @@ async function recordFollowupClick(projectId, channel) {
 
 
 let projectListGeneration = 0;
+function savedProjectFinancialDisplay(p) {
+  const f=p.financial||{}, fmt=x=>x==null?'—':esc(money(x,f.currency));
+  if(f.state==='approved'){
+    return `<div class="weos-project-finance"><small>Approved payable</small><strong>${fmt(f.payable)}</strong>
+      <small>Received</small><strong>${fmt(f.received)}</strong><small>${f.balance<0?'Customer credit':'Customer balance'}</small>
+      <span class="weos-project-balance">${fmt(Math.abs(f.balance))}</span>
+      ${f.handedOver?'<small>Handed over '+esc(f.handedOver)+'</small>':''}</div>`;
+  }
+  if(f.state==='not-approved')return `<div class="weos-project-finance"><small>Quoted (not approved)</small><strong>${esc(money(p.totalGrand??p.grandTotal,f.currency))}</strong><small>Received ${fmt(f.received)}</small><small>No approved balance</small></div>`;
+  return `<div class="weos-project-finance"><small>Original quote</small>${projectTotalDisplay(p)}<small>Approved balance ${f.state==='review'?'needs ledger review':'unverified'}</small></div>`;
+}
+function savedProjectProfitDisplay(data) {
+  const fmt=x=>x==null?'—':esc(money(x,data.currency));
+  if(!data.approved)return '<p>Profit available after quote approval.</p>';
+  const matured=data.profitState==='matured';
+  const metrics=[
+    ['Approved revenue (ex-GST)',data.revenue],['Recorded expenses',data.expenses],
+    ['Labour paid',data.labourPaid],['Labour still payable',data.labourDue],
+    ['Recorded outgoings',data.cashCost],['Running profit before unpaid commitments',data.runningProfit],
+    ['Cost including agreed labour',data.totalCost],[matured?'Final profit':'Provisional profit after commitments',data.profit]
+  ];
+  const workers=(data.workers||[]).map(w=>`<div><strong>${esc(w.name)}</strong> · Agreed ${fmt(w.agreed)} · Paid ${fmt(w.paid)} · Due ${fmt(w.due)}
+      ${(w.roles||[]).map(r=>`<small style="display:block">${esc(r.name||r.scope)}: agreed ${fmt(r.agreed)}, paid ${fmt(r.paid)}, due ${fmt(r.due)}</small>`).join('')}</div>`).join('');
+  return `<div class="weos-profit-private"><strong>${matured?'Profit matured':'Profit provisional — costs may still change'}</strong>${metrics.map(([label,value])=>`<div><small>${label}</small> <strong>${fmt(value)}</strong></div>`).join('')} ${data.margin!=null?'<small>Margin '+esc(Number(data.margin).toFixed(2))+'%</small>':''}
+    ${workers}${data.revenueUnavailableReason?'<small>'+esc(data.revenueUnavailableReason)+'</small>':''}
+    <small>Customer balance is separate. Payments against labour agreements do not repeat their cost.</small></div>`;
+}
 function renderSavedProjectRow(p) {
   const pid = esc(p.projectId);
   const archived = p.status === 'archived';
   const action = (label, verb) => `<button type="button" class="btn ${verb==='open'?'':'ghost'} sm" data-project-action="${verb}" data-project-id="${pid}">${label}</button>`;
   return `<tr class="weos-project-row">
-    <td data-label="ID">${pid}</td>
+    <td data-label="ID">${pid}<small style="display:block">${esc(p.quotationId||'')}</small></td>
     <td data-label="Project"><strong>${esc(p.name||p.projectId)}</strong></td>
     <td data-label="Customer">${p.customer ? action(esc(p.customer),'ledger') : '—'}</td>
     <td data-label="Lines">${esc(p.lineCount||0)}</td>
     <td data-label="Version">v${esc(p.version||0)}</td>
-    <td data-label="Total">${projectTotalDisplay(p)}</td>
+    <td data-label="Total">${savedProjectFinancialDisplay(p)}${isQuoteApprovedStatus(p.status)?`<details class="weos-project-profit" data-project-profit="${pid}"><summary>Private costs &amp; profit</summary><div data-profit-content></div>${action('Manage expenses &amp; labour','costs')}</details>`:''}</td>
     <td data-label="Updated">${esc(p.tenure || formatTenure(p.updatedAt || p.createdAt))}</td>
     <td class="weos-project-action-cell">
       <div class="weos-project-actions">
@@ -10010,7 +10140,7 @@ async function loadProjects(offset = 0) {
   const status = $('projStatus')?.value || '';
   const sort = $('projSort')?.value || 'updatedAt';
   const gst = quoteDecisionWorkspace();
-  const qs = withGstQuery({sort, order:'desc', fy:$('hubFy')?.value||'current', limit:'50', offset:String(offset)});
+  const qs = withGstQuery({sort, order:'desc', fy:$('hubFy')?.value||'current', limit:'50', offset:String(offset), financials:'true'});
   if (q) qs.set('q', q);
   if (status) qs.set('status', status);
   const current = () => generation === projectListGeneration && state.view === 'projects' && gst === quoteDecisionWorkspace();
@@ -10031,6 +10161,23 @@ async function loadProjects(offset = 0) {
       $('projMore').onclick = () => loadProjects(offset + projects.length);
     }
     const byId = new Map(projects.map(p => [p.projectId,p]));
+    body.querySelectorAll('[data-project-profit]').forEach(panel=>{
+      const p=byId.get(panel.dataset.projectProfit);
+      if(!p)return;
+      let ticket=0;
+      panel.addEventListener('toggle',async()=>{
+        const seq=++ticket;
+        const target=panel.querySelector('[data-profit-content]');
+        if(!panel.open){target.replaceChildren();return;}
+        target.textContent='Loading private costs…';
+        try{
+          const data=await api('/api/projects/'+encodeURIComponent(p.projectId)+'/advance-costs?quoteId='+encodeURIComponent(p.quotationId));
+          if(!current()||!panel.open||ticket!==seq)return;
+          if(data.projectId!==p.projectId||data.quoteId!==p.quotationId)throw Error('Quote mismatch; reopen to retry.');
+          target.innerHTML=savedProjectProfitDisplay(data);
+        }catch(e){if(current()&&panel.open&&ticket===seq)target.textContent=e.message||'Costs unavailable. Close and reopen to retry.';}
+      });
+    });
     Array.from(body.querySelectorAll('[data-project-action]')).filter(b => byId.has(b.dataset.projectId)).forEach(b => b.onclick = async () => {
       if (!current()) return;
       const p = byId.get(b.dataset.projectId);
@@ -10041,9 +10188,9 @@ async function loadProjects(offset = 0) {
         } else if (key === 'decision') {
           await openQuoteDecision(p.projectId, {expectedCustomer:p.customer, expectedQuoteId:p.quotationId,
             expectedVersion:Number(p.version)||null,allowed:current,updated:() => loadProjects()});
-        } else if (key === 'ledger' || key === 'advance') {
+        } else if (key === 'ledger' || key === 'advance' || key === 'costs') {
           if (p.customer) setView('customers', {customerLedger:{name:p.customer,focus:true,
-            projectId:p.projectId,quoteId:p.quotationId,advance:key==='advance'}});
+            projectId:p.projectId,quoteId:p.quotationId,advance:key==='advance',costs:key==='costs'}});
         } else if (key === 'workshop-order' || key === 'workshop-cuts') {
           await openSavedWorkshop(p.projectId, p.quotationId, Number(p.version)||null, key.slice(9));
         } else if (key === 'domal-technical') {
@@ -30279,6 +30426,7 @@ async function openCustomer(name, options = {}) {
   state.selectedCustomer = name;
   state._custLedger = null;
   state._custQuotesFallback = [];
+  $('cpCostAdvance').open = false;
   refreshCustomerAdvanceCosts(true);
   ++orderAccountLoad;
   $('cpOrderFields').hidden = true;
@@ -30356,6 +30504,10 @@ async function loadCustomerLedger(name, quotesFallback, scope = state.customerVi
       if (!selectCustomerLedgerQuote(target.projectId, target.quoteId)) {
         $('cpErr').textContent = 'This project or quote was not found in the selected customer’s ledger.';
       } else if (target.advance) $('cpAdvAmt').focus({preventScroll:true});
+      else if (target.costs) {
+        $('cpCostAdvance').open=true;
+        requestAnimationFrame(()=>{if(current())$('cpCostAdvance').scrollIntoView({block:'start'});});
+      }
     }
     paintCustomerLedgerScope();
   } catch(e) {
@@ -30747,7 +30899,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   if (!panel || !form || !status) return () => {};
   const labels = {
     expense:'Expense', overhead:'Extra cost / overhead', 'labour-deal':'Labour agreement',
-    'labour-payment':'Labour payment', 'labour-handover':'Labour handover', 'extra-income':'Extra income', 'revenue-deduction':'Revenue deduction'
+    'labour-payment':'Labour payment', 'labour-handover':'Labour handover', 'extra-income':'Extra income', 'revenue-deduction':'Revenue deduction','profit-close':'Profit closed'
   };
   const categories = {
     materials:'Materials', profiles:'Profiles / aluminium', hardware:'Hardware',
@@ -30795,16 +30947,16 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   }
   function syncForm() {
     const kind = input('kind').value, multi = rows.childElementCount > 0;
-    const handover = kind === 'labour-handover', payment = kind === 'labour-payment';
+    const handover = kind === 'labour-handover', payment = kind === 'labour-payment', closeProfit = kind === 'profit-close';
     form.querySelectorAll('[data-cost-kinds]').forEach(el => {
       el.hidden = !el.dataset.costKinds.split(' ').includes(kind);
       el.querySelectorAll('input,select,button').forEach(c => c.disabled = el.hidden);
     });
     const variable = kind === 'labour-deal' && input('priceMode').value === 'area';
     const single = kind !== 'expense' || !multi;
-    $('cpCostAmountWrap').hidden = !single || variable || handover;
+    $('cpCostAmountWrap').hidden = !single || variable || handover || closeProfit;
     input('amount').disabled = $('cpCostAmountWrap').hidden;
-    $('cpCostNameWrap').hidden = payment || handover || kind === 'labour-deal' || !single;
+    $('cpCostNameWrap').hidden = payment || handover || closeProfit || kind === 'labour-deal' || !single;
     $('cpCostStageWrap').hidden = !payment;
     input('paymentStage').disabled = !payment;
     $('cpCostPaymentHint').hidden = !payment;
@@ -30829,7 +30981,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     const ready = same(loaded?.target,current());
     const pending = ready && attempts.has(cacheKey(loaded.target));
     const unavailable = ((payment || handover) && !dealSelect.value) || (payment && !input('paymentStage').value) ||
-      (kind === 'labour-deal' && !input('workerId').value);
+      (kind === 'labour-deal' && !input('workerId').value) || (closeProfit && !loaded?.data?.canCloseProfit);
     controls.disabled = !ready || saving || pending;
     $('cpCostSubmit').disabled = !ready || saving || (!pending && unavailable);
     $('cpCostSubmit').textContent = saving ? 'Saving…' : (pending ? 'Retry same save' : 'Save entry');
@@ -30904,8 +31056,9 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       ['Expense entries',data.expenses], ['Labour agreed',data.labourCommitted],
       ['Labour paid',data.labourPaid], ['Labour advance',data.paidByStage?.advance ?? data.totalAdvance],
       ['Labour running',data.paidByStage?.running], ['Labour final',data.paidByStage?.final],
-      ['After handover due',data.handedOverDue], ['Total cost',data.totalCost], ['Profit / loss',data.profit]
+      ['Labour still payable',data.labourDue], ['After handover due',data.handedOverDue], ['Recorded outgoings',data.cashCost], ['Running profit before unpaid commitments',data.runningProfit], ['Total cost including committed labour',data.totalCost], [data.profitState==='matured'?'Final profit':'Provisional profit / loss',data.profit]
     ];
+    $('cpProfitClose').hidden = !data.canCloseProfit;
     $('cpCostSummary').innerHTML = total.filter(([,value],i) => value != null || i >= 2).map(([label,value]) =>
       `<div class="kpi"><span class="l">${label}</span><strong>${esc(fmt(value))}</strong></div>`).join('') +
       `<div class="kpi"><span class="l">Profit margin</span><strong>${data.margin == null ? '—' : esc(Number(data.margin).toFixed(2)+'%')}</strong></div>`;
@@ -30913,6 +31066,9 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
     phase.textContent = data.revenueUnavailableReason || (data.approved ? 'Profit = ex-GST revenue less ex-GST costs. Labour payments do not repeat the agreed cost.'
       : 'Not approved. Costs are tracked now; approved revenue and margin appear after approval.');
     if (data.labourNeedsAllocation) phase.textContent += ' Unallocated labour payments need review; profit is not shown.';
+    if(data.approved) phase.textContent += data.profitState==='matured' ? ' Final profit confirmed on '+data.profitClosedDate+'. Any later entry reopens it.' :
+      (data.canCloseProfit?' Handover and labour settled; confirm all bills are entered by choosing Close project profit.':' Provisional profit. Record project handover and settle labour commitments before closing.');
+
     const workers = Array.isArray(data.workers) ? data.workers : [];
     $('cpCostQuoteWorkers').innerHTML = workers.length ? '<strong>Labour for this quote</strong>' + workers.map(w =>
       `<article class="cp-cost-entry"><strong>${esc(w.name)}</strong> · ${workerAmounts(w,w.currency)}${workerRoles(w,w.currency)}</article>`).join('') : '';
@@ -30921,7 +31077,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       const detail = (e.items || []).map(i => `<li>${esc(categories[i.category] || i.category)} · ${esc(i.name)} · ${esc(fmt(i.amount))}</li>`).join('');
       const agreed = workers.flatMap(w=>w.roles||[]).find(r=>String(r.id)===String(e.id));
       const header = e.kind === 'labour-deal' ? labourPriceDescription(agreed||e,fmt,data.currency)
-        : e.kind === 'labour-handover' ? 'Handed over '+e.date : fmt(e.amount);
+        : e.kind === 'labour-handover' ? 'Handed over '+e.date : e.kind === 'profit-close' ? 'Confirmed '+e.date : fmt(e.amount);
       return `<article class="cp-cost-entry"><strong>${esc(e.name || e.worker || labels[e.kind] || e.kind)} · ${esc(header)}</strong>
         <div class="muted">${esc([e.date, labels[e.kind],e.kind === 'labour-payment' ? (stageLabels[e.paymentStage] || 'Historical payment') : '',categories[e.category],e.worker && e.worker !== e.name ? e.worker : '', scopeLabels[e.scope],e.installer ? 'Installation by '+e.installer : '',e.area && e.rate ? `${e.area} sq ft × ${fmt(e.rate)}` : ''].filter(Boolean).join(' · '))}</div>
         ${e.note ? `<div>${esc(e.note)}</div>` : ''}${detail ? `<ul>${detail}</ul>` : ''}
@@ -30995,6 +31151,7 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       loaded = null;
       for (const id of ['cpCostSummary','cpCostEntries','cpCostQuoteWorkers']) $(id).replaceChildren();
       phase.textContent = '';
+      $('cpProfitClose').hidden = true;
       $('cpCostCurrency').textContent = '';
       dealSelect.innerHTML = blank;
       resetForm();
@@ -31025,6 +31182,10 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
       if (!input('amount').disabled) body.amount = val('amount');
       if (!input('name').disabled) body.name = val('name');
       if (body.kind === 'expense') body.category = val('category');
+    }
+    if (body.kind === 'profit-close') {
+      if (!loaded?.data?.canCloseProfit || !body.note) throw new Error('Confirm all expenses are entered in the note; close only after handover and labour settlement.');
+      if (!confirm('Confirm the project is handed over, every bill and payment has been recorded, and no further expense is expected? A new entry will reopen the profit.')) throw new Error('Profit close cancelled.');
     }
     if (body.kind === 'labour-deal') {
       body.workerId = val('workerId');
@@ -31107,6 +31268,14 @@ function installAdvanceCosts(labour = {open(){}, list:()=>[], subscribe(){}, ref
   $('cpCostReceipts').onclick = () => $('cpLedgerEntry').scrollIntoView({block:'start'});
   $('cpCostOpen').onclick = () => { panel.open = true; panel.scrollIntoView({block:'start'}); };
   $('cpCostsRefresh').onclick = () => refresh(true);
+  $('cpProfitClose').onclick = () => {
+    if(saving || !same(loaded?.target,current()) || !loaded?.data?.canCloseProfit)return;
+    resetForm();
+    input('kind').value='profit-close';
+    input('note').value='Owner confirmed all project bills and labour payments are recorded after handover.';
+    syncForm();
+    form.requestSubmit();
+  };
   $('cpCostUseQuoteArea').onclick = () => {
     const a=availableQuoteArea(loaded?.data);
     if (a==null || !same(loaded?.target,current()) || input('kind').value!=='labour-deal' || input('priceMode').value!=='area') return;
@@ -31139,7 +31308,7 @@ function fillOrderAccount(account) {
     cpOrderAdvance:percentages[0], cpOrderDelivery:percentages[1], cpOrderInstall:percentages[2],
     cpDeliveryMin:delivery[0], cpDeliveryMax:delivery[1], cpInstallMin:install[0], cpInstallMax:install[1],
     cpOrderDeliveryTiming:terms.deliveryPaymentTiming || "on_delivery", cpOrderDeliveryAnchor:terms.deliveryAnchor || "approval",
-    cpManufacturingAt:terms.manufacturingAt, cpDeliveredAt:terms.deliveredAt, cpInstalledAt:terms.installedAt,
+    cpManufacturingAt:terms.manufacturingAt, cpDeliveredAt:terms.deliveredAt, cpInstalledAt:terms.installedAt, cpHandoverAt:terms.handoverAt,
   };
   for (const [id, value] of Object.entries(values)) $(id).value = value ?? '';
   $('cpOrderFields').hidden = false;
@@ -31202,7 +31371,7 @@ function orderTermsFromForm() {
     deliveryDays:[n('cpDeliveryMin'), n('cpDeliveryMax')],
     deliveryPaymentTiming:$('cpOrderDeliveryTiming').value, deliveryAnchor:$('cpOrderDeliveryAnchor').value,
     installationDays:[n('cpInstallMin'), n('cpInstallMax')],
-    manufacturingAt:$('cpManufacturingAt').value, deliveredAt:$('cpDeliveredAt').value, installedAt:$('cpInstalledAt').value,
+    manufacturingAt:$('cpManufacturingAt').value, deliveredAt:$('cpDeliveredAt').value, installedAt:$('cpInstalledAt').value, handoverAt:$('cpHandoverAt').value,
   };
 }
 function renderSimpleAdjustmentRows(account) {
@@ -31302,11 +31471,16 @@ $('cpUploadOrderQuote')?.addEventListener('submit', async event => {
   finally {button.disabled=false;}
 });
 $('cpOrderAccount').addEventListener('toggle', refreshOrderAccount);
+$('cpOrderHandover').onclick = () => {
+  if(!selectedCustomerLedgerQuote() || !confirm('Mark this specific project handed over today? Its unpaid balance and labour dues will remain outstanding.'))return;
+  $('cpHandoverAt').value=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  $('cpOrderSave').click();
+};
 $('cpOrderSave').onclick = async () => {
   const round = orderAccountLoad;
   try {
     const account = await api(orderAccountPath(), {method:'PUT', body:orderTermsFromForm()});
-    if (round === orderAccountLoad) fillOrderAccount(account);
+    if (round === orderAccountLoad) { fillOrderAccount(account); refreshCustomerAdvanceCosts(true); }
   } catch (e) { if (round === orderAccountLoad) $('cpOrderStatus').textContent = e.message; }
 };
 $('cpOrderAddForm').onsubmit = async event => {

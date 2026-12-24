@@ -20,7 +20,7 @@ _PAYMENT_STAGES = ("advance", "running", "final")
 _CENT = Decimal("0.01")
 _ZERO = Decimal(0)
 _MAX = Decimal("999999999999.99")
-_KINDS = {"expense", "labour-deal", "labour-payment", "labour-handover", "overhead", "extra-income", "revenue-deduction"}
+_KINDS = {"expense", "labour-deal", "labour-payment", "labour-handover", "overhead", "extra-income", "revenue-deduction", "profit-close"}
 
 
 class AdvanceConflict(ValueError):
@@ -214,6 +214,12 @@ def normalize_request(body):
     row = {"id": rid, "date": date_text, "kind": kind, "name": name,
            "category": category, "note": _text(body.get("note"))}
     items = body.get("items") or []
+    if kind == "profit-close":
+        if date_text > datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat():
+            raise ValueError("The close date cannot be in the future.")
+        if not row["note"] or items or any(body.get(k) not in (None, "") for k in ("amount","rate","area","paymentStage","dealId","workerId")):
+            raise ValueError("Confirm all project expenses have been recorded; do not enter an amount.")
+        return row
     if kind == "labour-handover":
         if date_text > datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat():
             raise ValueError("The actual handover date cannot be in the future.")
@@ -341,6 +347,12 @@ def record_entry(company, doc, body):
         if len(entries) >= 10000:
             raise AdvanceConflict("This quote reached the ledger entry limit.")
         row = _bound_agreement_event(initial, entries)
+        if initial["kind"] == "profit-close":
+            snapshot = quote_costs(company, doc, qid, entries=entries)
+            if not snapshot["canCloseProfit"] or initial["date"] < str(snapshot["projectHandover"])[:10]:
+                raise AdvanceConflict("Record customer handover, settle all labour agreements, and resolve unverified costs before closing profit.")
+            row = dict(row, closeRevenue=snapshot["revenue"], closeCost=snapshot["totalCost"],
+                       closeHandover=snapshot["projectHandover"])
         if account is not None:
             row = dict(initial, worker=account["name"], name=initial["name"] or account["name"])
         return dict(key, currency=currency, projectName=_text(doc.get("name")), customer=_text(doc.get("customer")),
@@ -533,7 +545,7 @@ def quote_costs(company, doc, selected, *, entries=None):
         entries = _rows(company, doc, qid, currency)
     approved, base_revenue, customer_adjustments, unavailable = commercial_revenue(doc)
     amounts = {kind:sum((_money(e["amount"]) for e in entries if e["kind"] == kind),_ZERO)
-               for kind in _KINDS if kind != "labour-handover"}
+               for kind in _KINDS if kind not in {"labour-handover","profit-close"}}
     workers = labour_breakdown(entries)
     history = [p for w in workers for p in w["paymentHistory"]]
     handover_due = _n(sum((_money(w["handedOverDue"]) for w in workers),_ZERO))
@@ -546,6 +558,21 @@ def quote_costs(company, doc, selected, *, entries=None):
     total_cost = expenses + labour_cost
     uncertain_labour = any(w["unassigned"] and w["roles"] for w in workers)
     profit = revenue - total_cost if revenue is not None and not uncertain_labour else None
+    labour_due = sum((_money(w["due"]) for w in workers), _ZERO)
+    cash_cost = expenses + paid
+    running_profit = revenue - cash_cost if revenue is not None else None
+    project_handover = (doc.get("orderTerms") or {}).get("handoverAt") or (doc.get("orderTerms") or {}).get("installedAt")
+    # Installation alone cannot prove all bills are in. The owner explicitly
+    # closes the private cost account after settling the known commitments.
+    roles = [r for w in workers for r in w["roles"]]
+    all_roles_handed_over = all(r.get("handoverDate") for r in roles)
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+    can_close = bool(approved and profit is not None and project_handover and str(project_handover)[:10] <= today and labour_due == 0 and
+                     all_roles_handed_over and not any(w["unassigned"] for w in workers))
+    last = entries[-1] if entries else {}
+    closed = bool(can_close and last.get("kind") == "profit-close" and
+                  last.get("closeRevenue") == _n(revenue) and last.get("closeCost") == _n(total_cost) and
+                  last.get("closeHandover") == project_handover)
     return {"quoteId":qid, "projectId":doc["projectId"], "approved":approved, "basis":"ex-GST", "currency":currency,
             "projectName":_text(doc.get("name")), "customer":_text(doc.get("customer")),
             "quoteArea":_quote_area(doc), "suggestedCounterpartyCategory":suggested_counterparty_category(doc), "handedOverDue":handover_due, **_payment_totals(history),
@@ -557,6 +584,10 @@ def quote_costs(company, doc, selected, *, entries=None):
             "revenueUnavailableReason":unavailable, "expenses":_n(expenses),
             "overheadCost":_n(amounts["overhead"]), "labourCommitted":_n(committed), "labourPaid":_n(paid),
             "labourCost":_n(labour_cost), "totalCost":_n(total_cost), "labourNeedsAllocation":uncertain_labour,
+            "labourDue":_n(labour_due), "cashCost":_n(cash_cost),
+            "runningProfit":None if running_profit is None else _n(running_profit),
+            "projectHandover":project_handover, "profitState":"matured" if closed else ("provisional" if approved else "not-approved"),
+            "profitClosedDate":last.get("date") if closed else None, "canCloseProfit":can_close and not closed,
             "profit":None if profit is None else _n(profit),
             "margin":_n(profit/revenue*100) if profit is not None and revenue > 0 else None,
             "workers":workers, "entries":[{k:v for k,v in e.items() if k != "_request"} for e in reversed(entries)]}
