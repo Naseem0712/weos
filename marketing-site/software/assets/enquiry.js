@@ -36,6 +36,8 @@
     for(const k of ['name','email','phone','city','country','purpose','message','website'])payload[k]=String(d.get(k)||'');
     payload.source=window.location.pathname.replace(/\/$/,'');
     payload.consent=d.get('consent')==='yes';
+    payload.channel=location.search==='?source=weos_mcp'?'weos_mcp':'other';
+    payload.intent=intent==='quote'&&payload.purpose==='Quotation and costing'?'quote':intent==='measurement'&&payload.purpose==='Setup or installation'?'measurement':'other';
     button.disabled=true;
     status.textContent='Sending enquiry…';
     status.dataset.status='pending';

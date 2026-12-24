@@ -1,3 +1,4 @@
+import {pageLabel,queueMarketing} from './marketing-usage.mjs';
 // Public marketing enquiry intake. No app/database sessions are read or forwarded.
 // All records remain in the independent D1 ENQUIRIES database.
 const CANONICAL_ORIGIN = 'https://weos.allukraft.com';
@@ -5,7 +6,7 @@ const MAX_BODY = 8192;
 const MAX_PER_HOUR = 5;
 const RETENTION_DAYS = 90;
 const PURPOSES = new Set(['Product or design workflow','Quotation and costing','Cutting lists and production','Project accounts and payments','Setup or installation','Technical support','Other']);
-const allowedKeys = new Set(['name','email','phone','city','country','purpose','message','source','consent','website']);
+const allowedKeys = new Set(['name','email','phone','city','country','purpose','message','source','consent','website','channel','intent']);
 function reply(status, message, extra={}) {
   return new Response(JSON.stringify({ok:status===201,message,...extra}), {
     status, headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -42,7 +43,9 @@ function validation(data) {
   if(!/^\+?[\d ()-]+$/.test(phone)||phone.replace(/\D/g,'').length<7||phone.replace(/\D/g,'').length>15)return null;
   if(!PURPOSES.has(purpose)||!/^\/software(?:\/[a-z0-9-]+)?$/.test(source))return null;
   if(typeof data.website!=='string'||data.website.trim()!=='')return null; // Honeypot; never return a false success.
-  return {name,email,phone,city,country,purpose,message,source};
+  const channel=data.channel===undefined?'other':data.channel, intent=data.intent===undefined?'other':data.intent;
+  if(!['weos_mcp','other'].includes(channel)||!['quote','measurement','other'].includes(intent))return null;
+  return {name,email,phone,city,country,purpose,message,source,channel,intent};
 }
 async function rateKey(ip,salt) {
   const encoder=new TextEncoder();
@@ -127,6 +130,9 @@ export async function handleEnquiry(request,env,ctx) {
   } catch (_) {return reply(503,'Could not save the enquiry. Nothing was confirmed; please try again later.');}
   if(result.meta?.changes===0)return reply(429,'Too many enquiries in a short time. Please wait an hour and try again.');
   if(result.meta?.changes!==1)return reply(503,'Could not confirm the enquiry was saved. Please try again later.');
+  // Only a confirmed consented insert counts. No identifier, contact or message enters aggregate.
+  const analyticsIntent=row.intent==='quote'&&row.purpose==='Quotation and costing'?'quote':row.intent==='measurement'&&row.purpose==='Setup or installation'?'measurement':'other';
+  queueMarketing(ctx,env,'enquiry',pageLabel(row.source)||'/software/enquiry',row.channel,analyticsIntent);
   if(ctx?.waitUntil)ctx.waitUntil(notifyEnquiry(env,id));else await notifyEnquiry(env,id);
   return reply(201,'Your enquiry has been saved for the WEOS team to review. Reference: '+id,{reference:id});
 }

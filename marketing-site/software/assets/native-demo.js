@@ -54,7 +54,12 @@
       const mismatch=result.svg&&(result.product!==body.product||!Array.isArray(result.size_mm)||result.size_mm[0]!==body.width_mm||result.size_mm[1]!==body.height_mm||result.qty!==body.qty||['layout','glass','finish'].some(k=>body[k]!==undefined&&result[k]!==body[k]&&!(k==='layout'&&body[k]==='auto')));
       if(mismatch){status.textContent='The native drawing did not match the selected specification. No fallback was displayed; request a measured quotation.';total.textContent='HOLD — review required';return;}
       if(result.svg){url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));drawing.src=url;drawing.hidden=false;}
-      if(result.size_mm)add(result.size_mm.join(' × ')+' mm · '+result.qty+' unit(s)');if(Number.isFinite(result.area_sqft))add('Gross area: '+result.area_sqft+' sq ft');
+      if(result.size_mm)add(result.size_mm.join(' × ')+' mm · '+result.qty+' unit(s)');if(Number.isFinite(result.area_sqft))add('Actual gross area: '+result.area_sqft+' sq ft');
+      if(Number.isFinite(result.billable_sqft))add('Minimum-adjusted billing area: '+result.billable_sqft+' sq ft');
+      if(Number.isFinite(result.glass_allowance_sqft))add('Glass allowance: '+result.glass_allowance_sqft+' sq ft (gross planning area, not verified cut sizes)');
+      if(Number.isFinite(result.nominal_leaf_width_mm))add('Nominal equal leaf width: '+result.nominal_leaf_width_mm+' mm · '+(result.leaf_count||result.nominal_leaf_count||'')+' leaves');
+      if(result.geometry_status==='HOLD')add('Manufacturing / exact fabrication geometry: HOLD, review required');
+      if(result.design&&Number.isFinite(result.design.glassThicknessMm))add('Laminated glass thickness: '+result.design.glassThicknessMm+' mm; structural suitability requires review.');
       if(result.layout)add('Layout: '+result.layout);if(result.glass)add('Glass: '+result.glass.replaceAll('_',' '));if(result.finish)add('Finish: '+result.finish.replaceAll('_',' '));
       for(const material of result.materials||[])add(material);
       if(result.status==='indicative'&&Number.isFinite(result.total_before_gst)&&result.currency==='INR')total.textContent=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(result.total_before_gst)+' before GST';
@@ -68,7 +73,7 @@
       const config={product:body.product,width_mm:body.width_mm,height_mm:body.height_mm,qty:body.qty};
       for(const k of ['layout','glass','finish'])if(typeof result[k]==='string')config[k]=result[k];
       for(const [intent,label] of [['quote','Request quotation'],['measurement','Request site measurement']]){
-        const a=document.createElement('a');a.className='btn secondary';a.href='/software/enquiry#'+new URLSearchParams({intent,...config});a.textContent=label;actions.append(a);}
+        const a=document.createElement('a');a.className='btn secondary';a.href='/software/enquiry'+(location.search==='?source=weos_mcp'?'?source=weos_mcp':'')+'#'+new URLSearchParams({intent,...config});a.textContent=label;actions.append(a);}
       actions.hidden=false;
 
     }catch(err){if(id!==serial)return;status.textContent='Native preview request failed. '+(String(err.message).startsWith('HTTP ')?err.message+'. ':'')+'Retry or open WEOS.';total.textContent='Unavailable';}
