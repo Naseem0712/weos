@@ -32,6 +32,7 @@ gallery.open = true;
 let family = 'casement';
 ctx.selectedProductMeta = () => ({id:'fixture'});
 ctx.cartProductFamily = () => family;
+ctx.syncEngineeringWindowLibrary = () => {};
 const syncGallery=html.slice(html.indexOf('function syncSlidingWindowGallery()'), html.indexOf('function applySystemUiRules('));
 vm.runInNewContext(syncGallery,ctx);
 $('lineSystem').value='casement';

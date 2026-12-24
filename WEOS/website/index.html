@@ -2709,6 +2709,12 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 </select>
               </div>
             </div>
+            <details class="partition-canvas-tools" id="engineeringWindowLibrary" hidden>
+              <summary><b>Engineering Design Library · 7 configurations</b></summary>
+              <p class="muted">Click a design to load an editable template into the actual canvas. Current workspace prices and stock rules apply; customer quote stays unchanged until you add the item.</p>
+              <div id="engineeringWindowCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.4rem"></div>
+              <p id="engineeringWindowStatus" class="muted" role="status" aria-live="polite"></p>
+            </details>
             <details class="partition-canvas-tools" id="wmWindowGallery" hidden>
               <summary><b>Sliding window designs</b></summary>
               <p class="muted">Start with a WoodenMax layout. Use your selected series, glass, finish and rates.</p>
@@ -2924,7 +2930,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <select id="partConnectorSize">
                 <option value="">Not selected</option>
                 <option value="12x75">12 × 75</option><option value="12x100">12 × 100</option>
-                <option value="25x75">25 × 75</option><option value="25x100">25 × 100</option>
+                <option value="25x50">25 × 50</option><option value="25x75">25 × 75</option><option value="25x100">25 × 100</option>
                 <option value="38x75">38 × 75</option><option value="38x100">38 × 100</option>
               </select>
               <div id="partConnectorFields" hidden>
@@ -5682,6 +5688,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
   <p id="cutlistInstallStatus" role="status"></p>
 </dialog>
 
+<script src="/static/engineering-window-presets.js?v=1"></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -10472,8 +10479,8 @@ function casementPanelSubdivision(panel) {
   const split = panel?.subdivision;
   if (!split || !['vertical','horizontal'].includes(split.axis) ||
       !Array.isArray(split.children) || split.children.length !== 2) return undefined;
-  return { axis:split.axis, children:split.children.map(child => ({
-    role:['door','sliding'].includes(child?.role) ? child.role : 'fix',
+  return { axis:split.axis, ...(Number.isFinite(+split.firstRatio) && +split.firstRatio>0 && +split.firstRatio<1 ? {firstRatio:+split.firstRatio} : {}), children:split.children.map(child => ({
+    role:['door','sliding','openable','top_hung'].includes(child?.role) ? child.role : 'fix',
     handleSide:child?.handleSide === 'left' ? 'left' : 'right',
     ...(child?.role === 'sliding' ? {profileSeries:child.profileSeries || '', sliding:copyCasementSlider(child.sliding)} : {}),
   })) };
@@ -10485,7 +10492,7 @@ function setLocalCasementDivision(panel, axis) {
     return;
   }
   const current = casementPanelSubdivision(panel);
-  panel.subdivision = {axis, children:current?.children || [
+  panel.subdivision = {axis, ...(current?.axis===axis && current.firstRatio!=null ? {firstRatio:current.firstRatio} : {}), children:current?.children || [
     {role:'fix', handleSide:'right'},
     {role:'door', handleSide:panel.handleSide === 'left' ? 'left' : 'right'},
   ]};
@@ -10577,8 +10584,8 @@ function flattenCasementLayout(layout) {
           index: out.length, bandIndex: bi, parentIndex, ...(split ? {childIndex} : {}),
           role: casementPanelRole(child?.role),
           handleSide: child?.handleSide === 'left' ? 'left' : 'right',
-          widthMm: split?.axis === 'vertical' && w ? w / 2 : w,
-          heightMm: split?.axis === 'horizontal' && h ? h / 2 : h,
+          widthMm: split?.axis === 'vertical' && w ? w * (childIndex===0 ? split.firstRatio ?? .5 : 1-(split.firstRatio ?? .5)) : w,
+          heightMm: split?.axis === 'horizontal' && h ? h * (childIndex===0 ? split.firstRatio ?? .5 : 1-(split.firstRatio ?? .5)) : h,
           profileSeries: child?.profileSeries || (!split ? p?.profileSeries : '') || '',
           sliding: child?.role === 'sliding' ? copyCasementSlider(child.sliding) : undefined,
           doorSize: p?.doorSize || '',
@@ -10944,9 +10951,11 @@ function renderCasementPanelList() {
         <select data-cp-child="${i}:${j}" aria-label="${(split.axis === 'vertical' ? ['Left','Right'] : ['Top','Bottom'])[j]} bay role">
           <option value="fix"${child.role === 'fix' ? ' selected' : ''}>Fixed</option>
           <option value="door"${child.role === 'door' ? ' selected' : ''}>Door</option>
+          <option value="openable"${child.role === 'openable' ? ' selected' : ''}>Casement (side hung)</option>
+          <option value="top_hung"${child.role === 'top_hung' ? ' selected' : ''}>Top hung</option>
           <option value="sliding"${child.role === 'sliding' ? ' selected' : ''}>Sliding</option>
         </select></label>${child.role === 'sliding' ? casementSlidingBayInputs(child, `${i}.${j}`) : ''}`).join('') : ''}
-      ${split ? '<span class="muted" style="font-size:.68rem">Equal bays · estimate only; verify before making</span>' : ''}` : '';
+      ${split ? `<label>First bay share (%) <input type="number" data-cp-ratio="${i}" min="1" max="99" step="any" value="${100*(split.firstRatio ?? .5)}" style="width:80px"></label><span class="muted" style="font-size:.68rem">Verify workshop dimensions before making</span>` : ''}` : '';
     return `<div class="row" data-cp="${i}"${active} style="gap:.4rem;align-items:center;margin:.2rem 0;flex-wrap:wrap">
       <button type="button" class="btn ghost sm" data-cp-pick="${i}">${rowPrefix}${i + 1}</button>
       <select data-cp-role="${i}" style="width:150px"${split ? ' disabled' : ''}>
@@ -10998,11 +11007,21 @@ function renderCasementPanelList() {
       host.querySelector(`[data-cp-division="${i}"]`)?.focus({preventScroll:true});
     };
   });
+  host.querySelectorAll('[data-cp-ratio]').forEach(el => {
+    el.onchange = () => {
+      const i = +el.dataset.cpRatio;
+      const split = state.draftCasementLayout.bands[bi].panels[i].subdivision;
+      const ratio = Number(el.value)/100;
+      if (!(ratio>0 && ratio<1)) { toast('Enter a first-bay percentage between 1 and 99'); el.value=100*(split.firstRatio ?? .5); return; }
+      split.firstRatio=ratio;
+      redrawDivision();
+    };
+  });
   host.querySelectorAll('[data-cp-child]').forEach(el => {
     el.onchange = () => {
       const [i,j] = el.dataset.cpChild.split(':').map(Number);
       const split = state.draftCasementLayout.bands[bi].panels[i].subdivision;
-      split.children[j].role = ['door','sliding'].includes(el.value) ? el.value : 'fix';
+      split.children[j].role = ['door','sliding','openable','top_hung'].includes(el.value) ? el.value : 'fix';
       redrawDivision();
       host.querySelector(`[data-cp-child="${i}:${j}"]`)?.focus({preventScroll:true});
     };
@@ -11366,7 +11385,53 @@ function currentGridSpec() {
   return { cols: g.cols.slice(), rows: g.rows.slice(), cells: (g.cells || []).map(x => ({ ...x })) };
 }
 
+function syncEngineeringWindowLibrary() {
+  const gallery=$('engineeringWindowLibrary'), host=$('engineeringWindowCards');
+  if (!gallery || !host) return;
+  gallery.hidden=designerWorld()!=='window';
+  if(gallery.hidden) return;
+  if(host.childElementCount) return;
+  for(const design of window.WEOS_ENGINEERING_WINDOW_PRESETS || []) {
+    const card=document.createElement('button');
+    card.type='button'; card.className='btn ghost sm'; card.style.cssText='text-align:left;display:grid;gap:.3rem;padding:.55rem;white-space:normal';
+    card.dataset.engineeringPreset=design.id;
+    const title=document.createElement('strong'); title.textContent=design.id+' · '+design.name;
+    const detail=document.createElement('span'); detail.textContent=design.details;
+    const flag=document.createElement('small'); flag.textContent=design.blocked || design.note;
+    flag.style.color=design.blocked?'#a12d26':'var(--muted,#667085)';
+    card.append(title,detail,flag);
+    card.onclick=()=>loadEngineeringWindowPreset(design);
+    host.append(card);
+  }
+}
+async function loadEngineeringWindowPreset(design) {
+  const status=$('engineeringWindowStatus');
+  if(design.blocked) { status.textContent=design.blocked; return; }
+  const entry=JSON.parse(JSON.stringify(design.entry));
+  const product=cartProductChoices().find(p=>p.id===entry.product && !p.savedOnly && quoteWorkTypeAllows(p));
+  if(!product) {status.textContent='Required profile series is not available in this workspace. No replacement was selected.';return;}
+  const exactFinish=Array.from($('lineColour').options).find(o=>o.value===entry.colour ||
+      (entry.colour==='dark_grey' && /^dark[ -]?gr[ae]y$/i.test(o.textContent.trim())));
+  if(!exactFinish) {status.textContent='Requested finish is not in your workspace. Add or select the exact finish in the colour library before applying '+design.id+'. No substitute will be selected.'; return;}
+  entry.colour=exactFinish.value;
+  if(state.selectedLine!=null && !window.confirm('Load this as a new editable draft without replacing the saved quote item?')) return;
+  state.selectedLine=null; state.quoteCanvasCopyAnchor=null; state._previewLineId=null; state._previewKey=null;
+  resetDraftPlacementAfterAdd();
+  renderCartProductOptions(cartProductFamily(product),entry.product);
+  applyProductWorld({rebuildPreview:false,rebindSeries:true});
+  await loadCartGlassOptions(entry.glass);
+  if(!Array.from($('lineGlass').options).some(o=>o.value===entry.glass)) {
+    status.textContent='Required glass specification is not in the workspace. Select or add that exact glass before using this design.'; return;
+  }
+  applySeriesDesignToForm({...entry,frameMaterial:'aluminium',saleUnit:'sqft',description:design.name},{keepDims:false});
+  $('lineQty').value='1';
+  // Never retain the previously selected quote item's manually entered rate or markup.
+  clearDraftSellingPrice();
+  renderPartChips(); syncAddButton(); forceCanvasRebuild('saved-design'); scheduleLivePrice();
+  status.textContent=design.id+' loaded as a new draft. '+(design.note||'');
+}
 function syncSlidingWindowGallery() {
+  syncEngineeringWindowLibrary();
   const gallery = $('wmWindowGallery');
   if (!gallery) return;
   const product = selectedProductMeta();

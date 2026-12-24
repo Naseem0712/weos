@@ -1083,9 +1083,10 @@ def _flatten_layout(
                 if not split:
                     out.append(parent)
                     continue
-                for child in split["children"]:
+                for j, child in enumerate(split["children"]):
                     cell = dict(parent, role=child["role"])
-                    cell["widthMm" if split["axis"] == "vertical" else "heightMm"] /= 2
+                    ratio = split.get("firstRatio",.5)
+                    cell["widthMm" if split["axis"] == "vertical" else "heightMm"] *= ratio if j == 0 else 1-ratio
                     out.append(cell)
         return out
     # Legacy flat panels
@@ -1827,7 +1828,8 @@ def compute_casement_design_cost(
     # Match only the supplied standard C50 profile set. Alternate profile/track
     # sets keep their existing estimator and are not certified by this rule.
     if not mixed and (series_id == "50mm_casement_prestige"
-            or (series_id == "40mm_casement_standard" and line.get("_externalFixedModule"))) and mull_ov in ("", "slim") and door_ov in ("", "slim"):
+            or (series_id == "40mm_casement_standard" and (line.get("_externalFixedModule") or
+                 any(isinstance(p.get("subdivision"),Mapping) and "firstRatio" in p["subdivision"] for b in (layout or {}).get("bands",[]) for p in b.get("panels",[]) if isinstance(p,Mapping))))) and mull_ov in ("", "slim") and door_ov in ("", "slim"):
         cm = norm["casement"]
         frame = cm.get("outerFrame") or {}
         cells = [p for b in ((layout or {}).get("bands") or [{"panels": (layout or {}).get("panels")}])
@@ -3160,7 +3162,7 @@ def _connector_cut_for_fixed(part, colour):
     sid = _str(connector.get("sectionId") or connector.get("id"))
     face, depth = _f(connector.get("faceMm")), _f(connector.get("depthMm"))
     length = _f(connector.get("lengthMm")) / 1000
-    if not (length > 0 and face in (12, 25, 38) and depth in (75, 100)):
+    if not (length > 0 and ((face in (12, 25, 38) and depth in (75, 100)) or (face == 25 and depth == 50))):
         return None
     if sid:
         sec = get_structural_section(sid)

@@ -221,11 +221,14 @@ def build_casement_workshop_plan(line, *, mixed_host=False):
                 if split:
                     axis = split["axis"]
                     divider(f"{label} local {'mullion' if axis == 'vertical' else 'transom'}", h if axis == "vertical" else w)
-                    cw = (w - face) / 2 if axis == "vertical" else w
-                    ch = (h - face) / 2 if axis == "horizontal" else h
+                    ratio = _num(split.get("firstRatio", .5))
+                    first_w, first_h = ((w-face)*ratio if axis=="vertical" else w), ((h-face)*ratio if axis=="horizontal" else h)
+                    second_w = w-face-first_w if axis=="vertical" else w
+                    second_h = h-face-first_h if axis=="horizontal" else h
                     for k, child in enumerate(split["children"], 1):
-                        cx = x + (cw + face if axis == "vertical" and k == 2 else 0)
-                        cy = y + (ch + face if axis == "horizontal" and k == 1 else 0)
+                        cw, ch = (first_w, first_h) if k==1 else (second_w,second_h)
+                        cx = x + (first_w + face if axis == "vertical" and k == 2 else 0)
+                        cy = y + (second_h + face if axis == "horizontal" and k == 1 else 0)
                         sized_bay(child, cx, cy, cw, ch, f"{label}.{k}")
                 else:
                     sized_bay(p, x, y, w, h, label)

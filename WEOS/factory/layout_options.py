@@ -153,7 +153,7 @@ def casement_panel_subdivision(panel: Any) -> dict[str, Any] | None:
     for raw in children:
         ch = raw if isinstance(raw, Mapping) else {}
         role = _casement_role(ch.get("role"))
-        entry = {"role": role if role in ("door", "sliding") else "fix",
+        entry = {"role": role if role in ("door", "sliding", "openable", "top_hung") else "fix",
                  "handleSide": "left" if ch.get("handleSide") == "left" else "right"}
         if role == "sliding":
             if ch.get("profileSeries"):
@@ -161,7 +161,14 @@ def casement_panel_subdivision(panel: Any) -> dict[str, Any] | None:
             if isinstance(ch.get("sliding"), Mapping):
                 entry["sliding"] = dict(ch["sliding"])
         normalized.append(entry)
-    return {"axis": split["axis"], "children": normalized}
+    try:
+        ratio = float(split.get("firstRatio", .5))
+    except (ValueError, TypeError):
+        raise ValueError("Invalid local casement division fraction") from None
+    if not isfinite(ratio) or not 0 < ratio < 1:
+        raise ValueError("Local division fraction must be between 0 and 1")
+    return {"axis": split["axis"], "children": normalized,
+            **({"firstRatio": ratio} if "firstRatio" in split else {})}
 
 
 def normalize_casement_bands(
@@ -282,13 +289,15 @@ def flatten_casement_panels(bands: Sequence[Mapping[str, Any]] | None) -> list[d
         for p in panels:
             parent = _panel_dict(p, index=gi)
             split = casement_panel_subdivision(p)
-            for child in split["children"] if split else [p]:
+            for j, child in enumerate(split["children"] if split else [p]):
                 cell = _panel_dict(child, index=gi)
                 cell["bandIndex"] = bi
                 if split and parent.get("widthMm"):
-                    cell["widthMm"] = parent["widthMm"] / (2 if split["axis"] == "vertical" else 1)
+                    ratio = split.get("firstRatio", .5)
+                    cell["widthMm"] = parent["widthMm"] * ((ratio if j == 0 else 1-ratio) if split["axis"] == "vertical" else 1)
                 if h is not None:
-                    cell["heightMm"] = h / (2 if split and split["axis"] == "horizontal" else 1)
+                    ratio = split.get("firstRatio", .5) if split else .5
+                    cell["heightMm"] = h * ((ratio if j == 0 else 1-ratio) if split and split["axis"] == "horizontal" else 1)
                 out.append(cell)
                 gi += 1
     return out

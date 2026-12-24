@@ -882,17 +882,19 @@ def _build_casement_banded(
                     if split["axis"] == "vertical":
                         if parent_rect.width - gap < 4.4 * fw:
                             raise ValueError("Selected casement panel is too narrow for a local vertical division.")
-                        middle = (parent_rect.x0 + parent_rect.x1) / 2
+                        middle = parent_rect.x0 + (parent_rect.width-gap)*split.get("firstRatio",.5) + gap/2
                         divider = Rect(middle - gap / 2, by0, middle + gap / 2, by1)
                         cells = [Rect(parent_rect.x0, by0, divider.x0, by1),
                                  Rect(divider.x1, by0, parent_rect.x1, by1)]
                     else:
                         if parent_rect.height - gap < 4.4 * fw:
                             raise ValueError("Selected casement panel is too short for a local horizontal division.")
-                        middle = (by0 + by1) / 2
+                        middle = by1 - (parent_rect.height-gap)*split.get("firstRatio",.5) - gap/2
                         divider = Rect(parent_rect.x0, middle - gap / 2, parent_rect.x1, middle + gap / 2)
                         cells = [Rect(parent_rect.x0, divider.y1, parent_rect.x1, by1),
                                  Rect(parent_rect.x0, by0, parent_rect.x1, divider.y0)]
+                    if "firstRatio" in split and any(min(cell.width,cell.height) < fw*2.2 for cell in cells):
+                        raise ValueError("Local split leaves insufficient clear room for the selected section.")
                     all_mullions.append(divider)
                 for cell, cfg in zip(cells, configs):
                     child, child_handles, child_hinges, _ = _build_casement_leaves(
