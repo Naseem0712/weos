@@ -46,7 +46,7 @@ if __name__=='__main__':
 def test_c40_specific_diagnostics():
     from WEOS.api.public_mcp import Request, compute, selection_hold
     from WEOS.factory.public_tool_usage import result_reason
-    for field, bad, reason in (("layout","3-2-1","unsupported_layout"),("glass","dgu_5_8_5","unsupported_glass"),("finish","brush_gold","unsupported_finish")):
+    for field, bad, reason in (("layout","3-2-1","unsupported_layout"),("glass","dgu_10_8_10","unsupported_glass"),("finish","brush_gold","unsupported_finish")):
         body=dict(product="c40",width_mm=1200,height_mm=1500)|{field:bad}
         with __import__('pytest').raises(ValueError) as e: compute(Request(**body))
         r=selection_hold("c40",e.value)

@@ -4,7 +4,7 @@ from math import isfinite
 
 from WEOS.factory.design_cost import compute_design_cost
 from WEOS.factory.product_loader import load_product
-from WEOS.factory.glass_catalogue import get_glass
+from WEOS.factory.glass_catalogue import get_glass, list_glass
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 from WEOS.factory import tenant_catalogue
 from WEOS.factory.woodenmax_rate_source import (WOODENMAX_CATALOGUE_GST, apply_linked_hardware_rates,
@@ -147,11 +147,49 @@ def _pricing_line(line, finish):
     return {**line, "colour": "black", "options": {**line["options"], "colour": "black"}}
 
 
+CASEMENT_GLASS_LIMITS = {EURO_40:24, EURO_50:30}
+
+def casement_glass_rows(product):
+    """Exact shared/seller glass specs, never arbitrary private labels or rates."""
+    limit=CASEMENT_GLASS_LIMITS[product]
+    token=tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
+    try:
+        rows=list_glass()
+        out=[]
+        import re
+        for g in rows:
+            key=g.get("id"); mm=g.get("overallMm") or g.get("thicknessMm")
+            if not isinstance(key,str) or not re.fullmatch(r"[a-z0-9_]{1,36}",key) or g.get("_hidden") or str(g.get("status") or "active").lower()!="active":continue
+            if not isinstance(mm,(float,int)) or not isfinite(mm) or not 0<mm<=limit or not isinstance(g.get("rate") or g.get("ratePerSft"),(float,int)) or (g.get("rate") or g.get("ratePerSft") or 0)<=0:continue
+            # Generate public label from exact structured technical data, not
+            # free-form names/brands/tenant notes or purchase values.
+            kind=str(g.get("makeup") or "single").lower()
+            colour=str(g.get("colour") or "clear").lower()
+            if colour not in {"clear","black","grey","gray","brown","frosted","blue","green","bronze","white"}:continue
+            def num(k):
+                v=g.get(k);return f"{v:g}" if isinstance(v,(int,float)) and isfinite(v) and v>0 else None
+            if kind in ("dgu","double","igu"):
+                layers=[num("glass1Mm"),num("airGapMm"),num("glass2Mm")]
+                if not all(layers):continue
+                gas="Argon" if g.get("argon") or str(g.get("fillGas")).lower()=="argon" else "Air"
+                label=f"{mm:g} mm DGU ({layers[0]}+{layers[1]}+{layers[2]}) · {gas} · {colour}"
+            elif kind in ("laminated","lam","lamination"):
+                layers=[num("glass1Mm"),num("pvbMm"),num("glass2Mm")]
+                if not all(layers):continue
+                label=f"{mm:g} mm laminated ({'+'.join(layers)}) · {colour}"
+            elif kind=="single":
+                label=f"{mm:g} mm {colour}"+(" toughened" if g.get("toughened") else "")
+                if key.startswith("fluted_"):label+=" fluted"
+                if "frost" in key and colour!="frosted":label+=" frosted"
+            else:continue
+            out.append({"id":key,"label":label,"overallMm":mm})
+        return out
+    finally: tenant_catalogue.vendor_gst.reset(token)
+
 def _glass_rows(product):
+    if product in CASEMENT_GLASS_LIMITS:return casement_glass_rows(product)
     if product in SLIDING_SERIES:
         limit = SLIDING_SERIES[product][1]
-    elif product in {EURO_40, EURO_50}:
-        limit = 8 if product == EURO_40 else 10
     else:
         limit = 8
     results = []
@@ -464,13 +502,14 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
 
 
 def _euro_casement_preview(width, height, glass, finish, qty, opening, *, product_id=EURO_50, market="IN"):
-    """Use the actual 50 mm catalogue and casement engine, not the sliding preview."""
+    """Use the selected actual casement catalogue, not the sliding preview."""
     from WEOS.factory.pipeline import generate_job
     from WEOS.factory.svg_export import render_svg_string
 
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
         raise ValueError("Enter valid width and height in millimetres.")
-    if opening not in EURO_OPENINGS or glass not in {g["id"] for g in _glass_rows(product_id)} or finish not in FINISH or not 1 <= qty <= 100:
+    allowed={g["id"]:g["label"] for g in _glass_rows(product_id)}
+    if opening not in EURO_OPENINGS or glass not in allowed or finish not in FINISH or not 1 <= qty <= 100:
         raise ValueError("Choose a supported Euro window configuration.")
     role, hinge, label = EURO_OPENINGS[opening]
     panels = [{"role": role, **({"handleSide": "right" if hinge == "left" else "left"} if role == "openable" else {})}]
@@ -484,9 +523,12 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
         "windowServiceRates": _woodenmax_service_rates(product_id, market),
     }
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
-    job = generate_job(width, height, product_id, glass=glass, colour=colour,
-                       system="casement", section_series=product_id, glass_count=1,
-                       opening_explicit=True, casement_panels=panels)
+    token=tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
+    try:
+        job = generate_job(width, height, product_id, glass=glass, colour=colour,
+                           system="casement", section_series=product_id, glass_count=1,
+                           opening_explicit=True, casement_panels=panels)
+    finally: tenant_catalogue.vendor_gst.reset(token)
     meta = job.layout_meta
     shutters = meta.get("shutters") or []
     if meta.get("system") != "casement" or len(shutters) != 1 or bool(shutters[0].get("operable")) != bool(hinge):
@@ -499,12 +541,16 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     real_parts = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
     price = None
     notes = ["Confirm glass fit, sash weight and hardware on the measured opening."]
+    gd=design.get("glass") or {}
+    glass_priced=(gd.get("glassId")==glass and gd.get("rateSource") in {"catalogue","commercial_formula"}
+                  and isinstance(gd.get("unitRate"),(float,int)) and gd["unitRate"]>0)
     if (design.get("ok") is True and design.get("costEngine") == "live"
             and real_parts and not design.get("missingMaterialRates") and not design.get("missingClip")
             and not design.get("costIssues") and isinstance(raw_cost, (int, float))
             and isfinite(raw_cost) and raw_cost > 0
-            and (design.get("glass") or {}).get("rateSource") == "catalogue"):
+            and glass_priced):
         price = customer_price(raw_cost, qty, finish=finish)
+        if gd.get("rateSource")=="commercial_formula":notes.append("Glass upgrade uses the existing catalogue formula; verify the final make-up and rate.")
     else:
         notes.append("This configuration needs a custom quotation.")
     # Safe categorical diagnostics only; never expose private rates or BOM.
@@ -512,7 +558,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     if price is None:
         if design.get("missingMaterialRates") or design.get("missingClip"):
             reason="catalogue_components_missing"
-        elif (design.get("glass") or {}).get("rateSource")!="catalogue":
+        elif not glass_priced:
             reason="glass_tariff_missing"
         elif design.get("costIssues"):
             reason="design_validation_pending"
@@ -530,7 +576,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
         "serviceScope": _window_service_scope(market)[1], "opening": opening,
         "openingLabel": label, "widthMm": width, "heightMm": height, "trackCount": None,
         "glassShutters": 1, "meshShutters": 0, "quantity": qty,
-        "glass": glass, "finish": finish, "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
+        "glass": glass, "finish": finish, "glassLabel": allowed[glass], "finishLabel": FINISH[finish],
         "priceBasis": "indicative" if price else "unavailable", "priceNotes": notes,
         **({"publicPriceReason":reason} if reason else {}),
         "windowSpecs": window_specs, "previewSvg": svg, "currency": "INR", "priceBeforeGst": price,

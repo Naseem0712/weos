@@ -165,11 +165,13 @@ def _get_configurations(product: Product) -> dict[str, object]:
         layouts = ["2", "4"]
         glass = ["10mm_toughened", "8mm_toughened", "12mm_toughened"]
     else:
-        from WEOS.factory.woodenmax_window_preview import _glass_rows
+        from WEOS.factory.woodenmax_window_preview import _glass_rows, CASEMENT_GLASS_LIMITS
         layouts = (["side_hung_left", "side_hung_right", "fixed", "top_hung"]
                    if family == "casement" else ["-".join(map(str, row)) for row in SLIDING_LAYOUTS])
-        glass = [g["id"] for g in _glass_rows(series)]
+        rows = _glass_rows(series)
+        glass = [g["id"] for g in rows]
     return {"product": product, "layouts": layouts, "glass": glass, "finishes": finishes,
+            **({"maximumGlassThicknessMm": CASEMENT_GLASS_LIMITS[series],"glassSpecifications":rows} if family=="casement" else {}),
             "defaultGlass": "10mm_toughened" if product == "minimal" else "6mm_toughened",
             "layoutMeaning": "tracks-glassShutters-meshShutters" if family in ("system", "sliding")
                              and product != "minimal" else "shutters" if product == "minimal" else "opening"}
@@ -215,7 +217,8 @@ def compute(req, options=None):
     layout = req.layout if req.layout is not None else options["layouts"][0]
     glass = req.glass if req.glass is not None else options.get("defaultGlass", next(iter(options["glass"]), None))
     finish = req.finish if req.finish is not None else next(iter(options.get("finishes", [])), None)
-    check_choices(options,layout,glass,finish)
+    choices=({**options,"glass":options["glassBySeries"].get(req.vent_series or options["series"],[])} if family=="ventilator" else options)
+    check_choices(choices,layout,glass,finish)
     out = dict(product=product, width_mm=w, height_mm=h, qty=qty, glass=glass, finish=finish,
                layout=layout, area_sqft=round(w*h*qty/92903.04, 3))
     if family == "ventilator":

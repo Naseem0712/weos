@@ -84,7 +84,7 @@ def preset_plan(cfg):
             sw,sh=horizontal["lengthM"]*1000,vertical["lengthM"]*1000
             panel["sash"]={"x":panel["x"]+(panel["widthMm"]-sw)/2,
                            "y":panel["y"]+(panel["heightMm"]-sh)/2,
-                           "widthMm":sw,"heightMm":sh,"faceMm":rules["leaf"]["faceMm"]}
+                           "widthMm":sw,"heightMm":sh,"faceMm":(rules.get("dguLeaf",rules["leaf"]) if plan.get("glazingUnit")=="DGU" else rules["leaf"])["faceMm"]}
         if panel["role"].startswith("louvers"):
             # Schematic display only: the spacing and blade geometry are not
             # issued as cuts and retain mandatory fabrication review.
@@ -112,7 +112,7 @@ def preset_plan(cfg):
         raise ValueError("Ventilator geometry and native mullion count disagree.")
     return {"preset":preset,"panels":panels,"dividers":dividers,"cuts":cuts,"panes":panes,
             "checks":checks,"geometryState":"HOLD" if checks else "sized",
-            "layout":layout,"frameFaceMm":float(edge),"mullionFaceMm":float(face),"fanDiameterMm":diameter}
+            "layout":layout,"glazingUnit":plan.get("glazingUnit"),"frameFaceMm":float(edge),"mullionFaceMm":float(face),"fanDiameterMm":diameter}
 
 
 def apply_preset(cfg, q):
@@ -123,8 +123,11 @@ def apply_preset(cfg, q):
     p=load_product(cfg["sectionSeries"],strict=True)
     setup=normalize_setup(p["setup"])
     profile=derive_casement_profile_cuts(setup,width_mm=q["widthMm"],height_mm=q["heightMm"],
-                casement_layout=plan["layout"],series_id=cfg["sectionSeries"],glass_kind="single toughened",
+                casement_layout=plan["layout"],series_id=cfg["sectionSeries"],glass_kind=plan.get("glazingUnit") or "SGU",
                 colour=q["colour"],workshop_plan={"cuts":plan["cuts"],"panes":plan["panes"]})
+    if profile.get("missingClip"):
+        plan["checks"].append("Exact glazing bead/clip section and matching rate are missing.")
+        plan["geometryState"]="HOLD"
     rates=cfg["rates"]
     items=[]
     def add(key,label,qty,unit,rate,**extra):
@@ -174,7 +177,7 @@ def apply_preset(cfg, q):
             add("handle","Handle · D-type (bottom)",hung,"pc",float(rates.get("handlePerPc") or 0))
         add("hinge","Casement hinges (top)",hung*q["hingesPerDoor"],"pc",float(rates.get("hingePerPc") or 0))
     q.update(items=items,bomDetails=items,panels=plan["panels"],layoutPreset=plan["preset"],
-             presetPlan=plan,geometryStatus=plan["geometryState"],exhaust=bool(fan),
+             presetPlan=plan,geometryStatus=plan["geometryState"],missingClip=bool(profile.get("missingClip")),exhaust=bool(fan),
              handle=bool(hung and cfg.get("handle",True)),hingeCount=hung*q["hingesPerDoor"],
              bomTotal=money_n(sum(x["amount"] for x in items)+q["extrasTotal"]))
     return q

@@ -14,8 +14,16 @@ from WEOS.factory.ventilator_presets import PRESETS, SERIES
 PUBLIC_LAYOUTS = set(PRESETS)
 
 
+def _glass_specifications(series):
+    from WEOS.factory.woodenmax_window_preview import casement_glass_rows
+    rows=casement_glass_rows(series)
+    return [{"id":"5mm_frosted_tuff","label":"5 mm frosted toughened","overallMm":5}]+[r for r in rows if r["id"]!="5mm_frosted_tuff"]
+
 def options():
-    return {"layouts": list(PRESETS), "seriesOptions": list(SERIES), "glass": list(PUBLIC_GLASS),
+    by_series={s:_glass_specifications(s) for s in SERIES}
+    return {"layouts": list(PRESETS), "seriesOptions": list(SERIES), "glass": [g["id"] for g in by_series[DEFAULT_SERIES]],
+            "glassBySeries":{s:[g["id"] for g in v] for s,v in by_series.items()},"glassSpecificationsBySeries":by_series,
+            "maximumGlassThicknessBySeries":{SERIES[0]:24,SERIES[1]:30},
             "defaultGlass": "5mm_frosted_tuff", "finishes": ["matt_black", "white"],
             "defaultFinish": "matt_black", "series": DEFAULT_SERIES,
             "minimumBillingSqft": DEFAULT_MINIMUM,
@@ -31,7 +39,7 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
             and all(isinstance(x, (int, float)) and not isinstance(x, bool) and isfinite(x) and 300 <= x <= 2400
                     and int(x) == x for x in (w, h))):
         raise ValueError("Choose supported whole-millimetre ventilator dimensions and quantity.")
-    if layout not in PUBLIC_LAYOUTS or glass not in PUBLIC_GLASS or finish not in PUBLIC_FINISH or series not in SERIES:
+    if layout not in PUBLIC_LAYOUTS or finish not in PUBLIC_FINISH or series not in SERIES:
         raise ValueError("Select an available ventilator layout, glazing and finish.")
     fan_layout = layout in {"full_cutout","top_hung_fan_bottom_fixed"} or (layout=="side_louver" and exhaust)
     side_layout = layout in {"split","fixed","side_louver","top_hung_fan_bottom_fixed"}
@@ -45,7 +53,19 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
         ("top height",top_height_mm,h,layout=="top_hung_fan_bottom_fixed")):
         if value is not None and (not applicable or isinstance(value,bool) or not isinstance(value,(int,float)) or not isfinite(value) or int(value)!=value or not 0<value<cap):
             raise ValueError(f"Invalid or incompatible {name}.")
-    colour, label = PUBLIC_GLASS[glass]
+    spec=next((g for g in _glass_specifications(series) if g["id"]==glass),None)
+    if spec is None:
+        from WEOS.api.public_mcp import PublicSelectionError
+        raise PublicSelectionError("unsupported_glass","Selected glass is outside this series' exact catalogue or exceeds its maximum overall thickness.")
+    colour,label=("frosted",spec["label"])
+    tough=True
+    if glass!="5mm_frosted_tuff":
+        from WEOS.factory.glass_catalogue import get_glass
+        scope=vendor_gst.set(WOODENMAX_CATALOGUE_GST)
+        try:
+            record=get_glass(glass)
+            colour=str(record.get("colour") or "clear");tough=bool(record.get("toughened"))
+        finally:vendor_gst.reset(scope)
     area = w * h / 92903.04
     response = {"product": "ventilator", "width_mm": w, "height_mm": h, "qty": qty,
                 "layout": layout, "glass": glass, "finish": finish, "series": series,
@@ -58,8 +78,8 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
            "layoutPreset": layout, "fanDiameterMm": fan_diameter_mm if fan_diameter_mm is not None else 200,
            "exhaust": exhaust, "louversSide": orientation or "left",
            "leftWidthMm": divider_width_mm, "topHeightMm": top_height_mm,
-           "glassId": glass, "glassColour": colour, "glassLabel": label, "glassThicknessMm": 5,
-           "glassToughened": True, "handleName": "D-type", "saleUnit": "sqft",
+           "glassId": glass, "glassColour": colour, "glassLabel": label, "glassThicknessMm": spec["overallMm"],
+           "glassToughened": tough, "handleName": "D-type", "saleUnit": "sqft",
            "supplyOnly": True, "_publicPricing": True}
     token = vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
@@ -91,7 +111,10 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
         except ValueError:
             missing = {row.get("key") for row in q.get("items", [])
                        if not isinstance(row.get("rate"), (int,float)) or row.get("rate",0) <= 0}
-            if "handle" in missing:
+            if q.get("missingClip"):
+                response["reason"]="The matching DGU glazing bead/clip has no verified catalogue component or rate."
+                response["hold_code"]="catalogue_components_missing"
+            elif "handle" in missing:
                 response["reason"] = "Exact D-type top-hung handle catalogue selection is not verified for this package."
             elif "louvers" in missing:
                 response["reason"] = "Selected louver blade and retention package has no verified matching rate."

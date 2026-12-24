@@ -425,7 +425,7 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
             pct = float(markup)
             if not math.isfinite(pct) or not 0 <= pct <= 10000:
                 raise ValueError("Enter a valid markup percentage.")
-            if any(row["rate"] <= 0 for row in result["items"]):
+            if result.get("missingClip") or any(row["rate"] <= 0 for row in result["items"]):
                 raise ValueError("Ventilator material rates are incomplete. Complete costing before applying markup.")
             result["sellingTotal"] = money_n(result["bomTotal"] * qty * (1+pct/100))
             result["sellingPerUnit"] = money_n(result["sellingTotal"] / billable)

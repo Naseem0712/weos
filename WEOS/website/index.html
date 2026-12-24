@@ -4577,14 +4577,8 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 </div>
                 <div><label class="l">Glass</label>
                   <select id="vtGlass" style="min-width:170px">
-                    <option value="5mm_frosted_tuff" selected>5mm Frosted tuff</option>
-                    <option value="6mm_frosted_tuff">6mm Frosted tuff</option>
-                    <option value="8mm_frosted_tuff">8mm Frosted tuff</option>
-                    <option value="5mm_clear_toughened">5mm Clear toughened</option><option value="5mm_clear_tuff" hidden>5mm Clear tuff (legacy)</option>
-                    <option value="5mm_grey_toughened">5mm Tinted grey tuff</option>
-                    <option value="4mm_toughened">4mm Clear tuff</option>
-                    <option value="8mm_toughened">8mm Clear tuff</option>
-                    <option value="8mm_grey_toughened">8mm Tinted grey tuff</option>
+                    <option value="5mm_frosted_tuff" selected>5mm Frosted toughened</option>
+                    <option value="5mm_clear_toughened">5mm Clear toughened</option>
                   </select>
                 </div>
                 <button class="btn ghost sm" type="button" id="btnVtAddGlass">+ glass</button>
@@ -10714,7 +10708,10 @@ async function loadCartGlassOptions(preferId) {
     });
   }
   if (!opts.length) return; // keep static HTML fallback
+  const ventGlassLibrary=shared.length?shared.slice():opts.slice();
   const minimul = p?.id === 'minimul';
+  const casementLimit={'40mm_casement_standard':24,'50mm_casement_prestige':30}[p?.sectionSeries||p?.catalogue?.sectionSeries||pid];
+  if(casementLimit)opts=opts.filter(o=>Number(o?.overallMm??o?.thicknessMm)>0&&Number(o?.overallMm??o?.thicknessMm)<=casementLimit);
   if (minimul) opts = opts.filter(o => {
     const mm = Number(o?.overallMm ?? o?.thicknessMm);
     return mm >= 5 && mm <= 13.5 && !Number(o?.airGapMm) &&
@@ -10756,7 +10753,7 @@ async function loadCartGlassOptions(preferId) {
   if (pid !== ($('lineProduct')?.value || '')) return; // Ignore options computed for another product.
   const userPick = sel.value !== prev ? sel.value : '';
   const keepId = String(preferId || userPick || (ln && ln.glass) || (snapG && snapG.glass_id) || prev || '').trim();
-  if (keepId && !seen.has(keepId) && !minimul) {
+  if (keepId && !seen.has(keepId) && !minimul && !casementLimit) {
     cleaned.unshift({
       id: keepId,
       label: (snapG && snapG.display_label) || keepId,
@@ -10776,10 +10773,16 @@ async function loadCartGlassOptions(preferId) {
     seen.add(keepId);
   }
   if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
+  state.ventGlassLibrary=ventGlassLibrary;
   state.glassOptions = cleaned;
   sel.innerHTML = cleaned.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
   if (keepId && cleaned.some(o => o.id === keepId)) sel.value = keepId;
   else if (prev && cleaned.some(o => o.id === prev)) sel.value = prev;
+  else if(casementLimit&&keepId){
+    const selectedSaved=ln&&(ln.product===pid||ln.productId===pid||ln.sectionSeries===pid)&&(ln.glass===keepId||snapG?.glass_id===keepId);
+    if(selectedSaved){const historical=new Option('Saved glass — review series compatibility',keepId,true,true);historical.disabled=true;sel.add(historical);sel.value=keepId;}
+    else{sel.selectedIndex=-1;}
+  }
   // Never silently substitute 8mm_toughened / first option over a saved line glass.
   const fillSelect = (el, prefer, extraKeep) => {
     if (!el) return;
@@ -10803,6 +10806,7 @@ async function loadCartGlassOptions(preferId) {
   const railLn = ln && ln.options && ln.options.railing;
   fillSelect($('rGlassPreset'), preferId, (railLn && (railLn.glassPreset || railLn.glass)) || (ln && ln.glass));
   fillSelect($('shGlass'), preferId, ln && ln.glass);
+  if(isVentMode()) syncVentGlassLibrary();
 }
 
 async function loadCartColourOptions(preferId) {
@@ -24920,7 +24924,26 @@ function syncVentUi() {
   if($('vtRemainFill')) $('vtRemainFill').disabled=!!preset;
 
 }
+function syncVentGlassLibrary(preferId) {
+  const select=$('vtGlass'); if(!select||!$('vtLayoutPreset')?.value)return;
+  const series=$('vtSeries')?.value||'40mm_casement_standard';
+  const limit=series==='50mm_casement_prestige'?30:24;
+  const library=(state.ventGlassLibrary||[]).filter(o=>Number(o.overallMm??o.thicknessMm)>0&&Number(o.overallMm??o.thicknessMm)<=limit);
+  if(!library.length)return;
+  const old=preferId||select.value;
+  const choices=[{id:'5mm_frosted_tuff',label:'5 mm Frosted toughened',overallMm:5},...library.filter(o=>o.id!=='5mm_frosted_tuff')];
+  select.replaceChildren(...choices.map(o=>new Option(o.label||o.name||o.id,o.id)));
+  if(old&&choices.some(o=>o.id===old))select.value=old;
+  else if(old){select.selectedIndex=-1;}
+}
 function parseVentGlass(id) {
+  if($('vtLayoutPreset')?.value){
+    const row=(state.ventGlassLibrary||[]).find(o=>o.id===id);
+    if(row&&Number(row.overallMm??row.thicknessMm)>0){
+      return {glassKind:row.makeup||'single',glassThicknessMm:Number(row.overallMm??row.thicknessMm),
+        glassColour:row.colour||'clear',glassToughened:!!row.toughened,glassLabel:row.label||row.name||id,glassId:id};
+    }
+  }
   const s = String(id || '');
   const m = s.match(/(\d+(?:\.\d+)?)\s*mm/i) || s.match(/(\d+)/);
   const thk = m ? parseFloat(m[1]) : 5;
@@ -25003,7 +25026,7 @@ function populateVentTools(cfg) {
   setV('vtQty', cfg.qty);
   if ($('vtExhaust')) $('vtExhaust').checked = !!cfg.exhaust && (cfg.mode !== 'full_cutout');
   if (cfg.handle != null && $('vtHandle')) $('vtHandle').checked = !!cfg.handle;
-  if (cfg.glassId && $('vtGlass')) $('vtGlass').value = cfg.glassId;
+  if (cfg.glassId && $('vtGlass')) {syncVentGlassLibrary(cfg.glassId);if(!$('vtLayoutPreset')?.value&&![...$('vtGlass').options].some(o=>o.value===cfg.glassId))$('vtGlass').add(new Option(cfg.glassLabel||cfg.glassId,cfg.glassId)); $('vtGlass').value = cfg.glassId;}
   syncVentUi();
 }
 function renderVentLineSpecs(q, cfg) {
@@ -25049,6 +25072,7 @@ function renderVentBom(q) {
       <span class="muted">(${money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
 }
 async function ventCalc() {
+  if($('vtLayoutPreset')?.value&&!$('vtGlass')?.value){++_previewGen;state.ventilator=null;if($('ventErr'))$('ventErr').textContent='Select a glass within the casement series thickness limit.';if($('livePreview'))$('livePreview').textContent='Choose compatible glass';return;}
   if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   let restoreViewport = () => {};
   const gen = ++_previewGen;
@@ -25091,6 +25115,7 @@ async function ventCalc() {
   } catch (e) {
     if (gen !== _previewGen) return null;
     restoreViewport(); restoreViewport=holdEditorViewport();
+    state.ventilator=null;
     if ($('ventErr')) $('ventErr').textContent = e.message || String(e);
     if ($('livePreview') && !$('livePreview').querySelector('svg')) $('livePreview').innerHTML = '<span class="muted">Ventilator preview failed</span>';
   } finally { restoreViewport(); }
@@ -25404,9 +25429,10 @@ document.querySelectorAll('#vtPresetBtns [data-vt-preset]').forEach(btn=>{
     if($('vtLouversFill')) $('vtLouversFill').value=preset==='side_louver'?'louvers':'glass';
     if($('vtRemainFill')) $('vtRemainFill').value=['split','top_hung_fan_bottom_fixed'].includes(preset)?'top_hung':'glass';
     if($('vtExhaust')&&preset!=='side_louver') $('vtExhaust').checked=['full_cutout','top_hung_fan_bottom_fixed'].includes(preset);
-    syncVentUi();ventCalc();
+    syncVentGlassLibrary();syncVentUi();ventCalc();
   };
 });
+if($('vtSeries')) $('vtSeries').addEventListener('change',()=>syncVentGlassLibrary());
 ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.ventMode || isVentMode()) { syncVentUi(); ventCalc(); } };

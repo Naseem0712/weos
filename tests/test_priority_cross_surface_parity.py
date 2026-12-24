@@ -54,6 +54,14 @@ def test_three_surface_parity(public_gate_tariffs):
         assert r.get("total_before_gst")==w.get("total_before_gst")==m.get("total_before_gst")
         assert w["svg"] and "data-layout-preset" in w["svg"]
         print("ventilator",layout,r["status"],"parity verified")
+      for product, expected in [("c40","HOLD"),("c50","indicative")]:
+        req={"product":product,"width_mm":1000,"height_mm":1200,"layout":"side_hung_left","glass":"dgu_6_12_6","finish":"black","qty":1}
+        r=c.post("/api/public/v1/estimate",json=req).json()
+        w=c.post("/api/public/v1/marketing-preview",json=req).json()
+        m=c.post("/mcp",headers={"Accept":"application/json, text/event-stream"},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"calculate_estimate","arguments":{"request":req}}}).json()["result"]["structuredContent"]
+        assert r["status"]==w["status"]==m["status"]==expected
+        assert r.get("total_before_gst")==w.get("total_before_gst")==m.get("total_before_gst")
+        if product=="c40":assert r["reason"]==w["reason"]==m["reason"]=="catalogue_components_missing"
       bad={"product":"c40","width_mm":1000,"height_mm":900,"fan_diameter_mm":150}
       assert c.post("/api/public/v1/estimate",json=bad).status_code==422
       assert c.post("/api/public/v1/marketing-preview",json=bad).status_code==422

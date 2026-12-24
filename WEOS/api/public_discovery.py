@@ -102,7 +102,7 @@ def add_context(req, options, result):
         # Do not repeat arbitrary unsupported user text in a public link.
         for field, source in (('layout','layouts'),('glass','glass'),('finish','finishes')):
             value=getattr(req,field,None)
-            if value in options.get(source,[]): config[field]=value
+            if value in (options.get('glassBySeries',{}).get(getattr(req,'vent_series',None) or options.get('series'),[]) if field=='glass' and req.product=='ventilator' else options.get(source,[])): config[field]=value
         result['design_preview_note']='No matched public drawing link for this selection. Review missing or unsupported details in WEOS; no fallback is claimed.'
     for intent,label in [('quote','request_quotation_url'),('measurement','request_site_measurement_url')]:
         result[label]=marketing_url('/software/enquiry')+'#'+_frag({'intent':intent,**config})

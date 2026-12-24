@@ -159,13 +159,17 @@ def _exact_glass_rate(cfg):
     if str(row.get("rateUnit") or "").lower() not in {"sqft", "sft", "rs/sft"}:
         return None
     # Only actual single glass with matching current specification may supply a rate.
-    thickness = _number(row.get("thicknessMm") or row.get("overallMm"))
+    thickness = _number(row.get("overallMm") or row.get("thicknessMm"))
     if thickness != _number(cfg.get("glassThicknessMm")):
         return None
     if str(row.get("colour") or "").casefold() != str(cfg.get("glassColour") or "").casefold():
         return None
     if bool(row.get("toughened")) != bool(cfg.get("glassToughened", True)):
         return None
+    if cfg.get("layoutPreset") and str(row.get("makeup") or "").lower() in {"dgu","laminated"}:
+        from WEOS.factory.glass_catalogue import commercial_rate_for_spec
+        priced=commercial_rate_for_spec(row)
+        if priced and _number(priced.get("rate")):return _number(priced["rate"])
     return _number(row.get("rate"))
 
 
@@ -200,6 +204,11 @@ def enrich_config(cfg):
     series = str(cfg.get("sectionSeries") or cfg.get("defaultSeries") or defaults["sectionSeries"])
     cm, sections = section_config(series)
     cfg["sectionSeries"] = series
+    if cfg.get("layoutPreset"):
+        maxmm={"40mm_casement_standard":24,"50mm_casement_prestige":30}.get(series)
+        mm=_number(cfg.get("glassThicknessMm"))
+        if maxmm is None or mm is None or mm>maxmm:
+            raise ValueError("Selected glass exceeds the casement series maximum overall thickness.")
     cfg.setdefault("defaultSeries", series)
     cfg["minimumBillingSqft"] = minimum_billing(cfg.get("minimumBillingSqft", defaults["minimumBillingSqft"]))
     provided = cfg.get("rates") if isinstance(cfg.get("rates"), Mapping) else {}
