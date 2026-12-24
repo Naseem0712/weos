@@ -4528,6 +4528,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 </div>
                 <div><label class="l">Selling rate *</label><input id="vtSellRate" type="text" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" inputmode="decimal" placeholder="₹ / unit" style="width:88px"/></div>
               </div>
+              <div class="rt-row"><div><label class="l" for="vtMarkup">Profit % on cost</label><input id="vtMarkup" type="number" min="0" max="10000" step=".1" inputmode="decimal" placeholder="Enter %" /></div></div>
               <div id="ventBom" class="rt-bom"></div>
               <div class="err" id="ventErr" style="font-size:.75rem"></div>
             </div>
@@ -4552,6 +4553,11 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div id="lineAddonsList"></div>
             </details>
             </details>
+            <section id="customerMarkupHistory" class="quote-window-service" hidden aria-label="Previous customer pricing" style="min-width:0;max-width:100%;overflow-wrap:anywhere;margin:.4rem 0">
+              <strong>Previous customer pricing</strong>
+              <div id="customerMarkupHistoryRows" role="status" class="muted"></div>
+              <small class="muted">Previous rates are reference only. Use markup to calculate a fresh rate from current costs.</small>
+            </section>
             <div class="specs" id="lineSpecs" aria-label="Product details"></div>
             <p class="muted" id="selectedPowderDetail" hidden></p>
           <div class="err" id="cartErr"></div>
@@ -7192,6 +7198,7 @@ function setView(v, options = {}) {
     v = 'company';
   }
   state.view = v;
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   if (v !== 'customers' && $('weosLabourAccounts')) {
     $('weosLabourAccounts').open = false;
     $('labourAccountList')?.replaceChildren();
@@ -9308,12 +9315,25 @@ function lineProductAmountFromRate(ln, rate) {
   if (ma && ma.amount > 0) amt += ma.amount;
   return Number.isFinite(amt) && amt > 0 ? Math.round(amt * 100) / 100 : null;
 }
+function markQuoteRateManual(ln) {
+  ln.quoteMarkupPct = null;
+  if (ln.options?.ventilator) {
+    ln.options.ventilator.markupPercent = null;
+    ln.options.ventilator.manualRatePerUnit = ln.sellingRate;
+    ln.options.ventilator.sellingRate = ln.sellingRate;
+    if (ln.ventilator) ln.ventilator = {...ln.options.ventilator};
+  }
+}
 function applyQuoteLineRate(ln, rateRaw, saleUnit) {
   if (!ln) return null;
   clearLinePriceStamp(ln);
+  const previousRate = ln.sellingRate, previousUnit = ln.saleUnit;
   if (saleUnit) ln.saleUnit = saleUnit;
   const raw = (rateRaw === '' || rateRaw == null) ? null : Number(rateRaw);
   ln.sellingRate = (raw != null && Number.isFinite(raw) && raw >= 0) ? roundRate1(raw) : null;
+  if ((previousRate == null || previousRate === '' ? ln.sellingRate != null : roundRate1(Number(previousRate)) !== ln.sellingRate) || previousUnit !== ln.saleUnit) {
+    if (typeof markQuoteRateManual === 'function') markQuoteRateManual(ln);
+  }
   if (ln.options && ln.options.railingQuote) delete ln.options.railingQuote.sellingTotal;
   if (ln.options && ln.options.showerQuote) delete ln.options.showerQuote.sellingTotal;
   if (ln.options && ln.options.ventilatorQuote) delete ln.options.ventilatorQuote.sellingTotal;
@@ -9323,6 +9343,7 @@ function applyQuoteLineRate(ln, rateRaw, saleUnit) {
 function applyQuoteLineAmount(ln, amountRaw) {
   if (!ln) return null;
   const amt = Math.max(0, Number(amountRaw) || 0);
+  const previousRate = ln.sellingRate, previousUnit = ln.saleUnit;
   clearLinePriceStamp(ln);
   const billable = lineBillableQty(ln);
   if (billable > 0) {
@@ -9332,6 +9353,9 @@ function applyQuoteLineAmount(ln, amountRaw) {
     const qty = Math.max(1, Number(ln.qty || 1) || 1);
     ln.saleUnit = 'opening';
     ln.sellingRate = roundRate1(amt / qty);
+  }
+  if ((previousRate == null || previousRate === '' ? ln.sellingRate != null : roundRate1(Number(previousRate)) !== ln.sellingRate) || previousUnit !== ln.saleUnit) {
+    if (typeof markQuoteRateManual === 'function') markQuoteRateManual(ln);
   }
   if (ln.options && ln.options.railingQuote) delete ln.options.railingQuote.sellingTotal;
   if (ln.options && ln.options.showerQuote) delete ln.options.showerQuote.sellingTotal;
@@ -12592,8 +12616,18 @@ function showPergolaFootprintPreview(draft) {
 }
 function displayPergolaPlan(plan, draft) {
   if (!plan) return;
-  state.pergolaPreview = {key:lineIdentityKey(draft), plan};
   const notes = [...(plan.errors || []), ...(plan.missing || [])];
+  const markupRaw = $('lineProfitPct')?.value;
+  if (markupRaw != null && markupRaw !== '') {
+    const pct = Number(markupRaw), billed = lineBillableQty(draft);
+    const ok = Number.isFinite(pct) && pct >= 0 && pct <= 10000 && Number(plan.total) > 0 &&
+      billed > 0 && !plan.draft && !notes.length;
+    const rate = ok ? roundRate1(Number(plan.total)*(1+pct/100)/billed) : null;
+    $('lineSellRate').value = rate == null ? '' : String(rate);
+    draft = {...draft,sellingRate:rate};
+    setAutoPriceStatus(ok ? '' : 'Complete actual pergola costs before applying markup.', !ok);
+  }
+  state.pergolaPreview = {key:lineIdentityKey(draft), plan};
   if ($('pgStatus')) $('pgStatus').textContent = notes.length ? notes.join(' · ') : 'Purchase estimate ready';
   if ($('liveCost')) $('liveCost').textContent = plan.total == null ? '₹ —' : money(plan.total);
   setSellingCostHint('lineSellRate', hintCostPerBillableUnit(plan.total, lineBillableQty(draft)), draft.saleUnit || 'sqft', !!(plan.draft || notes.length));
@@ -13992,6 +14026,12 @@ function clearSellReadout() {
   updateStickyProfit(state._lastUnitCost || 0, 0, false);
 }
 function handleQuoteMarkupInput() {
+  if (designerWorld() === 'pergola') {
+    $('lineSellRate').value = '';
+    clearSellReadout();
+    void refreshPreview();
+    return;
+  }
   // A typed markup and a typed selling rate are mutually exclusive.
   // A generated rate must never turn into a manual rate when markup is erased.
   if (!$('lineProfitPct').value) clearDraftSellingPrice();
@@ -14040,6 +14080,100 @@ function scheduleLivePrice({pricingOnly = false} = {}) {
     state.liveTimer = null;
     dispatchLatestWorkspacePrice(session, revision, unchangedDrawing);
   }, 350);
+}
+
+// Historical markup is private, session-bound and never assigned automatically.
+var customerMarkupCache = null, customerMarkupRequest = 0, customerMarkupTimer = null;
+function customerMarkupContext() {
+  const customer = $('projCustName')?.value.trim() || '', mobile = $('projMobile')?.value.trim() || '',
+    customerGst = $('projCustGst')?.value.trim() || '';
+  if (state.view !== 'cart' || !isCompanyLoggedIn() || !(customer || mobile || customerGst)) return null;
+  const params = new URLSearchParams({customer,mobile,customerGst,excludeProject:state.projectId || ''});
+  return {params, key:JSON.stringify([savedSessionToken(), savedCompanyGst(), params.toString()])};
+}
+function currentCustomerMarkupProduct() {
+  const norm = v => String(v || '').trim().toLowerCase();
+  const world = designerWorld(), p = selectedProductMeta();
+  let product = norm($('lineProduct')?.value), series = norm($('lineSeries')?.value || p?.sectionSeries || p?.catalogue?.sectionSeries), variant = '';
+  if (world === 'gate') {
+    product = 'gates_privacy'; series = ''; variant = norm($('gtBayType')?.value);
+    if (['fixed_grill','fixed_louvers'].includes(variant)) {
+      const sec = norm($('gtFrameSec')?.value);
+      variant += /^(al_|aluminium|aluminum)/.test(sec) ? ':al' : /^(ms_|iron|steel)/.test(sec) ? ':ms' : ':unknown';
+    }
+  } else if (world === 'shower') {
+    series = ''; variant = $('shPartition')?.value ? 'partition' : norm(state.shFrameKind || 'profile');
+  } else if (['railing','staircase_railing','ventilator','louver','pergola','surface'].includes(world)) series = '';
+  return {world,product,series,variant};
+}
+function useCustomerMarkup(row, key, productKey) {
+  if (customerMarkupContext()?.key !== key ||
+      JSON.stringify(currentCustomerMarkupProduct()) !== productKey || quoteCanvasLocked() ||
+      state.quoteHydrating || row.markup == null) return;
+  const world = designerWorld();
+  if (world === 'railing' || world === 'staircase_railing') {
+    $('rManual').value = ''; $('rMarkup').value = String(row.markup); void railingCalc();
+  } else if (world === 'ventilator') {
+    $('vtSellRate').value = ''; $('vtMarkup').value = String(row.markup); void ventCalc();
+  } else if (world === 'shower' && $('shPartition')?.value) {
+    $('partSell').value = ''; $('partMarkup').value = String(row.markup);
+    $('partMarkup').dispatchEvent(new Event('input', {bubbles:true}));
+  } else {
+    $('lineSellRate').value = ''; $('lineProfitPct').value = String(row.markup);
+    $('lineProfitPct').dispatchEvent(new Event('input', {bubbles:true}));
+  }
+}
+function renderCustomerMarkupHistory(result, context) {
+  const host = $('customerMarkupHistory'), rowsHost = $('customerMarkupHistoryRows');
+  if (!host || !rowsHost || customerMarkupContext()?.key !== context.key) return;
+  const current = currentCustomerMarkupProduct(), productKey = JSON.stringify(current);
+  rowsHost.replaceChildren(); host.hidden = false;
+  if (result.ambiguous) { rowsHost.textContent = 'More than one customer has this name. Select the correct mobile/GST first.'; return; }
+  if (result.error) { rowsHost.textContent = 'Previous pricing could not be loaded. Change customer or reopen this quote to retry.'; return; }
+  const rows = (result.items || []).filter(r => r.product === current.product && r.series === current.series &&
+      r.variant === current.variant && !r.variant.endsWith(':unknown'));
+  if (!rows.length) { rowsHost.textContent = 'No saved pricing for this customer and product series.'; return; }
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.style.cssText = 'display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;padding:.25rem 0';
+    const label = document.createElement('span');
+    label.textContent = (row.markup == null ? 'Manual pricing; markup not recorded' : row.markup+'% markup') +
+      (row.rate == null ? '' : ' · '+money(row.rate,row.currency)+' / '+fabricatedSaleUnitLabel(row.saleUnit)) +
+      ' · '+row.quoteId+(row.date ? ' · '+row.date : '');
+    line.append(label);
+    if (row.markup != null && !quoteCanvasLocked()) {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn ghost sm';
+      btn.textContent = 'Use '+row.markup+'%'; btn.onclick = () => useCustomerMarkup(row,context.key,productKey);
+      line.append(btn);
+    }
+    rowsHost.append(line);
+  }
+}
+function queueCustomerMarkupHistory() {
+  const host = $('customerMarkupHistory'), context = customerMarkupContext();
+  if (!host) return;
+  if (!context) { host.hidden = true; $('customerMarkupHistoryRows')?.replaceChildren(); customerMarkupCache = null; clearTimeout(customerMarkupTimer); ++customerMarkupRequest; return; }
+  if (customerMarkupCache?.key === context.key && customerMarkupCache.result &&
+      Date.now()-customerMarkupCache.at < 60000) {
+    renderCustomerMarkupHistory(customerMarkupCache.result,context); return;
+  }
+  if (customerMarkupCache?.key === context.key && customerMarkupCache.pending) return;
+  const seq = ++customerMarkupRequest;
+  host.hidden = false; $('customerMarkupHistoryRows').textContent = 'Checking previous pricing…';
+  customerMarkupCache = {key:context.key,pending:true};
+  clearTimeout(customerMarkupTimer);
+  customerMarkupTimer = setTimeout(async () => {
+    try {
+      const res = await api('/api/customers/markup-history?'+context.params.toString(), {timeoutMs:15000});
+      if (seq !== customerMarkupRequest || customerMarkupContext()?.key !== context.key) return;
+      customerMarkupCache = {key:context.key,result:res,at:Date.now()};
+      renderCustomerMarkupHistory(res,context);
+    } catch (_) {
+      if (seq !== customerMarkupRequest || customerMarkupContext()?.key !== context.key) return;
+      customerMarkupCache = {key:context.key,result:{error:true},at:Date.now()};
+      renderCustomerMarkupHistory(customerMarkupCache.result,context);
+    }
+  },250);
 }
 
 function fabricatedRateInputs() {
@@ -14394,6 +14528,7 @@ async function requestEditorWindowCost(body, signal, isCurrent, pendingNotice) {
   }
 }
 async function refreshLivePrice({pricingOnly = false, signal} = {}) {
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   if (!$('liveCost')) return;
   let restoreViewport = () => {};
   const requestId = state.livePriceRequestId || 0;
@@ -14826,6 +14961,7 @@ function buildBulkMarkupLine(original, patch, pct) {
       cfg.rates = {...(cfg.rates || {}), markupPercent:pct};
       next.options = {...next.options, commercialOnly:patch.quote.commercial};
     } else if (kind === 'ventilator') {
+      cfg.markupPercent = null;
       cfg.manualRatePerUnit = Number(patch.rate);
       cfg.sellingRate = Number(patch.rate);
       cfg.sellingPerUnit = Number(patch.rate);
@@ -15960,6 +16096,7 @@ function markSpecialPreview() {
 }
 
 async function refreshPreview({immediate = false, timeoutMs = 0} = {}) {
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   if (state.bootstrappingCart) return;
   let restoreViewport = () => {};
   const gen = ++_previewGen;
@@ -18046,6 +18183,7 @@ async function saveProject(silent, {timeoutMs, issueOfflineDraft = false} = {}) 
           throw new Error('The open quote changed. Reopen it to check the saved copy.');
         const unchanged = sentKey === cartContextDraftKey();
         adoptSavedProject(doc);
+        if (typeof queueCustomerMarkupHistory === 'function') queueCustomerMarkupHistory();
         if (doc && Array.isArray(doc.lines)) {
           const byId = {};
           doc.lines.forEach(ln => { if (ln && ln.lineId) byId[String(ln.lineId)] = ln.changeFlag || ''; });
@@ -20569,6 +20707,7 @@ function renderRailingBom(q){
   }
 }
 async function railingCalc(){
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   let restoreViewport = () => {};
   const gen = ++_previewGen;
   if ($('railingErr')) $('railingErr').textContent='';
@@ -20873,6 +21012,7 @@ async function railingAdd(opts){
     displayName: ptype === 'staircase_railing' ? 'Staircase railing' : (p && p.displayName) || 'Railing',
     width: q.lengthMm, height: q.heightMm || q.glassHeightMm, qty,
     saleUnit: q.saleUnit, sellingRate: q.sellingPerUnit,
+    quoteMarkupPct: cfg.manualRatePerUnit == null || cfg.manualRatePerUnit === '' ? cfg.markupPercent : null,
     commercialTotal: Math.round(Number(q.sellingTotal || 0) * qty * 100) / 100,
     locationName: currentLocationName() || null,
     positionName: currentLocationName() || null,
@@ -22217,6 +22357,7 @@ function displayGateCadSheet(){
   markSpecialPreview();
 }
 async function gateCalc() {
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   clearTimeout(state._gateT);
   state._gateT = null;
   let restoreViewport = () => {};
@@ -24270,6 +24411,7 @@ function renderShowerLineSpecs(q, cfg) {
   ).join('');
 }
 async function showerCalc() {
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   let restoreViewport = () => {};
   const gen = ++_previewGen, session = savedSessionToken();
   const current = () => gen === _previewGen && session === savedSessionToken() && state.view === 'cart' && isShowerMode();
@@ -24431,6 +24573,8 @@ function parseVentGlass(id) {
 function ventConfig() {
   const g = parseVentGlass(($('vtGlass') && $('vtGlass').value) || '5mm_frosted_tuff');
   const rateRaw = $('vtSellRate') ? $('vtSellRate').value : '';
+  const markup = $('vtMarkup')?.value;
+  const pct = markup == null || markup === '' ? null : Number(markup);
   const rate = rateRaw === '' ? null : +rateRaw;
   const mode = state.vtMode || 'split';
   return {
@@ -24451,8 +24595,9 @@ function ventConfig() {
     handle: !!( !$('vtHandle') || $('vtHandle').checked ),
     handleName: ($('vtHandleName') && $('vtHandleName').value.trim()) || 'D-type',
     saleUnit: ($('vtSaleUnit') && $('vtSaleUnit').value) || 'sqft',
-    sellingRate: rate,
-    manualRatePerUnit: rate,
+    sellingRate: pct == null ? rate : null,
+    manualRatePerUnit: pct == null ? rate : null,
+    markupPercent: pct,
     qty: ($('vtQty') && +$('vtQty').value) || 1,
     ...g,
   };
@@ -24470,7 +24615,8 @@ function populateVentTools(cfg) {
   setV('vtFanSide', cfg.exhaustSide || cfg.fanSide);
   setV('vtHinges', cfg.hingeCount || cfg.hingesPerDoor);
   setV('vtColour', cfg.colour);
-  setV('vtSellRate', cfg.manualRatePerUnit || cfg.sellingRate);
+  if ($('vtMarkup')) $('vtMarkup').value = cfg.markupPercent ?? '';
+  if ($('vtSellRate')) $('vtSellRate').value = cfg.markupPercent == null ? (cfg.manualRatePerUnit ?? cfg.sellingRate ?? '') : '';
   setV('vtHandleName', cfg.handleName);
   setV('vtSaleUnit', cfg.saleUnit);
   setV('vtQty', cfg.qty);
@@ -24518,6 +24664,7 @@ function renderVentBom(q) {
       <span class="muted">(${money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
 }
 async function ventCalc() {
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
   let restoreViewport = () => {};
   const gen = ++_previewGen;
   if ($('ventErr')) $('ventErr').textContent = '';
@@ -24531,6 +24678,7 @@ async function ventCalc() {
     restoreViewport = holdEditorViewport();
     const q = res.quote || {};
     state.ventilator = { cfg, quote: q };
+    if (cfg.markupPercent != null && $('vtSellRate')) $('vtSellRate').placeholder = money(q.sellingPerUnit)+' / '+fabricatedSaleUnitLabel(q.saleUnit);
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · Ventilator · ${q.mode || cfg.mode} · ${q.widthMm || 0}×${q.heightMm || 0}`;
     if ($('livePreview')) $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
     const selVent = state.lines[state.selectedLine];
@@ -24578,6 +24726,7 @@ async function ventAdd(opts) {
     displayName: (p && p.displayName) || 'Bathroom ventilator',
     width: q.widthMm, height: q.heightMm, qty,
     saleUnit: q.saleUnit, sellingRate: q.sellingPerUnit,
+    quoteMarkupPct: cfg.markupPercent ?? null,
     colour: q.colour || cfg.colour || ($('lineColour') && $('lineColour').value) || 'white',
     frameMaterial: cfg.frameMaterial || ($('lineFrameMaterial') && $('lineFrameMaterial').value) || 'aluminium',
     glass: cfg.glassId || cfg.glassLabel,
@@ -24864,9 +25013,10 @@ if ($('btnVentAdd')) $('btnVentAdd').onclick = ventAdd;
 document.querySelectorAll('#vtModeBtns [data-vt-mode]').forEach(btn => {
   btn.onclick = () => { state.vtMode = btn.dataset.vtMode; state.ventMode = true; syncVentUi(); ventCalc(); };
 });
-['vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate'].forEach(id => {
+['vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.ventMode || isVentMode()) { syncVentUi(); ventCalc(); } };
+  el.addEventListener('input', () => { if(id==='vtSellRate') $('vtMarkup').value=''; if(id==='vtMarkup') $('vtSellRate').value=''; });
   el.addEventListener('change', go);
   el.addEventListener('input', () => { clearTimeout(state._vtT); state._vtT = setTimeout(go, 280); });
 });
@@ -25415,6 +25565,8 @@ if ($('lineLocation')) {
 // Boundary between an independently designed item and its previous quote/item.
 function resetIndependentItemOverrides({newQuote = false} = {}) {
   state._itemDraftEpoch = (state._itemDraftEpoch || 0) + 1;
+  if ($('vtMarkup')) $('vtMarkup').value = '';
+  if ($('vtSellRate')) $('vtSellRate').value = '';
   // Free-form customer/fabrication labels must never be inherited implicitly.
   for (const id of ['lineLocation','lineDesc','lineHandleName','lineHwBrand','lineMeshName',
     'lineMeshW','lineMeshH','lineMeshRate','gtNotes','shHandleName','shHiddenWheelName',
@@ -26182,6 +26334,7 @@ function syncProjectCustomer(){
   const mob = ($('projMobile') && $('projMobile').value.trim()) || '';
   const hidden = $('cartCustomer');
   if (hidden) hidden.value = nm || mob || '';
+  if (typeof queueCustomerMarkupHistory === "function") queueCustomerMarkupHistory();
 }
 ['projMobile','projCustName'].forEach(id => {
   const el = $(id); if (!el) return;
@@ -26206,6 +26359,7 @@ if ($('setupProjectPick') && !$('setupProjectPick')._bound) {
 ['projCustAddress','projCustEmail','projCustGst','projQuoteNo','projDescription','projTerms','cartName'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('input', () => {
+    if (id === 'projCustGst' && typeof queueCustomerMarkupHistory === 'function') queueCustomerMarkupHistory();
     if (id === 'cartName' || id === 'projQuoteNo') {
       syncProjectHeader();
       if (id === 'cartName' && typeof scheduleSave === 'function') scheduleSave();

@@ -96,7 +96,7 @@ def _plan_line(line: dict, markup: float) -> dict:
         from WEOS.factory.ventilator_engine import compute_ventilator
         cfg = _cfg(line, world)
         cfg.update(widthMm=w, heightMm=h, qty=int(qty), saleUnit=unit,
-                   manualRatePerUnit=None, sellingRate=None, sellingPerUnit=None)
+                   manualRatePerUnit=None, sellingRate=None, sellingPerUnit=None, markupPercent=None)
         q = compute_ventilator(cfg)
         _require_item_rates(q.get("items"))
         cost = _positive(q.get("bomTotal")) * qty

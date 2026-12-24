@@ -80,6 +80,7 @@ def compact_project(doc: Mapping[str, Any]) -> dict[str, Any] | None:
         "name": doc.get("name") or "",
         "customer": doc.get("customer") or "",
         "customerMobile": doc.get("customerMobile") or "",
+        "customerGst": doc.get("customerGst") or "",
         "quotationId": doc.get("quotationId") or pid,
         "status": doc.get("status") or "draft",
         "createdAt": doc.get("createdAt"),

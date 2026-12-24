@@ -306,6 +306,17 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         extras_total += amt
     bom_total = money_n(sum(_f(it.get("amount")) for it in items) + extras_total)
     selling_per_unit = _f(cfg.get("manualRatePerUnit") or cfg.get("sellingRate") or cfg.get("sellingPerUnit"), 0.0)
+    markup = cfg.get("markupPercent")
+    if markup not in (None, ""):
+        from math import isfinite
+        pct = float(markup)
+        if not isfinite(pct) or not 0 <= pct <= 10000:
+            raise ValueError("Enter a valid markup percentage.")
+        if not items or any(not isfinite(float(row["rate"])) or row["rate"] <= 0 for row in items):
+            raise ValueError("Ventilator material rates are incomplete. Complete costing before applying markup.")
+        if bom_total <= 0 or billable <= 0:
+            raise ValueError("Ventilator cost is unavailable.")
+        selling_per_unit = money_n(bom_total * qty * (1 + pct / 100) / billable)
     selling_total = money_n(selling_per_unit * billable) if selling_per_unit else money_n(0)
 
     left_role = louvers_fill if louvers_side == "left" else remain_fill

@@ -6375,6 +6375,20 @@ def api_sale_units() -> dict[str, Any]:
     return {"units": SALE_UNITS}
 
 
+@app.get("/api/customers/markup-history")
+def api_customer_markup_history(request: Request, response: Response, customer: str = "", mobile: str = "",
+                                customerGst: str = "", excludeProject: str = "") -> dict[str, Any]:
+    from WEOS.factory.company_workspace import require_company_gst
+    from WEOS.factory.customer_markup_history import customer_markup_history
+
+    g = require_company_gst(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return customer_markup_history(g, customer, mobile, customerGst, excludeProject)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/customers/rates")
 def api_list_customer_rates(request: Request, gst: str | None = None) -> dict[str, Any]:
     from WEOS.factory.company_workspace import require_company_gst
