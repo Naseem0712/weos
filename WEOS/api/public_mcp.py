@@ -12,13 +12,32 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from WEOS.factory import tenant_catalogue
+from WEOS.factory import tenant_catalogue, public_tool_usage as usage
 from WEOS.factory.woodenmax_window_preview import (
     FINDER_PAGE, SLIDING_LAYOUTS, locked_window_preview,
 )
 
 HOSTS = ["weos.allukraft.com", "www.weos.allukraft.com"]
-mcp = FastMCP("WEOS", stateless_http=True, json_response=True,
+class ObservedMCP(FastMCP):
+    async def call_tool(self, name, arguments):
+        tool = name if name in usage.TOOLS and name not in ("transport", "marketing_preview", "unknown") else "unknown"
+        started = monotonic()
+        scope = usage.SCOPE.set(("mcp", tool))
+        outcome = "error"
+        try:
+            result = await super().call_tool(name, arguments)
+            outcome = usage.result_outcome(result)
+            if tool == "get_configurations":
+                product = arguments.get("product")
+                if isinstance(product, str):
+                    usage.product_result(product, outcome, started)
+            return result
+        finally:
+            usage.record("mcp", "tool", tool, "all", outcome, monotonic() - started)
+            usage.SCOPE.reset(scope)
+
+
+mcp = ObservedMCP("WEOS", stateless_http=True, json_response=True,
               max_request_body_size=32768,
               transport_security=TransportSecuritySettings(
                   enable_dns_rebinding_protection=True,
@@ -136,6 +155,17 @@ slots = asyncio.Semaphore(2)
 
 
 async def evaluate(req):
+    started = monotonic()
+    outcome = "error"
+    try:
+        result = await _evaluate(req)
+        outcome = usage.result_outcome(result)
+        return result
+    finally:
+        usage.product_result(req.product, outcome, started)
+
+
+async def _evaluate(req):
     async with slots:
         token = tenant_catalogue.vendor_gst.set(None)
         try:
@@ -170,10 +200,40 @@ async def compare_products(requests: Annotated[list[Request], Field(min_length=2
 
 
 router = APIRouter(prefix="/api/public/v1")
-router.get("/products")(get_products)
-router.get("/configurations")(get_configurations)
-router.post("/estimate")(calculate_estimate)
-router.post("/validate")(validate_configuration)
+async def rest_call(tool, handler, *args, product=None):
+    started = monotonic()
+    scope = usage.SCOPE.set(("rest", tool))
+    outcome = "error"
+    try:
+        result = (await handler(*args) if asyncio.iscoroutinefunction(handler)
+                  else await run_in_threadpool(handler, *args))
+        outcome = usage.result_outcome(result)
+        return result
+    finally:
+        if product is not None:
+            usage.product_result(product, outcome, started)
+        usage.record("rest", "tool", tool, "all", outcome, monotonic() - started)
+        usage.SCOPE.reset(scope)
+
+
+@router.get("/products")
+async def rest_products():
+    return await rest_call("get_products", get_products)
+
+
+@router.get("/configurations")
+async def rest_configurations(product: Product):
+    return await rest_call("get_configurations", get_configurations, product, product=product)
+
+
+@router.post("/estimate")
+async def rest_estimate(request: Request):
+    return await rest_call("calculate_estimate", calculate_estimate, request)
+
+
+@router.post("/validate")
+async def rest_validate(request: Request):
+    return await rest_call("validate_configuration", validate_configuration, request)
 
 
 class Comparison(BaseModel):
@@ -182,7 +242,7 @@ class Comparison(BaseModel):
 
 @router.post("/compare")
 async def compare(body: Comparison):
-    return await compare_products(body.requests)
+    return await rest_call("compare_products", compare_products, body.requests)
 
 
 def install(app):
@@ -194,7 +254,21 @@ def install(app):
     @asynccontextmanager
     async def lifespan(application):
         async with original(application) as state, mcp.session_manager.run():
-            yield state
+            stopped = asyncio.Event()
+            async def flush_usage():
+                while not stopped.is_set():
+                    await run_in_threadpool(usage.flush)
+                    try:
+                        await asyncio.wait_for(stopped.wait(), timeout=usage.FLUSH_SECONDS)
+                    except asyncio.TimeoutError:
+                        continue
+            task = asyncio.create_task(flush_usage())
+            try:
+                yield state
+            finally:
+                stopped.set()
+                await task
+                await run_in_threadpool(usage.flush)
 
     app.router.lifespan_context = lifespan
     app.router.routes.extend(transport.routes)
@@ -203,6 +277,32 @@ def install(app):
     @app.middleware("http")
     async def protect_public_tools(request, call_next):
         path = request.url.path.rstrip("/")
+        if path != "/mcp" and not path.startswith("/api/public/v1/"):
+            return await call_next(request)
+        channel = "mcp" if path == "/mcp" else "rest"
+        started = monotonic()
+        outcome = "error"
+        try:
+            response = await _protect(request, call_next, path)
+            status = response.status_code
+            outcome = ("rate_limited" if status == 429 else "rejected" if 400 <= status < 500
+                       else "error" if status >= 500 else "success")
+            # REST validation and pre-handler rate limits never enter rest_call.
+            # Retain the fixed route's aggregate outcome, never the failed body.
+            if channel == "rest" and outcome in ("rejected", "rate_limited"):
+                tool = {"/api/public/v1/products": "get_products",
+                        "/api/public/v1/configurations": "get_configurations",
+                        "/api/public/v1/estimate": "calculate_estimate",
+                        "/api/public/v1/validate": "validate_configuration",
+                        "/api/public/v1/compare": "compare_products",
+                        "/api/public/v1/marketing-preview": "marketing_preview"}.get(path)
+                if tool:
+                    usage.record("rest", "tool", tool, "all", outcome, monotonic() - started)
+            return response
+        finally:
+            usage.record(channel, "transport", "transport", "all", outcome, monotonic() - started)
+
+    async def _protect(request, call_next, path):
         if path == "/mcp" or path.startswith("/api/public/v1/"):
             if request.method == "GET" and path == "/mcp":
                 return JSONResponse({"detail": "Use POST"}, 405, headers={"Allow": "POST"})

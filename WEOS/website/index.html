@@ -7715,6 +7715,38 @@ async function loadPlatformUsage() {
   $('dashV60Description').textContent = 'Monitor workspace use and vendor accounts, alongside your own company performance.';
   $('dashV60VendorButton').hidden = false;
   $('dashV60BusinessButton').hidden = false;
+  // Keep public usage separate from authenticated workspace counts.
+  body.append(el('h3', 'Public MCP / API usage · anonymous'));
+  const status = el('p', 'Loading anonymous usage counters…');
+  body.append(status);
+  try {
+    const stats = await api('/api/platform/public-tool-usage', {timeoutMs:8000});
+    if (seq !== platformUsageRequest || token !== savedSessionToken() || state.view !== 'dashboard') return;
+    const rows = Array.isArray(stats.rows) ? stats.rows : [];
+    status.textContent = 'India time · Last 30 days · Calls, not unique people. Updated in batches; restart or service failure can cause incomplete counts. No individual user data is collected in this report.';
+    function group(level, makeKey) {
+      const groups = new Map();
+      for (const r of rows.filter(r=>r.level===level)) {
+        const fields=makeKey(r), key=fields.join('|');
+        const row=groups.get(key)||{fields, success:0, hold:0, error:0, rejected:0,rate_limited:0,total:0,ms:0};
+        const n=Number(r.calls)||0;
+        if (['success','hold','error','rejected','rate_limited'].includes(r.outcome)) row[r.outcome]+=n;
+        row.total+=n; row.ms+=(Number(r.averageMs)||0)*n; groups.set(key,row);
+      }
+      return [...groups.values()].map(r=>[...r.fields,number(r.total),number(r.success),number(r.hold),number(r.error),number(r.rejected),number(r.rate_limited),r.total?Math.round(r.ms/r.total)+' ms':'—']);
+    }
+    const headings=['Calls','Success','HOLD','Error','Rejected','Rate limited','Avg time (approx.)'];
+    if (!rows.length) { status.textContent += ' No recorded calls yet.'; return; }
+    table('Public transport · daily requests (including handshake/discovery)', ['Date','Channel',...headings],
+      group('transport',r=>[r.date,r.channel.toUpperCase()]));
+    table('Public tools · daily calls', ['Date','Channel','Tool',...headings],
+      group('tool',r=>[r.date,r.channel.toUpperCase(),r.tool]));
+    table('Product selections · totals for the period', ['Channel','Tool','Product',...headings],
+      group('product',r=>[r.channel.toUpperCase(),r.tool,r.product]));
+    body.append(el('p', 'Transport requests, tool calls and product selections are separate measures; do not add them together. Compare can include several product selections.'));
+  } catch (_) {
+    if (seq === platformUsageRequest && token === savedSessionToken() && state.view === 'dashboard') status.textContent='Public tool usage temporarily unavailable; not treated as zero.';
+  }
 }
 
 
