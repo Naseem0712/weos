@@ -1493,9 +1493,11 @@ def api_ventilator_quote(body: dict[str, Any]) -> dict[str, Any]:
 def api_shower_partition_glass() -> dict[str, Any]:
     """Compatibility only, without tenant catalogues or supplier rates."""
     from WEOS.factory.glass_partition_engine import partition_catalogue
+    from WEOS.factory.fixed_glazing_catalogue import fixed_glazing_profiles
 
     setup = partition_catalogue()
     return {**{key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")},
+            "fixedGlazingProfiles": fixed_glazing_profiles(),
             "flutedColours": {size: list(colours) for size, colours in setup["flutedRates"].items()}}
 
 
@@ -8056,9 +8058,10 @@ def api_customer_quote_xlsx_post(
 @app.get("/api/sections")
 def api_list_sections() -> dict[str, Any]:
     from WEOS.factory.section_catalogue import ensure_catalogue_imported, list_series
+    from WEOS.factory.fixed_glazing_catalogue import fixed_glazing_profiles
 
     ensure_catalogue_imported()
-    return {"series": list_series()}
+    return {"series": list_series(), "fixedGlazingProfiles": fixed_glazing_profiles()}
 
 
 @app.get("/api/sections/{series_id}")

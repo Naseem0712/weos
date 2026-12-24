@@ -3157,9 +3157,13 @@ def compute_sliding_design_cost(
 def _connector_cut_for_fixed(part, colour):
     """Price a configured aluminium rectangular adapter, never a guessed tube."""
     from WEOS.factory.structural_catalogue import get_structural_section
+    from WEOS.factory.fixed_glazing_catalogue import fixed_glazing_profile
 
     connector = part.get("connector") or {}
     sid = _str(connector.get("sectionId") or connector.get("id"))
+    # Same nominal dimensions do not make a glazing extrusion a hollow adapter.
+    if fixed_glazing_profile(sid):
+        return None
     face, depth = _f(connector.get("faceMm")), _f(connector.get("depthMm"))
     length = _f(connector.get("lengthMm")) / 1000
     if not (length > 0 and ((face in (12, 25, 38) and depth in (75, 100)) or (face == 25 and depth == 50))):
@@ -3230,6 +3234,36 @@ def _compute_external_fixed_cost(line, product, parts, *, remnant_pool, public_q
             series = main_series
         if not series:
             issues.append(f"{label}: choose its own fixed profile series.")
+            continue
+        from WEOS.factory.fixed_glazing_catalogue import fixed_glazing_profile
+        glazing = fixed_glazing_profile(series)
+        if glazing:
+            # Owner-approved identity/capacity is not a verified fabrication rule.
+            # Do not borrow dimensions, cuts, weight, cost or corner hardware
+            # from the same-size rectangular tube or other casement series.
+            explanation = (
+                f"{glazing['name']}: HOLD — confirm actual section drawing/glass pocket and deduction, "
+                "stock length, weight kg/m, finished supplier rate and fixed-to-sliding interface detail. "
+                "Separate profile connector hardware is not required for this glazing profile."
+            )
+            glass_id = _line_opt(line, "glass", "glassId")
+            try:
+                from WEOS.factory.glass_catalogue import get_glass
+                pane = get_glass(str(glass_id)) if glass_id else {}
+            except (FileNotFoundError, KeyError, TypeError, ValueError):
+                pane = {}
+            thickness = _f(pane.get("thicknessMm") or pane.get("thickness"))
+            checks = [explanation]
+            if thickness > glazing["maxGlassThicknessMm"]:
+                checks.append(f"Selected {thickness:g} mm glass exceeds the verified maximum 12 mm for this glazing profile.")
+            elif not thickness:
+                checks.append("Confirm selected glass thickness (maximum 12 mm).")
+            if str(pane.get("makeup") or "single").lower() != "single":
+                checks.append("Confirm actual glazing pocket and glass makeup; only maximum thickness is established.")
+            modules.append({"label":label,"series":series,"bounds":fixed,
+                            "cost":{"ok":False,"costComplete":False,"geometryVerified":False,
+                                    "reason":"fixed_glazing_catalogue_hold","costIssues":checks}})
+            unknown_joins.append({"sectionName": f"{label}: glazing interface pending"})
             continue
         try:
             fixed_product = load_product(series, strict=False)
@@ -3347,6 +3381,16 @@ def _compute_external_fixed_cost(line, product, parts, *, remnant_pool, public_q
                 balanceMetres=nest.get("balanceMetres"), balanceCost=nest.get("balanceCost"),
                 wastage=nest.get("wastage") or {}, remnants=nest.get("remnantsCreated") or [],
                 remnantPool=nest.get("remnantPool") or {})
+    if any(m["cost"].get("reason") == "fixed_glazing_catalogue_hold" for m in modules):
+        # Match the native blocked-cost contract: the evaluation itself ran,
+        # so the editor retains the explicit HOLD details. Only the known
+        # main-module amount is an indicative budget, never a final cost/rate.
+        cost.update(ok=True, costComplete=False, blockedFinalCost=True,
+                    reason="fixed_glazing_catalogue_hold", issueType="configuration",
+                    budgetEstimateTotal=round(totals["perWindowCost"] * qty, 2),
+                    budgetBasis="Known modules only; fixed glazing and interface not priced.",
+                    total=0.0, unitTotal=0.0, perWindowCost=None, profitAmount=None,
+                    suggestedSellRate=None, costPerUnit=None)
     return cost
 
 def compute_design_cost(

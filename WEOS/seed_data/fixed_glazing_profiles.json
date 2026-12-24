@@ -1,0 +1,40 @@
+{
+  "profiles": [
+    {
+      "id": "fixed_glazing_25x50_indian",
+      "name": "25×50 mm glass partition glazing profile — Indian",
+      "origin": "Indian",
+      "materialFamily": "aluminium",
+      "purpose": "fixed_glazing",
+      "nominalSizeMm": [25, 50],
+      "maxGlassThicknessMm": 12,
+      "separateProfileConnectorHardwareRequired": false,
+      "weightKgPerM": null,
+      "stockLengthMm": null,
+      "purchaseRate": null,
+      "purchaseRateUnit": null,
+      "glassDeductionMm": null,
+      "glassPocketMm": null,
+      "geometryVerified": false,
+      "costComplete": false
+    },
+    {
+      "id": "fixed_glazing_25x50_imported",
+      "name": "25×50 mm glass partition glazing profile — Imported",
+      "origin": "Imported",
+      "materialFamily": "aluminium",
+      "purpose": "fixed_glazing",
+      "nominalSizeMm": [25, 50],
+      "maxGlassThicknessMm": 12,
+      "separateProfileConnectorHardwareRequired": false,
+      "weightKgPerM": null,
+      "stockLengthMm": null,
+      "purchaseRate": null,
+      "purchaseRateUnit": null,
+      "glassDeductionMm": null,
+      "glassPocketMm": null,
+      "geometryVerified": false,
+      "costComplete": false
+    }
+  ]
+}

@@ -2917,20 +2917,21 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </select>
             </div>
             <div id="wrapPartSize" hidden><label class="l" for="partSize">Fix size (mm)</label><input id="partSize" type="number" min="0" step="1" placeholder="e.g. 290" style="width:90px"/></div>
-            <div id="wrapFixSeries" hidden><label class="l" for="partProfileSeries">Fixed panel series</label>
+            <div id="wrapFixSeries" hidden><label class="l" for="partProfileSeries">Fixed panel profile / series</label>
               <select id="partProfileSeries" style="min-width:140px" title="Which series makes this fixed panel (required for sliding fix — not anonymous)">
                 <option value="">— pick series —</option>
               </select>
+              <small id="partFixedGlazingHint" class="muted" hidden></small>
             </div>
             <button class="btn ghost sm" id="btnAddPart" type="button" hidden>Add fix</button>
             <details id="wrapPartConnector" hidden>
-              <summary>Joining tube for external fixed panel</summary>
-              <small class="muted">For sliding-to-casement joints, enter actual aluminium tube details. The tube face comes out of the fixed bay, not the sliding bay.</small>
-              <label class="l" for="partConnectorSize">Tube face × depth (mm)</label>
+              <summary>Separate joining tube / interface (hollow RHS)</summary>
+              <small class="muted">This is a separate hollow rectangular aluminium member for a sliding-to-fixed interface, not the glass glazing profile or corner connector hardware. Select only when actually required. Its face comes out of the fixed bay.</small>
+              <label class="l" for="partConnectorSize">Hollow tube face × depth (mm)</label>
               <select id="partConnectorSize">
                 <option value="">Not selected</option>
                 <option value="12x75">12 × 75</option><option value="12x100">12 × 100</option>
-                <option value="25x50">25 × 50</option><option value="25x75">25 × 75</option><option value="25x100">25 × 100</option>
+                <option value="25x50">25 × 50 hollow tube</option><option value="25x75">25 × 75</option><option value="25x100">25 × 100</option>
                 <option value="38x75">38 × 75</option><option value="38x100">38 × 100</option>
               </select>
               <div id="partConnectorFields" hidden>
@@ -10098,7 +10099,9 @@ async function loadWorkspaceProducts(workspace, session) {
   const sectionsReady = sectionsPromise.then(sec => {
     if (!current() || !sec) return;
     state.series = sec.series || [];
+    state.fixedGlazingProfiles = Array.isArray(sec.fixedGlazingProfiles) ? sec.fixedGlazingProfiles : [];
     renderCartSeriesOptions($('lineSeries')?.value || state.lines?.[state.selectedLine]?.sectionSeries);
+    syncFixSeriesSelect();
   });
   const options = sel ? [loadCartGlassOptions(), loadCartColourOptions()] : [];
   return {auxiliary: Promise.allSettled([ratesPromise, sectionsReady, ...options])};
@@ -10522,7 +10525,7 @@ function casementSlidingBayInputs(panel, i) {
       <div class="row" style="gap:.4rem;flex-wrap:wrap">${numberFields.map(([key,label]) => `<label>${label} <input type="number" min="0" step="any" style="width:90px" data-cp-tube="${i}:${key}" value="${esc(tube[key] ?? '')}"></label>`).join('')}</div>
     </details></div>`;
 }
-function seriesSelectOptions(selected) {
+function seriesSelectOptions(selected, {fixedGlazing = false} = {}) {
   const opts = [];
   const seen = new Set();
   const push = (id, label) => {
@@ -10543,6 +10546,9 @@ function seriesSelectOptions(selected) {
     if (sid) push(sid, sid);
     if (p && p.displayName) push(p.id || p.displayName, p.displayName);
   });
+  // Dedicated glazing entries are intentionally available only for external
+  // fixed panels. Never offer these as sash/track or generic fabrication stock.
+  if (fixedGlazing) (state.fixedGlazingProfiles || []).forEach(p => push(p.id, p.name + ' · HOLD'));
   const sel = String(selected || '');
   return '<option value="">— pick series —</option>' + opts.map(o =>
     `<option value="${esc(o.id)}"${o.id === sel ? ' selected' : ''}>${esc(o.label)}</option>`
@@ -10552,8 +10558,20 @@ function syncFixSeriesSelect() {
   const sel = $('partProfileSeries');
   if (!sel) return;
   const prev = sel.value;
-  sel.innerHTML = seriesSelectOptions(prev);
+  sel.innerHTML = seriesSelectOptions(prev, {fixedGlazing:true});
   if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+  syncFixedGlazingHint();
+}
+function selectedFixedGlazingProfile(id = $('partProfileSeries')?.value) {
+  return (state.fixedGlazingProfiles || []).find(p => p.id === id) || null;
+}
+function syncFixedGlazingHint() {
+  const hint = $('partFixedGlazingHint');
+  if (!hint) return;
+  const profile = selectedFixedGlazingProfile();
+  hint.hidden = !profile;
+  hint.textContent = profile ? 'HOLD: up to ' + profile.maxGlassThicknessMm +
+    ' mm glass; no separate profile connector hardware. Confirm glazing section drawing, deductions, stock, weight, rate and interface before fabrication.' : '';
 }
 
 function flattenCasementLayout(layout) {
@@ -11142,6 +11160,7 @@ function restorePartEntry() {
   }
   if ($('wrapPartConnector')) $('wrapPartConnector').open = !!$('partConnectorSize')?.value;
   syncPartConnectorFields();
+  syncFixedGlazingHint();
 }
 function partEntryConnector() {
   const selected = $('partConnectorSize')?.value;
@@ -11167,7 +11186,8 @@ function renderPartChips() {
   }
   box.innerHTML = parts.map((p, i) => {
     const series = p.profileSeries || p.sectionSeries || p.fixedSeries || '';
-    const seriesBit = series ? ` · ${esc(series)}` : ' · <em>no series</em>';
+    const profile = selectedFixedGlazingProfile(series);
+    const seriesBit = series ? ` · ${esc(profile ? profile.name + ' · HOLD' : series)}` : ' · <em>no series</em>';
     const tube = p.connector?.faceMm && p.connector?.depthMm ? ` · tube ${Number(p.connector.faceMm)}×${Number(p.connector.depthMm)}` : '';
     return `<span class="chip">${esc(String(p.side||'').toUpperCase())} fix ${Number(p.sizeMm)} mm${seriesBit}${tube} <button type="button" data-rm-part="${i}" title="Remove">×</button></span>`;
   }).join('');
@@ -25663,6 +25683,7 @@ updateHandleLevelLabel();
 initHandleDrag();
 $('partSide')?.addEventListener('change', () => { syncPartEntryVisibility(); restorePartEntry(); });
 $('partConnectorSize')?.addEventListener('change', syncPartConnectorFields);
+$('partProfileSeries')?.addEventListener('change', syncFixedGlazingHint);
 if ($('btnAddPart')) {
   $('btnAddPart').onclick = () => {
     const side = ($('partSide') && $('partSide').value) || '';
