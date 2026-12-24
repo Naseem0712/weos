@@ -2966,6 +2966,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </select>
             </div>
             <div id="wrapMeshName" style="display:none"><label class="l">Mesh name</label><input id="lineMeshName" type="text" placeholder="e.g. SS304 mesh" style="width:150px"/></div>
+            <div id="wrapMeshRate" style="display:none"><label class="l">Mesh rate ₹/sqft</label><input id="lineMeshRate" type="number" min="0" step="0.01" placeholder="auto" style="width:92px"/></div>
             <div class="muted" id="meshHint" style="font-size:.78rem;flex:1"></div>
           </div>
           <div id="meshShutterSummary" class="muted" style="display:none;font-size:.74rem;margin-top:.3rem"></div>
@@ -2988,7 +2989,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div><label class="l">Mesh W mm</label><input id="lineMeshW" type="number" min="1" step="1" placeholder="1200" style="width:84px"/></div>
               <div><label class="l">Mesh H mm</label><input id="lineMeshH" type="number" min="1" step="1" placeholder="1500" style="width:84px"/></div>
             </div>
-            <div><label class="l">Mesh rate ₹/sqft</label><input id="lineMeshRate" type="number" min="0" step="0.01" placeholder="auto" style="width:92px"/></div>
+
             <div class="muted" id="meshAddonHint" style="font-size:.74rem;flex:1;min-width:200px">Rolling ₹450 / Collapsible ₹480 on full window size; preview shows a bit of mesh + 38 mm members.</div>
           </div>
           <div id="casementPanelBox" style="display:none;margin-top:.45rem;padding:.5rem .6rem;border:1px dashed var(--line);border-radius:10px;background:rgba(0,0,0,.02)">
@@ -9193,10 +9194,10 @@ function lineBillableQty(ln, qty) {
     const unitWeight = Number(commercial?.unitWeightKg);
     return sameSize && unitWeight > 0 ? unitWeight * q : 0;
   }
-  if (unit === 'sqft' || unit === 'sft') return (w > 0 && h > 0) ? (w * h / 1e6) * 10.7639 * q : 0;
-  if (unit === 'sqm') return (w > 0 && h > 0) ? (w * h / 1e6) * q : 0;
-  if (unit === 'rft') return (isRailCartLine(ln) ? (w / 304.8) : (2 * (w + h) / 304.8)) * q;
-  if (unit === 'rmt') return (isRailCartLine(ln) ? (w / 1000) : (2 * (w + h) / 1000)) * q;
+  if (unit === 'sqft' || unit === 'sft') return (w > 0 && h > 0) ? Number(((w * h / 1e6) * 10.7639).toFixed(3)) * q : 0;
+  if (unit === 'sqm') return (w > 0 && h > 0) ? Number((w * h / 1e6).toFixed(4)) * q : 0;
+  if (unit === 'rft') return (isRailCartLine(ln) ? (w / 304.8) : Number((2 * (w + h) / 304.8).toFixed(3))) * q;
+  if (unit === 'rmt') return (isRailCartLine(ln) ? (w / 1000) : Number((2 * (w + h) / 1000).toFixed(3))) * q;
   if (unit === 'opening' || unit === 'pc' || unit === 'nos' || unit === 'each') return q;
   return q;
 }
@@ -10752,6 +10753,28 @@ function fillMissingSizes(values, parent) {
   return widths.map(w => +w);
 }
 
+// Rebase the independent draft only when the user edits its overall dimension.
+function resizeCasementDraftToOpening(axis) {
+  if ($('lineSystem')?.value !== 'casement' || !state.draftCasementLayout?.bands?.length) return;
+  const field = axis === 'width' ? $('lineW') : $('lineH');
+  if (!(Number(field?.value) >= 200)) return;
+  const layout = state.draftCasementLayout;
+  const scale = (rows, key, total) => {
+    if (!rows.length) return;
+    const values = rows.map(row => Number(row[key]));
+    const sum = values.reduce((a,b) => a+b,0);
+    if (!(sum > 0) || values.some(v => !(v > 0))) return;
+    if (Math.abs(sum-total) < 1e-7) return;
+    let used = 0;
+    rows.forEach((row,i) => {
+      row[key] = i === rows.length-1 ? total-used : Math.round(values[i]*total/sum*1000)/1000;
+      used += row[key];
+    });
+  };
+  if (axis === 'height') scale(layout.bands, 'heightMm', casementBandHeightMm());
+  else layout.bands.forEach(b => scale(b.panels || [], 'widthMm', casementBandWidthMm()));
+  ensureCasementPanels();
+}
 function ensureCasementPanels({ render = true } = {}) {
   const layout = ensureCasementLayoutSkeleton();
   const parentW = casementBandWidthMm();
@@ -10759,7 +10782,7 @@ function ensureCasementPanels({ render = true } = {}) {
   const nBands = Math.max(1, Math.min(4, layout.bands.length));
   layout.bands = layout.bands.slice(0, nBands);
   const noneH = layout.bands.every(b => !(b && +b.heightMm > 0));
-  const heights = noneH
+  const heights = nBands === 1 || noneH
     ? equalCasementHeights(nBands, parentH)
     : fillMissingSizes(layout.bands.map(b => b && b.heightMm), parentH);
   layout.bands = layout.bands.map((band, bi) => {
@@ -10767,7 +10790,7 @@ function ensureCasementPanels({ render = true } = {}) {
       ? band.panels.slice(0, 4)
       : [defaultCasementPanel(0, 1, parentW, { role: 'openable' })];
     const noneW = panels.every(p => !(p && +p.widthMm > 0));
-    const widths = noneW
+    const widths = panels.length === 1 || noneW
       ? equalCasementWidths(panels.length, parentW)
       : fillMissingSizes(panels.map(p => p && p.widthMm), parentW);
     panels = panels.map((p, i) => ({
@@ -11184,13 +11207,14 @@ function applyMeshAddonVisibility() {
   const addon = meshOn && isAddonMeshType(mtype);
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('wrapMeshType', meshOn);
+  show('wrapMeshRate', meshOn);
   show('wrapMeshAddon', addon);
   show('wrapMeshCollapse', addon && mtype === 'collapsible');
   show('wrapMeshPlacement', addon && mtype === 'rolling');
   const pl = $('lineMeshPlacement') ? String($('lineMeshPlacement').value || 'left') : 'left';
   show('wrapMeshSize', addon && pl === 'custom');
   // Auto-fill catalogue rate when empty
-  if (addon && $('lineMeshRate') && String($('lineMeshRate').value || '').trim() === '') {
+  if (meshOn && $('lineMeshRate') && String($('lineMeshRate').value || '').trim() === '') {
     $('lineMeshRate').placeholder = String(defaultMeshRateForType(mtype));
   }
   // Wire mesh shutters only make sense for the sliding mesh sash
@@ -20717,11 +20741,11 @@ function syncFabricatedQuoteFields(world) {
   if (!sale) return;
   const kg = sale.querySelector('option[value="kg"]');
   if (kg) { kg.hidden = !special; kg.disabled = !special; }
-  // Preserve existing sqm/rft quotes; new gate/shower estimates use a real
-  // square-foot, opening or weight basis rather than a window-perimeter rate.
+  // The native gate/shower commercial engine supports square metres as well.
+  // Keep perimeter rates restricted to existing quotes.
   for (const el of sale.options) {
     if (!['sqm','rft'].includes(el.value)) continue;
-    el.hidden = special && sale.value !== el.value;
+    el.hidden = el.value === 'rft' && special && sale.value !== el.value;
     el.disabled = el.hidden;
   }
   if (!special && (sale.value === 'kg' || !sale.value)) sale.value = 'sqft';
@@ -21956,10 +21980,40 @@ async function gateCalc() {
 }
 async function gateAdd(opts) {
   opts = opts || {};
-  if (!gateUiSizeValid()) return;
+  if (state._gateAdding) return;
+  if (!gateUiSizeValid()) { toast('Enter valid gate width and height before adding.'); return; }
+  state._gateAdding = true;
   clearTimeout(state._gateT);
-  const q = await gateCalc();
-  if (!q) return;
+  state._gateT = null;
+  const btn = $('btnAddLine'), asNew = $('btnAddAsNew');
+  if (btn) btn.disabled = true;
+  if (asNew) asNew.disabled = true;
+  const session = savedSessionToken(), project = state.projectId, selected = state.selectedLine;
+  try {
+  setAutoPriceStatus('Checking gate configuration before adding…');
+  await ensureGateSectionOptions();
+  if (!isGateMode() || state.view !== 'cart' || session !== savedSessionToken() ||
+      project !== state.projectId || selected !== state.selectedLine) {
+    toast('Gate draft changed before adding. Review and try again.'); return;
+  }
+  syncGateUiRows();
+  const cfg = gateCfgFromUi();
+  const configKey = value => {
+    const copy = {...value};
+    // Blade count is display-only in automatic spacing modes.
+    if ($('gtBladeCount')?.readOnly) delete copy.bladeCount;
+    return JSON.stringify(copy);
+  };
+  const before = configKey(cfg);
+  // Commit calculation is independent of cancellable drawing-preview requests.
+  const res = await readCanvasEndpoint('/api/gate/quote', {...cfg, fabricationPreview:false}, 30000);
+  if (!isGateMode() || state.view !== 'cart' || session !== savedSessionToken() ||
+      project !== state.projectId || selected !== state.selectedLine || before !== configKey(gateCfgFromUi())) {
+    toast('Gate configuration changed while calculating. Review and add again.'); return;
+  }
+  const q = res?.quote;
+  if (!q || !(q.widthMm > 0) || !(q.heightMm > 0)) throw new Error('Gate calculation did not return a valid design.');
+
   if (q.woodenmaxPreset && (q.woodenmaxPreset.ready !== true || !(q.commercial?.sellingAmount > 0))) {
     toast('Complete this layout’s workspace costs and set a real selling rate or profit percentage first.');
     return;
@@ -21968,8 +22022,8 @@ async function gateAdd(opts) {
     toast('Resolve the pattern or sale unit before adding.');
     return;
   }
-  const cfg = state.gate || gateCfgFromUi();
   const pricing = q.commercial || {};
+  state.gate = cfg;
   const descBits = [];
   if (q.description) descBits.push(q.description);
   else descBits.push((q.bayType || 'gate').replace(/_/g, ' '));
@@ -22004,7 +22058,7 @@ async function gateAdd(opts) {
   stampItemSnapshot(line, true);
   if (typeof stampQuoteGroup === 'function') stampQuoteGroup(line, typeof targetQuoteGroupForAdd === 'function' ? targetQuoteGroupForAdd() : 'Main');
   const added = ensureLineId(line);
-  const svg = state._gateLastSvg || (q && q.svg);
+  const svg = res.svg || q.svg;
   if (svg) stampLinePreviewSvg(added, svg);
   const placed = placeCartLine(added, opts);
   if (!placed.updated) resetDraftPlacementAfterAdd();
@@ -22013,7 +22067,19 @@ async function gateAdd(opts) {
   renderCart();
   scheduleSave();
   syncAddButton();
+  setAutoPriceStatus('');
   toast(q.skylight ? 'Skylight line added' : 'Gate line added');
+  } catch (e) {
+    const msg = e?.message || String(e);
+    if ($('gateErr')) $('gateErr').textContent = msg;
+    toast('Gate not added: ' + msg);
+    setAutoPriceStatus(msg, true);
+  } finally {
+    state._gateAdding = false;
+    if (btn) btn.disabled = false;
+    if (asNew) asNew.disabled = false;
+    syncAddButton();
+  }
 }
 let partitionGlassRules = null, partitionGlassRuleRequest = null;
 function loadPartitionGlassRules() {
@@ -25293,6 +25359,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       return;
     }
     if (id === 'lineSellRate' && $('lineProfitPct')) $('lineProfitPct').value = '';
+    if (id === 'lineW' || id === 'lineH') resizeCasementDraftToOpening(id === 'lineW' ? 'width' : 'height');
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     if (isRailingMode() || isShowerMode() || isVentMode() || isGateMode()) {
@@ -25370,6 +25437,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       return;
     }
     if (id === 'lineProfitPct') return; // input already handled the markup live
+    if (id === 'lineW' || id === 'lineH') resizeCasementDraftToOpening(id === 'lineW' ? 'width' : 'height');
     if (['lineW','lineH','lineQty','lineSaleUnit','lineSellRate'].includes(id)) stampSelectedDraftAmount();
     if (designerWorld() === 'pergola' && ['lineQty','lineSaleUnit','lineSellRate'].includes(id)) refreshPreview();
     const ln = state.lines[state.selectedLine];
