@@ -9949,7 +9949,7 @@ function renderDashboardGrowth(d) {
     <details class="dash-prior"><summary>Previous financial years · pending customer balances</summary>${(g.priorProjects||[]).map(p=>`<div class="dash-prior-row"><div><strong>${esc(p.customer||'Customer')}</strong><br>${esc(p.name||'')} · ${esc(p.quoteId||'')}<br><small>Received ${esc(money(p.received,g.currency))} · approved ${esc(p.approvedAt)}</small></div><strong>${esc(money(p.balance,g.currency))}</strong></div>`).join('')||'<p class="muted">No verified previous-year balance.</p>'}</details>
     </div>`).join('');
   $('dashGrowth').innerHTML=`<p class="muted" style="font-size:.78rem">Current month/FY to date vs full previous month/FY. Green = growth, yellow = unchanged, red = decline. Drafts (including advances) are not approved turnover. Labour dues reflect recorded agreements; other unpaid supplier bills are not separately tracked by this ledger.</p>${comps}
-  ${b.reviewCount?'<p class="muted">'+esc(b.reviewCount)+' quote(s) need approved balance or source verification; their amount is not included.</p>':''}
+  ${b.reviewCount?`<details class="dash-prior"><summary>${esc(b.reviewCount)} quote(s) need source or scope review</summary><p class="muted">Only verified signed order amounts are included; ambiguous imported additions/draft totals are not double counted.</p>${(b.reviewRows||[]).map(r=>`<div class="dash-prior-row"><div><strong>${esc(r.name||'Project')}</strong><br>${esc(r.quoteId||'')}<br><small>${esc(r.reason||'Needs review')}</small></div></div>`).join('')}</details>`:''}
   ${b.missingDateCount?'<p class="muted">'+esc(b.missingDateCount)+' approval/adjustment date(s) missing or invalid; period comparisons incomplete.</p>':''}
   ${b.excludedTestCount?'<small>Excluded '+esc(b.excludedTestCount)+' explicitly labelled benchmark / test quotations.</small>':''}
   ${b.labourStatus!=='available'?'<p>Labour balance temporarily unverified.</p>':''}`;
@@ -10077,10 +10077,10 @@ function savedProjectFinancialDisplay(p) {
     return `<div class="weos-project-finance"><small>Approved payable</small><strong>${fmt(f.payable)}</strong>
       <small>Received</small><strong>${fmt(f.received)}</strong><small>${f.balance<0?'Customer credit':'Customer balance'}</small>
       <span class="weos-project-balance">${fmt(Math.abs(f.balance))}</span>
-      ${f.handedOver?'<small>Handed over '+esc(f.handedOver)+'</small>':''}</div>`;
+      ${f.handedOver?'<small>Handed over '+esc(f.handedOver)+'</small>':''}${f.unallocatedReceipts?'<small>Separate unallocated receipt '+fmt(f.unallocatedReceipts)+'</small>':''}${f.scopeReview?'<small>'+esc(f.scopeReview)+'</small>':''}</div>`;
   }
   if(f.state==='not-approved')return `<div class="weos-project-finance"><small>Quoted (not approved)</small><strong>${esc(money(p.totalGrand??p.grandTotal,f.currency))}</strong><small>Received ${fmt(f.received)}</small><small>No approved balance</small></div>`;
-  return `<div class="weos-project-finance"><small>Original quote</small>${projectTotalDisplay(p)}<small>Approved balance ${f.state==='review'?'needs ledger review':'unverified'}</small></div>`;
+  return `<div class="weos-project-finance"><small>Original quote</small>${projectTotalDisplay(p)}<small>${esc(f.reason||('Approved balance '+(f.state==='review'?'needs ledger review':'unverified')))}</small>${f.received!=null?'<small>Recorded project receipts '+fmt(f.received)+'</small>':''}</div>`;
 }
 function savedProjectProfitDisplay(data) {
   const fmt=x=>x==null?'—':esc(money(x,data.currency));

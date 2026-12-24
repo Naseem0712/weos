@@ -17,18 +17,25 @@ def _summarize(row, doc, payments, additions, company, *, timeline=False):
         return {"state":"unverified"}
     if str(doc.get("status") or "").lower() != str(row.get("status") or "").lower():
         return {"state":"unverified"}
-    if row.get("packageQuoteCount") or doc.get("packageQuotes"):
-        return {"state":"review"}
+    packages = int(row.get("packageQuoteCount") or 0)
     approved = str(doc["status"]).lower() in CONFIRMED_STATUSES
     currency = resolve_currency(doc)
-    paid = sum((money(p[1]) for p in payments if _norm_qid(p[0]) == qid or not p[0] or is_any_quote_id(p[0])), Decimal(0))
+    # Exact signed quote receipt scope, matching the native order account.
+    # Keep a general project receipt separate until it is allocated.
+    paid = sum((money(amount) for quote, amount in payments if _norm_qid(quote) == qid), Decimal(0))
+    unallocated = sum((money(amount) for quote, amount in payments
+                       if _norm_qid(quote)!=qid and (not quote or is_any_quote_id(quote) or _norm_qid(quote)==_norm_qid(pid))), Decimal(0))
+    project_received = sum((money(amount) for _, amount in payments), Decimal(0))
     if not approved:
-        return {"state":"not-approved","received":float(paid),"currency":currency}
+        if packages:
+            return {"state":"review","reason":"Imported quote scope needs reconciliation before expected turnover is summed",
+                    "received":float(project_received),"currency":currency,"approved":False}
+        return {"state":"not-approved","received":float(project_received),"currency":currency}
     terms = doc.get("orderTerms") or {}
     # Older approvals with no authoritative deal value must be reviewed rather than
     # showing the original quotation value as the amount due.
     if terms.get("approvedAmount") is None or terms.get("includedGst") is None:
-        return {"state":"review","received":float(paid),"currency":currency}
+        return {"state":"review","reason":"Approved deal amount or tax not recorded","received":float(paid),"currency":currency,"approved":True}
     base = money(terms["approvedAmount"])
     tax = money(terms["includedGst"])
     if not 0 <= tax <= base:
@@ -38,6 +45,13 @@ def _summarize(row, doc, payments, additions, company, *, timeline=False):
     result = {"state":"approved","approved":float(base),"adjustments":float(changes),"payable":float(total),
             "received":float(paid),"balance":float(total-paid),"currency":currency,
             "handedOver":terms.get("handoverAt") or terms.get("installedAt")}
+    # Count the recorded signed order once, even when the source was an imported
+    # quotation. A separately attached package is never automatically added to
+    # that approved amount. If several sources exist, visibly flag their scope.
+    if packages and (packages>1 or int(row.get("lineCount") or 0)>0):
+        result["scopeReview"]="Signed order only; extra imported package scope needs review"
+    if unallocated:
+        result["unallocatedReceipts"]=float(unallocated)
     if timeline:
         result["approvedAt"] = doc.get("approvedAt") or ((doc.get("approval") or {}).get("at"))
         result["adjustmentEvents"] = [{"date":a.get("date"), "amount":float(money(a["amount"]))}
@@ -70,7 +84,7 @@ def saved_quote_financials(company, rows, *, timeline=False):
         if not safe:
             return {}
         for pid, qid, amount in session.execute(select(CustomerAdvance.project_id, CustomerAdvance.quote_id, func.sum(CustomerAdvance.amount)).where(
-                CustomerAdvance.project_id.in_(safe), or_(CustomerAdvance.company_gst==c, CustomerAdvance.company_gst.is_(None), CustomerAdvance.company_gst=="")
+                CustomerAdvance.project_id.in_(safe), func.upper(CustomerAdvance.company_gst)==c
                 ).group_by(CustomerAdvance.project_id, CustomerAdvance.quote_id)):
             totals[pid].append((qid, amount))
         for key, data in session.execute(select(DurableRecord.key,payload).where(

@@ -87,3 +87,15 @@ def test_close_requires_handover_and_reopens_on_new_entry():
         assert costs.record_entry("TEST",d,close)==entries
         entries=costs.record_entry("TEST",d,request("expense",amount=125,name="Freight",category="transportation"))
         assert costs.quote_costs("TEST",d,"Q",entries=entries)["profitState"]=="provisional"
+
+def test_signed_import_is_not_excluded_or_double_counted():
+    p={"projectId":"P","quotationId":"Q-1","status":"approved","packageQuoteCount":1,"lineCount":0}
+    doc={"projectId":"P","companyGst":"TEST","quotationId":"Q-1","status":"approved","currency":"INR","orderTerms":{"approvedAmount":12000,"includedGst":0}}
+    f=fin._summarize(p,doc,[("Q-1",3000),("Q-OTHER",2000),("Any",900)],[{"quoteId":"Q-1","amount":500}], "TEST")
+    assert f["payable"]==12500 and f["received"]==3000 and f["balance"]==9500 and f["unallocatedReceipts"]==900
+    assert f["state"]=="approved" and "scopeReview" not in f
+    p["packageQuoteCount"]=2
+    assert fin._summarize(p,doc,[],[],"TEST")["scopeReview"]
+    p["status"]=doc["status"]="draft"
+    f=fin._summarize(p,doc,[("Q-1",3000),("Q-OTHER",2000)],[],"TEST")
+    assert f["state"]=="review" and f["received"]==5000 and not f["approved"]

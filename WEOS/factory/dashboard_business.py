@@ -38,6 +38,7 @@ def _comparison(current,previous):
 def summarize_business(rows, finance, worker_rows, *, today, advances=()):
     groups=defaultdict(_group)
     review=missing_dates=excluded=0
+    review_rows=[]
     m,prev,y,py=_period(today)
     approved_rows=[]
     prior_rows=defaultdict(list)
@@ -52,6 +53,9 @@ def summarize_business(rows, finance, worker_rows, *, today, advances=()):
         f=finance.get(pid) or {}
         if f.get("state") not in {"approved","not-approved"}:
             review+=1
+            review_rows.append({"projectId":pid,"name":p.get("name"),"quoteId":p.get("quotationId"),"reason":f.get("reason") or "Order amount or source unverified"})
+            if f.get("currency") and not f.get("approved") and status not in CONFIRMED_STATUSES and f.get("received"):
+                _add(groups[f["currency"]],"unapprovedReceipts",f["received"])
             continue
         g=groups[f["currency"]]
         if f["state"]=="not-approved":
@@ -67,6 +71,9 @@ def summarize_business(rows, finance, worker_rows, *, today, advances=()):
         if status not in CONFIRMED_STATUSES:
             review+=1;continue
         currency=f["currency"]
+        if f.get("scopeReview"):
+            review+=1
+            review_rows.append({"projectId":pid,"name":p.get("name"),"quoteId":p.get("quotationId"),"reason":f["scopeReview"]})
         currencies_by_pid[pid]=(currency,_norm_qid(p.get("quotationId")))
         total,paid,bal=map(money,(f["payable"],f["received"],f["balance"]))
         approved_at=_date(f.get("approvedAt"))
@@ -105,7 +112,7 @@ def summarize_business(rows, finance, worker_rows, *, today, advances=()):
         if pid not in currencies_by_pid:continue
         code,qid=currencies_by_pid[pid]
         aq=a.get("quoteId")
-        if aq and not is_any_quote_id(aq) and _norm_qid(aq)!=qid:continue
+        if _norm_qid(aq)!=qid:continue
         dt=_date(a.get("paidAt") or a.get("createdAt"))
         if not dt or not y<=dt<=today:continue
         bucket=series[code][(dt.year,dt.month)]
@@ -135,7 +142,7 @@ def summarize_business(rows, finance, worker_rows, *, today, advances=()):
             item["monthlySeries"].append({"label":date(year,month,1).strftime("%b %y"),**{k:float(v) if isinstance(v,Decimal) else v for k,v in bucket.items()}})
         packed.append(item)
     return {"groups":packed,"reviewCount":review,"missingDateCount":missing_dates,"excludedTestCount":excluded,
-            "labourStatus":"available","monthLabel":m.strftime("%b %Y"),"lastMonthLabel":prev.strftime("%b %Y"),
+            "labourStatus":"available","reviewRows":review_rows,"monthLabel":m.strftime("%b %Y"),"lastMonthLabel":prev.strftime("%b %Y"),
             "fyLabel":f"{y.year}-{str(y.year+1)[2:]}","lastFyLabel":f"{py.year}-{str(py.year+1)[2:]}",
             "approvedRows":sorted(approved_rows,key=lambda p:p["orderDate"] or "",reverse=True)[:40]}
 
