@@ -544,6 +544,36 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                 current = ""
                 continue
 
+        if world in {"gate", "louver"}:
+            # Gates use their own engine, not the window cutList schema.
+            gate = obj(opts.get("gateQuote") or line.get("gate"))
+            cuts = rows(gate.get("cuts"))
+            if cuts:
+                if gate.get("geometryVerified") is not True:
+                    paragraph("HOLD - indicative gate cuts. Fabricator must confirm geometry, joints and installation before cutting.")
+                grouped = {}
+                for cut in cuts:
+                    if not cut.get("pieces") or not cut.get("cutLengthMm"):
+                        continue
+                    angles = [cut.get("startAngle"), cut.get("endAngle")]
+                    end = (" / ".join(f"{a} deg" for a in angles)
+                           if all(a is not None for a in angles) else
+                           {"mitre":"45 deg / 45 deg", "butt":"90 deg / 90 deg", "square":"90 deg / 90 deg"}.get(cut.get("endCut"), "Verify joint"))
+                    ident = (desc(cut.get("sectionName") or cut.get("sectionId")),
+                             desc(cut.get("memberRole")).replace("_", " "),
+                             number(cut["cutLengthMm"]), end)
+                    grouped[ident] = grouped.get(ident, 0) + int(cut["pieces"])
+                section("Profile cut list (for one opening)", [
+                    join(profile, role, f"{count} pcs x {length} mm", ends)
+                    for (profile, role, length, ends), count in grouped.items()
+                ] or ["No verified section cuts available."])
+                section("Hardware (for one opening)", [
+                    join(desc(item.get("name")), f"{number(item.get('qty'))} pc")
+                    for item in rows(gate.get("hardware")) if item.get("qty")
+                ])
+                current = ""
+                continue
+
         from WEOS.factory.quote_item_snapshot import product_id_of
 
         minimul = "minimul" in {str(line.get("sectionSeries") or "").lower(), str(product_id_of(line) or "").lower()}

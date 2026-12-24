@@ -84,7 +84,9 @@ def test_custom_glass_factory_held_and_quote_keeps_breakdown():
     assert job["commercialTotal"]==job["options"]["showerQuote"]["sellingTotal"]
     specs=_spec_rows(job)
     assert any("Arch bending" in v for _,v in specs)
-    assert any("P1/1A" in v and "6 mm grey fluted" in v for _,v in specs)
+    assert any("6 mm grey fluted" in v for _,v in specs)
+    assert not any("P1/1A" in v or k == "FABRICATION" for k,v in specs)
+    assert any("P1/1A" in v for _,v in _spec_rows(job, audience="factory"))
     pack=build_quote_materials_list([saved],include_elevations=True)
     assert not pack["lines"][0]["geometryVerified"]
     assert len(pack["glassPanes"])==1   # only the untouched full-height leaves are cut-ready

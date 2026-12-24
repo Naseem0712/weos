@@ -1256,7 +1256,7 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
         if q.get("partitionConfig"):
             add("SYSTEM", f"16×45 Telescopic {q['partitionConfig']}")
             add("OPENING", f"{_mm(q.get('widthMm') or w)} × {_mm(q.get('heightMm') or h)} mm")
-            add("PANELS", f"{len(q.get('panels') or [])} panels · {_mm(q.get('panelWidthMm'))} mm wide each")
+            add("PANELS", f"{len(q.get('panels') or [])} panels · {sum(p.get('role') == 'fixed' for p in q.get('panels') or [])} fixed / {sum(p.get('role') == 'sliding' for p in q.get('panels') or [])} sliding")
             if q.get("customLayout"):
                 glass_zones = {}
                 for pane in q.get("glassCuts") or []:
@@ -1265,10 +1265,10 @@ def _base_spec_rows(line: Mapping[str, Any], *, audience: str = "customer") -> l
                         name = f"{name} + {pane['specialWork']}"
                     glass_zones.setdefault(name,[]).append(f"{pane['panel']}/{pane['zone']}")
                 for glass_name, zones in glass_zones.items():
-                    add("GLASS", f"{glass_name}: {', '.join(zones)}")
+                    add("GLASS", f"{glass_name}: {', '.join(zones)}" if factory else glass_name)
             else:
                 add("GLASS", q.get("glassLabel"))
-            if q.get("customLayoutChecks"):
+            if factory and q.get("customLayoutChecks"):
                 add("FABRICATION", "Confirm custom templates and divider joints before production.")
             for label, value in _partition_special_charge_rows(q, cfg_s):
                 add(label, value)

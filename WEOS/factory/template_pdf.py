@@ -61,8 +61,14 @@ def render_template_pdf(
     except Exception:
         pass
 
-    tkind = str(template.get("kind") or kind).lower()
-    if kind == "customer" and tkind != "factory":
+    # Never let a saved or misselected factory template expose workshop data
+    # through the customer quotation entry point.
+    if kind == "customer":
+        if str(template.get("kind") or kind).lower() == "factory":
+            from WEOS.factory.template_store import default_template
+            safe = default_template(str(payload.get("brand") or "marqt"), "customer")
+            safe["branding"] = {**safe.get("branding", {}), **template.get("branding", {})}
+            template = safe
         from WEOS.factory.marqt_pdf import render_marqt_pdf
 
         return render_marqt_pdf(template, payload)

@@ -239,7 +239,7 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     for plan in pack.get("showerPurchasePlan") or []:
         add_bar(plan["spec"], "" if plan["origin"] == "Origin not specified" else plan["origin"],
                 plan["finish"], (n(plan["stock"])+" mm") if plan["stock"] else "",
-                plan["bars"], bool(plan.get("hold")))
+                plan.get("bars"), bool(plan.get("hold")))
         for i, bar in enumerate(plan.get("allocations") or [], 1):
             positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
             offcut = bar.get("offcut")

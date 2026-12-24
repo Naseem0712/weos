@@ -120,22 +120,28 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "amount": (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
             "colour": _colour_label(line),
             "remarks": cut.get("note") or cut.get("joint") or "",
+            "ends": (f"{cut['startAngle']}° / {cut['endAngle']}°"
+                     if cut.get("startAngle") is not None and cut.get("endAngle") is not None else
+                     {"mitre": "45° / 45°", "butt": "90° / 90°", "square": "90° / 90°"}.get(cut.get("endCut"), "Verify joint")),
         })
-    if q.get("fixedFrameThrough"):
-        # Gate cuts are per opening while gate nests are already line totals.
-        # Group identical pieces and apply item quantity once before printing.
-        scale = max(_f(line.get("qty") or line.get("quantity") or q.get("qty"), 1), 1)
-        grouped = {}
-        for m in materials:
-            key = (m["sectionId"], m["role"], m["cutLengthM"])
-            if key not in grouped:
-                grouped[key] = dict(m, pcs=0, qty=0, lengthM=0,
-                                    sides=m["roleLabel"], ends="90° / 90°")
-            dest = grouped[key]
-            dest["pcs"] += m["pcs"] * scale
-            dest["qty"] += m["qty"] * scale
-            dest["lengthM"] += _f(m["lengthM"]) * scale
-        materials = list(grouped.values())
+    # Gate cuts and hardware are per opening; nests already include line qty.
+    # Group on actual section, role, both ends and cut length, not just length.
+    scale = max(_f(line.get("qty") or line.get("quantity") or q.get("qty"), 1), 1)
+    grouped = {}
+    for m in materials:
+        key = (m["sectionId"], m["role"], m["cutLengthM"], m["ends"])
+        if key not in grouped:
+            grouped[key] = dict(m, pcs=0, qty=0, lengthM=0, weightKg=0,
+                                sides=m["roleLabel"])
+        dest = grouped[key]
+        dest["pcs"] += m["pcs"] * scale
+        dest["qty"] += m["qty"] * scale
+        dest["lengthM"] += _f(m["lengthM"]) * scale
+        if m.get("weightKg") is None or dest["weightKg"] is None:
+            dest["weightKg"] = None
+        else:
+            dest["weightKg"] += _f(m["weightKg"]) * scale
+    materials = list(grouped.values())
     # Section roll-up rows for factory (used kg + purchase kg)
     for sid, nest in nests.items():
         if not isinstance(nest, Mapping):
@@ -167,7 +173,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
         hardware.append({
             "kind": "hardware",
             "name": _str(h.get("name") or h.get("catalogueId")),
-            "qty": h.get("qty"),
+            "qty": _f(h.get("qty")) * scale,
             "unit": "PC",
             "rate": h.get("unitRate"),
             "amount": h.get("amount"),
