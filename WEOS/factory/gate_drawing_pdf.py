@@ -20,18 +20,13 @@ def gate_drawing_pdf(quote, svg):
         from reportlab.pdfgen import canvas
         from reportlab.lib.pagesizes import landscape
         from reportlab.graphics import renderPDF
-        from WEOS.factory.shared_screen_cad import rl_scenes
+        from WEOS.factory.shared_screen_cad import rl_scenes, draw_pdf_sheet
         buffer=BytesIO()
         pw,ph=landscape(A4)
         c=canvas.Canvas(buffer,pagesize=(pw,ph))
         c.setTitle("Shared-screen CAD drawings — nominal HOLD")
         for i,drawing in enumerate(rl_scenes(quote),1):
-            ratio=min((pw-44)/drawing.width,(ph-46)/drawing.height)
-            c.saveState()
-            c.translate((pw-drawing.width*ratio)/2,(ph-drawing.height*ratio)/2)
-            c.scale(ratio,ratio)
-            renderPDF.draw(drawing,c,0,0)
-            c.restoreState()
+            draw_pdf_sheet(c, drawing, quote, pw, ph, 22)
             c.setFont("Helvetica",8)
             c.drawString(22,12,f"Nominal design — verify site and structural fixings before fabrication | Sheet {i}")
             c.showPage()

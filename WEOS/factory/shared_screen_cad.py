@@ -250,3 +250,66 @@ def rl_scenes(q):
                 d.add(String(a["x"],HEIGHT-a["y"],tail[0],fontName="Helvetica",fontSize=a["font-size"],fillColor=colour(a["fill"]),textAnchor=a["text-anchor"]))
         result.append(d)
     return result
+
+
+def draw_pdf_sheet(c, drawing, q, pw, ph, margin, *, commercial=None, reserve_header=0, font_setter=None):
+    """Render a crisp native CAD sheet with a reserved bottom specification band.
+
+    Currency/business metrics are supplied by the customer PDF's existing
+    authoritative display path. A standalone workshop drawing is price-free.
+    """
+    from reportlab.graphics import renderPDF
+    from reportlab.lib.colors import HexColor
+    spec = q["screenSpec"]
+    left, right = margin, pw-margin
+    division = ph * .20
+    top = ph-margin-reserve_header
+    box_h = top-division-8
+    scale = min((right-left)/drawing.width, box_h/drawing.height)
+    c.saveState()
+    try:
+        c.translate(left+(right-left-drawing.width*scale)/2,
+                    division+8+(box_h-drawing.height*scale)/2)
+        c.scale(scale,scale)
+        renderPDF.draw(drawing,c,0,0)
+    finally:
+        c.restoreState()
+    c.setStrokeColor(HexColor(DIM))
+    c.line(left, division, right, division)
+    c.setFont("Helvetica-Bold", 9)
+    c.setFillColor(HexColor(INK))
+    c.drawString(left,division-12,"PRODUCT / SECTION DETAILS")
+    def fit(x,y,value,max_width,bold=False,size=9):
+        name="Helvetica-Bold" if bold else "Helvetica"
+        value=str(value)
+        if font_setter:
+            name=font_setter(c,size,bold=bold)
+        while c.stringWidth(value,name,size)>max_width and size>6:
+            size-=.25
+        if font_setter:
+            font_setter(c,size,bold=bold)
+        else:
+            c.setFont(name,size)
+        c.drawString(x,y,value)
+    width=right-left
+    col=width/3
+    qn=q.get("qty",1)
+    fit(left,division-26,"Horizontal aluminium louver privacy screen",width)
+    fit(left,division-40,"Post: "+_section_label(q,spec["postProfile"]),col-6)
+    fit(left+col,division-40,"Rail: "+_section_label(q,spec["railProfile"]),col-6)
+    fit(left+col*2,division-40,"Louver: "+_section_label(q,spec["louverProfile"]),col-6)
+    fit(left,division-54,"Framework: "+str(spec["frameworkFinish"]),col-6)
+    fit(left+col,division-54,"Louvers: "+str(spec["louverFinish"]),col-6)
+    fit(left+col*2,division-54,"Fixing: "+spec["plate"],col-6)
+    fit(left,division-68,f"Overall: {fmt(q['widthMm'])} × {fmt(q['heightMm'])} mm",col-6)
+    fit(left+col,division-68,f"Supports: {q['wallPostCount']} per opening",col-6)
+    fit(left+col*2,division-68,f"{spec['anchorsPerPost']} × {spec['anchor']} / support",col-6)
+    metrics = commercial if commercial is not None else [
+        ("Qty", f"{qn} pc"), ("Area (total)", f"{float(q.get('areaSft') or 0)*float(qn):.2f} sq ft")]
+    if metrics:
+        metric_width=width/len(metrics)
+        for i,(label,value) in enumerate(metrics):
+            xx=left+i*metric_width
+            fit(xx,division-85,label,metric_width-8,True,8)
+            fit(xx,division-97,value,metric_width-8)
+    c.setFillColor(HexColor(INK))

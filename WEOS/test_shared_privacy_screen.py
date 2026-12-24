@@ -207,6 +207,11 @@ class SharedScreen(TestCase):
             for label in ("Clear W","Face 75","Gap 50","Edge clearance","HOLD","100 face","50 depth","2 wall"):
                 self.assertIn(label,text)
             self.assertNotIn("sellingAmount",text)
+            for page in pages:
+                pt=page.extract_text()
+                self.assertIn("PRODUCT / SECTION DETAILS",pt)
+                self.assertIn("Area (total)",pt)
+                self.assertNotIn("Rate / ",pt)
             self.assertGreater(len(pages),1)
             # Direct vector output: no bitmap drawing XObjects.
             for page in pages:
@@ -217,6 +222,18 @@ class SharedScreen(TestCase):
             pdf=PdfReader(BytesIO(render_marqt_pdf({},{"customer":"Synthetic CAD QA","quoteNumber":"TEST-CAD","lines":[native]})))
             t=" ".join(" ".join(p.extract_text() for p in pdf.pages).split())
             self.assertIn("CAD DESIGN ANNEXURE",t);self.assertIn("Gap 50",t);self.assertIn("FIXING SECTION",t)
+            annexures=[p for p in pdf.pages if "CAD DESIGN ANNEXURE" in p.extract_text()]
+            self.assertGreater(len(annexures),1)
+            for page in annexures:
+                pt=page.extract_text()
+                for expected in ("PRODUCT / SECTION DETAILS","Qty", "Area (total)", "Rate /", "Amount"):
+                    self.assertIn(expected,pt)
+                coords={}
+                def visitor(txt,cm,tm,font,size):
+                    if txt.strip()=="PRODUCT / SECTION DETAILS":
+                        coords["details"]=tm[5]*cm[3]+cm[5]
+                page.extract_text(visitor_text=visitor)
+                self.assertLess(coords["details"],float(page.mediabox.height)*.2)
             pack=build_quote_materials_list([native],include_elevations=True)
             self.assertTrue(len(pack["lines"][0]["elevationSheets"])>1)
             self.assertIn("Nominal CAD drawing 1",render_workshop_export(pack,part="factory"))

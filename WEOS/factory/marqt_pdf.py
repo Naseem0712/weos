@@ -2001,6 +2001,7 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     pdf_line_units = payload.get("pdfLineUnits") or {}
     previous_full_page = False
     previous_partition_page = False
+    screen_annexure_rows = {}
     for idx, line in enumerate(lines):
         pergola_line = is_pergola_cart_line(line)
         options = line.get("options") or {}
@@ -2309,6 +2310,9 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
                 metrics = []
             metrics.append(("Billable kg", f"{float(billable):,.2f}"))
         metrics += [(price_label, price_text), ("Amount", "Unpriced" if confirmed_unpriced else money_text(amount))]
+        if gate_line and gate.get("sharedPrivacyScreen"):
+            screen_annexure_rows[idx] = [(label, format_amount(value)) for label, value in metrics]
+            screen_annexure_rows[idx].insert(1, ("Area (total)", f"{area:,.2f} sq ft"))
         for index, (label, value) in enumerate(metrics):
             edge = item_spec_x + item_spec_width * (index + 1) / len(metrics)
             c.setFillColorRGB(*primary)
@@ -2505,9 +2509,10 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     page_no += 1
 
     # Dedicated sharp CAD annexure sheets for shared-screen products only.
-    # Landscape pages preserve dimensions at useful print size, without price/cut tables.
-    from WEOS.factory.shared_screen_cad import rl_scenes
-    for line in lines:
+    # Landscape pages keep vector design in the upper 80% and public specs
+    # with the exact same existing commercial display values in the bottom 20%.
+    from WEOS.factory.shared_screen_cad import rl_scenes, draw_pdf_sheet
+    for line_index, line in enumerate(lines):
         if is_line_cancelled(line):
             continue
         screen=(line.get("options") or {}).get("gateQuote") or line.get("gate") or {}
@@ -2518,9 +2523,11 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
             set_font(c,10,bold=True)
             c.setFillColorRGB(*primary)
             c.drawString(M,W-M+3,f"CAD DESIGN ANNEXURE · {qid}")
-            _embed_rl_drawing(c,sheet,M,M+14,H-2*M,W-2*M-26)
+            draw_pdf_sheet(c, sheet, screen, H, W, M,
+                           commercial=screen_annexure_rows.get(line_index),
+                           reserve_header=18, font_setter=set_font)
             set_font(c,8)
-            c.drawString(M,M-6,f"Nominal design / site verification HOLD · page {page_no}")
+            c.drawString(M,10,f"Nominal design / site verification HOLD · page {page_no}")
             c.showPage()
             page_no+=1
     c.setPageSize(page)
