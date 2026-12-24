@@ -1,60 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="352.0" height="280.0" viewBox="0 0 352.0 280.0" data-model-system="ventilator" data-weos-dimension-style="cad-arrows-v1" data-product-type="bathroom_ventilator" data-mode="split" data-corner-markers="0" data-outer-miter="45" data-mullion-joint="90" data-fan-dia="200" data-pivot-layout="vright 159.63333 281.20000 42.80000 219.20000 T" data-pivot-scale="0.46666667 0.46666667" data-pivot-plan-y="265.00000" data-motion-profiles="vright 27.30000 42.80000 219.20000">
-<title>Bathroom ventilator 600×450</title>
-<defs><pattern id="ventFixMesh" patternUnits="userSpaceOnUse" width="7.0" height="7.0"><path d="M0,0 L7.0,7.0 M7.0,0 L0,7.0" stroke="#2a2a2a" stroke-width="0.55" stroke-opacity="0.5"/></pattern></defs>
-<rect width="100%" height="100%" fill="#ffffff"/>
-<text x="18.0" y="16" font-size="11" font-family="sans-serif" fill="#222">Bathroom ventilator · 600×450 mm · matt black · 5mm Frosted tuff</text>
-<rect x="6.2" y="14.2" width="303.6" height="233.6" fill="url(#ventFixMesh)" stroke="#2b2b2b" stroke-width="0.7" stroke-dasharray="3 2" data-mesh="vent_fix" data-mesh-outside="1"/>
-<rect x="39.5" y="47.5" width="112.2" height="167.1" fill="rgba(210, 212, 218, 0.55)" stroke="none" data-glass="1" data-bay="left"/>
-<path d="M 18.0,26.0 L 298.0,26.0 L 298.0,236.0 L 18.0,236.0 Z M 39.5,47.5 L 39.5,214.5 L 276.5,214.5 L 276.5,47.5 Z" fill="#f2f2f3" fill-rule="evenodd" stroke="#1a1a1a" stroke-width="0.55" data-outer-frame="1"/>
-<line x1="18.0" y1="26.0" x2="39.5" y2="47.5" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="298.0" y1="26.0" x2="276.5" y2="47.5" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="298.0" y1="236.0" x2="276.5" y2="214.5" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="18.0" y1="236.0" x2="39.5" y2="214.5" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<rect x="151.7" y="47.5" width="12.6" height="167.1" fill="#e8e8ea" stroke="#1a1a1a" stroke-width="0.55" data-mullion="1" data-mullion-joint="90"/>
-<line x1="151.7" y1="47.5" x2="164.3" y2="47.5" stroke="#1a1a1a" stroke-width="0.55" data-mullion-t="1"/>
-<line x1="151.7" y1="214.5" x2="164.3" y2="214.5" stroke="#1a1a1a" stroke-width="0.55" data-mullion-t="1"/>
-<g data-motion-part="vright">
-<rect x="175.6" y="58.8" width="89.5" height="144.4" fill="rgba(210, 212, 218, 0.55)" stroke="none" data-glass="1" data-bay="right" data-sash-overlap-mm="10"/>
-<path d="M 159.6,42.8 L 281.2,42.8 L 281.2,219.2 L 159.6,219.2 Z M 175.6,58.8 L 175.6,203.2 L 265.2,203.2 L 265.2,58.8 Z" fill="#efefef" fill-rule="evenodd" stroke="#1a1a1a" stroke-width="0.55" data-sash="1" data-sash-miter="45"/>
-<line x1="159.6" y1="42.8" x2="175.6" y2="58.8" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="281.2" y1="42.8" x2="265.2" y2="58.8" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="281.2" y1="219.2" x2="265.2" y2="203.2" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<line x1="159.6" y1="219.2" x2="175.6" y2="203.2" stroke="#1a1a1a" stroke-width="0.55" data-miter="1" data-frame-miter="45"/>
-<ellipse cx="220.4" cy="203.2" rx="7.2" ry="11.5" fill="#ffffff" fill-opacity="0.35" stroke="#222" stroke-width="0.70" data-handle="1" data-handle-pos="bottom" data-handle-kind="casement"/>
-<circle cx="220.4" cy="206.9" r="2.0" fill="none" stroke="#222" stroke-width="0.56"/>
-<rect x="220.4" y="196.9" width="19.7" height="4.5" rx="2.2" fill="none" stroke="#222" stroke-width="0.70"/>
-<circle cx="220.4" cy="199.2" r="3.1" fill="#ffffff" fill-opacity="0.35" stroke="#222" stroke-width="0.70"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="370.0" height="311.0" viewBox="0 0 370.0 311.0" data-model-system="ventilator" data-layout-preset="top_hung_fan_bottom_fixed">
+<rect width="100%" height="100%" fill="white"/>
+<text x="24" y="16" font-size="11">Bathroom ventilator · 1200×900 mm</text>
+<g data-panel-id="R1P1" data-panel-role="top_hung">
+<rect x="29.71666666666667" y="33.71666666666667" width="131.34333333333333" height="117.75296296296297" fill="#dfe0e8" data-glass="1"/>
+<path d="M 28.3,32.3 L 162.5,32.3 L 162.5,152.9 L 28.3,152.9 Z M 37.1,41.1 L 37.1,144.1 L 153.6,144.1 L 153.6,41.1 Z" fill="#efefef" fill-rule="evenodd" stroke="#222" stroke-width="0.65" data-sash="1" data-sash-miter="45"/>
+<line x1="28.3" y1="32.3" x2="37.1" y2="41.1" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="162.5" y1="32.3" x2="153.6" y2="41.1" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="162.5" y1="152.9" x2="153.6" y2="144.1" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="28.3" y1="152.9" x2="37.1" y2="144.1" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<ellipse cx="95.4" cy="144.1" rx="4.9" ry="8.0" fill="#ffffff" fill-opacity="0.35" stroke="#222" stroke-width="0.70" data-handle="1" data-handle-pos="bottom" data-handle-kind="casement"/>
+<circle cx="95.4" cy="146.6" r="1.4" fill="none" stroke="#222" stroke-width="0.56"/>
+<rect x="95.4" y="140.0" width="25.6" height="2.5" rx="1.2" fill="none" stroke="#222" stroke-width="0.70"/>
+<circle cx="95.4" cy="141.3" r="1.7" fill="#ffffff" fill-opacity="0.35" stroke="#222" stroke-width="0.70"/>
+<rect x="33.67" y="29.59" width="21.47" height="5.37" rx="2.63" fill="#f3f2ee" stroke="#222" stroke-width="0.55" data-hinge="1" data-hinge-split="h" data-hinge-segments="3" data-hinge-style="casement" data-hinge-pos="top"/><line x1="33.81" y1="31.38" x2="55.00" y2="31.38" stroke="#222" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="1"/><line x1="33.81" y1="33.17" x2="55.00" y2="33.17" stroke="#222" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="2"/>
+<rect x="135.64" y="29.59" width="21.47" height="5.37" rx="2.63" fill="#f3f2ee" stroke="#222" stroke-width="0.55" data-hinge="1" data-hinge-split="h" data-hinge-segments="3" data-hinge-style="casement" data-hinge-pos="top"/><line x1="135.78" y1="31.38" x2="156.97" y2="31.38" stroke="#222" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="1"/><line x1="135.78" y1="33.17" x2="156.97" y2="33.17" stroke="#222" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="2"/>
+<path d="M 37.148333333333326,144.06648148148147 L 95.38833333333332,41.119814814814816 L 153.62833333333333,144.06648148148147" fill="none" stroke="#737b82" stroke-width=".45" stroke-dasharray="3 2"/>
+<text x="95.38833333333334" y="92.59314814814815" font-size="8" text-anchor="middle">top hung</text></g>
+<g data-panel-id="R1P2" data-panel-role="fan_glass" data-fan-diameter-mm="200.0" data-fan-centre-x-mm="281.45" data-fan-centre-y-mm="252.32777777777778">
+<path d="M 166.9,33.7 L 298.3,33.7 L 298.3,151.5 L 166.9,151.5 Z M 209.3,92.6 A 23.3,23.3 0 1 0 255.9,92.6 A 23.3,23.3 0 1 0 209.3,92.6 Z" fill="#dfe0e8" fill-rule="evenodd" stroke="none" data-glass="1" data-fan-cut="1"/>
+<circle cx="232.6" cy="92.6" r="23.3" fill="none" stroke="#222" stroke-width="0.9" data-fan="1" data-fan-dia="47"/>
+<circle cx="232.61166666666668" cy="92.59314814814815" r="23.333333333333332" fill="#fff" stroke="#353c44" stroke-width="1.1" data-fan-housing="schematic"/>
+<circle cx="232.61166666666668" cy="92.59314814814815" r="21.466666666666665" fill="#f6f7f9" stroke="#7b8186" stroke-width=".55"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(0 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(60 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(120 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(180 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(240 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<path d="M 236.345,92.59314814814815 Q 243.81166666666667,81.39314814814814 250.34500000000003,87.22648148148149 Q 252.44500000000002,93.52648148148148 239.37833333333333,97.25981481481482 Z" transform="rotate(300 232.61166666666668 92.59314814814815)" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>
+<circle cx="232.61166666666668" cy="92.59314814814815" r="4.199999999999999" fill="#4e555b" stroke="#303438" stroke-width=".6" data-fan-hub="schematic"/>
+<text x="232.61166666666668" y="126.92648148148147" font-size="8" text-anchor="middle">Ø200 mm · HOLD</text>
+<text x="232.61166666666668" y="146.46962962962965" font-size="8" text-anchor="middle">fan glass</text></g>
+<g data-panel-id="R2P1" data-panel-role="glass">
+<rect x="29.71666666666667" y="157.34962962962965" width="268.56666666666666" height="74.9337037037037" fill="#dfe0e8" data-glass="1"/>
+<text x="164.0" y="227.28333333333336" font-size="8" text-anchor="middle">glass</text></g>
+<rect x="161.06" y="33.71666666666667" width="5.88" height="117.75296296296297" fill="#eee" stroke="#222" stroke-width="0.65" data-mullion="1" data-axis="vertical"><title>Casement divider visible face 25.2 mm</title></rect>
+<rect x="29.71666666666667" y="151.46962962962965" width="268.56666666666666" height="5.88" fill="#eee" stroke="#222" stroke-width="0.65" data-mullion="1" data-axis="horizontal"><title>Casement divider visible face 25.2 mm</title></rect>
+<path d="M 24.0,28.0 L 304.0,28.0 L 304.0,238.0 L 24.0,238.0 Z M 29.7,33.7 L 29.7,232.3 L 298.3,232.3 L 298.3,33.7 Z" fill="#f2f2f3" fill-rule="evenodd" stroke="#222" stroke-width="0.65" data-outer-frame="1"/>
+<line x1="24.0" y1="28.0" x2="29.7" y2="33.7" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="304.0" y1="28.0" x2="298.3" y2="33.7" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="304.0" y1="238.0" x2="298.3" y2="232.3" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<line x1="24.0" y1="238.0" x2="29.7" y2="232.3" stroke="#222" stroke-width="0.65" data-miter="1" data-frame-miter="45"/>
+<text x="24" y="281.0" font-size="7">Frame face 24.5 mm · divider 25.2 mm</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="24.00" y1="258.00" x2="304.00" y2="258.00"/>
+<polyline points="29.20,259.87 24.00,258.00 29.20,256.13"/>
+<polyline points="298.80,259.87 304.00,258.00 298.80,256.13"/>
+<line x1="24.00" y1="258.79" x2="24.00" y2="254.40"/>
+<line x1="304.00" y1="258.79" x2="304.00" y2="254.40"/>
 </g>
-<rect x="164.50" y="40.37" width="19.45" height="4.86" rx="2.38" fill="#f3f2ee" stroke="#1a1a1a" stroke-width="0.55" data-hinge="1" data-hinge-split="h" data-hinge-segments="3" data-hinge-style="casement" data-hinge-pos="top"/><line x1="164.62" y1="41.99" x2="183.82" y2="41.99" stroke="#1a1a1a" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="1"/><line x1="164.62" y1="43.61" x2="183.82" y2="43.61" stroke="#1a1a1a" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="2"/>
-<rect x="256.89" y="40.37" width="19.45" height="4.86" rx="2.38" fill="#f3f2ee" stroke="#1a1a1a" stroke-width="0.55" data-hinge="1" data-hinge-split="h" data-hinge-segments="3" data-hinge-style="casement" data-hinge-pos="top"/><line x1="257.01" y1="41.99" x2="276.21" y2="41.99" stroke="#1a1a1a" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="1"/><line x1="257.01" y1="43.61" x2="276.21" y2="43.61" stroke="#1a1a1a" stroke-width="0.39" data-hinge-split="h" data-hinge-bar="2"/>
-<text x="95.6" y="131.0" text-anchor="middle" font-size="11" font-family="sans-serif" font-weight="700" fill="#0b3d7a">GLASS</text>
-<text x="220.4" y="131.0" text-anchor="middle" font-size="11" font-family="sans-serif" font-weight="700" fill="#0b3d7a">TOP HUNG</text>
-<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="39.47" y1="245.00" x2="151.70" y2="245.00"/>
-<polyline points="44.67,246.87 39.47,245.00 44.67,243.13"/>
-<polyline points="146.50,246.87 151.70,245.00 146.50,243.13"/>
-<line x1="39.47" y1="245.79" x2="39.47" y2="241.40"/>
-<line x1="151.70" y1="245.79" x2="151.70" y2="241.40"/>
+<text x="164.00" y="271.50" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">1200 mm</text>
+<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="324.00" y1="28.00" x2="324.00" y2="238.00"/>
+<polyline points="322.13,33.20 324.00,28.00 325.87,33.20"/>
+<polyline points="322.13,232.80 324.00,238.00 325.87,232.80"/>
+<line x1="324.79" y1="28.00" x2="320.40" y2="28.00"/>
+<line x1="324.79" y1="238.00" x2="320.40" y2="238.00"/>
 </g>
-<text x="95.58" y="256.50" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">240</text>
-<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="164.30" y1="245.00" x2="276.53" y2="245.00"/>
-<polyline points="169.50,246.87 164.30,245.00 169.50,243.13"/>
-<polyline points="271.33,246.87 276.53,245.00 271.33,243.13"/>
-<line x1="164.30" y1="245.79" x2="164.30" y2="241.40"/>
-<line x1="276.53" y1="245.79" x2="276.53" y2="241.40"/>
-</g>
-<text x="220.42" y="256.50" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">240</text>
-<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="18.00" y1="259.00" x2="298.00" y2="259.00"/>
-<polyline points="23.20,260.87 18.00,259.00 23.20,257.13"/>
-<polyline points="292.80,260.87 298.00,259.00 292.80,257.13"/>
-<line x1="18.00" y1="259.79" x2="18.00" y2="255.40"/>
-<line x1="298.00" y1="259.79" x2="298.00" y2="255.40"/>
-</g>
-<text x="158.00" y="270.50" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">600 mm</text>
-<g data-dim="1" fill="none" stroke="#8b1e1a" stroke-width="0.70" stroke-linejoin="round"><line x1="313.00" y1="26.00" x2="313.00" y2="236.00"/>
-<polyline points="311.13,31.20 313.00,26.00 314.87,31.20"/>
-<polyline points="311.13,230.80 313.00,236.00 314.87,230.80"/>
-<line x1="313.79" y1="26.00" x2="309.40" y2="26.00"/>
-<line x1="313.79" y1="236.00" x2="309.40" y2="236.00"/>
-</g>
-<text x="320.50" y="134.50" text-anchor="middle" transform="rotate(-90 322.00 131.00)" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">450 mm</text>
+<text x="332.50" y="136.50" text-anchor="middle" transform="rotate(-90 334.00 133.00)" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#8b1e1a">900 mm</text>
+<text x="24" y="301.0" font-size="9" fill="#a60">Fabrication verification required</text>
 </svg>

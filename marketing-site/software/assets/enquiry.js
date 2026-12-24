@@ -13,7 +13,7 @@
   }
   // Optional product preset only. Contact details and consent remain empty until explicitly entered.
   const f=new URLSearchParams(location.hash.slice(1));
-  const keys=['intent','product','width_mm','height_mm','qty','layout','glass','finish'];
+  const keys=['intent','product','width_mm','height_mm','qty','layout','glass','finish','vent_series','divider_width_mm','top_height_mm','fan_diameter_mm','orientation','exhaust'];
   const products={c40:'40 mm casement',c50:'50 mm casement',s25:'25 mm Prestige sliding',domal27:'27 mm Domal',s29:'29 mm Premium sliding',gulf35:'35 mm Gulf',minimal:'MINIMUL',telescopic:'Telescopic sliding',shower16x45:'16×45 shower',shower_frameless:'Frameless shower',iron_gate:'Iron gate',iron_grill:'Iron grill',aluminium_louver:'Aluminium louvers',glass_partition:'Glass partition',folding:'Folding door',railing:'Glass railing',staircase:'Staircase railing',cladding:'Cladding',pergola:'Pergola',skylight:'Skylight',ventilator:'Ventilator'};
   const intent=f.get('intent'), product=f.get('product');
   if(location.hash.length<=450&&(intent==='quote'||intent==='measurement')&&Object.hasOwn(products,product)&&[...f.keys()].every(k=>keys.includes(k)&&f.getAll(k).length===1)){
@@ -21,8 +21,12 @@
     const w=number('width_mm',1,10000),h=number('height_mm',1,10000),qty=number('qty',1,50,true);
     const lines=[(intent==='quote'?'Request quotation for ':'Request site measurement for ')+products[product]+'.'];
     if(w&&h)lines.push('Opening size: '+w+' × '+h+' mm.');if(qty)lines.push('Quantity: '+qty+'.');
-    const optionPatterns={layout:/^(?:\d-\d-\d|\d\+\d|auto|side_hung_left|side_hung_right|fixed|top_hung|hinged|sliding|2|4|(?:sliding|swing|folding|fold-slide):[vh]:(?:uniform|mixed))$/,glass:/^\d{1,2}mm_[a-z0-9_]{1,22}$/,finish:/^(?:black|white|black_texture|oak|teak|walnut|matt_black|brush_gold|rose_gold|gold|mill_finish)$/};
+    const optionPatterns={layout:/^(?:\d-\d-\d|\d\+\d|auto|side_hung_left|side_hung_right|fixed|split|fixed_full|full_cutout|side_louver|top_hung_fan_bottom_fixed|top_hung|hinged|sliding|2|4|(?:sliding|swing|folding|fold-slide):[vh]:(?:uniform|mixed))$/,glass:/^\d{1,2}mm_[a-z0-9_]{1,22}$/,finish:/^(?:black|white|black_texture|oak|teak|walnut|matt_black|brush_gold|rose_gold|gold|mill_finish)$/};
     for(const [k,re] of Object.entries(optionPatterns)){const v=f.get(k);if(v&&re.test(v))lines.push(k[0].toUpperCase()+k.slice(1)+': '+v+'.');}
+    if(product==='ventilator'){
+      for(const k of ['divider_width_mm','top_height_mm','fan_diameter_mm']){const v=number(k,1,2399,true);if(v)lines.push(k.replaceAll('_',' ')+': '+v+' mm.');}
+      for(const [k,values] of Object.entries({vent_series:['40mm_casement_standard','50mm_casement_prestige'],orientation:['left','right'],exhaust:['true','false']})){const v=f.get(k);if(values.includes(v))lines.push(k.replaceAll('_',' ')+': '+v+'.');}
+    }
     lines.push('Please confirm actual site dimensions, suitability, applicable taxes, delivery and fitting scope before finalising.');
     if(form.elements.purpose&&!form.elements.purpose.value)form.elements.purpose.value=intent==='quote'?'Quotation and costing':'Setup or installation';
     if(form.elements.message&&!form.elements.message.value)form.elements.message.value=lines.join('\n');
