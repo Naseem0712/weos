@@ -6104,6 +6104,20 @@ def api_quote_live(body: LivePriceRequest) -> dict[str, Any]:
 
     payload = body.model_dump()
     world = line_world(payload)
+    # Only interactive editor pricing: preserve historical document replay and
+    # legacy export behavior. Reject invalid shutter positions instead of
+    # silently clipping them to the current number of shutters.
+    if payload.get("editorPricingOnly") is True and str(body.system or "").lower() == "sliding":
+        from WEOS.factory.layout_options import validate_sliding_fixed_input
+        options = payload.get("options") or {}
+        raw = payload.get("fixShutters")
+        if raw is None:
+            raw = options.get("fixShutters")
+        count = payload.get("glassShutters") or options.get("glassShutters") or 2
+        try:
+            validate_sliding_fixed_input(raw, count)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if world == "window" or (world == "other" and str(body.system or "").lower() in
                             {"sliding", "casement", "openable", "opening", "bifold", "grid", "telescopic"}):
         prefetch_window_calculation_reads(body.product, body.sectionSeries, system=body.system, glass_id=body.glass)
@@ -6188,16 +6202,35 @@ def _saved_workshop_pack(project_id, request, quote_id=None, version=None, *, dr
     return gst,doc,revision,pack
 
 
+def _supplier_pdf_response(pack):
+    from WEOS.factory.export_names import export_disposition, export_stem
+    from WEOS.factory.supplier_order_pdf import build_supplier_order_pdf
+
+    try:
+        pdf = build_supplier_order_pdf(pack)
+    except Exception as exc:
+        _log.exception("Native supplier order PDF failed")
+        raise HTTPException(500, "Supplier Order PDF could not be prepared. The quote is unchanged; reopen the report and retry.") from exc
+    filename = export_stem("order", customer=pack.get("customer")) + ".pdf"
+    return Response(pdf, media_type="application/pdf", headers={
+        "Cache-Control": "private, no-store", "Content-Disposition": export_disposition("attachment", filename)})
+
+
 @app.get("/api/projects/{project_id}/workshop/{part}", response_class=HTMLResponse)
 def api_saved_project_workshop(project_id: str, part: str, request: Request,
-                               quoteId: str | None = None, version: int | None = None) -> HTMLResponse:
+                               quoteId: str | None = None, version: int | None = None,
+                               format: str = "html") -> Response:
     """Read-only workshop report from the exact approved project, not the active cart."""
     from urllib.parse import quote
     from WEOS.factory.workshop_export import render_workshop_export
 
     if part not in {"order", "cuts"}:
         raise HTTPException(status_code=404, detail="Unknown workshop report")
-    _,_,_,pack = _saved_workshop_pack(project_id,request,quoteId,version,drawings=True)
+    if format not in {"html", "pdf"} or (format == "pdf" and part != "order"):
+        raise HTTPException(400, "Native PDF is available for the Supplier Order List.")
+    _,_,_,pack = _saved_workshop_pack(project_id,request,quoteId,version,drawings=(format == "html"))
+    if format == "pdf":
+        return _supplier_pdf_response(pack)
     if pack.get("showerWarehouseChecked"):
         report_base = "/api/projects/" + quote(project_id,safe="") + "/workshop/"
         pack["showerOffcutAction"] = report_base + "offcuts"
@@ -6249,7 +6282,7 @@ def api_shower_offcuts(project_id: str, body: ShowerOffcutBody, request: Request
 
 
 @app.post("/api/quote/materials-list")
-async def api_quote_materials_list(request: Request) -> HTMLResponse:
+async def api_quote_materials_list(request: Request) -> Response:
     """Printable materials + hardware list for products already on the quote.
 
     Scope is quote membership only — callers must pass cart lines that were
@@ -6272,6 +6305,12 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
     lines = [ln for ln in lines if isinstance(ln, dict) and not ln.get("cancelled")]
     if not lines:
         raise HTTPException(status_code=400, detail="Add products to the quote first (Add to cart)")
+    part = body.get("part")
+    format = body.get("format") or "html"
+    if part is not None and part not in ("order", "cuts"):
+        raise HTTPException(status_code=400, detail="Choose Order list or Cutting list")
+    if format not in ("html", "pdf") or (format == "pdf" and part != "order"):
+        raise HTTPException(400, "Native PDF is available for the Supplier Order List.")
     pack = await run_in_threadpool(
         build_quote_materials_list, lines,
         customer=body.get("customer") or body.get("customerName"),
@@ -6279,11 +6318,10 @@ async def api_quote_materials_list(request: Request) -> HTMLResponse:
         colour=body.get("colour") or body.get("color"),
         project_name=body.get("projectName") or body.get("project"),
         quote_id=body.get("quotationId"),
-        project_id=body.get("projectId"), include_elevations=True,
+        project_id=body.get("projectId"), include_elevations=(format == "html"),
     )
-    part = body.get("part")
-    if part is not None and part not in ("order", "cuts"):
-        raise HTTPException(status_code=400, detail="Choose Order list or Cutting list")
+    if format == "pdf":
+        return await run_in_threadpool(_supplier_pdf_response, pack)
     html = await run_in_threadpool(render_workshop_export, pack, part=part)
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "private, no-store"})

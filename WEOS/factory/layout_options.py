@@ -443,6 +443,22 @@ def _coerce_int(value: Any) -> int | None:
         return None
 
 
+def validate_sliding_fixed_input(raw: Any, glass_count: Any) -> None:
+    """Interactive editor guard only. Legacy read/normalization stays unchanged."""
+    if raw is None or raw == "" or (isinstance(raw, str) and not raw.strip()):
+        return
+    try:
+        count = int(glass_count)
+        if count <= 0 or float(glass_count) != count:
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("Enter a valid sliding shutter count.") from None
+    items = list(raw) if isinstance(raw, (list, tuple)) else str(raw).replace(";", ",").split(",")
+    if not all(str(item).strip().isascii() and str(item).strip().isdigit()
+               and 1 <= int(str(item).strip()) <= count for item in items):
+        raise ValueError(f"Mark fix requires shutter numbers from 1 to {count}.")
+
+
 def normalize_fixed_shutters(raw: Any, glass_count: int) -> list[int]:
     """Return sorted, de-duplicated 0-based glass-shutter indices to lock as FIX.
 

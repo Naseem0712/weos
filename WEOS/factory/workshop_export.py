@@ -199,13 +199,8 @@ def shower_offcut_html(pack):
 </script>""")
 
 
-def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
-    title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
-    order_title = escape(export_stem("order", customer=pack.get("customer")), quote=True)
-    cuts_title = escape(export_stem("cutlist", **title_args), quote=True)
-    sides = {"track vertical":"Track jambs (left/right)", "track top":"Top track",
-             "track bottom":"Bottom track", "shutter handle":"Handle stile",
-             "shutter top":"Shutter top", "shutter bottom":"Shutter bottom"}
+def supplier_order_data(pack: Mapping) -> dict:
+    """Single supplier-facing projection shared by HTML and native PDF."""
     lines = pack.get("lines") or []
     held = sum(_is_held(row) for row in lines)
     finishes = defaultdict(set)
@@ -224,27 +219,24 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
     def add_bar(name, series, colour, length, qty, blocked=False):
         label = str(name or "Profile")
         key = (label or "Profile", str(series or ""), order_finish(colour), str(length or "Confirm"))
-        if blocked:
+        try:
+            count = float(qty)
+        except (TypeError, ValueError):
+            count = None
+        if blocked or not length or count is None or not isfinite(count) or count < 0:
             profile_holds.add(key)
         else:
-            profiles[key] += float(qty or 0)
+            profiles[key] += count
 
     for m in pack.get("purchaseList") or []:
         key = str(m.get("key") or "").split("|")
         add_bar(m.get("sectionName"), key[0] if len(key) == 3 else m.get("profileFamily"),
                 key[-1] if len(key) == 3 else "", (n(m["stdLengthFt"])+" ft") if m.get("stdLengthFt") else "",
                 m.get("bars"), bool(m.get("buyBlocked") or m.get("overlengthCuts")))
-    shower_bar_plan = []
-    warehouse_detail = shower_offcut_html(pack)
     for plan in pack.get("showerPurchasePlan") or []:
         add_bar(plan["spec"], "" if plan["origin"] == "Origin not specified" else plan["origin"],
                 plan["finish"], (n(plan["stock"])+" mm") if plan["stock"] else "",
                 plan.get("bars"), bool(plan.get("hold")))
-        for i, bar in enumerate(plan.get("allocations") or [], 1):
-            positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
-            offcut = bar.get("offcut")
-            bar_label = f'Offcut {offcut["id"]} · {offcut["sourceQuote"]}' if offcut else f"B{i}"
-            shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], bar_label, positions, n(bar["left"])])
     other = defaultdict(float)
     for row in lines:
         scale = 1 if row.get("quantitiesAreLineTotals") else float(row.get("qty") or 1)
@@ -265,22 +257,55 @@ def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
                     for name,series,finish,length in sorted(profiles.keys() | profile_holds)]
     hardware = [[h.get("name"), n(h.get("qty")), h.get("unit")] for h in pack.get("hardwareSummary") or []]
     glass = [[g.get("name"), n(g.get("areaSft")), "sq ft"] for g in pack.get("glassSummary") or [] if g.get("areaSft")]
-    bar_plan = ("<h2>Shower bar reuse plan</h2><p>Read each bar row from top to bottom. Confirm offcut labels and sizes before using them.</p>"
-                + table(["Section","Finish","Items","Bar","Pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True)
-                if shower_bar_plan else "")
     job_blocked = not pack.get("customer") or pack["customer"] == "—"
     print_date = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
     supplier_held = held or profile_holds or any(row.get("stockPlanPending") for row in lines) or pack.get("showerWarehouseUnavailable")
+    sections = [
+        ("Profiles / full stock", ["Profile","Colour / coating","Stock length","Full bars"], profile_rows),
+        ("Glass / by area only", ["Material","Quantity","Unit"], glass),
+        ("Other materials", ["Material","Quantity","Unit"], [[name,n(qty),unit] for (name,unit),qty in sorted(other.items())]),
+        ("Hardware", ["Hardware","Quantity","Unit"], hardware),
+    ]
+    warnings = []
+    if job_blocked:
+        warnings.append("HOLD: Add the customer name before sending.")
+    if supplier_held:
+        warnings.append("HOLD: Do not order from this copy. Confirm pending specifications in the Cutting List.")
+    if any(row.get("stockPlanPending") for row in lines) or profile_holds or (supplier_held and not profile_rows):
+        warnings.append("HOLD: Full-stock profile quantities are pending verification; unverified quantities are not listed as orderable stock.")
+    return {"customer": pack.get("customer"), "date": print_date, "warnings": warnings,
+            "sections": [(heading, headers, rows) for heading, headers, rows in sections if rows]}
+
+
+def render_workshop_export(pack: Mapping, *, part: str | None = None) -> str:
+    title_args = {"customer": pack.get("customer"), "fallback": pack.get("projectName")}
+    order_title = escape(export_stem("order", customer=pack.get("customer")), quote=True)
+    cuts_title = escape(export_stem("cutlist", **title_args), quote=True)
+    sides = {"track vertical":"Track jambs (left/right)", "track top":"Top track",
+             "track bottom":"Bottom track", "shutter handle":"Handle stile",
+             "shutter top":"Shutter top", "shutter bottom":"Shutter bottom"}
+    lines = pack.get("lines") or []
+    order_data = supplier_order_data(pack)
+    job_blocked = not pack.get("customer") or pack.get("customer") == "—"
+    print_date = order_data["date"]
+    shower_bar_plan = []
+    warehouse_detail = shower_offcut_html(pack)
+    for plan in pack.get("showerPurchasePlan") or []:
+        for i, bar in enumerate(plan.get("allocations") or [], 1):
+            positions = "\n".join(f"{item} / {part}: {n(mm)} mm" for item,part,mm in bar["cuts"])
+            offcut = bar.get("offcut")
+            bar_label = f'Offcut {offcut["id"]} · {offcut["sourceQuote"]}' if offcut else f"B{i}"
+            shower_bar_plan.append([plan["spec"], plan["finish"], plan["items"], bar_label, positions, n(bar["left"])])
+    bar_plan = ("<h2>Shower bar reuse plan</h2><p>Read each bar row from top to bottom. Confirm offcut labels and sizes before using them.</p>"
+                + table(["Section","Finish","Items","Bar","Pieces in cutting order","Offcut left (mm)"],shower_bar_plan,"",reuse=True)
+                if shower_bar_plan else "")
     order = (
         "<section id='order'><h1>Supplier Order List</h1>"
         + "<p><b>Customer:</b> " + cell(pack.get("customer")) + " &nbsp; <b>Print date (IST):</b> "
         + f'<time id="supplier-print-date" datetime="{print_date}">{print_date}</time></p>'
-        + ("<p class='hold'>HOLD: Add the customer name before sending.</p>" if job_blocked else "")
-        + ("<p class='hold'>HOLD: Do not order from this copy. Confirm pending specifications in the Cutting List.</p>" if supplier_held else "")
-        + ("<h2>Profiles / full stock</h2>" + table(["Profile","Colour / coating","Stock length","Full bars"],profile_rows,"") if profile_rows else "")
-        + ("<h2>Glass / by area only</h2>" + table(["Material","Quantity","Unit"],glass,"") if glass else "")
-        + ("<h2>Other materials</h2>" + table(["Material","Quantity","Unit"], [[name,n(qty),unit] for (name,unit),qty in sorted(other.items())],"") if other else "")
-        + ("<h2>Hardware</h2>" + table(["Hardware","Quantity","Unit"],hardware,"") if hardware else "")
+        + "".join("<p class='hold'>" + cell(warning) + "</p>" for warning in order_data["warnings"])
+        + "".join("<h2>" + cell(heading) + "</h2>" + table(headers, rows, "")
+                  for heading, headers, rows in order_data["sections"])
         + "</section>"
     )
     order_date_script = """<script>
@@ -438,7 +463,16 @@ body.print-order #cuts,body.print-order .workshop-header,body.print-cuts #order{
             "<body data-order-title=", f'<body class="print-{part}" data-order-title=', 1)
         if part == "order":
             standalone = standalone.split("<body ", 1)[0] + '<body class="print-order">'
-            return (standalone + '<nav><button type="button" onclick="updateSupplierPrintDate();window.print()">Print / Save as PDF</button></nav>'
+            import base64
+            import logging
+            try:
+                from WEOS.factory.supplier_order_pdf import render_supplier_order_pdf
+                encoded = base64.b64encode(render_supplier_order_pdf(order_data)).decode("ascii")
+                native_link = f'<a download="{order_title}.pdf" href="data:application/pdf;base64,{encoded}">Download PDF</a>'
+            except Exception:
+                logging.getLogger(__name__).exception("Native supplier order PDF generation failed")
+                native_link = '<span class="hold">PDF generation failed. Reopen this report and retry; the HTML report remains available.</span>'
+            return (standalone + '<nav>' + native_link + '<button type="button" onclick="updateSupplierPrintDate();window.print()">Print / Save as PDF</button></nav>'
                     + order + order_date_script + "</body></html>")
         return (standalone
                 + identity + '</p></header><nav><button type="button" onclick="window.print()">Print / Save as PDF</button></nav>'

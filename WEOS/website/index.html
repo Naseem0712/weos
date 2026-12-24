@@ -6925,6 +6925,7 @@ function initCartLayoutChrome() {
   if ($('btnCanvasNewDesign')) $('btnCanvasNewDesign').onclick = () => {
     if (quoteCanvasLocked()) return;
     clearLineEdit();
+    // New design uses the same clean draft boundary as normal Add.
     resetDraftPlacementAfterAdd();
     if (quoteWorkType() !== 'all') applyNewQuoteWorkType({newItem:true});
     setCartLinesOpen(false);
@@ -10819,8 +10820,7 @@ function ensureCasementPanels({ render = true } = {}) {
   if (render && $('casementVSplit')) $('casementVSplit').value = String(Math.min(4, Math.max(1, selPanels.length)));
   state.draftCasementPanels = flattenCasementLayout(layout);
   if (render && $('lineGlassShutters')) $('lineGlassShutters').value = String(selPanels.length);
-  const fixIdx = state.draftCasementPanels.filter(p => p.role === 'fix').map(p => p.index + 1);
-  if (render && $('lineFixShutters')) $('lineFixShutters').value = fixIdx.join(',');
+  // Casement fixed lites are owned by its panel model, never the sliding input.
   state.draftHandleOverrides = state.draftHandleOverrides || {};
   state.draftCasementPanels.forEach((p, i) => {
     state.draftHandleOverrides[i] = Object.assign({}, state.draftHandleOverrides[i] || {}, {
@@ -12446,6 +12446,72 @@ function syncPreviewRoomy(_world) {
   if (view) view.classList.remove('preview-roomy');
   if (typeof fitPreviewToStage === 'function') fitPreviewToStage({ reset: false });
 }
+// A user-entered fixed-shutter selection is local to the sliding draft.
+function clearSlidingFixedDraft() {
+  const field = $('lineFixShutters');
+  if (field) field.value = '';
+}
+// Reset only one-off layout/placement choices. Keep dimensions, colour, glass,
+// cost defaults, catalogue hardware and saved designs available for intentional reuse.
+function resetWindowGeometryDraft({system = $('lineSystem')?.value, resetFill = false} = {}) {
+  clearSlidingFixedDraft();
+  state.draftPartitions = [];
+  state.draftHandleOverrides = {};
+  state.draftSlidingHandles = {};
+  state.draftCasementPanels = [];
+  state.draftCasementLayout = null;
+  state.selectedCasementBand = 0;
+  state.selectedCasementPanel = null;
+  state.draftGrid = {cols:[1,1], rows:[1], cells:[]};
+  const defaults = {
+    casementHSplit:'1', casementVSplit:'1', gridCols:'1,1', gridRows:'1',
+    lineGlassShutters: system === 'casement' ? '1' : '2',
+    lineMinimulShutters:'2', lineHandleLevel:'50',
+    lineOpening:'auto', partSide:'', partSize:''
+  };
+  for (const [id,value] of Object.entries(defaults)) if ($(id)) $(id).value=value;
+  if ($('lineCurvedTop')) $('lineCurvedTop').checked=false;
+  if ($('lineCurveRise')) $('lineCurveRise').value='200';
+  if (resetFill && $('lineFillType') && $('lineLouverProfiles')) applyPanelFillToForm(null);
+  renderPartChips();
+  if (system === 'grid') ensureGridUI();
+  if (system === 'casement' && $('lineSystem')?.value === 'casement') ensureCasementPanels();
+  updateHandleLevelLabel();
+  renderSlidingHandleList();
+  syncCurvedTopUi();
+}
+function draftFixedShutters(system, world) {
+  if (world !== 'window') return null;
+  if (system === 'casement') {
+    const fixed = (state.draftCasementPanels || []).filter(p => p.role === 'fix').map(p => p.index + 1);
+    return fixed.length ? fixed.join(',') : null;
+  }
+  if (system !== 'sliding' || selectedProductMeta()?.id === 'minimul' || $('lineSeries')?.value === 'minimul') return null;
+  return $('lineFixShutters')?.value.trim() || null;
+}
+function validateSlidingFixedDraft(draft) {
+  if (draft.system !== 'sliding') return {valid:true, allFixed:false};
+  const raw = draft.fixShutters;
+  if (raw == null || String(raw).trim() === '') return {valid:true, allFixed:false};
+  const count = Number(draft.glassShutters);
+  const tokens = Array.isArray(raw) ? raw.map(String) : String(raw).split(/[,;]/);
+  const valid = Number.isSafeInteger(count) && count > 0 &&
+    tokens.every(t => /^\d+$/.test(t.trim()) && Number(t.trim()) >= 1 && Number(t.trim()) <= count);
+  return {valid, allFixed:valid && new Set(tokens.map(t => Number(t.trim()))).size === count};
+}
+function confirmSlidingFixedDraft(draft) {
+  const check = validateSlidingFixedDraft(draft);
+  if (!check.valid) {
+    toast('Mark fix requires shutter numbers from 1 to ' + draft.glassShutters + '. Check the fixed-shutter selection.');
+    $('lineFixShutters')?.focus();
+    return false;
+  }
+  if (check.allFixed) {
+    if (!window.confirm('All sliding shutters are marked FIX. This design cannot slide. Continue intentionally as fixed glazing?')) return false;
+    draft.allFixedShuttersConfirmed = true;
+  }
+  return true;
+}
 function applyProductWorld(opts) {
   opts = opts || {};
   const p = selectedProductMeta();
@@ -12608,14 +12674,8 @@ function applyProductWorld(opts) {
     const prevSys = String(sysEl.value || '').toLowerCase();
     if (sysEl.value !== sys || ['ventilator', 'shower', 'railing', 'louver', 'pergola', 'surface'].includes(prevSys)) {
       sysEl.value = sys;
-      // New system → drop every per-system handle/panel draft (casement roles
-      // must not leak into sliding and vice-versa).
-      state.draftHandleOverrides = {};
-      state.draftSlidingHandles = {};
-      state.draftCasementPanels = [];
-      state.draftCasementLayout = null;
-      state.selectedCasementBand = 0;
-      state.selectedCasementPanel = null;
+      // New system: clear all per-layout overrides before rebuilding the controls.
+      resetWindowGeometryDraft({system:sys});
       applySystemUiRules({ applyFoldPreset: sys === 'bifold' });
     } else {
       applySystemUiRules();
@@ -12759,7 +12819,12 @@ function syncDraftFromLine(ln) {
   }
   if ($('lineGlassShutters') && ln.glassShutters != null) $('lineGlassShutters').value = ln.glassShutters;
   if ($('lineMeshShutters')) $('lineMeshShutters').value = String(storedMeshCount);
-  if ($('lineFixShutters')) $('lineFixShutters').value = Array.isArray(ln.fixShutters) ? ln.fixShutters.join(',') : (ln.fixShutters || '');
+  // Restore an existing sliding line exactly (including historical legacy values).
+  // Casement's independent fixed-lite positions are restored from its own panels below.
+  if ($('lineFixShutters')) {
+    const raw = lnSys === 'sliding' ? (ln.fixShutters ?? ln.options?.fixShutters) : null;
+    $('lineFixShutters').value = Array.isArray(raw) ? raw.join(',') : (raw || '');
+  }
   if ($('lineHandleFinish')) $('lineHandleFinish').value = ln.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(ln);
   if ($('lineDomalLock')) $('lineDomalLock').value = domalLockType(ln);
@@ -12826,11 +12891,12 @@ function syncDraftFromLine(ln) {
   applyMeshNameVisibility();
   if (typeof applyMeshAddonVisibility === 'function') applyMeshAddonVisibility();
   applyPanelFillToForm(ln.panelFill || (ln.options && ln.options.panelFill) || null);
-  if (ln.grid && typeof ln.grid === 'object') {
-    state.draftGrid = { cols: (ln.grid.cols || [1, 1]).slice(), rows: (ln.grid.rows || [1]).slice(), cells: (ln.grid.cells || []).map(x => ({ ...x })) };
-    if ($('gridCols')) $('gridCols').value = state.draftGrid.cols.join(',');
-    if ($('gridRows')) $('gridRows').value = state.draftGrid.rows.join(',');
-  }
+  const grid = ln.grid || ln.options?.grid;
+  state.draftGrid = grid && typeof grid === 'object'
+    ? {cols:(grid.cols || [1,1]).slice(),rows:(grid.rows || [1]).slice(),cells:(grid.cells || []).map(x=>({...x}))}
+    : {cols:[1,1],rows:[1],cells:[]};
+  if ($('gridCols')) $('gridCols').value = state.draftGrid.cols.join(',');
+  if ($('gridRows')) $('gridRows').value = state.draftGrid.rows.join(',');
   if ($('lineSashOverlap')) {
     const ov = ln.sashOverlapMm != null ? ln.sashOverlapMm : (ln.options && ln.options.sashOverlapMm);
     $('lineSashOverlap').value = (ov != null && ov !== '') ? ov : 20;
@@ -13330,7 +13396,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
     })(),
     meshShutters: (sys === 'sliding' && $('lineMesh')?.checked && isIntrackMeshType(currentMeshType()))
       ? Math.max(1, parseInt($('lineMeshShutters')?.value, 10) || 1) : 0,
-    fixShutters: ($('lineFixShutters') && $('lineFixShutters').value.trim()) || null,
+    fixShutters: draftFixedShutters(sys, dw),
     foldLeft: $('lineFoldLeft') ? (parseInt($('lineFoldLeft').value) || 0) : 0,
     foldRight: $('lineFoldRight') ? (parseInt($('lineFoldRight').value) || 0) : 0,
     handleLevel: $('lineHandleLevel') ? (parseInt($('lineHandleLevel').value) || 50) / 100 : 0.5,
@@ -18377,6 +18443,7 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  if (!validateSlidingFixedDraft(draft).valid) { confirmSlidingFixedDraft(draft); return; }
   if (draftTrackSetupMissing(draft)) { toast('Set up or select a track for this series before adding the design.'); return; }
   const automatic = $('lineProfitPct').value !== '';
   const serviceEdited = state.quoteServiceFieldsEdited && state.quoteServiceInputContext === quoteRateContext();
@@ -18492,6 +18559,7 @@ function addDraftLineToCart(overrides, opts) {
       draft.costBreakdown = live.cost.breakdown;
     }
   } catch (_) {}
+  if (!confirmSlidingFixedDraft(draft)) return;
   stampLineAmount(draft);
   stampItemSnapshot(draft, true);
   if (draft.topShape === 'curved') {
@@ -24956,6 +25024,8 @@ if ($('lineLocation')) {
 function resetDraftPlacementAfterAdd() {
   // Keep product, sizes, colour, glass, and description/note for the next similar item.
   // Clear one-off placement so the next opening is a new location (windows, doors, railings, etc.).
+  clearSlidingFixedDraft();
+  if (designerWorld() === 'window') resetWindowGeometryDraft({resetFill:true});
   const keepDesc = ($('lineDesc') && $('lineDesc').value) || '';
   state.selectedLine = null;
   state._previewLineId = null;
@@ -25108,6 +25178,10 @@ $('lineProductFamily')?.addEventListener('focus', () => {
   try { state._seriesDesignBucketBefore = seriesDesignBucketKey(currentLineDraft()); } catch (_) {}
 });
 $('lineProductFamily')?.addEventListener('change', e => {
+  // Capture the old family while its product and real panel model still exist.
+  // The subsequent product change performs the clean geometry reset.
+  autosnapSeriesDesignForBucket(state._seriesDesignBucketBefore || seriesDesignBucketKey(currentLineDraft()));
+  state._seriesDesignBucketBefore = '';
   if (paletteRecord($('lineColour').value)) $('lineColour').value = 'black_texture';
   renderCartProductOptions(e.target.value);
   $('lineProduct')?.dispatchEvent(new Event('change'));
@@ -25215,6 +25289,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
     if (id === 'lineProduct') {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
+      resetWindowGeometryDraft({system:systemForProduct(selectedProductMeta()),resetFill:true});
       applyProductSystem({ rebindSeries: true });
       resetHandleDrawingForProduct();
       loadTrackRailChoice();
@@ -25230,6 +25305,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
     if (id === 'lineSeries') {
       const prevBucket = state._seriesDesignBucketBefore || '';
       autosnapSeriesDesignForBucket(prevBucket);
+      resetWindowGeometryDraft({resetFill:true});
       fillLineTrackOptions();
       loadTrackRailChoice();
       if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
@@ -25389,16 +25465,14 @@ if ($('casementVSplit')) {
     }
     if (['lineHandleStyle', 'lineDomalLock'].includes(id) && event.type !== 'change') return;
     if (id === 'lineFoldPreset') applySystemUiRules({ applyFoldPreset: true });
-    else if (id === 'lineSystem') applySystemUiRules({ applyFoldPreset: ($('lineSystem') && $('lineSystem').value) === 'bifold' });
-    if (id === 'lineSystem' || id === 'lineGlassShutters') {
+    else if (id === 'lineSystem') {
+      // Clear before rebuilding the new system's UI, not afterwards.
+      resetWindowGeometryDraft({resetFill:true});
+      applySystemUiRules({ applyFoldPreset: ($('lineSystem') && $('lineSystem').value) === 'bifold' });
+    }
+    if (id === 'lineGlassShutters') {
       state.draftHandleOverrides = {};
       state.draftSlidingHandles = {};
-      if (id === 'lineSystem') {
-        state.draftCasementPanels = [];
-        state.draftCasementLayout = null;
-        state.selectedCasementBand = 0;
-        state.selectedCasementPanel = null;
-      }
     }
     if (id === 'lineGlassShutters' || id === 'lineOpening') renderSlidingHandleList();
     if (id === 'lineMeshShutters') applyMeshTrackRules();
