@@ -130,6 +130,7 @@ async def bind_workspace(request: Request, call_next):
         project_id = None
     private_resource = project_route or path.startswith(("/api/admin/products", "/api/stock", "/api/customers/", "/api/advance-costs/", "/api/railing/workspace-stock")) or path in {
         "/api/company/logo", "/api/company/stamp", "/api/company/signature", "/api/gate/drawing.pdf",
+        "/api/shower/quote",
     }
     shared_edit = write and path.startswith((
         "/api/sections/", "/api/structural/sections/", "/api/profiles/import-hardware", "/api/glass/library",
@@ -1417,6 +1418,15 @@ def _render_project_pdf(
     return Response(content=pdf, media_type="application/pdf", headers=headers)
 
 
+@app.get("/.well-known/openai-apps-challenge", include_in_schema=False)
+def openai_apps_challenge() -> Response:
+    """Serve only the configured verification token, never a placeholder."""
+    token = os.environ.get("WEOS_OPENAI_APPS_CHALLENGE")
+    if not token:
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    return Response(content=token, media_type="text/plain", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {
@@ -1518,6 +1528,12 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
 
         quote = compute_shower(cfg)
         quote["commercial"] = special_commercial(quote, cfg, "shower")
+        if not quote.get("partitionConfig"):
+            # The legacy engine aliases material cost to a fallback selling
+            # rate when no commercial input exists. Do not expose that fallback
+            # as a live selling price. Historical engine/export data is unchanged.
+            quote["sellingPerUnit"] = quote["commercial"]["sellingRate"]
+            quote["sellingTotal"] = quote["commercial"]["sellingAmount"]
         svg = shower_svg(cfg, quote=quote)
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover

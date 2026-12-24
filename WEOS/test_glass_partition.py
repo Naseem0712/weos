@@ -145,12 +145,16 @@ class GlassPartitionTest(unittest.TestCase):
         self.assertEqual(response.json()["thicknessMm"], [4, 5, 6, 8, 10])
         self.assertEqual(response.json()["readyNanoThicknessMm"], 10)
         self.assertEqual(set(response.json()["flutedColours"]), {"6", "8"})
-        bad = {**self.fixture(), "glassThicknessMm": 12}
-        self.assertEqual(client.post("/api/shower/quote", json=bad).status_code, 400)
-        bad["glassThicknessMm"] = 8
-        bad["partitionGlassFinish"] = "ready_nano"
-        self.assertEqual(client.post("/api/shower/quote", json=bad).status_code, 400)
-        self.assertEqual(client.post("/api/shower/quote", json=self.fixture()).status_code, 200)
+        from unittest.mock import patch
+        headers = {"X-WEOS-Session": "shower-fixture"}
+        with patch("WEOS.factory.company_store.gst_for_session_token", return_value="36AAAPA0000A1ZA"), \
+                patch("WEOS.factory.platform_usage.owner_gst", return_value=None):
+            bad = {**self.fixture(), "glassThicknessMm": 12}
+            self.assertEqual(client.post("/api/shower/quote", json=bad, headers=headers).status_code, 400)
+            bad["glassThicknessMm"] = 8
+            bad["partitionGlassFinish"] = "ready_nano"
+            self.assertEqual(client.post("/api/shower/quote", json=bad, headers=headers).status_code, 400)
+            self.assertEqual(client.post("/api/shower/quote", json=self.fixture(), headers=headers).status_code, 200)
 
     def test_cart_and_workshop(self):
         from WEOS.factory.materials_list import build_quote_materials_list

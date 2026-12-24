@@ -24373,12 +24373,17 @@ function renderShowerBom(q) {
   const rows = (q.items || []).map(it =>
     `<tr><td>${esc(it.label || it.key)}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}${q.showerDesigner && it.stockLengthFt ? `<small> · ${esc(it.stockLengthFt)} ft</small>` : ""}</td><td style="text-align:right">${it.optionalRateBlank ? "Not charged" : it.amount == null ? "Enter rate" : money0(it.amount)}</td></tr>`
   ).join('');
+  // The commercial object is authoritative. The old BOM engine may default
+  // its selling aliases to purchase cost; never display those as a sale.
+  const commercial = q.commercial || {};
+  const saleAmount = commercial.sellingAmount;
+  const saleRate = commercial.sellingRate;
   $('showerBom').innerHTML = `
     <div>${q.shape || 'straight'} · ${q.operation || ''} · ${q.widthMm || 0}×${q.heightMm || 0} mm · ${q.areaSqft || 0} sft</div>
     ${q.showerDesigner ? `<div>Glass billed: ${Number(q.glassStockAreaSqft).toFixed(2)} sq ft / set · Glass weight: ${Number(q.glassWeightKg).toFixed(2)} kg</div>${q.missingRateLabels?.length ? `<div class="err">Rates needed: ${esc(q.missingRateLabels.join(", "))}</div>` : ""}` : ""}
     <table><tbody>${rows || '<tr><td class="muted" colspan="3">Set size + selling rate</td></tr>'}</tbody></table>
-    <div style="margin-top:.25rem"><b>Amount:</b> ${q.sellingTotal == null ? "—" : money0(q.sellingTotal)}
-      <span class="muted">(${q.sellingPerUnit == null ? "—" : money0(q.sellingPerUnit)} / ${String(q.saleUnit || 'sqft').toUpperCase()})</span></div>`;
+    <div style="margin-top:.25rem"><b>Selling amount:</b> ${saleAmount == null ? "Not set — enter selling rate or markup" : money0(saleAmount)}
+      ${saleRate == null ? "" : `<span class="muted">(${money0(saleRate)} / ${esc(String(commercial.saleUnit || q.saleUnit || 'sqft').toUpperCase())})</span>`}</div>`;
 }
 function renderShowerLineSpecs(q, cfg) {
   if (!$('lineSpecs')) return;

@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(__dirname+'/website/index.html','utf8');
+const fields={showerBom:{innerHTML:''}};
+const ctx=vm.createContext({$:id=>fields[id],esc:String});
+const begin=src.indexOf('function renderShowerBom(');
+const end=src.indexOf('function renderShowerLineSpecs(',begin);
+vm.runInContext(src.slice(begin,end),ctx);
+const base={shape:'straight',operation:'sliding',widthMm:1200,heightMm:2100,areaSqft:27,items:[],sellingTotal:11240,sellingPerUnit:5620,saleUnit:'opening'};
+ctx.renderShowerBom({...base,commercial:{sellingAmount:null,sellingRate:null,costTotal:11240}});
+assert.match(fields.showerBom.innerHTML,/Selling amount:<\/b> Not set — enter selling rate or markup/);
+assert.doesNotMatch(fields.showerBom.innerHTML,/11,240|5,620/);
+ctx.renderShowerBom({...base,commercial:{sellingAmount:15174,sellingRate:7587,saleUnit:'opening'}});
+assert.match(fields.showerBom.innerHTML,/15,174.00/);
+assert.match(fields.showerBom.innerHTML,/7,587.00/);
+assert.doesNotMatch(fields.showerBom.innerHTML,/11,240|5,620/);
+console.log('PASS: shower live selling display uses authoritative commercial data, never legacy cost fallback');

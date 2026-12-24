@@ -9,3 +9,6 @@ __all__ = ["app"]
 from WEOS.api.public_mcp import install
 
 install(app)
+
+from WEOS.api.plugin_site import router as plugin_site_router
+app.include_router(plugin_site_router)

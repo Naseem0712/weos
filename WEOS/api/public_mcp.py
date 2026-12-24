@@ -129,7 +129,7 @@ def compute(req):
         return dict(out, status="HOLD", reason="No verified public estimate for this selection.")
     return dict(out, status="indicative", currency="INR", scope=q.get("serviceScope", out.get("scope")),
                 unit_before_gst=price["unitPrice"], total_before_gst=price["lineTotal"],
-                note="Estimate only. Confirm site dimensions, glass and hardware before ordering.")
+                note="Indicative selling estimate before GST; not purchase costs or a final offer. Confirm dimensions, glass, hardware, service coverage and installation availability before ordering.")
 
 
 slots = asyncio.Semaphore(2)
@@ -150,7 +150,7 @@ async def evaluate(req):
 
 @mcp.tool(annotations=READ)
 async def calculate_estimate(request: Request) -> dict[str, object]:
-    """Estimate in INR before GST using WEOS. Dimensions in mm. Report defaults and HOLD as returned."""
+    """Indicative selling estimate in INR before GST, not a final sale or purchase costs. Dimensions in mm. Report defaults and HOLD as returned; confirm service coverage and installation availability separately."""
     return await evaluate(request)
 
 
@@ -163,7 +163,9 @@ async def validate_configuration(request: Request) -> dict[str, object]:
 
 @mcp.tool(annotations=READ)
 async def compare_products(requests: Annotated[list[Request], Field(min_length=2, max_length=4)]) -> dict[str, object]:
-    """Compare 2–4 WEOS estimates. Mention differences in scope, glazing and layouts."""
+    """Compare 2–4 WEOS indicative selling estimates. Mention differences in scope, glazing, layouts and unconfirmed installation availability."""
+    if not 2 <= len(requests) <= 4:
+        raise ValueError("Compare requires 2 to 4 configurations.")
     return {"results": [await evaluate(req) for req in requests]}
 
 

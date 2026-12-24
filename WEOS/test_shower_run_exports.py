@@ -1,6 +1,7 @@
 """Run-based shower API, customer drawing and shop schedule agree."""
 from io import BytesIO
 from unittest import TestCase
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from reportlab.pdfgen.canvas import Canvas
@@ -22,7 +23,10 @@ class ShowerRunExportsTest(TestCase):
                 {"panels": [{"role": "sliding", "widthMm": 700}], "bottomGapMm": 20},
             ],
         }
-        response = TestClient(app).post("/api/shower/quote", json=cfg)
+        with patch("WEOS.factory.company_store.gst_for_session_token", return_value="36AAAPA0000A1ZA"), \
+                patch("WEOS.factory.platform_usage.owner_gst", return_value=None):
+            response = TestClient(app).post("/api/shower/quote", json=cfg,
+                                            headers={"X-WEOS-Session": "shower-fixture"})
         self.assertEqual(response.status_code, 200, response.text[:350])
         q = response.json()["quote"]
         self.assertEqual(q["widthMm"], 850)
