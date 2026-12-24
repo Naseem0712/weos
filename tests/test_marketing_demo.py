@@ -5,20 +5,24 @@ from fastapi.testclient import TestClient
 from WEOS.api import marketing_demo as m
 
 PATH='/api/public/v1/marketing-preview'
-ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst'}
-PRICED=set(m.PRODUCTS)-{'shower16x45','shower_frameless'}
+ALLOWED={'product','size_mm','qty','area_sqft','status','note','reason','layout','glass','finish','scope','panel_counts','svg','materials','currency','unit_before_gst','total_before_gst','budget_min_before_gst','budget_max_before_gst','budget_basis','budget_measure','budget_quantity','design'}
+PRICED=(set(m.PRODUCTS)-{'aluminium_louver','iron_grill'})|{'glass_partition'}
+RANGES={'railing','staircase','aluminium_louver','iron_grill','pergola'}
 DIMENSIONS={'railing':(2600,1100),'staircase':(1800,1080),'ventilator':(600,450),'cladding':(2000,1500),'pergola':(3000,2400),'skylight':(3000,2400),'telescopic':(3000,2100)}
 
-def test_all_native_product_previews():
+from test_public_reference_pricing import public_gate_tariffs
+
+def test_all_native_product_previews(public_gate_tariffs):
     app=FastAPI();app.include_router(m.router);c=TestClient(app)
-    for k in list(m.PRODUCTS)+sorted(m.EXTRAS):
+    for k in sorted(set(m.PRODUCTS)|m.EXTRAS):
         w,h=DIMENSIONS.get(k,(1800,2100));resp=c.post(PATH,json=dict(product=k,width_mm=w,height_mm=h));out=resp.json()
         assert resp.status_code==200 and out.keys()<=ALLOWED,(k,out.keys())
         assert 'svg' in out,(k,out)
         assert ElementTree.fromstring(out['svg']).tag.endswith('svg')
         assert bool(out.get('materials'))
         assert ('total_before_gst' in out)==(k in PRICED)
-        assert out['status']==('indicative' if k in PRICED else 'HOLD')
+        assert out['status']==('indicative' if k in PRICED else 'indicative_range' if k in RANGES else 'HOLD')
+        if k in RANGES: assert 0 < out['budget_min_before_gst'] <= out['budget_max_before_gst'] and 'category-level budget' in out['budget_basis']
         assert all(x not in str(out).lower() for x in ('purchase_rate','totalcost','markuppercent','customer_id','customername','sellingcost','aluminiumcost','hardwarecost'))
         print(k,out['status'],len(out['svg']))
 

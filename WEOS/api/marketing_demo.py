@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call
 from WEOS.factory.tenant_catalogue import vendor_gst
+from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
 
 router = APIRouter(prefix='/api/public/v1')
 Extra = Literal['folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','cladding','pergola','skylight','ventilator']
@@ -44,17 +45,24 @@ def build(req):
     p,w,h,n=req.product,req.width_mm,req.height_mm,req.qty
     response={'product':p,'size_mm':[w,h],'qty':n,'area_sqft':round(w*h*n/92903.04,2),'status':'HOLD','note':'Native design preview only. Final rates, deductions, structural suitability and hardware capacity require review. No production release.'}
     svg=None; materials=[]; price=None
-    if p in PRODUCTS:
+    if p in PRODUCTS and p not in EXTRAS:
         r=Request(product=p,width_mm=w,height_mm=h,qty=n,layout=req.layout,glass=req.glass,finish=req.finish)
         f,_,series=PRODUCTS[p]; options=get_configurations(p)
         layout=r.layout or options['layouts'][0]; glass=r.glass or options.get('defaultGlass',options['glass'][0]); finish=r.finish or options.get('finishes',[None])[0]
         if layout not in options['layouts'] or glass not in options['glass'] or finish not in options.get('finishes',[None]): raise ValueError('Unsupported selection')
         response.update(layout=layout,glass=glass,finish=finish)
         if f=='shower':
-            from WEOS.factory.shower_engine import compute_shower,shower_svg
-            if not(600<=w<=3000 and 1000<=h<=3000): raise ValueError('Review size')
-            cfg=dict(widthMm=w,heightMm=h,operation=layout,shape='straight',frameKind='frameless' if p.endswith('frameless') else 'profile',glassThicknessMm=int(glass.split('mm')[0]))
-            q=compute_shower(cfg); svg=shower_svg(cfg,quote=q); materials=['Glass panels','Compatible hinges or sliding hardware','Profile frame where selected','Seals and handle']; response['panel_counts']={k:q[k] for k in ('fixCount','slideCount','openableCount')}
+            from WEOS.factory.shower_engine import shower_svg,compute_shower
+            try: cfg,q,price=shower_preview(p,w,h,n,layout,glass,finish)
+            except ValueError:
+                # Preserve the geometry-only workflow for nonstandard sizes/finishes;
+                # a price hold never becomes a fabricated selling amount.
+                if not 600<=w<=3000 or not 1000<=h<=3000: raise
+                cfg=dict(widthMm=w,heightMm=h,operation=layout,shape='straight',frameKind='profile' if p=='shower16x45' else 'frameless',glassThicknessMm=int(glass.split('mm')[0]),glassKind='plain',glassColour='clear',colour=finish)
+                q=compute_shower(cfg);response['price_review_note']='This shower is outside the published straight one-door tariff dimensions or hardware-finish selection. Confirm a measured quotation.'
+            svg=shower_svg(cfg,quote=q); materials=['Clear toughened glass panels','One compatible door hardware package','16 × 45 mm frame' if p=='shower16x45' else 'Frameless glass fittings','Seals and handle']
+            response['panel_counts']={k:q[k] for k in ('fixCount','slideCount','openableCount')}
+            response['scope']='Supply only; transport and fitting separate'
         elif f=='telescopic':
             from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
             q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=n,configuration=layout,glass=glass,finish=finish)); svg=q['svg']; price=q.get('priceBeforeGst'); materials=['16 × 45 mm frame',q['hardwareSummary'],'Glass panels']; response.update(layout=q['configuration'],scope=q['serviceNote'])
@@ -66,7 +74,17 @@ def build(req):
             args=dict(opening=layout) if f=='casement' else dict(zip(('tracks','glass_count','mesh_count'),map(int,layout.split('-'))))
             q=locked_window_preview(FINDER_PAGE,w,h,glass,finish,n,series=series,**args); svg=q.get('previewSvg'); price=q.get('priceBeforeGst'); response['scope']=q.get('serviceScope'); materials=['Aluminium outer frame','Glass','Compatible opening hardware'] if f=='casement' else ['Aluminium track and sash','Glass shutters','Interlock and operating hardware']
     elif p in EXTRAS:
-        if any((req.layout,req.glass,req.finish)): raise ValueError('Extra options unavailable in this demo')
+        if p!='iron_gate' and any((req.layout,req.glass,req.finish)): raise ValueError('Extra options unavailable in this demo')
+        if p=='iron_gate':
+            from WEOS.factory.public_reference_pricing import gate_preview,gate_svg,gate_options,gate_public_geometry
+            if req.glass or req.finish not in (None,'matt_black'): raise ValueError('Unsupported gate finish/glazing')
+            layout=req.layout or gate_options()['layouts'][0]
+            q,price=gate_preview(w,h,n,layout)
+            if q is not None:
+                design=gate_public_geometry(q);svg=gate_svg(q);materials=[str(design['frame_mm'])+' mm MS frame',str(design['infill_sections_mm'])+' mm MS infill','Compatible operating hardware']
+                response.update(layout=layout,finish='matt_black',design=design,scope=gate_options()['priceScope'])
+                return _finish(response,svg,materials,price)
+            response['price_review_note']='Published gate tariff unavailable; the fallback drawing has different sections and is not priced.'
         if p in {'iron_gate','iron_grill'}:
             from WEOS.factory.gate_engine import compute_gate,gate_svg
             cfg=dict(widthMm=w,heightMm=h,bayType='sliding_gate' if p=='iron_gate' else 'fixed_grill',frameSectionId='ms_shs_75x75_3_0',leafFrameSectionId='ms_shs_75x75_3_0',louverSectionId='ms_shs_25x25_2_0',louverGapMm=25,louverSpacingMode='fixed_gap')
@@ -98,19 +116,35 @@ def build(req):
             from WEOS.factory.svg_export import render_svg_string
             job=generate_job(w,h,'29mm_premium',system='bifold',fold_left=2,fold_right=2,glass='5mm_clear_toughened',colour='black_matt',drawing_only=True,public_quote=True); svg=render_svg_string(job.drawing,annotations=True,include_plan=True); materials=['Aluminium leaf frames','Glass','Compatible folding hardware']
         elif p=='glass_partition':
-            from WEOS.factory.glass_partition_engine import compute_partition,partition_svg
-            cfg=dict(widthMm=w,heightMm=h,partitionConfig='1+1',glassThicknessMm=8,glassId='8mm_clear_toughened',colour='black_matt',qty=n); q=compute_partition(cfg,geometry_only=True); svg=partition_svg(q); materials=['16×45 mm aluminium profile','Glass panels','Sliding track and compatible partition fittings']
+            from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
+            materials=['16×45 mm aluminium profile','8 mm clear toughened glass panels','Sliding track and compatible partition fittings']
+            try:
+                q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=n,
+                    configuration='1+1',glass='8mm_toughened',finish='matt_black',serviceArea='outside_telangana'))
+                svg=q['svg'];price=q.get('priceBeforeGst')
+            except ValueError:
+                from WEOS.factory.glass_partition_engine import compute_partition,partition_svg
+                cfg=dict(widthMm=w,heightMm=h,partitionConfig='1+1',glassThicknessMm=8,glassId='8mm_clear_toughened',colour='black_matt',qty=n);q=compute_partition(cfg,geometry_only=True);svg=partition_svg(q)
+                response['price_review_note']='Selected opening is outside the verified 1+1 public selling package. Select a supported configuration in WEOS.'
+            response.update(layout='1+1',glass='8mm_toughened',finish='matt_black',scope='Supply only; transport and fitting separate')
     else: raise ValueError('Unsupported product')
     return _finish(response,svg,materials,price)
 
 def _finish(response,svg,materials,price):
     image=_image(svg)
-    if not image: return response|{'reason':'native_preview_unavailable','note':'Native preview unavailable for this selection; use the signed-in product workflow.'}
+    if not image:
+        response.pop('price_review_note',None)
+        return response|{'reason':'native_preview_unavailable','note':'Native preview unavailable for this selection; use the signed-in product workflow.'}
     response.update(svg=image,materials=materials)
     if price and all(isinstance(price.get(k),(int,float)) and price[k]>0 for k in ('unitPrice','lineTotal')):
-        response.update(status='indicative',currency='INR',unit_before_gst=price['unitPrice'],total_before_gst=price['lineTotal'],note='Indicative selling estimate before GST. Not a final offer or fabrication release.')
+        response.update(status='indicative',currency='INR',unit_before_gst=price['unitPrice'],total_before_gst=price['lineTotal'],note='Indicative selling estimate before GST. '+str(response.get('scope') or 'Confirm fitting and delivery separately')+'. Not a final offer or fabrication release.')
     if response['status']=='HOLD':
-        response['reason']='shower_price_review' if response['product'].startswith('shower') else 'no_public_price'
+        w,h=response['size_mm'];budget=category_budget(response['product'],w,h,response['qty'])
+        if budget:
+            response.update(budget,status='indicative_range',note=budget['budget_basis']+' Verify site and structural suitability before fabrication.')
+        else:
+            response['reason']='no_public_price'
+            response['note']=response.pop('price_review_note',MISSING.get(response['product'],'No verified public tariff for this selection. Request a measured quote.'))+' Native design remains available.'
     return response
 
 async def _marketing_preview(req: Demo):

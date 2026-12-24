@@ -8011,8 +8011,8 @@ async function loadPublicUsage(){
       results.push(['Discovery',await rpc('tools/list',{},2)]);
       results.push(['MCP product list',await rpc('tools/call',{name:'get_products',arguments:{}},3)]);
       if(!current())return;
-      const hold=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:1200,height_mm:2100})});
-      results.push(['Shower HOLD',hold.ok&&(await hold.json()).status==='HOLD']);
+      const hold=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:1000,height_mm:2100,layout:'sliding'})});
+      results.push(['Unsupported shower size HOLD',hold.ok&&(await hold.json()).status==='HOLD']);
       if(!current())return;
       const reject=await fetch('/api/public/v1/estimate',{method:'POST',headers:h,body:JSON.stringify({product:'shower16x45',width_mm:-1,height_mm:2100})});
       results.push(['Invalid-size rejection',reject.status===422]);

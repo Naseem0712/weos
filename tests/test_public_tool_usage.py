@@ -81,7 +81,7 @@ def test_entry_points_outcome_channel_and_no_identity(monkeypatch):
         return c.post("/mcp", json={"jsonrpc":"2.0", "id":1, "method":"tools/call",
                                      "params":{"name":name,"arguments":arguments}},
                       headers={"Accept":"application/json, text/event-stream"})
-    req = dict(product="shower16x45", width_mm=1200, height_mm=2100)
+    req = dict(product="shower16x45", width_mm=1000, height_mm=2100, layout="sliding")
     # ASGI lifespan needs the real existing server schema, but no usage persistence.
     monkeypatch.setattr(usage, "flush", lambda: None)
     with c:
@@ -102,7 +102,7 @@ def test_entry_points_outcome_channel_and_no_identity(monkeypatch):
         demo = "/api/public/v1/marketing-preview"
         assert c.post(demo, json=req).json()["status"] == "HOLD"
         assert c.post(demo, json={"product":"iron_gate","width_mm":1800,"height_mm":2100}).json()["status"] == "HOLD"
-        assert c.post(demo, json={**req,"product":"c40"}).json()["status"] == "indicative"
+        assert c.post(demo, json={"product":"c40","width_mm":1200,"height_mm":2100}).json()["status"] == "indicative"
         assert c.post(demo, json={**req,"customer":"private@example.com"}).status_code == 422
         with patch("WEOS.api.marketing_demo.build", side_effect=Exception("private failure detail")):
             assert c.post(demo, json=req).json()["reason"] == "native_engine_error"

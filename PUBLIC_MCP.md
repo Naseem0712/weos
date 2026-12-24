@@ -5,7 +5,7 @@ No account is needed. No quote, customer, vendor, purchase rate or payment tools
 Request sizes in millimetres. Estimates are indicative INR before GST. State the
 returned finish, layout, glass, quantity and scope. Never infer a price on HOLD.
 Windows use the current India public preview, Minimal is supply only and
-telescopic uses the Hyderabad plain preset. Showers support layout only.
+telescopic uses the Hyderabad plain preset. Shower estimates use published straight one-door selling tariffs. Standard coated MS louver gates use the existing public gate estimator (16 movement/orientation/infill models); fixed grills and aluminium louvers return published category planning ranges, not exact model prices. 1+1 partition uses the public supply tariff.
 Tiers without a commercial assignment are null.
 
 | Tool | HTTP |

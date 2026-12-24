@@ -2,7 +2,9 @@ from fastapi.testclient import TestClient
 from WEOS.api.main import app
 
 
-def test_public_weos():
+from test_public_reference_pricing import public_gate_tariffs
+
+def test_public_weos(public_gate_tariffs):
     with TestClient(app, base_url="https://weos.allukraft.com") as client:
         base = "/api/public/v1"
         def rpc(method, params):
@@ -16,7 +18,7 @@ def test_public_weos():
                                   "clientInfo":{"name":"weos-test","version":"1"}})["serverInfo"]["name"] == "WEOS"
         assert len(rpc("tools/list", {})["tools"]) == 5
         rows = client.get(base+"/products").json()["products"]
-        assert len(rows) == 10
+        assert len(rows) == 14
         for row in rows:
             product = row["product"]
             req = dict(width_mm=3000 if product=="telescopic" else 1200, height_mm=2100, product=product)
@@ -25,7 +27,9 @@ def test_public_weos():
                                                 "arguments":{"request":req}})["structuredContent"]
             assert "Cost" not in str(result) and "markup" not in str(result)
             if product.startswith("shower"):
-                assert result["status"] == "HOLD" and "panels_per_unit" in result
+                assert result["status"] == "indicative" and "panels_per_unit" in result and result["total_before_gst"] > 0
+            elif product in ("aluminium_louver","iron_grill"):
+                assert result["status"]=="indicative_range" and result["budget_min_before_gst"]>0
             else:
                 assert result.get("total_before_gst",0) > 0, result
         req = dict(product="s25",width_mm=2085,height_mm=1735,qty=3)

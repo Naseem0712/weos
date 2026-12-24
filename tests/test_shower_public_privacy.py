@@ -52,15 +52,15 @@ def test_authenticated_quote_aliases_match_commercial_not_legacy_cost(commercial
 
 @pytest.mark.parametrize("product", ["shower16x45", "shower_frameless"])
 @pytest.mark.parametrize("layout", ["hinged", "sliding"])
-def test_public_rest_shower_holds_and_accepts_no_price_overrides(product, layout):
+def test_public_rest_shower_selling_tariff_without_price_overrides(product, layout):
     c = TestClient(app)
     req = {"product": product, "width_mm": 1200, "height_mm": 2100, "layout": layout}
     r = c.post("/api/public/v1/estimate", json=req)
     assert r.status_code == 200
     out = r.json()
-    assert out["status"] == "HOLD"
+    assert out["status"] == "indicative" and out["total_before_gst"] > 0
     assert set(out) == {"product", "width_mm", "height_mm", "qty", "glass", "finish", "layout",
-                        "area_sqft", "status", "reason", "panels_per_unit"}
+                        "area_sqft", "status", "currency", "scope", "unit_before_gst", "total_before_gst", "note", "panels_per_unit"}
     assert set(out["panels_per_unit"]) == {"fixCount", "slideCount", "openableCount"}
     for override in ({"markup": 0}, {"purchase_rate": 1}, {"customer": "not-public"}):
         assert c.post("/api/public/v1/estimate", json={**req, **override}).status_code == 422

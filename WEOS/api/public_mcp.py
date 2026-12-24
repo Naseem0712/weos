@@ -53,7 +53,7 @@ mcp = ObservedMCP("WEOS", stateless_http=True, json_response=True,
                   allowed_origins=["https://" + h for h in HOSTS]))
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 Product = Literal["c40", "c50", "s25", "domal27", "s29", "gulf35", "minimal",
-                  "telescopic", "shower16x45", "shower_frameless"]
+                  "telescopic", "shower16x45", "shower_frameless", "iron_gate", "iron_grill", "aluminium_louver", "glass_partition"]
 # family, commercial tier, native identifier
 PRODUCTS = {
     "c40": ("casement", "economical", "40mm_casement_standard"),
@@ -66,6 +66,10 @@ PRODUCTS = {
     "telescopic": ("telescopic", None, "telescopic"),
     "shower16x45": ("shower", None, "16x45"),
     "shower_frameless": ("shower", None, "frameless"),
+    "iron_gate": ("gate", None, "public_louver_gate"),
+    "iron_grill": ("budget", None, "standard_ms_grill"),
+    "aluminium_louver": ("budget", None, "fixed_aluminium_louver"),
+    "glass_partition": ("partition", None, "16x45"),
 }
 LAYOUTS = ["auto", "1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
 
@@ -93,6 +97,13 @@ def get_configurations(product: Product) -> dict[str, object]:
     """Get layout codes, finishes and glazing choices before estimating. First layout is default."""
     family, tier, series = PRODUCTS[product]
     finishes = ["black", "white", "black_texture", "oak", "teak", "walnut"]
+    if family == "gate":
+        from WEOS.factory.public_reference_pricing import gate_options
+        return {"product":product, **gate_options()}
+    if family == "budget":
+        return {"product":product,"layouts":["fixed"],"glass":[],"defaultGlass":None,"finishes":[],"defaultFinish":None,"priceBasis":"published_category_budget","priceScope":"Telangana fitted planning range; exact design requires quotation."}
+    if family == "partition":
+        return {"product":product,"layouts":["1+1"],"glass":["8mm_toughened"],"defaultGlass":"8mm_toughened","finishes":["matt_black"],"priceScope":"Supply only"}
     if family == "telescopic":
         from WEOS.factory.woodenmax_telescopic import telescopic_public_options
         data = telescopic_public_options()
@@ -101,8 +112,8 @@ def get_configurations(product: Product) -> dict[str, object]:
                 "defaultGlass": data["defaults"]["glass"], "limits": data["limits"],
                 "finishes": ["matt_black", "brush_gold", "rose_gold"], "area": "Hyderabad"}
     if family == "shower":
-        return {"product": product, "layouts": ["hinged", "sliding"], "geometryOnly": True,
-                "glass": ["10mm_toughened"] if product.endswith("frameless") else ["8mm_toughened"]}
+        from WEOS.factory.public_reference_pricing import shower_options
+        return {"product":product, **shower_options(product)}
     if product == "minimal":
         layouts = ["2", "4"]
         glass = ["10mm_toughened", "8mm_toughened", "12mm_toughened"]
@@ -123,21 +134,34 @@ def compute(req):
     w, h, qty = req.width_mm, req.height_mm, req.qty
     options = get_configurations(product)
     layout = req.layout if req.layout is not None else options["layouts"][0]
-    glass = req.glass if req.glass is not None else options.get("defaultGlass", options["glass"][0])
-    finish = req.finish if req.finish is not None else options.get("finishes", [None])[0]
-    if layout not in options["layouts"] or glass not in options["glass"] or finish not in options.get("finishes", [None]):
+    glass = req.glass if req.glass is not None else options.get("defaultGlass", next(iter(options["glass"]), None))
+    finish = req.finish if req.finish is not None else next(iter(options.get("finishes", [])), None)
+    if layout not in options["layouts"] or glass not in (options["glass"] or [None]) or finish not in (options.get("finishes") or [None]):
         raise ValueError("Unsupported options")
     out = dict(product=product, width_mm=w, height_mm=h, qty=qty, glass=glass, finish=finish,
                layout=layout, area_sqft=round(w*h*qty/92903.04, 3))
+    if family == "gate":
+        from WEOS.factory.public_reference_pricing import gate_preview, gate_public_geometry
+        q,price=gate_preview(w,h,qty,layout)
+        if not price: return dict(out,status="HOLD",reason="no_public_price",note="The website selling tariff for this gate package is unavailable.")
+        return dict(out,status="indicative",currency="INR",scope=options["priceScope"],unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design=gate_public_geometry(q),note="Published standard gate selling package, not fabrication approval. Verify structure, hardware and site conditions.")
+    if family == "budget":
+        from WEOS.factory.public_reference_pricing import category_budget
+        if not 300<=w<=6500 or not 300<=h<=3500: raise ValueError("Outside planning dimensions")
+        return dict(out,status="indicative_range",**category_budget(product,w,h,qty))
+    if family == "partition":
+        from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
+        q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=qty,configuration="1+1",glass=glass,finish=finish,serviceArea="outside_telangana"))
+        price=q.get("priceBeforeGst")
+        if not price: return dict(out,status="HOLD",reason="no_public_price")
+        return dict(out,status="indicative",currency="INR",scope="supply_only",unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],note="Published 1+1 partition supply selling tariff; GST and fitting separately.")
     if family == "shower":
-        from WEOS.factory.shower_engine import compute_shower
-        if not (600 <= w <= 3000 and 1000 <= h <= 3000):
-            raise ValueError("Review size")
-        q = compute_shower(dict(widthMm=w, heightMm=h, operation=layout, shape="straight",
-                                frameKind="frameless" if product.endswith("frameless") else "profile",
-                                glassThicknessMm=int(glass.split("mm")[0])))
-        return dict(out, status="HOLD", reason="Layout only. Public shower pricing requires review.",
-                    panels_per_unit={k: q[k] for k in ("fixCount", "slideCount", "openableCount")})
+        from WEOS.factory.public_reference_pricing import shower_preview
+        cfg,q,price=shower_preview(product,w,h,qty,layout,glass,finish)
+        return dict(out,status="indicative",currency="INR",scope="supply_only",
+                    unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],
+                    panels_per_unit={k:q[k] for k in ("fixCount","slideCount","openableCount")},
+                    note="Indicative selling estimate: published one-door supply package before GST, transport and fitting; not purchase costs or a final offer. Confirm dimensions, glass, hardware, service coverage and installation availability before ordering.")
     if family == "telescopic":
         from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody, telescopic_public_preview
         q = telescopic_public_preview(WoodenMaxTelescopicPreviewBody(
@@ -197,7 +221,7 @@ async def calculate_estimate(request: Request) -> dict[str, object]:
 async def validate_configuration(request: Request) -> dict[str, object]:
     """Check availability of a public estimate. This does not approve fabrication."""
     result = await evaluate(request)
-    return {k: v for k, v in result.items() if k not in ("unit_before_gst", "total_before_gst")}
+    return {k: v for k, v in result.items() if k not in ("unit_before_gst", "total_before_gst", "budget_min_before_gst", "budget_max_before_gst")}
 
 
 @mcp.tool(annotations=READ)
