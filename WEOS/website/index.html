@@ -25010,19 +25010,78 @@ if ($('lineLocation')) {
   $('lineLocation').addEventListener('input', () => { clearTimeout(state._locT); state._locT = setTimeout(applyLoc, 280); });
   $('lineLocation').addEventListener('change', applyLoc);
 }
+// Boundary between an independently designed item and its previous quote/item.
+function resetIndependentItemOverrides({newQuote = false} = {}) {
+  state._itemDraftEpoch = (state._itemDraftEpoch || 0) + 1;
+  // Free-form customer/fabrication labels must never be inherited implicitly.
+  for (const id of ['lineLocation','lineDesc','lineHandleName','lineHwBrand','lineMeshName',
+    'lineMeshW','lineMeshH','lineMeshRate','gtNotes','shHandleName','shHiddenWheelName',
+    'shFoldHardwareName','shCloserName','shHardwareLockName']) {
+    if ($(id)) $(id).value = '';
+  }
+  if ($('lineDescChips')) $('lineDescChips').replaceChildren();
+  if ($('lineQty')) $('lineQty').value = '1';
+  if ($('shQty')) $('shQty').value = '1';
+  if ($('lineHandleFinish')) $('lineHandleFinish').value = 'auto';
+  resetHandleDrawingForProduct();
+  // Discard per-item service overrides, not company rates or the catalogue.
+  state.quoteServiceFieldsEdited = false;
+  state.quoteServiceInputContext = null;
+  state.quoteServiceRateEdit = null;
+  state.quoteServiceEffective = null;
+  state.quoteServiceEffectiveContext = null;
+  state.quoteServiceInstallContext = null;
+  state.quoteServiceInstallDefault = null;
+  if ($('quoteSupplyOnly')) $('quoteSupplyOnly').checked = false;
+  if ($('quoteInstallRate')) $('quoteInstallRate').disabled = false;
+  if ($('quoteLabourRate')) $('quoteLabourRate').value = '';
+  if ($('quoteInstallRate')) $('quoteInstallRate').value = '';
+  // Shower form inputs are overrides labelled Catalogue default when blank.
+  // Clearing these local form values never writes the vendor stock library.
+  for (const field of $('shNewPanel')?.querySelectorAll('[data-sh-new-rate]') || []) field.value = '';
+  $('shNewExtras')?.replaceChildren();
+  if (newQuote) {
+    // Neutral established inspector defaults; actual glass/colour selection remains
+    // visible and catalogue-driven, rather than guessing an unavailable default.
+    if ($('lineW')) $('lineW').value = $('lineW').defaultValue || '2050';
+    if ($('lineH')) $('lineH').value = $('lineH').defaultValue || '1970';
+    if ($('lineMesh')) $('lineMesh').checked = false;
+    if ($('lineMeshShutters')) $('lineMeshShutters').value = '0';
+    if ($('lineMeshPlacement')) $('lineMeshPlacement').value = 'left';
+    if ($('lineMeshCollapse')) $('lineMeshCollapse').value = 'center';
+    if ($('lineWheel')) $('lineWheel').value = '';
+    if ($('lineMeshWheel')) $('lineMeshWheel').value = '';
+    // Do not paint a pending price or old geometry from the departing project.
+    state.livePriceRequestId = (state.livePriceRequestId || 0) + 1;
+    if (state.liveTimer) { clearTimeout(state.liveTimer); state.liveTimer = null; }
+    pendingWorkspacePrices.get(savedSessionToken())?.controller.abort();
+    _previewGen++;
+    state.livePrice = null;
+    state.livePriceResolved = null;
+    state.livePriceDraft = null;
+    state._lastUnitCost = null;
+    state._lastCostRisk = null;
+    state._gateQuote = null;
+    state._gateLastSvg = null;
+    clearSellingCostHints();
+    renderWindowUnitWeight(null);
+    clearSeriesDesignSelection({refresh:false});
+    clearSlidingFixedDraft();
+    if (designerWorld() === 'window') resetWindowGeometryDraft({resetFill:true});
+  }
+}
 function resetDraftPlacementAfterAdd() {
-  // Keep product, sizes, colour, glass, and description/note for the next similar item.
-  // Clear one-off placement so the next opening is a new location (windows, doors, railings, etc.).
+  // Keep visible common product, dimensions, colour and glass, but no prior
+  // customer-location, description, bespoke label or per-item pricing override.
   clearSlidingFixedDraft();
   if (designerWorld() === 'window') resetWindowGeometryDraft({resetFill:true});
   clearSeriesDesignSelection({refresh:false});
-  const keepDesc = ($('lineDesc') && $('lineDesc').value) || '';
+  resetIndependentItemOverrides();
   state.selectedLine = null;
   state._previewLineId = null;
   state._previewKey = null;
   clearDraftSellingPrice();
   if ($('lineLocation')) $('lineLocation').value = '';
-  if ($('lineDesc')) $('lineDesc').value = keepDesc;
   if ($('partSide')) $('partSide').value = '';
   syncPartEntryVisibility();
   if ($('partSize')) $('partSize').value = '';
@@ -25280,7 +25339,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       resetHandleDrawingForProduct();
       loadTrackRailChoice();
       loadCartGlassOptions(); loadCartColourOptions();
-      if (typeof suggestLineDescription === 'function') suggestLineDescription({ fillIfEmpty: true });
+      if (typeof refreshQuoteCopySuggestions === 'function') refreshQuoteCopySuggestions();
       deselectCartIfSeriesChanged(prevBucket);
       invalidatePdfCache();
       // Never mutate a selected cart line's product — that overwrote series A when designing series B.
@@ -25854,6 +25913,7 @@ function resetSetupFormForNew() {
   state.activeQuoteGroup = 'Main';
   state.quoteGroupFilter = 'All';
   state._quoteCopySource = 'proj';
+  resetIndependentItemOverrides({newQuote:true});
   clearDraftSellingPrice();
   if ($('cartName')) $('cartName').value = '';
   if ($('cartCustomer')) $('cartCustomer').value = '';
@@ -29085,9 +29145,13 @@ function renderCopyChips(boxId, rows, targetId) {
 }
 async function refreshQuoteCopySuggestions(opts) {
   const product = ($('lineProduct') && $('lineProduct').value) || state.selectedProduct || '';
+  const context = () => JSON.stringify([savedSessionToken(),state.projectId,state._itemDraftEpoch || 0,
+    ($('lineProduct') && $('lineProduct').value) || state.selectedProduct || '']);
+  const requestedContext = context();
   try {
     const qs = withGstQuery({ product: product || '' });
     const data = await api('/api/quote/copy-suggestions?' + qs.toString());
+    if (requestedContext !== context()) return null;
     state._copySuggest = data;
     renderCopyChips('projTermsChips', data.terms, 'projTerms');
     renderCopyChips('printTermsChips', data.terms, 'printTerms');
@@ -29108,18 +29172,6 @@ async function refreshQuoteCopySuggestions(opts) {
     return data;
   } catch (e) {
     return null;
-  }
-}
-async function suggestLineDescription(opts) {
-  const data = await refreshQuoteCopySuggestions();
-  if (!data) return;
-  const el = $('lineDesc');
-  if (!el) return;
-  const fill = opts && opts.fillIfEmpty;
-  if (fill && el.value.trim()) return;
-  const first = (data.descriptions || [])[0];
-  if (first && first.text && (!el.value.trim() || !fill)) {
-    if (!el.value.trim()) el.value = first.text;
   }
 }
 if ($('btnProjDescSuggest')) $('btnProjDescSuggest').onclick = () => refreshQuoteCopySuggestions().then(() => toast('Tap a chip — same pattern as your generated and uploaded quotes'));
