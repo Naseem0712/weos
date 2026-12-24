@@ -1541,7 +1541,7 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
         quote = compute_gate(cfg)
         quote["commercial"] = special_commercial(quote, cfg, "gate")
         svg = gate_svg(cfg, quote=quote)
-        if raw.get("fabricationPreview") and not quote.get("skylight"):
+        if raw.get("fabricationPreview") and not quote.get("skylight") and not quote.get("sharedPrivacyScreen"):
             from WEOS.factory.fabrication import gate_geometry, marking_svg
 
             drawing = marking_svg({"id": "Gate", "qty": quote["qty"], "widthMm": quote["widthMm"],
@@ -1562,7 +1562,7 @@ def api_gate_drawing_pdf(body: dict[str, Any]) -> Response:
     # include the quote's commercial totals in this product drawing sheet.
     result = api_gate_quote({**body, "fabricationPreview": False})
     quote, svg = result["quote"], result["svg"]
-    if body.get("fabricationPreview") and not quote.get("skylight"):
+    if body.get("fabricationPreview") and not quote.get("skylight") and not quote.get("sharedPrivacyScreen"):
         from WEOS.factory.fabrication import gate_geometry, marking_svg
 
         svg = marking_svg({"id": "Gate", "qty": quote["qty"], "widthMm": quote["widthMm"],

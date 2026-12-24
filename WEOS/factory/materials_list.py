@@ -119,7 +119,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "rate": (nest.get("purchase") or {}).get("rate") if isinstance(nest.get("purchase"), Mapping) else None,
             "rateUnit": nest.get("purchaseRateUnit"),
             "amount": (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
-            "colour": _colour_label(line),
+            "colour": _str(cut.get("finish")) if q.get("sharedPrivacyScreen") else _colour_label(line),
             "remarks": cut.get("note") or cut.get("joint") or "",
             "ends": (f"{cut['startAngle']}° / {cut['endAngle']}°"
                      if cut.get("startAngle") is not None and cut.get("endAngle") is not None else
@@ -164,7 +164,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "rate": nest.get("purchaseRate"),
             "rateUnit": nest.get("purchaseRateUnit"),
             "amount": (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
-            "colour": _colour_label(line),
+            "colour": _str(nest.get("finish")) if q.get("sharedPrivacyScreen") else _colour_label(line),
             "remarks": f"used {nest.get('usedKg')} kg · purchase {nest.get('purchaseKg')} kg · bars {nest.get('bars')}",
         })
     hardware: list[dict[str, Any]] = []
@@ -212,8 +212,8 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
         **({"geometryVerified": q.get("geometryVerified") is True,
             "procurementWarnings": [
                 ("Missing profile weight: " if str(msg).endswith("weightKgPerM") else "Missing profile rate: ") + str(msg)
-                for msg in (q.get("incomplete") or []) if str(msg).endswith(("weightKgPerM", "purchase rate"))]}
-           if q.get("fixedFrameThrough") else {}),
+                for msg in (q.get("incomplete") or []) if str(msg).endswith(("weightKgPerM", "purchase rate"))] + list(q.get("procurementWarnings") or [])}
+           if q.get("fixedFrameThrough") or q.get("sharedPrivacyScreen") else {}),
     }
 
 

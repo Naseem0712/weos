@@ -1654,6 +1654,9 @@ def gate_coating_disabled(cfg: Mapping[str, Any]) -> bool:
 def compute_gate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Full factory + commercial quote for one gate/grill/privacy design."""
     c = ensure_gate_dims(cfg)
+    if isinstance(c.get("sharedPrivacyScreen"), Mapping):
+        from WEOS.factory.shared_privacy_screen import compute_shared_privacy_screen
+        return compute_shared_privacy_screen(c)
     roof = c.get("bayType") == "iron_skylight" or isinstance(c.get("skylight"), Mapping)
     if roof:
         if not isinstance(c.get("skylight"), Mapping):
@@ -3023,6 +3026,9 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     from WEOS.factory.svg_export import CAD_DIMENSION_REVISION
 
     q = quote or compute_gate(cfg)
+    if q.get("sharedPrivacyScreen"):
+        from WEOS.factory.shared_privacy_screen import shared_screen_svg
+        return shared_screen_svg(q)
     if q.get("skylight"):
         from WEOS.factory.iron_skylight_view import roof_sketch
         return roof_sketch(q)
@@ -3495,6 +3501,15 @@ def gate_customer_spec_rows(
 ) -> list[tuple[str, str]]:
     """Customer-facing gate/grill/privacy specs — flowing paragraphs, not skinny KV spam."""
     q = quote if isinstance(quote, Mapping) else {}
+    if q.get("sharedPrivacyScreen"):
+        d = q["screenLayout"]
+        spec = q["screenSpec"]
+        return [("","Fixed aluminium horizontal louver screen"),
+                ("SIZE",f'{q["widthMm"]:g} × {q["heightMm"]:g} mm'),
+                ("LAYOUT",f'{d["bayCount"]} equal clear bays, {q["wallPostCount"]} shared posts; {d["gapMm"]:g} mm open gaps (partial screening)'),
+                ("PROFILES",f'{spec["postProfile"]} posts; {spec["railProfile"]} rails; {spec["louverProfile"]} horizontal louvers'),
+                ("FINISH",f'{spec["frameworkFinish"]} posts and rails; {spec["louverFinish"]} horizontal louvers'),
+                ("FIXING",f'{spec["plate"]}; {spec["anchorsPerPost"]} × {spec["anchor"]} per support; verify site dimensions, post/rail spans, base/anchor suitability, welds and louver fixing with responsible engineer before fabrication')]
     ln = line if isinstance(line, Mapping) else {}
     c = cfg if isinstance(cfg, Mapping) else {}
     rows: list[tuple[str, str]] = []

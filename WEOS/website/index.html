@@ -4114,6 +4114,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                     <option value="sliding_gate">Sliding gate</option>
                     <option value="sliding_swing_gate">Swing + sliding</option>
                     <option value="fixed_louvers">Fixed louvers</option>
+                    <option value="shared_privacy">Shared-post privacy screen</option>
                     <option value="fixed_grill">Fixed grill</option>
                     <option value="iron_skylight">Pergola / skylight glass</option>
                   </select>
@@ -4140,6 +4141,36 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <div><label class="l" id="gtWidthLbl">W total</label><input id="gtWidth" type="number" step="any" value="3962.4" style="width:72px" title="Total clear gate width (or use Left/Right below)"/></div>
                 <div><label class="l" id="gtHeightLbl">H</label><input id="gtHeight" type="number" step="any" value="2438.4" style="width:72px"/></div>
                 <div class="gate-size-qty"><label class="l" for="gtQty">Qty</label><input id="gtQty" type="number" min="1" value="1" style="width:48px"/></div>
+              </div>
+              <div id="gtSharedPrivacy" style="display:none">
+                <p class="muted">Fixed horizontal screen with shared posts. Configurable finishes and fixings. Open gaps, not opaque. Verify site/structural fixing before manufacturing.</p>
+                <div class="rt-row">
+                  <div><label>Nominal bays</label><input id="gtScreenBays" type="number" min="1" max="100" value="5"></div>
+                  <div><label>Clear gap mm</label><input id="gtScreenGap" type="number" min="0" value="50"></div>
+                </div><div class="rt-row">
+                  <div><label>Post profile</label><select id="gtScreenPost"></select></div>
+                  <div><label>Louver profile</label><select id="gtScreenLouver"></select></div>
+                  <div><label>Rail profile</label><select id="gtScreenRail"></select></div>
+                </div><div class="rt-row">
+                  <div><label>Aluminium base/kg (blank: catalogue)</label><input id="gtScreenBase" type="number" min="0" step="any"></div>
+                  <div><label>Framework coating/kg</label><input id="gtScreenBlack" type="number" min="0" step="any"></div>
+                  <div><label>Louver coating/kg</label><input id="gtScreenTeak" type="number" min="0" step="any"></div>
+                </div><div class="rt-row">
+                  <div><label>Framework finish</label><input id="gtScreenFrameworkFinish" value="Black" maxlength="80"></div>
+                  <div><label>Louver finish</label><input id="gtScreenLouverFinish" value="Exterior Teak Wood" maxlength="80"></div>
+                </div><div class="rt-row">
+                  <div><label>Plate width mm</label><input id="gtScreenPlateW" type="number" min="1" value="200"></div>
+                  <div><label>Plate height mm</label><input id="gtScreenPlateH" type="number" min="1" value="200"></div>
+                  <div><label>Plate thickness mm</label><input id="gtScreenPlateT" type="number" min="1" value="12"></div>
+                  <div><label>Anchor Ø mm</label><input id="gtScreenAnchorD" type="number" min="1" value="10"></div>
+                  <div><label>Anchor length mm</label><input id="gtScreenAnchorL" type="number" min="1" value="100"></div>
+                  <div><label>Anchors per post</label><input id="gtScreenAnchorN" type="number" min="1" max="100" value="4"></div>
+                </div><div class="rt-row">
+                  <div><label>MS base plate/pc</label><input id="gtScreenPlate" type="number" min="0" step="any"></div>
+                  <div><label>Anchor/pc</label><input id="gtScreenAnchor" type="number" min="0" step="any"></div>
+                  <div><label>Labour/sft</label><input id="gtScreenLabour" type="number" min="0" step="any"></div>
+                  <div><label>Installation/sft</label><input id="gtScreenInstall" type="number" min="0" step="any"></div>
+                </div>
               </div>
               <div class="rt-row" id="gtFixedFrameFitFields" style="display:none">
                 <label class="l"><input type="checkbox" id="gtFixedFrameThrough"> Full-width top/bottom; verticals inside (no support rods)</label>
@@ -21162,6 +21193,12 @@ function _applyGateSecsPack(pack, { remount = true } = {}) {
       if ($(id) && $(id)._secPicker) refreshGateSectionPicker($(id));
     });
   }
+  for (const [id,def] of [['gtScreenPost','al_sil_150379_2_0'],['gtScreenLouver','al_sil_150367_1_2'],['gtScreenRail','']]) {
+    const el=$(id); if(!el) continue;
+    const prior=el.value||el.dataset.saved||def;
+    el.replaceChildren(new Option('Select exact profile',''),...all.filter(p=>p.material==='aluminium'&&p.shape==='hollow_rect').map(p=>new Option(p.pickerLabel||p.name,p.sectionId)));
+    if([...el.options].some(o=>o.value===prior)) el.value=prior;
+  }
   syncWoodenMaxSetup(all);
   syncSkyProfileTurns();
   return all;
@@ -21221,7 +21258,11 @@ function populateGateTools(cfg) {
   const u = gateSizeUnit();
   const toDisp = (mm) => (mm != null && Number.isFinite(Number(mm))) ? gateFromMm(Number(mm), u) : '';
   state._gateSizeUnit = u;
-  set('gtBayType', cfg.skylight ? 'iron_skylight' : cfg.bayType);
+  set('gtBayType', cfg.sharedPrivacyScreen ? 'shared_privacy' : cfg.skylight ? 'iron_skylight' : cfg.bayType);
+  const scr=cfg.sharedPrivacyScreen||{};
+  for(const [id,k,def] of [['gtScreenBays','bayCount',5],['gtScreenGap','targetGapMm',50],['gtScreenPost','postSectionId','al_sil_150379_2_0'],['gtScreenLouver','louverSectionId','al_sil_150367_1_2'],['gtScreenRail','railSectionId',''],['gtScreenBase','baseAluminiumRatePerKg',''],['gtScreenBlack','frameworkCoatingRatePerKg',scr.blackCoatingRatePerKg??''],['gtScreenTeak','louverCoatingRatePerKg',scr.teakCoatingRatePerKg??''],['gtScreenFrameworkFinish','frameworkFinish','Black'],['gtScreenLouverFinish','louverFinish','Exterior Teak Wood'],['gtScreenPlateW','plateWidthMm',200],['gtScreenPlateH','plateHeightMm',200],['gtScreenPlateT','plateThicknessMm',12],['gtScreenAnchorD','anchorDiameterMm',10],['gtScreenAnchorL','anchorLengthMm',100],['gtScreenAnchorN','anchorsPerPost',4],['gtScreenPlate','plateRatePerPc',''],['gtScreenAnchor','anchorRatePerPc',''],['gtScreenLabour','labourRatePerSft',''],['gtScreenInstall','installationRatePerSft','']]){
+    $(id).dataset.saved=scr[k]??def;$(id).value=scr[k]??def;
+  }
   $('gtFixedFrameThrough').checked = cfg.fixedFrameThrough === true;
   if ($('gtFixedSupportRods')) $('gtFixedSupportRods').checked = cfg.bayType==='fixed_louvers' && !cfg.fixedFrameThrough && cfg.omitSupportRods!==true && Number(cfg.supportRodCount)>0;
   set('gtFixedFitDeduction', cfg.fixedFitDeductionMm ?? 5);
@@ -21641,7 +21682,8 @@ function syncGateUiRows() {
   if ($('gtCoatRateField')) $('gtCoatRateField').hidden = uncoated;
   if ($('gtCoat')) $('gtCoat').disabled = uncoated;
   const roof = bay === 'iron_skylight';
-  const fixed = roof || bay.startsWith('fixed_');
+  const shared=bay==='shared_privacy';
+  const fixed = shared || roof || bay.startsWith('fixed_');
   const mixed = bay === 'sliding_swing_gate';
   const sliding = bay.startsWith('sliding');
   const grill = roof || bay === 'fixed_grill' || (!fixed && $('gtInfill').value === 'grill');
@@ -21661,7 +21703,8 @@ function syncGateUiRows() {
   const pattern = (['pattern', 'pattern_proportional'].includes(gapMode) ||
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
-  show('gtPatternChoice', !diagonal);
+  show('gtSharedPrivacy', shared);
+  show('gtPatternChoice', !diagonal && !shared);
   show('gtSkylight', roof);
   show('gtSkySettingsJump', roof);
   $('gtMsBrand').placeholder = roof ? 'APL Apollo / Tata' : 'Optional';
@@ -21691,12 +21734,12 @@ function syncGateUiRows() {
     addGateCustomMember();
   }
   show('gtGrillRow', grill);
-  show('gtLouverRow', !grill);
+  show('gtLouverRow', !grill && !shared);
   show('gtPatternBlock', pattern);
   show('gtInfillField', !fixed);
   show('gtDirectionField', !diagonal && !custom);
   show('gtChokhatField', !fixed);
-  show('gtFrameSectionField', fixed || chokhat);
+  show('gtFrameSectionField', !shared && (fixed || chokhat));
   show('gtFixedFrameFitFields', bay === 'fixed_louvers' && !state._woodenmaxPreset);
   show('gtHwPackageField', !fixed);
   if ($('gtFixedSupportRods')) $('gtFixedSupportRods').disabled=$('gtFixedFrameThrough').checked;
@@ -21755,6 +21798,15 @@ function gateCfgFromUi() {
   const unit = gateSizeUnit();
   const widthMm = gateToMm(n('gtWidth', unit === 'ft' ? 13 : (unit === 'mm' ? 3962 : 156)), unit);
   const heightMm = gateToMm(n('gtHeight', unit === 'ft' ? 8 : (unit === 'mm' ? 2438 : 96)), unit);
+  if(bay==='shared_privacy'){
+    const optional=id=>s(id)===''?undefined:n(id);
+    for(const id of ['gtScreenLabour','gtScreenInstall']) if(s(id)==='') throw new Error('Enter labour and installation rates');
+    return {bayType:'fixed_louvers',widthMm,heightMm,sizeUnit:unit,qty:n('gtQty',1),
+      ...fabricatedRateInputs(),finish:s('gtScreenFrameworkFinish')+' / '+s('gtScreenLouverFinish'),sharedPrivacyScreen:{
+        bayCount:n('gtScreenBays'),targetGapMm:n('gtScreenGap'),postSectionId:s('gtScreenPost'),louverSectionId:s('gtScreenLouver'),railSectionId:s('gtScreenRail'),
+        baseAluminiumRatePerKg:optional('gtScreenBase'),frameworkCoatingRatePerKg:optional('gtScreenBlack'),louverCoatingRatePerKg:optional('gtScreenTeak'),frameworkFinish:s('gtScreenFrameworkFinish'),louverFinish:s('gtScreenLouverFinish'),plateWidthMm:n('gtScreenPlateW'),plateHeightMm:n('gtScreenPlateH'),plateThicknessMm:n('gtScreenPlateT'),anchorDiameterMm:n('gtScreenAnchorD'),anchorLengthMm:n('gtScreenAnchorL'),anchorsPerPost:n('gtScreenAnchorN'),
+        plateRatePerPc:optional('gtScreenPlate'),anchorRatePerPc:optional('gtScreenAnchor'),labourRatePerSft:n('gtScreenLabour'),installationRatePerSft:n('gtScreenInstall')}};
+  }
   const gapMm = Math.max(0, n('gtGap', 25));
   const bladeEl = $('gtBladeCount');
   const bladeN = bladeEl && bladeEl.value !== '' ? Number(bladeEl.value) : NaN;
@@ -22078,7 +22130,7 @@ async function gateAdd(opts) {
     productId: 'gates_privacy',
     productType: 'gate',
     category: q.skylight ? 'Iron fabrication' : 'Gates',
-    displayName: q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : q.fixedFrameThrough ? 'Aluminium vertical louvers' : 'Gate / Privacy screen',
+    displayName: q.sharedPrivacyScreen ? 'Fixed aluminium horizontal louver screen' : q.skylight ? (q.skylight.designName || 'Pergola / skylight glazing') : q.fixedFrameThrough ? 'Aluminium vertical louvers' : 'Gate / Privacy screen',
     width: q.openingWidthMm ?? q.widthMm,
     height: q.openingHeightMm ?? q.heightMm,
     qty: cfg.qty || 1,
@@ -24517,7 +24569,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtScreenFrameworkFinish','gtScreenLouverFinish','gtScreenPlateW','gtScreenPlateH','gtScreenPlateT','gtScreenAnchorD','gtScreenAnchorL','gtScreenAnchorN','gtScreenBays','gtScreenGap','gtScreenPost','gtScreenLouver','gtScreenRail','gtScreenBase','gtScreenBlack','gtScreenTeak','gtScreenPlate','gtScreenAnchor','gtScreenLabour','gtScreenInstall','gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {

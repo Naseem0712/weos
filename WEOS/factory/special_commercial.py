@@ -100,7 +100,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
                 area = w * h / (304.8 ** 2)
 
     pending_preset = gate and isinstance(quote.get("woodenmaxPreset"), Mapping) and quote["woodenmaxPreset"].get("ready") is not True
-    pending_skylight = gate and bool(quote.get("skylight")) and not complete
+    pending_skylight = gate and bool(quote.get("skylight") or quote.get("sharedPrivacyScreen")) and not complete
     pattern_blocked = gate and quote.get("patternFits") is False
     errors = (list(quote.get("warnings") or []) or ["The fill pattern does not fit the clear opening."]) if pattern_blocked else []
     if unit == "kg":
@@ -127,7 +127,7 @@ def special_commercial(quote: Mapping[str, Any], cfg: Mapping[str, Any], kind: s
     if pending_preset:
         errors.extend(quote.get("incomplete") or ["Complete the WoodenMax preset material cost first."])
     if pending_skylight:
-        errors.extend(quote.get("incomplete") or ["Complete the skylight material and hardware costs first."])
+        errors.extend(quote.get("incomplete") or ["Complete the material and hardware costs first."])
     if billed and not pattern_blocked and not pending_preset and not pending_skylight:
         if raw_rate not in (None, ""):
             rate = _num(raw_rate)
