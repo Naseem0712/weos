@@ -96,7 +96,8 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
         if not isinstance(cut, Mapping) or _f(cut.get("pieces")) <= 0:
             continue
         sid = _str(cut.get("sectionId"))
-        nest = nests.get(sid) if isinstance(nests.get(sid), Mapping) else {}
+        nest_key = cut.get("nestKey",sid) if q.get("sharedPrivacyScreen") else sid
+        nest = nests.get(nest_key) if isinstance(nests.get(nest_key), Mapping) else {}
         materials.append({
             "kind": "profile",
             "name": _str(cut.get("sectionName") or sid),
@@ -151,7 +152,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "kind": "section_total",
             "name": f"TOTAL {_str(nest.get('sectionName') or sid)}",
             "seriesId": "structural",
-            "sectionId": sid,
+            "sectionId": nest.get("sectionId",sid) if q.get("sharedPrivacyScreen") else sid,
             "role": "section_total",
             "pcs": nest.get("bars"),
             "unit": "bars",
@@ -165,7 +166,7 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "rateUnit": nest.get("purchaseRateUnit"),
             "amount": (nest.get("purchase") or {}).get("amount") if isinstance(nest.get("purchase"), Mapping) else None,
             "colour": _str(nest.get("finish")) if q.get("sharedPrivacyScreen") else _colour_label(line),
-            "remarks": f"used {nest.get('usedKg')} kg · purchase {nest.get('purchaseKg')} kg · bars {nest.get('bars')}",
+            "remarks": f"used {nest.get('usedKg')} kg · purchase {nest.get('purchaseKg')} kg · bars {nest.get('bars')}" + (f" · coating {nest.get('coatingBasisQty'):g} {nest.get('coatingUnit')} × {nest.get('coatingRate'):g}" if q.get("sharedPrivacyScreen") and nest.get("coatingRate") is not None else ""),
         })
     hardware: list[dict[str, Any]] = []
     for h in q.get("hardware") or []:

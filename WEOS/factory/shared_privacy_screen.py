@@ -46,9 +46,13 @@ def compute_shared_privacy_screen(cfg):
             base = s.get("baseAluminiumRatePerKg")
             if base in (None, "") and p.get("purchaseRateUnit") == "kg":
                 base = p.get("purchaseRate")
-            coat = s.get("louverCoatingRatePerKg" if role == "louver" else "frameworkCoatingRatePerKg", s.get("teakCoatingRatePerKg" if role == "louver" else "blackCoatingRatePerKg"))
+            group = "louver" if role == "louver" else "framework"
+            unit = s.get(group+"CoatingUnit","kg")
+            if unit not in ("kg","rft"):
+                raise ValueError("Choose coating /kg or /RFT")
+            coat = s.get(group+"CoatingRate", s.get(group+"CoatingRatePerKg", s.get("teakCoatingRatePerKg" if role == "louver" else "blackCoatingRatePerKg")))
             if base not in (None,"") and coat not in (None,"") and float(base)>0 and float(coat)>=0 and math.isfinite(float(base)+float(coat)):
-                p.update(purchaseRate=float(base)+float(coat), purchaseRateUnit="kg")
+                p.update(purchaseRate=float(base), purchaseRateUnit="kg",screenCoatingRate=float(coat),screenCoatingUnit=unit)
             else:
                 p["purchaseRate"] = None
                 missing.append(f"Missing {role} finished profile purchase rate")
@@ -57,12 +61,9 @@ def compute_shared_privacy_screen(cfg):
         return p
     post = section("post", framework_finish)
     blade = section("louver", louver_finish)
-    rail = section("rail", framework_finish)
-    if blade["sectionId"] == post["sectionId"] or blade["sectionId"] == rail["sectionId"]:
-        raise ValueError("Select distinct louver SKU from framework members")
-    if rail["sectionId"] == post["sectionId"] and rail.get("purchaseRate") != post.get("purchaseRate"):
-        raise ValueError("Identical framework profile SKUs must have the same rate")
-    pf, bf, rf = [float(p.get("faceWidthMm") or p["widthMm"]) for p in (post, blade, rail)]
+    rail = None if s.get("includeRails") is False else section("rail", framework_finish)
+    pf,bf = [float(p.get("faceWidthMm") or p["widthMm"]) for p in (post,blade)]
+    rf = float(rail.get("faceWidthMm") or rail["widthMm"]) if rail else 0
     gap = float(s["targetGapMm"])
     clear_w = (w - (bays + 1)*pf)/bays
     clear_h = h - 2*rf
@@ -75,17 +76,48 @@ def compute_shared_privacy_screen(cfg):
         raise ValueError("Louver pattern does not fit")
     cuts = [
         _cut_row(design_id="shared-post", bay_id=None, leaf_id=None, role="shared_post", section=post, cut_mm=h, pcs=bays+1, angles=(90,90)),
-        _cut_row(design_id="top-bottom-rail", bay_id=None, leaf_id=None, role="horizontal_rail", section=rail, cut_mm=clear_w, pcs=2*bays, angles=(90,90)),
-        _cut_row(design_id="horizontal-louver", bay_id=None, leaf_id=None, role="horizontal_louver", section=blade, cut_mm=clear_w, pcs=count*bays, angles=(90,90)),
     ]
-    profiles = {p["sectionId"]:p for p in (post, rail, blade)}
-    nests = _nest_by_section(cuts, sections=profiles, kerf_mm=3, trim_mm=5, qty=qty)
-    for sid, n in nests.items():
-        n["finish"] = profiles[sid]["finish"]
-        # Finished full stock cost; user purchases complete bars.
+    members = [(cuts[0],post)]
+    if rail:
+        cut = _cut_row(design_id="top-bottom-rail", bay_id=None, leaf_id=None, role="horizontal_rail", section=rail, cut_mm=clear_w, pcs=2*bays, angles=(90,90))
+        cuts.append(cut); members.append((cut,rail))
+    cut = _cut_row(design_id="horizontal-louver", bay_id=None, leaf_id=None, role="horizontal_louver", section=blade, cut_mm=clear_w, pcs=count*bays, angles=(90,90))
+    cuts.append(cut); members.append((cut,blade))
+    # A material SKU with another finish is a distinct purchased stock group.
+    # Keep the actual catalogue identity on every cut and nest, not a fake SKU.
+    groups = {}
+    profiles = {}
+    for cut,p in members:
+        sid=p["sectionId"]
+        key=(sid,p["finish"])
+        profiles[sid]=p
+        if key not in groups:
+            groups[key]=(p,[])
+        prior,batch=groups[key]
+        if any(prior.get(k)!=p.get(k) for k in ("purchaseRate","purchaseRateUnit","screenCoatingRate","screenCoatingUnit")):
+            raise ValueError("Identical SKU and finish must use the same rate and coating basis")
+        batch.append(cut)
+    nests = {}
+    for (sid,finish),(p,batch) in groups.items():
+        # unique group key separate from actual Section ID
+        key = sid if sum(k[0]==sid for k in groups)==1 else sid+"|"+finish
+        for cut in batch:
+            cut["nestKey"]=key
+        n = _nest_by_section(batch, sections={sid:p}, kerf_mm=3, trim_mm=5, qty=qty)[sid]
+        n["finish"]=finish
+        nests[key]=n
         if n.get("purchaseAmount") is not None and not n.get("incomplete"):
-            n["purchase"]["amount"] = n["purchaseAmount"]
-            n["costAmount"] = n["purchaseAmount"]
+            base_amount=n["purchaseAmount"]
+            rate=p.get("screenCoatingRate")
+            unit=p.get("screenCoatingUnit")
+            basis=n["bars"]*n["stockLengthFt"] if unit=="rft" else n.get("purchaseKg")
+            # Exact ft dimensions from mm; avoid rounding purchaseM or per-ft stock labels.
+            if unit=="rft":
+                basis=n["bars"]*n["stockLengthMm"]/304.8
+            coat_amount=money_n(basis*rate) if rate is not None and basis is not None else 0
+            n.update(baseMaterialAmount=base_amount,coatingAmount=coat_amount,coatingRate=rate,coatingUnit=unit,coatingBasisQty=basis if rate is not None else None)
+            n["purchase"]["amount"] = money_n(base_amount+coat_amount)
+            n["costAmount"] = n["purchase"]["amount"]
         if n.get("incomplete"):
             missing.extend(n.get("missing") or [])
     hardware = []
@@ -107,7 +139,8 @@ def compute_shared_privacy_screen(cfg):
     install = float(s["installationRatePerSft"])
     if not all(math.isfinite(x) and x >= 0 for x in (labour,install)):
         raise ValueError("Enter valid labour and installation rates")
-    parts = {"aluminium":money_n(sum(n.get("costAmount") or 0 for n in nests.values())),
+    parts = {"aluminium":money_n(sum(n.get("baseMaterialAmount") or 0 for n in nests.values())),
+             "coating":money_n(sum(n.get("coatingAmount") or 0 for n in nests.values())),
              "hardware":money_n(sum(x["amount"] or 0 for x in hardware)*qty),
              "labour":money_n(area*qty*labour),"installation":money_n(area*qty*install)}
     total = money_n(sum(parts.values()))
@@ -116,7 +149,7 @@ def compute_shared_privacy_screen(cfg):
     return {"ok":not missing,"incomplete":list(dict.fromkeys(missing)), "geometryVerified":False,
             "procurementWarnings":[warning], "sharedPrivacyScreen":True,"bayType":"fixed_louvers",
             "description":f"Fixed aluminium horizontal louver screen · {framework_finish} shared posts/rails · {louver_finish} louvers · Partial screening (open gaps)",
-            "screenSpec":{"frameworkFinish":framework_finish,"louverFinish":louver_finish,"postProfile":post["name"],"railProfile":rail["name"],"louverProfile":blade["name"],"plate":plate_label,"anchor":anchor_label,"anchorsPerPost":anchors_per_post},
+            "screenSpec":{"frameworkFinish":framework_finish,"louverFinish":louver_finish,"postProfile":post["name"],"railProfile":rail["name"] if rail else "No separate rails","louverProfile":blade["name"],"plate":plate_label,"anchor":anchor_label,"anchorsPerPost":anchors_per_post},
             "widthMm":w,"heightMm":h,"areaSft":area,"qty":qty,"visualWidthMm":w,
             "louverGapMm":gap,"wallPostCount":bays+1,"leafCount":0,"fixedBays":[],"sharedBayCount":bays,"bladeCountTotal":count*bays,
             "frameSectionId":post["sectionId"],"louverSectionId":blade["sectionId"],"cuts":cuts,"cutList":cuts,"nests":nests,
@@ -144,7 +177,8 @@ def shared_screen_svg(q):
         a.append(rect(i*(p+c),0,p,h,frame_colour))
     for i in range(d["bayCount"]):
         x=p+i*(p+c)
-        a.extend([rect(x,0,c,r,frame_colour),rect(x,h-r,c,r,frame_colour)])
+        if r:
+            a.extend([rect(x,0,c,r,frame_colour),rect(x,h-r,c,r,frame_colour)])
         for j in range(d["louverCountPerBay"]):
             a.append(rect(x,r+d["edgeGapMm"]+j*(b+d["gapMm"]),c,b,louver_colour))
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -70 {w+40} {h+140}"><text x="{w/2}" y="-20" text-anchor="middle" font-size="38">{escape(str(w))} × {escape(str(h))} mm · {d["bayCount"]} bays</text>{"".join(a)}</svg>'

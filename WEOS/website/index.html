@@ -4150,11 +4150,11 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 </div><div class="rt-row">
                   <div><label>Post profile</label><select id="gtScreenPost"></select></div>
                   <div><label>Louver profile</label><select id="gtScreenLouver"></select></div>
-                  <div><label>Rail profile</label><select id="gtScreenRail"></select></div>
+                  <div><label>Separate top/bottom rails</label><select id="gtScreenRails"><option value="yes">Included</option><option value="no">No separate rails</option></select></div><div><label>Rail profile</label><select id="gtScreenRail"></select></div>
                 </div><div class="rt-row">
                   <div><label>Aluminium base/kg (blank: catalogue)</label><input id="gtScreenBase" type="number" min="0" step="any"></div>
-                  <div><label>Framework coating/kg</label><input id="gtScreenBlack" type="number" min="0" step="any"></div>
-                  <div><label>Louver coating/kg</label><input id="gtScreenTeak" type="number" min="0" step="any"></div>
+                  <div><label>Framework coating rate</label><input id="gtScreenBlack" type="number" min="0" step="any"><select id="gtScreenFrameworkUnit"><option value="kg">per kg</option><option value="rft">per RFT</option></select></div>
+                  <div><label>Louver coating rate</label><input id="gtScreenTeak" type="number" min="0" step="any"><select id="gtScreenLouverUnit"><option value="kg">per kg</option><option value="rft">per RFT</option></select></div><small>Coating charged on full purchased stock, not cut length.</small>
                 </div><div class="rt-row">
                   <div><label>Framework finish</label><input id="gtScreenFrameworkFinish" value="Black" maxlength="80"></div>
                   <div><label>Louver finish</label><input id="gtScreenLouverFinish" value="Exterior Teak Wood" maxlength="80"></div>
@@ -21260,7 +21260,8 @@ function populateGateTools(cfg) {
   state._gateSizeUnit = u;
   set('gtBayType', cfg.sharedPrivacyScreen ? 'shared_privacy' : cfg.skylight ? 'iron_skylight' : cfg.bayType);
   const scr=cfg.sharedPrivacyScreen||{};
-  for(const [id,k,def] of [['gtScreenBays','bayCount',5],['gtScreenGap','targetGapMm',50],['gtScreenPost','postSectionId','al_sil_150379_2_0'],['gtScreenLouver','louverSectionId','al_sil_150367_1_2'],['gtScreenRail','railSectionId',''],['gtScreenBase','baseAluminiumRatePerKg',''],['gtScreenBlack','frameworkCoatingRatePerKg',scr.blackCoatingRatePerKg??''],['gtScreenTeak','louverCoatingRatePerKg',scr.teakCoatingRatePerKg??''],['gtScreenFrameworkFinish','frameworkFinish','Black'],['gtScreenLouverFinish','louverFinish','Exterior Teak Wood'],['gtScreenPlateW','plateWidthMm',200],['gtScreenPlateH','plateHeightMm',200],['gtScreenPlateT','plateThicknessMm',12],['gtScreenAnchorD','anchorDiameterMm',10],['gtScreenAnchorL','anchorLengthMm',100],['gtScreenAnchorN','anchorsPerPost',4],['gtScreenPlate','plateRatePerPc',''],['gtScreenAnchor','anchorRatePerPc',''],['gtScreenLabour','labourRatePerSft',''],['gtScreenInstall','installationRatePerSft','']]){
+  $('gtScreenRails').value=scr.includeRails===false?'no':'yes';
+  for(const [id,k,def] of [['gtScreenBays','bayCount',5],['gtScreenGap','targetGapMm',50],['gtScreenPost','postSectionId','al_sil_150379_2_0'],['gtScreenLouver','louverSectionId','al_sil_150367_1_2'],['gtScreenRail','railSectionId',''],['gtScreenBase','baseAluminiumRatePerKg',''],['gtScreenBlack','frameworkCoatingRate',scr.frameworkCoatingRatePerKg??scr.blackCoatingRatePerKg??''],['gtScreenTeak','louverCoatingRate',scr.louverCoatingRatePerKg??scr.teakCoatingRatePerKg??''],['gtScreenFrameworkUnit','frameworkCoatingUnit','kg'],['gtScreenLouverUnit','louverCoatingUnit','kg'],['gtScreenFrameworkFinish','frameworkFinish','Black'],['gtScreenLouverFinish','louverFinish','Exterior Teak Wood'],['gtScreenPlateW','plateWidthMm',200],['gtScreenPlateH','plateHeightMm',200],['gtScreenPlateT','plateThicknessMm',12],['gtScreenAnchorD','anchorDiameterMm',10],['gtScreenAnchorL','anchorLengthMm',100],['gtScreenAnchorN','anchorsPerPost',4],['gtScreenPlate','plateRatePerPc',''],['gtScreenAnchor','anchorRatePerPc',''],['gtScreenLabour','labourRatePerSft',''],['gtScreenInstall','installationRatePerSft','']]){
     $(id).dataset.saved=scr[k]??def;$(id).value=scr[k]??def;
   }
   $('gtFixedFrameThrough').checked = cfg.fixedFrameThrough === true;
@@ -21704,6 +21705,7 @@ function syncGateUiRows() {
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtSharedPrivacy', shared);
+  $('gtScreenRail').disabled=$('gtScreenRails').value==='no';
   show('gtPatternChoice', !diagonal && !shared);
   show('gtSkylight', roof);
   show('gtSkySettingsJump', roof);
@@ -21803,8 +21805,8 @@ function gateCfgFromUi() {
     for(const id of ['gtScreenLabour','gtScreenInstall']) if(s(id)==='') throw new Error('Enter labour and installation rates');
     return {bayType:'fixed_louvers',widthMm,heightMm,sizeUnit:unit,qty:n('gtQty',1),
       ...fabricatedRateInputs(),finish:s('gtScreenFrameworkFinish')+' / '+s('gtScreenLouverFinish'),sharedPrivacyScreen:{
-        bayCount:n('gtScreenBays'),targetGapMm:n('gtScreenGap'),postSectionId:s('gtScreenPost'),louverSectionId:s('gtScreenLouver'),railSectionId:s('gtScreenRail'),
-        baseAluminiumRatePerKg:optional('gtScreenBase'),frameworkCoatingRatePerKg:optional('gtScreenBlack'),louverCoatingRatePerKg:optional('gtScreenTeak'),frameworkFinish:s('gtScreenFrameworkFinish'),louverFinish:s('gtScreenLouverFinish'),plateWidthMm:n('gtScreenPlateW'),plateHeightMm:n('gtScreenPlateH'),plateThicknessMm:n('gtScreenPlateT'),anchorDiameterMm:n('gtScreenAnchorD'),anchorLengthMm:n('gtScreenAnchorL'),anchorsPerPost:n('gtScreenAnchorN'),
+        bayCount:n('gtScreenBays'),targetGapMm:n('gtScreenGap'),postSectionId:s('gtScreenPost'),louverSectionId:s('gtScreenLouver'),railSectionId:s('gtScreenRail'),includeRails:s('gtScreenRails')!=='no',
+        baseAluminiumRatePerKg:optional('gtScreenBase'),frameworkCoatingRate:optional('gtScreenBlack'),louverCoatingRate:optional('gtScreenTeak'),frameworkCoatingUnit:s('gtScreenFrameworkUnit'),louverCoatingUnit:s('gtScreenLouverUnit'),frameworkFinish:s('gtScreenFrameworkFinish'),louverFinish:s('gtScreenLouverFinish'),plateWidthMm:n('gtScreenPlateW'),plateHeightMm:n('gtScreenPlateH'),plateThicknessMm:n('gtScreenPlateT'),anchorDiameterMm:n('gtScreenAnchorD'),anchorLengthMm:n('gtScreenAnchorL'),anchorsPerPost:n('gtScreenAnchorN'),
         plateRatePerPc:optional('gtScreenPlate'),anchorRatePerPc:optional('gtScreenAnchor'),labourRatePerSft:n('gtScreenLabour'),installationRatePerSft:n('gtScreenInstall')}};
   }
   const gapMm = Math.max(0, n('gtGap', 25));
@@ -21974,8 +21976,8 @@ function renderGateDraftDetails(q) {
   const cuts = new Map();
   for (const cut of q.cuts || []) {
     if (!(cut.pieces > 0)) continue;
-    const key = cut.sectionId || cut.sectionName;
-    const entry = cuts.get(key) || {name:cut.sectionName || key,pieces:0,kg:0,known:true,lengths:new Set()};
+    const key = cut.nestKey || cut.sectionId || cut.sectionName;
+    const entry = cuts.get(key) || {name:(cut.sectionName || key)+(q.sharedPrivacyScreen?' · '+cut.finish:''),pieces:0,kg:0,known:true,lengths:new Set()};
     entry.pieces += Number(cut.pieces);
     entry.lengths.add(cut.cutLengthMm);
     if (cut.usedKg == null) entry.known = false;
@@ -21986,7 +21988,8 @@ function renderGateDraftDetails(q) {
     const nest = q.nests?.[key];
     const profileCost = nest?.costAmount != null ? Number(nest.costAmount) : null;
     const pcRate = profileCost == null ? '' : '<small>'+money(profileCost/(x.pieces*Math.max(1,q.qty||1)))+' / cut</small>';
-    return `<tr><th scope="row">${esc(x.name)}<small>${x.pieces} pc / unit · ${[...x.lengths].map(esc).join(', ')} mm · ${x.known?x.kg.toFixed(2)+' kg':'weight not verified'}</small></th><td>${profileCost == null ? '—' : money(profileCost)}${pcRate}</td></tr>`;
+    const coatDetail = q.sharedPrivacyScreen && nest?.coatingRate!=null ? '<small>Coating: '+esc(Number(nest.coatingBasisQty.toFixed(3)))+' '+esc(nest.coatingUnit)+' full stock × '+money(nest.coatingRate)+' = '+money(nest.coatingAmount)+'</small>' : '';
+    return `<tr><th scope="row">${esc(x.name)}<small>${x.pieces} pc / unit · ${[...x.lengths].map(esc).join(', ')} mm · ${x.known?x.kg.toFixed(2)+' kg':'weight not verified'}</small></th><td>${profileCost == null ? '—' : money(profileCost)}${pcRate}${coatDetail}</td></tr>`;
   });
   for (const hw of q.hardware || []) rows.push(`<tr><th scope="row">${esc(hw.name)}<small>${esc(hw.qty)} ${esc(hw.isPackage?'set':'pc')} / unit${hw.includedInPackage?' · in package':''}</small></th><td>${hw.includedInPackage?'Included':hw.amount != null?money(hw.amount*Math.max(1,q.qty||1)):'—'}</td></tr>`);
   const known = q.weight || {};
@@ -24569,7 +24572,7 @@ for (const [id, other] of [['gtLeftGate','gtRightGate'], ['gtRightGate','gtLeftG
     if ($('gtBayType').value === 'sliding_swing_gate' && (id !== 'gtWidth' || $('gtLeftGate').value)) $(other).value = '';
   });
 }
-['gtScreenFrameworkFinish','gtScreenLouverFinish','gtScreenPlateW','gtScreenPlateH','gtScreenPlateT','gtScreenAnchorD','gtScreenAnchorL','gtScreenAnchorN','gtScreenBays','gtScreenGap','gtScreenPost','gtScreenLouver','gtScreenRail','gtScreenBase','gtScreenBlack','gtScreenTeak','gtScreenPlate','gtScreenAnchor','gtScreenLabour','gtScreenInstall','gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
+['gtScreenRails','gtScreenFrameworkUnit','gtScreenLouverUnit','gtScreenFrameworkFinish','gtScreenLouverFinish','gtScreenPlateW','gtScreenPlateH','gtScreenPlateT','gtScreenAnchorD','gtScreenAnchorL','gtScreenAnchorN','gtScreenBays','gtScreenGap','gtScreenPost','gtScreenLouver','gtScreenRail','gtScreenBase','gtScreenBlack','gtScreenTeak','gtScreenPlate','gtScreenAnchor','gtScreenLabour','gtScreenInstall','gtFixedFrameThrough','gtFixedSupportRods','gtFixedFitDeduction','gtBayType','gtChokhat','gtMixedSwingSide','gtHinges','gtPillarPosition','gtInfill','gtDirection','gtFoldLeft','gtFoldRight','gtWidth','gtHeight','gtLeftGate','gtRightGate','gtSizeUnit','gtGap','gtGapMode','gtBladeCount','gtBladeGapStyle','gtCrossCount','gtCrossGap','gtQty','gtMsRate','gtMsBarKg','gtMsStock','gtAlRate','gtCoat','gtFab','gtHwPkg','gtFrameSec','gtWallPostSec','gtLeafSec','gtLouverSec','gtSupportSec','gtGrillSec','gtCrossSec','gtGrillStyle','gtTrackChSec','gtTrackBarSec','gtSlideMain','gtSwingLeaf','gtHandleSide','gtHandleSideAll','gtNotes','gtMsBrand','gtPrimerType','gtQuoteScope','gtSideWall','gtMidPillarEn','gtMidPillar'].forEach(id => {
   const el = $(id);
   if (!el) return;
   el.addEventListener('change', () => {

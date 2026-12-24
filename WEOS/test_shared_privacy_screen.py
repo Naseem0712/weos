@@ -52,3 +52,35 @@ class SharedScreen(TestCase):
         c["sharedPrivacyScreen"].pop("plateRatePerPc")
         q=api_gate_quote(c)["quote"]
         self.assertIsNone(q["commercial"]["sellingAmount"])
+    def test_rft_coating_and_same_sku_finish_separation(self):
+        c=self.config()
+        s=c["sharedPrivacyScreen"]
+        s.update(railSectionId=s["louverSectionId"],frameworkCoatingUnit="rft",louverCoatingUnit="rft",frameworkCoatingRate=35,louverCoatingRate=35,plateRatePerPc=850,anchorRatePerPc=80)
+        q=compute_gate(c)
+        self.assertTrue(q["ok"],q["incomplete"])
+        groups=[n for n in q["nests"].values() if n["sectionId"]==s["louverSectionId"]]
+        self.assertEqual({n["finish"] for n in groups},{"Black","Exterior Teak Wood"})
+        self.assertEqual(len(groups),2)
+        for n in q["nests"].values():
+            self.assertEqual(n["coatingBasisQty"],n["bars"]*n["stockLengthMm"]/304.8)
+            self.assertEqual(n["coatingAmount"],round(n["coatingBasisQty"]*35,2))
+        self.assertEqual(q["cost"]["breakdown"]["coating"],sum(n["coatingAmount"] for n in q["nests"].values()))
+        m=_materials_rows_for_gate({"options":{"gate":c,"gateQuote":q},"qty":1},product=None)
+        both=[n for n in m["materials"] if n["sectionId"]==s["louverSectionId"] and n["kind"]=="section_total"]
+        self.assertEqual({n["colour"] for n in both},{"Black","Exterior Teak Wood"})
+        self.assertTrue(all("rft" in n["remarks"] for n in both))
+        s["includeRails"]=False
+        s["railSectionId"]=""
+        q=compute_gate(c)
+        self.assertTrue(q["ok"],q["incomplete"])
+        self.assertEqual(q["screenLayout"]["railFaceMm"],0)
+        self.assertEqual(len(q["cuts"]),2)
+        self.assertEqual(q["screenSpec"]["railProfile"],"No separate rails")
+        self.assertNotIn("horizontal_rail",{row["memberRole"] for row in q["cuts"]})
+    def test_kg_coating_old_inputs(self):
+        c=self.config()
+        q=compute_gate(c)
+        self.assertTrue(q["ok"],q["incomplete"])
+        for n in q["nests"].values():
+            self.assertEqual(n["coatingUnit"],"kg")
+            self.assertAlmostEqual(n["coatingAmount"],round(n["purchaseKg"]*n["coatingRate"],2),places=2)
