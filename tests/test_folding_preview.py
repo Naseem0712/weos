@@ -19,7 +19,10 @@ class TestFoldingPreview(TestCase):
     def test_aluminium_handed_packs_and_static_pdf(self):
         for l,r in ((2,2),(3,1),(0,3),(3,0)):
             with self.subTest(l=l,r=r):
-                draw = generate_job(4000,2200,"29mm_premium",system="bifold",fold_left=l,fold_right=r,drawing_only=True).drawing
+                # Three leaves cannot span 4m under the new 4ft per-leaf limit.
+                # Preserve the handed-pack/animation test with a feasible opening.
+                width = 3400 if l+r == 3 else 4000
+                draw = generate_job(width,2200,"29mm_premium",system="bifold",fold_left=l,fold_right=r,drawing_only=True).drawing
                 self.check(render_svg_string(draw), l,r)
                 self.assertNotIn("data-fold-layout", render_svg_string(draw,style="pdf"))
 

@@ -10,10 +10,10 @@ from WEOS.factory.tenant_catalogue import vendor_gst
 from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
 
 router = APIRouter(prefix='/api/public/v1')
-Extra = Literal['folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','cladding','pergola','skylight','ventilator']
+Extra = Literal['folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator']
 class Demo(BaseModel):
     model_config=ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
-    product: Literal['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','cladding','pergola','skylight','ventilator']
+    product: Literal['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator']
     width_mm: float = Field(ge=300,le=6500)
     height_mm: float = Field(ge=300,le=3500)
     qty: int = Field(default=1, ge=1,le=20)
@@ -21,7 +21,7 @@ class Demo(BaseModel):
     glass: str|None = Field(default=None,max_length=36,pattern=r'^[a-z0-9_]+$')
     finish: str|None = Field(default=None,max_length=24)
 
-EXTRAS={'folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','cladding','pergola','skylight','ventilator'}
+EXTRAS={'folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator'}
 
 def _image(svg):
     # Public native renderers emit their own SVG. Reject, never strip, unexpected content.
@@ -74,6 +74,19 @@ def build(req):
             args=dict(opening=layout) if f=='casement' else dict(zip(('tracks','glass_count','mesh_count'),map(int,layout.split('-'))))
             q=locked_window_preview(FINDER_PAGE,w,h,glass,finish,n,series=series,**args); svg=q.get('previewSvg'); price=q.get('priceBeforeGst'); response['scope']=q.get('serviceScope'); materials=['Aluminium outer frame','Glass','Compatible opening hardware'] if f=='casement' else ['Aluminium track and sash','Glass shutters','Interlock and operating hardware']
     elif p in EXTRAS:
+        if p in {'ventilator','skylight','folding'}:
+            from WEOS.api.public_mcp import compute, _get_configurations
+            opt=_get_configurations(p); layout=req.layout or opt['layouts'][0]; glass=req.glass or opt.get('defaultGlass'); finish=req.finish or next(iter(opt.get('finishes',[])),None)
+            if p=='ventilator':
+                from WEOS.factory.ventilator_public import estimate
+                q=estimate(w,h,n,layout,glass,finish,include_svg=True);image=_image(q.pop('svg',None))
+                return response|q|{'svg':image,'materials':['40mm casement profile system','Selected glass and fittings'],'note':q.get('note') or q.get('reason'),'reason':'no_public_price'} if q['status']=='HOLD' else response|q|{'svg':image,'materials':['40mm casement profile system','Selected glass and fittings']}
+            if p=='skylight':
+                from WEOS.factory.public_skylight import skylight_public_preview
+                q=skylight_public_preview(w,h,n,layout,glass,finish); response.update(layout=layout,glass=glass,finish=finish,design=q.get('design'),scope=q['serviceScope'],price_review_note=q.get('reason') or q['notice']);out=_finish(response,q.get('svg'),['MS roof frame and grid','Selected laminated glass','Pressure-plate fixing system'],q.get('priceBeforeGst'));
+                if out['status']=='indicative': out.pop('price_review_note',None);out['note']=q['notice']
+                return out
+            q=compute(Request(product=p,width_mm=w,height_mm=h,qty=n,layout=layout));return response|{'layout':layout,'status':'HOLD','reason':'no_public_price','note':q['note'],'nominal_leaf_count':q['nominal_leaf_count'],'nominal_leaf_width_mm':q['nominal_leaf_width_mm']}
         if p!='iron_gate' and any((req.layout,req.glass,req.finish)): raise ValueError('Extra options unavailable in this demo')
         if p=='iron_gate':
             from WEOS.factory.public_reference_pricing import gate_preview,gate_svg,gate_options,gate_public_geometry

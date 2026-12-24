@@ -17,6 +17,9 @@ DETAILS = {
     'iron_gate': ('Iron louver gate', 'iron-gate', 'Standard coated supply package with supported gate movement, louver orientation and pattern.', 'Confirm sliding/swing/folding movement, louver orientation, pattern, support and site clearance.'),
     'iron_grill': ('Standard MS security grill', 'iron-grill', 'Category-level planning range; actual grid, section and fitting require a measured quote.', 'Confirm grille pattern, sections, openings, finish and fixing with a fabricator.'),
     'aluminium_louver': ('Fixed aluminium facade louvers', 'aluminium-louvers', 'Category-level planning range; native sample depicts fixed horizontal blades.', 'Confirm blade orientation, face, spacing, frame/support sections and coating with a fabricator.'),
+    'ventilator': ('40 mm bathroom ventilator', 'ventilator-design', 'Native physical dimensions with minimum 4 sqft billable per opening; selected compatible glass and hardware.', 'Confirm split fixed or top-hung layout, glazing and finish.'),
+    'skylight': ('Laminated glass skylight', 'pergola-skylight', 'Native standard roof grid; fixed shading glazing or provisional access cell. Structural and operation details require review.', 'Confirm laminated make-up, dimensions, fixed/manual/motorized opening and structural supports.'),
+    'folding': ('Aluminium folding door planning', 'folding-door', 'Equal nominal leaf planning only; verified dedicated profile BOM required before selling price.', 'Confirm overall opening and preferred leaf count. Each leaf maximum 4 ft.'),
     'glass_partition': ('16×45 mm 1+1 glass partition', 'glass-partition', 'Standard 1+1 supply package, fixed and sliding glass panels.', 'Confirm 1+1 layout, glazing, finish and whether installation is required.'),
 }
 
@@ -72,7 +75,7 @@ def add_context(req, options, result):
     meta=product_details(req.product); result={**result,**{k:meta[k] for k in ('name','description','product_url','signup_url')}}
     result['configuration_url']=f"{ORIGIN}/software/{DETAILS[req.product][1]}#demo"
     # Only the validated native result can supply a matched preview configuration. A failed request cannot default.
-    if ('width_mm' in result and 'height_mm' in result and 'layout' in result and
+    if (req.product!='folding' and 'width_mm' in result and 'height_mm' in result and 'layout' in result and
             300<=result['width_mm']<=6500 and 300<=result['height_mm']<=3500 and 1<=result.get('qty',0)<=20):
         config={k:result.get(k) for k in ('product','width_mm','height_mm','qty','layout','glass','finish')}
         result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})

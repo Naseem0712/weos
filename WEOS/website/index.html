@@ -2827,9 +2827,9 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </details>
           <div class="row" id="sharedMaterialRow" style="margin-top:.5rem;flex-wrap:wrap;gap:.45rem .7rem;align-items:flex-end">
             <div id="windowFrameMaterialField"><label class="l" for="lineFrameMaterial">Frame material</label>
-              <select id="lineFrameMaterial" style="width:120px" title="Aluminium or UPVC">
+              <select id="lineFrameMaterial" style="width:120px" title="Aluminium; uPVC temporarily unavailable for new work">
                 <option value="aluminium" selected>Aluminium</option>
-                <option value="upvc">UPVC</option>
+                <option value="upvc" hidden disabled>UPVC (legacy saved items)</option>
               </select>
             </div>
             <div id="wrapUpvcReinf" style="display:none">
@@ -3253,7 +3253,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <div><label class="l">Config</label>
               <select id="lineFoldPreset" style="width:100px">
                 <option value="4+4">4 + 4</option>
-                <option value="3+1" selected>3 + 1</option>
+                <option value="auto" selected>Auto · 2.5–3.5 ft</option><option value="3+1">3 + 1</option>
                 <option value="5+1">5 + 1</option>
                 <option value="1+1">1 + 1</option>
                 <option value="3+3">3 + 3</option>
@@ -3263,6 +3263,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </div>
             <div><label class="l">Fold left</label><input id="lineFoldLeft" type="number" min="0" value="3" style="width:70px"/></div>
             <div><label class="l">Fold right</label><input id="lineFoldRight" type="number" min="0" value="1" style="width:70px"/></div>
+            <div><label class="l" for="foldPackageRate">Hardware + track / leaf</label><input id="foldPackageRate" type="number" min="1" step=".01" placeholder="Saved ₹1500" style="width:105px"/></div><button type="button" class="btn sec sm" id="btnFoldRemember">Remember package</button><span id="foldPackageNote" class="muted">Max leaf 4 ft; complete pricing requires verified folding BOM.</span>
             <div><label class="l">Top rail</label><input id="secTop" type="number" min="0" placeholder="mm" style="width:70px"/></div>
             <div><label class="l">Bottom rail</label><input id="secBottom" type="number" min="0" placeholder="mm" style="width:70px"/></div>
             <div><label class="l">Jamb L/R</label><input id="secJamb" type="number" min="0" placeholder="mm" style="width:70px"/></div>
@@ -4505,6 +4506,16 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </div>
             </div>
             <div class="rt-body">
+              <div class="rt-row" style="flex-wrap:wrap">
+                <div><label class="l" for="vtSeries">Profile series</label><select id="vtSeries"><option value="">Saved default (40mm)</option><option value="40mm_casement_standard">40mm Standard</option><option value="50mm_casement_prestige">50mm Prestige</option></select></div>
+                <div><label class="l" for="vtMinBill">Minimum billable sqft</label><input id="vtMinBill" type="number" min="0" step=".1" placeholder="Saved default: 4" style="width:112px"/></div>
+                <button type="button" class="btn sec sm" id="vtRememberDefaults">Remember defaults</button>
+              </div>
+              <div class="rt-row" style="flex-wrap:wrap"><details><summary>Optional exact vendor rates</summary><div class="rt-row" style="flex-wrap:wrap">
+                <div><label class="l">Glass / sqft</label><input id="vtGlassRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
+                <div><label class="l">Handle / pc</label><input id="vtHandleRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
+                <div><label class="l">Hinge / pc</label><input id="vtHingeRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
+              </div></details></div>
               <div class="rt-row">
                 <span class="l" style="margin:0">Mode</span>
                 <div class="rt-shapes" id="vtModeBtns">
@@ -5441,7 +5452,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <option value="shower">Shower partitions</option>
                 <option value="louver">Louvers</option>
                 <option value="pergola">Pergolas</option>
-                <option value="surface">Cladding / panels</option>
+                <option value="surface" hidden disabled>Cladding / panels (temporarily paused)</option>
                 <option value="ventilator">Ventilators</option>
                 <option value="bifold">Folding doors</option>
               </select>
@@ -12098,6 +12109,7 @@ function applySystemUiRules(opts) {
   // Fold preset → left/right ONLY when the preset dropdown (or system→bifold) requests it.
   // Never overwrite saved foldLeft/foldRight while building a cart draft / syncing a line.
   const preset = $('lineFoldPreset') && $('lineFoldPreset').value;
+  for(const id of ['lineFoldLeft','lineFoldRight']) if($(id)) $(id).disabled = bifold && preset === 'auto';
   if (bifold && opts.applyFoldPreset && preset && preset !== 'custom') {
     const m = preset.split('+');
     if ($('lineFoldLeft')) $('lineFoldLeft').value = m[0];
@@ -12292,8 +12304,8 @@ function renderCartProductOptions(family, preferred, {existing = false} = {}) {
   if (!sel || !filter) return;
   const work = quoteWorkType();
   const rows = cartProductChoices().filter(p =>
-    (quoteWorkTypeAllows(p, work) && (!p.savedOnly || p.id === preferred)) ||
-    (existing && p.id === preferred));
+    (existing && p.id === preferred) ||
+    (cartProductFamily(p) !== "surface" && quoteWorkTypeAllows(p, work) && (!p.savedOnly || p.id === preferred)));
   const available = Object.keys(cartFamilyLabels).filter(k => rows.some(p => cartProductFamily(p) === k));
   family = available.includes(family) ? family : available[0];
   filter.replaceChildren(...available.map(k => new Option(work === 'telescopic' && k === 'shower' ? 'Telescopic partitions' : cartFamilyLabels[k], k)));
@@ -12324,6 +12336,8 @@ function applyNewQuoteWorkType({reset = false, newItem = false} = {}) {
   const picker = $('lineProduct');
   const keep = reset ? '' : picker.value;
   const family = reset ? '' : $('lineProductFamily')?.value;
+  if ((reset || newItem) && $('lineFrameMaterial')?.value === 'upvc') $('lineFrameMaterial').value = 'aluminium';
+  if (reset || newItem) for(const id of ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate']) if($(id)) $(id).value='';
   if (reset && $('shPartition')) $('shPartition').value = '';
   renderCartProductOptions(family, keep);
   if (picker.value && (picker.value !== keep || reset || designerWorld() === 'shower')) applyProductWorld();
@@ -13986,8 +14000,8 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
     meshShutters: (sys === 'sliding' && $('lineMesh')?.checked && isIntrackMeshType(currentMeshType()))
       ? Math.max(1, parseInt($('lineMeshShutters')?.value, 10) || 1) : 0,
     fixShutters: draftFixedShutters(sys, dw),
-    foldLeft: $('lineFoldLeft') ? (parseInt($('lineFoldLeft').value) || 0) : 0,
-    foldRight: $('lineFoldRight') ? (parseInt($('lineFoldRight').value) || 0) : 0,
+    foldLeft: sys === 'bifold' && $('lineFoldPreset')?.value === 'auto' ? null : ($('lineFoldLeft') ? (parseInt($('lineFoldLeft').value) || 0) : 0),
+    foldRight: sys === 'bifold' && $('lineFoldPreset')?.value === 'auto' ? null : ($('lineFoldRight') ? (parseInt($('lineFoldRight').value) || 0) : 0),
     handleLevel: $('lineHandleLevel') ? (parseInt($('lineHandleLevel').value) || 50) / 100 : 0.5,
     grid: currentGridSpec(),
     handleName: ($('lineHandleName') && $('lineHandleName').value.trim()) || null,
@@ -24916,7 +24930,12 @@ function ventConfig() {
   const pct = markup == null || markup === '' ? null : Number(markup);
   const rate = rateRaw === '' ? null : +rateRaw;
   const mode = state.vtMode || 'split';
+  const rates = {};
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc']]) if($(id)?.value!=='') rates[key]=Number($(id).value);
   return {
+    ...($('vtSeries')?.value ? {sectionSeries:$('vtSeries').value} : {}),
+    ...($('vtMinBill')?.value!=='' ? {minimumBillingSqft:Number($('vtMinBill').value)} : {}),
+    ...(Object.keys(rates).length ? {rates} : {}),
     mode,
     widthMm: ($('vtW') && +$('vtW').value) || 600,
     heightMm: ($('vtH') && +$('vtH').value) || 450,
@@ -24954,6 +24973,9 @@ function populateVentTools(cfg) {
   setV('vtFanSide', cfg.exhaustSide || cfg.fanSide);
   setV('vtHinges', cfg.hingeCount || cfg.hingesPerDoor);
   setV('vtColour', cfg.colour);
+  if($('vtSeries')) $('vtSeries').value=cfg.sectionSeries||'';
+  if($('vtMinBill')) $('vtMinBill').value=cfg.minimumBillingSqft??'';
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc']]) if($(id)) $(id).value=cfg.rates?.[key]??'';
   if ($('vtMarkup')) $('vtMarkup').value = cfg.markupPercent ?? '';
   if ($('vtSellRate')) $('vtSellRate').value = cfg.markupPercent == null ? (cfg.manualRatePerUnit ?? cfg.sellingRate ?? '') : '';
   setV('vtHandleName', cfg.handleName);
@@ -24985,7 +25007,9 @@ function renderVentLineSpecs(q, cfg) {
       (q && q.hingeCount) ? `${q.hingeCount} casement hinges (top)` : '',
     ].filter(Boolean).join(' · ') || '—'],
     ['Side', (q && q.louversSide) || c.louversSide || '—'],
-    ['Area', `${(q && q.areaSqft) != null ? q.areaSqft : '—'} Sq.Ft.`],
+    ['Actual area', `${(q && q.areaSqft) != null ? q.areaSqft : '—'} Sq.Ft.`],
+    ['Minimum billing per opening', `${q?.minimumBillingSqft ?? '—'} Sq.Ft.`],
+    ['Billable quantity', `${q?.billableQty ?? '—'} ${q?.saleUnit||'sqft'}`],
     ['Rate', `₹${(q && q.sellingPerUnit) != null ? q.sellingPerUnit : '—'} / ${String((q && q.saleUnit) || 'sqft').toUpperCase()}`],
     ['Amount', (q && q.sellingTotal) != null ? `₹${q.sellingTotal}` : '—'],
     ['Qty', (q && q.qty) || c.qty || 1],
@@ -25016,7 +25040,7 @@ async function ventCalc() {
     if (gen !== _previewGen) return null;
     restoreViewport = holdEditorViewport();
     const q = res.quote || {};
-    state.ventilator = { cfg, quote: q };
+    state.ventilator = { cfg:{...cfg,...(q.pricingConfig||{})}, quote: q };
     if (cfg.markupPercent != null && $('vtSellRate')) $('vtSellRate').placeholder = money(q.sellingPerUnit)+' / '+fabricatedSaleUnitLabel(q.saleUnit);
     $('previewLabel').textContent = `${designSerialLabel(state.selectedLine, state.lines[state.selectedLine])} · Ventilator · ${q.mode || cfg.mode} · ${q.widthMm || 0}×${q.heightMm || 0}`;
     if ($('livePreview')) $('livePreview').innerHTML = res.svg || '<span class="muted">No preview</span>';
@@ -25347,12 +25371,14 @@ if ($('btnShClearPanels')) $('btnShClearPanels').onclick = () => {
   el.addEventListener('input', () => { clearTimeout(state._shTrackT); state._shTrackT = setTimeout(() => { readShowerPanelTable(); showerCalc(); }, 280); });
 });
 renderShowerPanelEditor();
+if ($('btnFoldRemember')) $('btnFoldRemember').onclick=async()=>{try{const old=await api('/api/company/folding-defaults');const rate=$('foldPackageRate').value===''?old.hardwarePackagePerLeaf:Number($('foldPackageRate').value);const r=await api('/api/company/folding-defaults',{method:'PUT',body:{hardwarePackagePerLeaf:rate}});$('foldPackageNote').textContent='Saved package rate (track included). Complete pricing requires verified BOM.';$('foldPackageRate').value=r.hardwarePackagePerLeaf;}catch(e){$('foldPackageNote').textContent=e.message||String(e);}};
 if ($('btnVentCalc')) $('btnVentCalc').onclick = ventCalc;
+if ($('vtRememberDefaults')) $('vtRememberDefaults').onclick=async()=>{try{const old=await api('/api/company/ventilator-defaults');const cfg=ventConfig();await api('/api/company/ventilator-defaults',{method:'PUT',body:{sectionSeries:cfg.sectionSeries||old.sectionSeries,minimumBillingSqft:cfg.minimumBillingSqft??old.minimumBillingSqft,rates:{...(old.rates||{}),...(cfg.rates||{})}}});$('ventErr').textContent='Defaults saved';await ventCalc();}catch(e){$('ventErr').textContent=e.message||String(e);}};
 if ($('btnVentAdd')) $('btnVentAdd').onclick = ventAdd;
 document.querySelectorAll('#vtModeBtns [data-vt-mode]').forEach(btn => {
   btn.onclick = () => { state.vtMode = btn.dataset.vtMode; state.ventMode = true; syncVentUi(); ventCalc(); };
 });
-['vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
+['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.ventMode || isVentMode()) { syncVentUi(); ventCalc(); } };
   el.addEventListener('input', () => { if(id==='vtSellRate') $('vtMarkup').value=''; if(id==='vtMarkup') $('vtSellRate').value=''; });
@@ -25975,6 +26001,8 @@ function resetDraftPlacementAfterAdd() {
   clearSeriesDesignSelection({refresh:false});
   resetIndependentItemOverrides();
   state.selectedLine = null;
+  if ($('lineFrameMaterial')?.value === 'upvc') $('lineFrameMaterial').value = 'aluminium';
+  if ($('lineProductFamily')?.value === 'surface') applyNewQuoteWorkType({newItem:true});
   state._previewLineId = null;
   state._previewKey = null;
   clearDraftSellingPrice();

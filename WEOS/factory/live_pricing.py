@@ -205,6 +205,23 @@ def line_sell_amount(
             "sellingAmount": money_n(billable * rate_n),
             "qty": q,
         }
+    if world == "ventilator" and unit.lower() in {"sqft", "sft"}:
+        snapshot = opts.get("ventilatorQuote") if isinstance(opts.get("ventilatorQuote"), Mapping) else {}
+        config = opts.get("ventilator") if isinstance(opts.get("ventilator"), Mapping) else line.get("ventilator") or {}
+        from WEOS.factory.ventilator_catalogue import minimum_billing
+        minimum = minimum_billing(config.get("minimumBillingSqft", snapshot.get("minimumBillingSqft", 0)))
+        billable = max(w * h / 92903.04, minimum) * q
+        amount = money_n(billable * rate_n)
+        if (snapshot.get("saleUnit") == "sqft" and snapshot.get("qty") == q
+                and snapshot.get("widthMm") == w and snapshot.get("heightMm") == h
+                and snapshot.get("sellingPerUnit") == rate_n
+                and snapshot.get("sellingTotal") is not None
+                and snapshot.get("minimumBillingSqft", 0) == minimum):
+            amount = money_n(snapshot["sellingTotal"])
+        sell = {"saleUnit":"sqft", "saleUnitLabel":SALE_UNITS["sqft"]["label"],
+                "sellingRate":money_n(rate_n), "billableQty":round(billable,4),
+                "sellingAmount":amount, "qty":q}
+        return _add_line_addons_to_sell(sell, line)
     sell = sell_amount(width_mm=w, height_mm=h, qty=q, selling_rate=rate_n, sale_unit=unit)
     sell = _add_mesh_addon_to_sell(sell, line, qty=q)
     return _add_line_addons_to_sell(sell, line)

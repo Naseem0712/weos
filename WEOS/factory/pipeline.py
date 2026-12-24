@@ -391,6 +391,11 @@ def generate_job(
         hinges_per_door=hinges_per_door,
         fixed_profile_faces=fixed_faces,
     )
+    if is_bifold:
+        # Actual-geometry sizing owns the auto count. Reuse that exact split
+        # for visual rendering and downstream metadata rather than re-auto-size.
+        fold_left, fold_right = layout.fold_left, layout.fold_right
+        shutter_cfg["glassCount"] = layout.glass_count
     params = geometry_as_engine_dict(product)
     params["track_count"] = float(mesh_res["trackCount"])
     params["shutter_count"] = float(layout.glass_count)

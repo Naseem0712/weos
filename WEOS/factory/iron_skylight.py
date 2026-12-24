@@ -13,6 +13,8 @@ MM2_PER_SFT = MM_PER_FT ** 2
 GLASS = {
     "12T": ("12 mm single toughened", 12.0, (12,), 0.0),
     "11.52L": ("11.52 mm toughened laminated (5 + 1.52 + 5)", 11.52, (5, 5), 1.52),
+    "12.52L": ("12.52 mm toughened laminated (5 + 1.52 + 6)", 12.52, (5, 6), 1.52),
+    "14.52L": ("14.52 mm toughened laminated (5 + 1.52 + 8)", 14.52, (5, 8), 1.52),
     "13.52L": ("13.52 mm toughened laminated (6 + 1.52 + 6)", 13.52, (6, 6), 1.52),
 }
 FIXING = {"adhesive", "mechanical", "pressure_plate"}
@@ -172,7 +174,7 @@ def compute_iron_skylight(gate_quote, cfg):
         raise ValueError("Outer frame leaves no clear area.")
     glass = opts.get("glassType", "12T")
     if not isinstance(glass,str) or glass not in GLASS:
-        raise ValueError("Select 12T, 11.52L or 13.52L glazing.")
+        raise ValueError("Select a supported single or laminated skylight glazing.")
     spec, thickness, layers, interlayer = GLASS[glass]
     kg_m2 = sum(layers)*2.5 + interlayer*1.07  # estimate; excludes hardware and waste
     rate = _number(opts.get("glassRatePerSft"), "Glass rate per sq ft", 0.01, optional=True)

@@ -1144,6 +1144,21 @@ def _ventilator_line_result(line: Mapping[str, Any], *, include_preview: bool = 
     cfg = dict(cfg) if isinstance(cfg, Mapping) else {}
     if not cfg and isinstance(line.get("ventilator"), Mapping):
         cfg = dict(line.get("ventilator") or {})
+    prior = opts_in.get("ventilatorQuote") if isinstance(opts_in.get("ventilatorQuote"), Mapping) else {}
+    if prior and "minimumBillingSqft" not in cfg:
+        if "minimumBillingSqft" in prior:
+            for key, value in (prior.get("pricingConfig") or {}).items():
+                cfg.setdefault(key, value)
+            cfg["minimumBillingSqft"] = prior["minimumBillingSqft"]
+            cfg.setdefault("sectionSeries", prior.get("sectionSeries"))
+        else:
+            # Earlier saved documents had no minimum and used the 50 mm
+            # default. Do not silently reprice them as new C40 drafts.
+            cfg["minimumBillingSqft"] = 0
+            cfg.setdefault("sectionSeries", cfg.get("defaultSeries") or "50mm_casement_prestige")
+            cfg["_legacyPricing"] = True
+    if line.get("qty") is not None or line.get("quantity") is not None:
+        cfg["qty"] = line.get("qty") or line.get("quantity") or 1
     cfg = ensure_ventilator_dims(
         cfg,
         width=float(line.get("width") or 0) or None,
@@ -1160,8 +1175,6 @@ def _ventilator_line_result(line: Mapping[str, Any], *, include_preview: bool = 
     q = compute_ventilator(cfg)
     qty = int(line.get("qty") or line.get("quantity") or 1)
     unit_total = float(q.get("sellingTotal") or 0.0)
-    if int(q.get("qty") or 1) == 1 and qty > 1 and str(q.get("saleUnit") or "sqft") == "sqft":
-        unit_total = round(float(q.get("sellingPerUnit") or 0) * float(q.get("areaSqft") or 0) * qty, 2)
     subtotal = round(unit_total, 2)
     sale_unit = str(q.get("saleUnit") or line.get("saleUnit") or "sqft").lower()
     svg = _special_line_preview_svg(
@@ -1200,7 +1213,7 @@ def _ventilator_line_result(line: Mapping[str, Any], *, include_preview: bool = 
         "commercialTotal": subtotal,
         "ventilator": q,
         "options": opts_out,
-        "sectionSeries": None,
+        "sectionSeries": q.get("sectionSeries"),
         "sectionSpecs": {},
         "sectionDetails": [],
         "layout": {"system": "ventilator", "kind": "bathroom_ventilator", "panels": q.get("panels") or [],

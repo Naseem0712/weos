@@ -6,28 +6,28 @@
   "units": "mm",
   "version": 1,
   "status": "active",
-  "description": "Bathroom ventilator — built in 50mm casement prestige series. Outer frame always. Combine exhaust fan with fix glass or horizontal louvers on one side and fix glass or top-hung on the remaining area. Full-glass + round fan cut-out option. Same 2D on canvas and customer PDF.",
-  "tagline": "Bathroom ventilator · 50mm casement prestige · frosted glass default",
+  "description": "Bathroom ventilator — built in 40mm casement standard series. Outer frame always. Combine exhaust fan with fix glass or horizontal louvers on one side and fix glass or top-hung on the remaining area. Full-glass + round fan cut-out option. Same 2D on canvas and customer PDF.",
+  "tagline": "Bathroom ventilator · editable 40mm casement default · frosted glass default",
   "warranty": "1 year",
   "heroImage": "/static/products/placeholder.svg",
   "gallery": [
     "/static/products/placeholder.svg"
   ],
-  "sectionSeries": "50mm_casement_prestige",
-  "linkedProductId": "casement_stub",
+  "sectionSeries": "40mm_casement_standard",
+  "linkedProductId": "40mm_casement_standard",
   "catalogue": {
-    "sectionSeries": "50mm_casement_prestige",
-    "productId": "casement_stub",
+    "sectionSeries": "40mm_casement_standard",
+    "productId": "40mm_casement_standard",
     "saleUnit": "sqft",
     "ratePerUnit": 0
   },
   "specifications": {
     "saleUnit": "sqft",
-    "profileSeries": "50mm SERIES - Prestige",
-    "sectionSeries": "50mm_casement_prestige",
-    "outerProfile": "46×50 mm",
-    "sashProfile": "62.4×58.5 mm",
-    "mullionProfile": "67×50 mm",
+    "profileSeries": "40mm SERIES - Standard",
+    "sectionSeries": "40mm_casement_standard",
+    "outerProfile": "38.6×40 mm",
+    "sashProfile": "40×50.8 mm",
+    "mullionProfile": "53.5×40 mm",
     "hingeType": "casement",
     "hingesPerDoor": 2,
     "handleDefault": "D-type",
@@ -52,12 +52,12 @@
   },
   "setup": {
     "type": "ventilator",
-    "defaultSeries": "50mm_casement_prestige",
-    "sectionSeries": "50mm_casement_prestige",
+    "defaultSeries": "40mm_casement_standard",
+    "sectionSeries": "40mm_casement_standard",
     "profiles": {
-      "outer": "46x50",
-      "sash": "62.4x58.5",
-      "mullion": "67x50"
+      "outer": "38.6x40",
+      "sash": "40x50.8",
+      "mullion": "53.5x40"
     },
     "hardware": {
       "handleDefault": "D-type",
@@ -72,7 +72,8 @@
       "grey",
       "wood_finish"
     ],
-    "defaultGlass": "frosted"
+    "defaultGlass": "frosted",
+    "minimumBillingSqft": 4
   },
   "formulas": {
     "areaSqft": "AreaSqft",
@@ -80,31 +81,31 @@
   },
   "materials": [
     {
-      "id": "outer_46x50",
-      "name": "Outer frame 46×50 (50mm casement prestige)",
+      "id": "ventilator_outer",
+      "name": "Outer profile 38.6×40 mm (40mm casement)",
       "category": "profile",
       "unit": "RFT",
       "quantityFormula": "LengthRft",
       "unitRate": 0,
-      "remarks": "From 50mm_casement_prestige · overridable in gallery"
+      "remarks": "Current 40mm default; editable by vendor"
     },
     {
-      "id": "door_slim_62x58",
-      "name": "Door slim 62.4×58.5 (top-hung sash)",
+      "id": "ventilator_sash",
+      "name": "Sash profile 40×50.8 mm (40mm casement)",
       "category": "profile",
       "unit": "RFT",
       "quantityFormula": "LengthRft",
       "unitRate": 0,
-      "remarks": "From 50mm_casement_prestige · top-hung only"
+      "remarks": "Current 40mm default; editable by vendor"
     },
     {
-      "id": "mullion_slim_67x50",
-      "name": "Mullion slim 67×50",
+      "id": "ventilator_mullion",
+      "name": "Mullion profile 53.5×40 mm (40mm casement)",
       "category": "profile",
       "unit": "RFT",
       "quantityFormula": "LengthRft",
       "unitRate": 0,
-      "remarks": "From 50mm_casement_prestige"
+      "remarks": "Current 40mm default; editable by vendor"
     }
   ]
 }

@@ -1537,11 +1537,6 @@ def _compute_bifold_layout(
             f"Height {H:g} mm exceeds recommended max 12 ft ({BIFOLD_MAX_HEIGHT_MM:.0f} mm) for Fold & Sliding"
         )
 
-    L = max(int(fold_left) if fold_left is not None else 2, 0)
-    R = max(int(fold_right) if fold_right is not None else 1, 0)
-    if L + R <= 0:
-        L, R = 2, 1
-
     # Per-side section sizes (each editable; default to profile track/frame widths)
     top = _section_size(section_sizes, ("topRail", "top", "topTrack"), tw)
     bottom = _section_size(section_sizes, ("bottomRail", "bottom", "bottomTrack"), tw)
@@ -1560,6 +1555,10 @@ def _compute_bifold_layout(
     track = Rect(left_j, bottom, W - right_j, H - top)
     if track.width < fw * 2 or track.height < fw * 2:
         raise ValueError("section sizes leave too little room for fold leaves")
+    from WEOS.factory.folding_policy import resolve_fold_counts
+    L, R = resolve_fold_counts(track.width, fold_left, fold_right)
+    if track.width / (L + R) <= leaf_stile * 2:
+        raise ValueError("Section sizes leave too little room for folding glazing.")
 
     handle_length = float(geometry["handleLengthMm"]) if geometry.get("handleLengthMm") else None
     leaves, handles, hinges = _build_bifold_leaves(

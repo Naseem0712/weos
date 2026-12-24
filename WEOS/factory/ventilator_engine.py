@@ -25,14 +25,14 @@ MM_PER_FT = 304.8
 SQMM_PER_SQFT = 92903.04
 
 DEFAULT_COLOURS = ("matt_black", "white", "grey", "wood_finish")
-# Geometry / sections from 50mm_casement_prestige (Excel casement series)
-DEFAULT_SERIES = "50mm_casement_prestige"
-DEFAULT_OUTER = "46×50 mm"
-DEFAULT_SASH = "62.4×58.5 mm"
-DEFAULT_MULLION = "67×50 mm"
-DEFAULT_OUTER_FACE_MM = 46.0
-DEFAULT_SASH_FACE_MM = 62.4
-DEFAULT_MULLION_FACE_MM = 67.0
+# Current default C40 series; the selected workspace catalogue supplies geometry.
+DEFAULT_SERIES = "40mm_casement_standard"
+DEFAULT_OUTER = "38.6×40 mm"
+DEFAULT_SASH = "40×50.8 mm"
+DEFAULT_MULLION = "53.5×40 mm"
+DEFAULT_OUTER_FACE_MM = 38.6
+DEFAULT_SASH_FACE_MM = 40.0
+DEFAULT_MULLION_FACE_MM = 53.5
 DEFAULT_HANDLE = "D-type"
 DEFAULT_HINGE = "casement"
 DEFAULT_GLASS_LABEL = "5mm Frosted tuff"
@@ -135,15 +135,8 @@ def ensure_ventilator_dims(
         out.setdefault("glassThicknessMm", 5)
         out.setdefault("glassLabel", DEFAULT_GLASS_LABEL)
         out.setdefault("glassToughened", True)
-    out.setdefault("sectionSeries", DEFAULT_SERIES)
-    out.setdefault("defaultSeries", DEFAULT_SERIES)
-    out.setdefault("outerProfile", DEFAULT_OUTER)
-    out.setdefault("sashProfile", DEFAULT_SASH)
-    out.setdefault("mullionProfile", DEFAULT_MULLION)
-    out.setdefault("outerFaceMm", DEFAULT_OUTER_FACE_MM)
-    out.setdefault("sashFaceMm", DEFAULT_SASH_FACE_MM)
-    out.setdefault("mullionFaceMm", DEFAULT_MULLION_FACE_MM)
-    return out
+    from WEOS.factory.ventilator_catalogue import enrich_config
+    return enrich_config(out)
 
 
 def format_ventilator_description(
@@ -226,7 +219,9 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         sale_unit = "sqft"
 
     area_sqft = (width_mm * height_mm) / SQMM_PER_SQFT
-    billable = area_sqft * qty if sale_unit == "sqft" else float(qty)
+    minimum = float(cfg["minimumBillingSqft"])
+    billable_area_unit = max(area_sqft, minimum)
+    billable = billable_area_unit * qty if sale_unit == "sqft" else float(qty)
     rates = cfg.get("rates") if isinstance(cfg.get("rates"), Mapping) else {}
     r_glass = _f(cfg.get("glassRatePerSqft") or (rates or {}).get("glassPerSqft"), 0.0)
     r_outer = _f(rates.get("outerPerRft") or cfg.get("outerRate"), 0.0)
@@ -297,6 +292,18 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
     if exhaust:
         add("exhaust", f"Exhaust opening Ø{mm_n(fan_d)} mm", 1, "pc", r_fan, sizeMm=f"Ø{mm_n(fan_d)}")
 
+    # Labour is based on physical area; billing minimum never changes materials,
+    # drawings or actual manufacturing quantities. Supply-only excludes fitting.
+    if not cfg.get("_legacyPricing"):
+        for key, label in (("labourPerSqft", "Fabrication labour"),
+                           ("installationPerSqft", "Installation")):
+            if key == "installationPerSqft" and cfg.get("supplyOnly"):
+                continue
+            value = rates.get(key)
+            if value is None:
+                add(key, label, area_sqft, "sqft", 0)
+            elif _f(value) > 0:
+                add(key, label, area_sqft, "sqft", _f(value))
     extras = cfg.get("extras") if isinstance(cfg.get("extras"), list) else []
     extras_total = 0.0
     for ex in extras:
@@ -317,7 +324,8 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if bom_total <= 0 or billable <= 0:
             raise ValueError("Ventilator cost is unavailable.")
         selling_per_unit = money_n(bom_total * qty * (1 + pct / 100) / billable)
-    selling_total = money_n(selling_per_unit * billable) if selling_per_unit else money_n(0)
+    selling_total = (money_n(bom_total * qty * (1 + pct / 100)) if markup not in (None, "")
+                     else money_n(selling_per_unit * billable) if selling_per_unit else money_n(0))
 
     left_role = louvers_fill if louvers_side == "left" else remain_fill
     right_role = remain_fill if louvers_side == "left" else louvers_fill
@@ -384,6 +392,14 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
         "hardwareOrigin": hw_origin,
         "panels": panels,
         "areaSqft": round(area_sqft, 4),
+        "sectionSeries": cfg["sectionSeries"],
+        # Private calculator response: persist these effective defaults with
+        # the line, so the next catalogue change does not rewrite its settings.
+        "pricingConfig": {k: cfg[k] for k in ("sectionSeries", "defaultSeries", "minimumBillingSqft",
+                          "rates", "outerProfile", "sashProfile", "mullionProfile",
+                          "outerFaceMm", "sashFaceMm", "mullionFaceMm") if k in cfg},
+        "minimumBillingSqft": minimum,
+        "billableAreaPerOpeningSqft": round(billable_area_unit, 4),
         "saleUnit": sale_unit,
         "billableQty": round(billable, 4),
         "fixMesh": vent_mesh,
