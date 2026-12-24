@@ -179,18 +179,23 @@ def _materials_rows_for_gate(line: Mapping[str, Any], *, product: Mapping[str, A
             "remarks": "included in package" if h.get("includedInPackage") else h.get("qtyBasis"),
         })
     elevation = None
+    cad_sheets=[]
     if include_elevations and q.get("widthMm") and q.get("heightMm"):
         from base64 import b64encode
         from WEOS.factory.gate_engine import gate_svg
         try:
             config = opts.get("gate") if isinstance(opts.get("gate"), Mapping) else {}
             drawing = gate_svg(config, quote=q)
+            if q.get("sharedPrivacyScreen"):
+                from WEOS.factory.shared_screen_cad import svg_sheets
+                cad_sheets=["data:image/svg+xml;base64,"+b64encode(sheet.encode()).decode() for sheet in svg_sheets(q)]
             if drawing:
                 elevation = "data:image/svg+xml;base64," + b64encode(drawing.encode()).decode()
         except (AttributeError, TypeError, ValueError, KeyError, ZeroDivisionError):
             pass
     return {
         "elevationData": elevation,
+        **({"elevationSheets":cad_sheets} if cad_sheets else {}),
         "lineId": _str(line.get("lineId") or line.get("id")),
         "product": "Aluminium vertical louvers" if q.get("fixedFrameThrough") else _str((product or {}).get("displayName") or _product_label(line)),
         "productId": _str((product or {}).get("id") or line.get("product")),

@@ -1540,6 +1540,10 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
 
         quote = compute_gate(cfg)
         quote["commercial"] = special_commercial(quote, cfg, "gate")
+        if quote.get("sharedPrivacyScreen"):
+            from WEOS.factory.shared_screen_cad import named_svg_sheets
+            sheets=named_svg_sheets(quote)
+            return {"quote":quote,"svg":sheets[0]["svg"],"cadSheets":sheets}
         svg = gate_svg(cfg, quote=quote)
         if raw.get("fabricationPreview") and not quote.get("skylight") and not quote.get("sharedPrivacyScreen"):
             from WEOS.factory.fabrication import gate_geometry, marking_svg

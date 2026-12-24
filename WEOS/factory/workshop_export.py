@@ -115,6 +115,9 @@ def _is_cut_held(row):
 
 
 def drawing_reference(row):
+    sheets = row.get("elevationSheets") or []
+    if sheets:
+        return "".join(f'<figure class="elevation" style="break-inside:avoid;page-break-inside:avoid"><img alt="Nominal dimensioned CAD sheet" src="{cell(sheet)}"><figcaption>Nominal CAD drawing {i+1}. Site and structural verification HOLD — DO NOT CUT.</figcaption></figure>' for i,sheet in enumerate(sheets) if isinstance(sheet,str) and sheet.startswith("data:image/svg+xml;base64,"))
     drawing = row.get("elevationData")
     if isinstance(drawing, str) and drawing.startswith("data:image/svg+xml;base64,"):
         return (f'<figure class="elevation"><img alt="Dimensioned quote design" src="{cell(drawing)}">'

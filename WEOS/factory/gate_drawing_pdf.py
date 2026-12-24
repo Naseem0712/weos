@@ -16,6 +16,27 @@ from WEOS.factory.powder_finishes import draw_pdf_chip, powder_finish
 
 
 def gate_drawing_pdf(quote, svg):
+    if quote.get("sharedPrivacyScreen"):
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.pagesizes import landscape
+        from reportlab.graphics import renderPDF
+        from WEOS.factory.shared_screen_cad import rl_scenes
+        buffer=BytesIO()
+        pw,ph=landscape(A4)
+        c=canvas.Canvas(buffer,pagesize=(pw,ph))
+        c.setTitle("Shared-screen CAD drawings — nominal HOLD")
+        for i,drawing in enumerate(rl_scenes(quote),1):
+            ratio=min((pw-44)/drawing.width,(ph-46)/drawing.height)
+            c.saveState()
+            c.translate((pw-drawing.width*ratio)/2,(ph-drawing.height*ratio)/2)
+            c.scale(ratio,ratio)
+            renderPDF.draw(drawing,c,0,0)
+            c.restoreState()
+            c.setFont("Helvetica",8)
+            c.drawString(22,12,f"Nominal design — verify site and structural fixings before fabrication | Sheet {i}")
+            c.showPage()
+        c.save()
+        return buffer.getvalue()
     out = BytesIO()
     ink = colors.HexColor("#17382e")
     body = ParagraphStyle("drawing", fontName="Helvetica", fontSize=9, leading=12, textColor=ink)

@@ -4390,7 +4390,8 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <label class="l" for="gtNotes">Design notes for quote PDF</label>
               <textarea id="gtNotes" rows="2" style="width:100%"></textarea>
               <div id="gateBom" class="rt-bom"></div>
-              <label class="l"><input id="gtFabricationView" type="checkbox"/> Show fabrication markings</label>
+              <label class="l" id="gtFabricationViewField"><input id="gtFabricationView" type="checkbox"/> Show fabrication markings</label>
+              <div id="gtCadSheetField" style="display:none"><label class="l" for="gtCadSheet">CAD sheet (zoomable)</label><select id="gtCadSheet" style="max-width:100%;width:100%"></select><small class="muted">Image/SVG exports the visible sheet; drawing PDF includes all sheets.</small></div>
               <div class="err" id="gateErr" style="font-size:.75rem"></div>
             </div>
           </div>
@@ -21269,6 +21270,7 @@ function populateGateTools(cfg) {
   set('gtBayType', cfg.sharedPrivacyScreen ? 'shared_privacy' : cfg.skylight ? 'iron_skylight' : cfg.bayType);
   const scr=cfg.sharedPrivacyScreen||{};
   restoreScreenPlot(scr);
+  state._gateCadSheets=[]; $('gtCadSheet').replaceChildren();$('gtCadSheetField').style.display='none';
   $('gtScreenRails').value=scr.includeRails===false?'no':'yes';
   for(const [id,k,def] of [['gtScreenBays','bayCount',5],['gtScreenGap','targetGapMm',50],['gtScreenPost','postSectionId','al_sil_150379_2_0'],['gtScreenLouver','louverSectionId','al_sil_150367_1_2'],['gtScreenRail','railSectionId',''],['gtScreenBase','baseAluminiumRatePerKg',''],['gtScreenBlack','frameworkCoatingRate',scr.frameworkCoatingRatePerKg??scr.blackCoatingRatePerKg??''],['gtScreenTeak','louverCoatingRate',scr.louverCoatingRatePerKg??scr.teakCoatingRatePerKg??''],['gtScreenFrameworkUnit','frameworkCoatingUnit','kg'],['gtScreenLouverUnit','louverCoatingUnit','kg'],['gtScreenFrameworkFinish','frameworkFinish','Black'],['gtScreenLouverFinish','louverFinish','Exterior Teak Wood'],['gtScreenPlateW','plateWidthMm',200],['gtScreenPlateH','plateHeightMm',200],['gtScreenPlateT','plateThicknessMm',12],['gtScreenAnchorD','anchorDiameterMm',10],['gtScreenAnchorL','anchorLengthMm',100],['gtScreenAnchorN','anchorsPerPost',4],['gtScreenPlate','plateRatePerPc',''],['gtScreenAnchor','anchorRatePerPc',''],['gtScreenLabour','labourRatePerSft',''],['gtScreenInstall','installationRatePerSft','']]){
     $(id).dataset.saved=scr[k]??def;$(id).value=scr[k]??def;
@@ -21750,6 +21752,8 @@ function syncGateUiRows() {
     (gapMode === 'pattern_fit' && $('gtPatternType').value === 'mixed')) && !diagonal;
   const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
   show('gtSharedPrivacy', shared);
+  show('gtFabricationViewField', !shared);
+  show('gtCadSheetField', shared && (state._gateCadSheets||[]).length>0);
   show('gtScreenPlot', shared && $('gtScreenMode').value==='plot');
   if(shared && $('gtScreenMode').value==='plot' && !$('gtScreenRunRows').children.length) addScreenPlotRun();
   $('gtScreenRail').disabled=$('gtScreenRails').value==='no';
@@ -22049,6 +22053,22 @@ function renderGateDraftDetails(q) {
     <table class="fabricated-detail-table"><tbody>${rows.join('')}</tbody></table></details>` +
     ((q.incomplete || []).length && q.patternFits !== false ? '<p class="err">'+esc(q.incomplete[0])+'</p>' : '');
 }
+function syncGateCadSheets(res){
+  const sel=$('gtCadSheet'),old=sel.value;
+  const sheets=Array.isArray(res.cadSheets)?res.cadSheets:[];
+  state._gateCadSheets=sheets;
+  sel.replaceChildren(...sheets.map((sheet,i)=>new Option(sheet.title,String(i))));
+  if(sheets.length && sheets[Number(old)])sel.value=old;
+  $('gtCadSheetField').style.display=sheets.length?'':'none';
+  return sheets[Number(sel.value||0)]?.svg||res.fabricationSvg||res.svg;
+}
+function displayGateCadSheet(){
+  const sheet=state._gateCadSheets?.[Number($('gtCadSheet').value)];
+  if(!sheet||!state._gateQuote?.sharedPrivacyScreen)return;
+  setGatePreviewSvg(sheet.svg);
+  renderGateCanvasFacts(state._gateQuote,state.gate||{},sheet.svg);
+  markSpecialPreview();
+}
 async function gateCalc() {
   clearTimeout(state._gateT);
   state._gateT = null;
@@ -22088,9 +22108,10 @@ async function gateCalc() {
       ? `With pillar: ${gateFromMm(q.visualWidthMm, gateSizeUnit())} ${gateSizeUnit()} · ${q.installedAreaSft} sq ft`
       : '';
     if (res && res.svg) {
-      setGatePreviewSvg(res.fabricationSvg || res.svg);
-      state._gateLastSvg = res.svg;
-      renderGateCanvasFacts(q, {...cfg,fabricationPreview},res.svg);
+      const visibleSvg=syncGateCadSheets(res);
+      setGatePreviewSvg(visibleSvg);
+      state._gateLastSvg = visibleSvg;
+      renderGateCanvasFacts(q, {...cfg,fabricationPreview},visibleSvg);
       markSpecialPreview();
       // A live draft must not overwrite another quoted item's geometry or amount.
       state._previewLineId = null;
@@ -24561,6 +24582,7 @@ $('gtBayType').addEventListener('change', () => {
   }
   syncGateUiRows();
 });
+$('gtCadSheet').addEventListener('change',displayGateCadSheet);
 if ($('gtFabricationView')) $('gtFabricationView').onchange = () => gateCalc();
 if ($('gtGapMode')) $('gtGapMode').addEventListener('change', () => { syncGateUiRows(); });
 $('gtPatternType').addEventListener('change', () => {

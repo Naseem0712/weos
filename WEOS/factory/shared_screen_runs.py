@@ -106,54 +106,9 @@ def build_runs(s, post, section, cut_row, framework_finish, louver_finish):
 
 
 def plot_svg(q):
-    layout=q["screenLayout"]
-    runs=layout["runs"]; pf=layout["postFaceMm"]
-    coords=[r["start"] for r in runs]+[runs[-1]["end"]]
-    minx=min(z[0] for z in coords);maxx=max(z[0] for z in coords)
-    miny=min(z[1] for z in coords);maxy=max(z[1] for z in coords)
-    # Plan is a separate scaled strip above independently labelled elevations.
-    scale=min(620/max(maxx-minx,1),240/max(maxy-miny,1))
-    def point(z): return (100+(z[0]-minx)*scale,90+(maxy-z[1])*scale)
-    def txt(x,y,v,size=17):return f'<text x="{x}" y="{y}" font-size="{size}" fill="#333">{escape(str(v))}</text>'
-    parts=[txt(25,30,"PLAN · nominal plot, verify corner joints")]
-    for r in runs:
-        x1,y1=point(r["start"]);x2,y2=point(r["end"])
-        parts.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#222" stroke-width="7"/>')
-        parts.append(txt((x1+x2)/2,(y1+y2)/2-10,f'{r["id"]}: {r["lengthMm"]:g} mm / {r["turnDeg"]:+g}°'))
-    top=400
-    for r in runs:
-        parts.append(txt(25,top,f'{r["id"]} ELEVATION · {r["lengthMm"]:g} mm'))
-        ph=max(p["heightMm"] for p in r["panels"])
-        escale=min(700/r["lengthMm"],170/ph)
-        base=top+65+ph*escale
-        for p in r["panels"]:
-            x=25+p["xMm"]*escale; y=base-p["heightMm"]*escale; w=p["widthMm"]*escale; h=p["heightMm"]*escale
-            parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" stroke="#555" stroke-width="2"/>')
-            for j in range(p["bladeCount"]):
-                by=y+(p["railFaceMm"]+p["edgeGapMm"]+j*(p["louverFaceMm"]+p["gapMm"]))*escale
-                parts.append(f'<rect x="{x}" y="{by}" width="{w}" height="{p["louverFaceMm"]*escale}" fill="#aa966e"/>')
-            parts.append(txt(x,y-8,p["id"]+" "+p["type"],14))
-            parts.append(txt(x,base+20,f'{p["widthMm"]:g} × {p["heightMm"]:g} mm',12))
-        top=base+60
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="820" height="{top}" viewBox="0 0 820 {top}">{"".join(parts)}</svg>'
-
+    from WEOS.factory.shared_screen_cad import cad_svg
+    return cad_svg(q)
 
 def plot_rl_drawing(q):
-    """Exact native vector projection of our authored (rect/line/text) plot SVG."""
-    from xml.etree import ElementTree as ET
-    from reportlab.graphics.shapes import Drawing, Rect, Line, String
-    from reportlab.lib.colors import HexColor
-    root=ET.fromstring(plot_svg(q))
-    width,height=map(float,(root.attrib["width"],root.attrib["height"]))
-    drawing=Drawing(width,height)
-    def colour(v):return None if v in (None,"none") else HexColor(v)
-    for e in root:
-        a=e.attrib; t=e.tag.rsplit("}",1)[-1]
-        if t=="rect":
-            x,y,w,h=map(float,(a["x"],a["y"],a["width"],a["height"]))
-            drawing.add(Rect(x,height-y-h,w,h,fillColor=colour(a.get("fill")),strokeColor=colour(a.get("stroke")),strokeWidth=float(a.get("stroke-width",0))))
-        elif t=="line":
-            drawing.add(Line(float(a["x1"]),height-float(a["y1"]),float(a["x2"]),height-float(a["y2"]),strokeColor=colour(a.get("stroke")),strokeWidth=float(a.get("stroke-width",1))))
-        elif t=="text":
-            drawing.add(String(float(a["x"]),height-float(a["y"]),e.text or "",fontSize=float(a.get("font-size",12)),fillColor=colour(a.get("fill"))))
-    return drawing
+    from WEOS.factory.shared_screen_cad import rl_scenes
+    return rl_scenes(q)[0]

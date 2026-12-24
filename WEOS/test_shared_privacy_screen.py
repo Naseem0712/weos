@@ -178,3 +178,45 @@ class SharedScreen(TestCase):
             self.assertIn(f"Estimated known aluminium profiles: {kg:.2f} kg / unit",text)
             self.assertIn("excludes base plates, anchors and other hardware",text)
             self.assertNotIn("kg actual",text)
+    def test_cad_vector_svg_native_drawing_and_quote(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from xml.etree import ElementTree
+        from WEOS.api.server import api_gate_quote,api_gate_drawing_pdf
+        from WEOS.factory.project_engine import _gate_line_result
+        from WEOS.factory.marqt_pdf import render_marqt_pdf
+        from WEOS.factory.materials_list import build_quote_materials_list
+        from WEOS.factory.workshop_export import render_workshop_export
+        for plot in (False,True):
+            c=self.config()
+            if plot:c["sharedPrivacyScreen"]["runs"]=[{"lengthMm":3000,"turnDeg":90,"panels":[{"heightMm":1200}]},{"lengthMm":2000,"panels":[{"heightMm":1100,"gapMm":45}]}]
+            result=api_gate_quote(c)
+            roots=[ElementTree.fromstring(sheet["svg"]) for sheet in result["cadSheets"]]
+            root=ElementTree.fromstring(result["svg"])
+            self.assertEqual(result["svg"],result["cadSheets"][0]["svg"])
+            self.assertEqual(root.attrib["viewBox"],"0 0 1000 720")
+            svg_text=" ".join(t.text or "" for r in roots for t in r.iter() if t.tag.endswith("text"))
+            for label in ("Clear W","Face 75","Gap 50","Edge clearance","200×200×12","Ø10 × 100","HOLD","100 face × 50 depth × 2 wall mm","75 face × 25 depth × 1.2 wall mm"):
+                self.assertIn(label,svg_text)
+            self.assertIn("+90°" if plot else "Overall 7620",svg_text)
+            self.assertGreater(sum(len(list(r.iter("{http://www.w3.org/2000/svg}line"))) for r in roots),10)
+            # Production drawing endpoint, not a reconstructed customer document.
+            response=api_gate_drawing_pdf(c)
+            pages=PdfReader(BytesIO(response.body)).pages
+            text=" ".join(" ".join(p.extract_text() for p in pages).split())
+            for label in ("Clear W","Face 75","Gap 50","Edge clearance","HOLD","100 face","50 depth","2 wall"):
+                self.assertIn(label,text)
+            self.assertNotIn("sellingAmount",text)
+            self.assertGreater(len(pages),1)
+            # Direct vector output: no bitmap drawing XObjects.
+            for page in pages:
+                x=page["/Resources"].get("/XObject")
+                if x:self.assertFalse(any(obj.get_object().get("/Subtype")=="/Image" for obj in x.get_object().values()))
+            line={"product":"gates_privacy","productType":"gate","options":{"gate":c},"width":5000 if plot else 7620,"height":1200 if plot else 1219.2,"qty":1,"commercialPricing":True,"quoteMarkupPct":80}
+            native=_gate_line_result(line)
+            pdf=PdfReader(BytesIO(render_marqt_pdf({},{"customer":"Synthetic CAD QA","quoteNumber":"TEST-CAD","lines":[native]})))
+            t=" ".join(" ".join(p.extract_text() for p in pdf.pages).split())
+            self.assertIn("CAD DESIGN ANNEXURE",t);self.assertIn("Gap 50",t);self.assertIn("FIXING SECTION",t)
+            pack=build_quote_materials_list([native],include_elevations=True)
+            self.assertTrue(len(pack["lines"][0]["elevationSheets"])>1)
+            self.assertIn("Nominal CAD drawing 1",render_workshop_export(pack,part="factory"))

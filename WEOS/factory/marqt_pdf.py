@@ -571,9 +571,9 @@ def draw_line_elevation(
         # same primitives as the preview, independent of optional SVG libraries.
         if is_gate_cart_line(line):
             q=(line.get("options") or {}).get("gateQuote") or line.get("gate") or {}
-            if (q.get("screenLayout") or {}).get("runs"):
-                from WEOS.factory.shared_screen_runs import plot_rl_drawing
-                return _embed_rl_drawing(c,plot_rl_drawing(q),x,y,box_w,box_h)
+            if q.get("sharedPrivacyScreen"):
+                from WEOS.factory.shared_screen_cad import rl_scenes
+                return _embed_rl_drawing(c,rl_scenes(q)[0],x,y,box_w,box_h)
         if gate_quote_vector is not None:
             try:
                 if _embed_rl_drawing(c, gate_quote_vector, x, y, box_w, box_h):
@@ -2503,6 +2503,27 @@ def render_marqt_pdf(template: Mapping[str, Any], payload: Mapping[str, Any]) ->
     c.drawString(M, M / 2 + 8, f"Computer generated document - powered by CutList - page {page_no}")
     c.showPage()
     page_no += 1
+
+    # Dedicated sharp CAD annexure sheets for shared-screen products only.
+    # Landscape pages preserve dimensions at useful print size, without price/cut tables.
+    from WEOS.factory.shared_screen_cad import rl_scenes
+    for line in lines:
+        if is_line_cancelled(line):
+            continue
+        screen=(line.get("options") or {}).get("gateQuote") or line.get("gate") or {}
+        if not screen.get("sharedPrivacyScreen"):
+            continue
+        for sheet in rl_scenes(screen):
+            c.setPageSize((H,W))
+            set_font(c,10,bold=True)
+            c.setFillColorRGB(*primary)
+            c.drawString(M,W-M+3,f"CAD DESIGN ANNEXURE · {qid}")
+            _embed_rl_drawing(c,sheet,M,M+14,H-2*M,W-2*M-26)
+            set_font(c,8)
+            c.drawString(M,M-6,f"Nominal design / site verification HOLD · page {page_no}")
+            c.showPage()
+            page_no+=1
+    c.setPageSize(page)
 
     # —— Terms page ——
     text_w = W - 2 * M

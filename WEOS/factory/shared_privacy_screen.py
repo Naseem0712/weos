@@ -183,26 +183,5 @@ def compute_shared_privacy_screen(cfg):
 
 
 def shared_screen_svg(q):
-    w,h = q["widthMm"],q["heightMm"]
-    d = q["screenLayout"]
-    if d.get("runs"):
-        from WEOS.factory.shared_screen_runs import plot_svg
-        return plot_svg(q)
-    p,r,b,c = [d[k] for k in ("postFaceMm","railFaceMm","louverFaceMm","clearBayWidthMm")]
-    def rect(x,y,u,v,colour):
-        return f'<rect x="{x}" y="{y}" width="{u}" height="{v}" fill="{colour}" stroke="#555" stroke-width="2"/>'
-    a=[]
-    def swatch(name):
-        name=name.casefold()
-        return ("#1f1f1f" if "black" in name else "#ad7547" if any(x in name for x in ("teak","wood")) else "#ddd" if "white" in name else "#999")
-    frame_colour=swatch(q["screenSpec"]["frameworkFinish"])
-    louver_colour=swatch(q["screenSpec"]["louverFinish"])
-    for i in range(d["bayCount"]+1):
-        a.append(rect(i*(p+c),0,p,h,frame_colour))
-    for i in range(d["bayCount"]):
-        x=p+i*(p+c)
-        if r:
-            a.extend([rect(x,0,c,r,frame_colour),rect(x,h-r,c,r,frame_colour)])
-        for j in range(d["louverCountPerBay"]):
-            a.append(rect(x,r+d["edgeGapMm"]+j*(b+d["gapMm"]),c,b,louver_colour))
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -70 {w+40} {h+140}"><text x="{w/2}" y="-20" text-anchor="middle" font-size="38">{escape(str(w))} × {escape(str(h))} mm · {d["bayCount"]} bays</text>{"".join(a)}</svg>'
+    from WEOS.factory.shared_screen_cad import cad_svg
+    return cad_svg(q)
