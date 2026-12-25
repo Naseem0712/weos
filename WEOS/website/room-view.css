@@ -16,3 +16,8 @@ html.weos-room-open,html.weos-room-open body{overflow:hidden!important;overscrol
 .weos-room-sample{border-top:1px solid #e2ded4;margin:0;padding-top:8px}
 .weos-room-label{font-size:12px;color:#645e54}
 @media(max-width:550px){.weos-room-view{width:96vw;max-width:96vw;border-radius:12px}.weos-room-controls{padding:8px;gap:6px}.weos-room-controls label{max-width:100%;flex-wrap:wrap}.weos-room-controls select{max-width:100%;min-width:0}.weos-room-stage{padding:0 4px}.weos-room-stage svg{max-height:54dvh}}
+
+.weos-room-glass-options{border-top:1px solid #e2ded4;padding:4px 16px 0;margin:0;color:#3f4943}
+.weos-room-glass-options>summary{cursor:pointer;font-size:12px;font-weight:650;padding:4px 0}
+.weos-room-glass-options>.weos-room-controls{padding:5px 0 7px}
+.weos-room-glass-options select{max-width:100%}

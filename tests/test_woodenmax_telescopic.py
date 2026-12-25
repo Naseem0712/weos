@@ -494,3 +494,17 @@ def test_public_fabric_patterns_are_exact_and_private_costs_not_released():
       fabricMode="one-panel",fabricPanel=2,fabricPattern="black-rain-fgw09",serviceArea="hyderabad"))
     assert r["fabric_pattern"]=="black-rain-fgw09" and r["total_before_gst"]==exact["priceBeforeGst"]["lineTotal"]
     assert not any(k in r for k in ("unitCost","profit","markup","partitionSetup"))
+
+def test_cloud_glass_is_not_fabric_and_needs_actual_custom_rate():
+    from WEOS.factory.glass_partition_engine import compute_partition,partition_svg
+    from xml.etree import ElementTree
+    selection={"type":"custom","name":"Cloud / hammered glass","glassAppearance":"cloud","colour":"grey","thickness":8,"rate":329}
+    cfg=dict(widthMm=1600,heightMm=2100,qty=1,partitionConfig="1+1",glassThicknessMm=8,
+        glassId="8mm_toughened",colour="matt_black",partitionDesign={"panels":{"P1":{"dividers":[],"glass":{"1":selection}}}})
+    q=compute_partition(cfg,geometry_only=True)
+    zone=next(x for x in ElementTree.fromstring(partition_svg(q)).iter() if x.get("data-glass-style")=="cloud")
+    assert zone.get("data-glass-colour")=="grey" and zone.get("data-fabric-glass") is None
+    assert next(r for r in q["items"] if "Cloud / hammered" in r["label"])["rate"]==329
+    selection["rate"]=""
+    q=compute_partition(cfg,geometry_only=True)
+    assert "8 mm Cloud / hammered glass – billed stock" in q["missingRates"]

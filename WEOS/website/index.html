@@ -14,7 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
-<script defer src="/static/cutlist-slide-demo.js?v=7"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=8"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -2204,7 +2204,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 }
 </style>
 <link rel="stylesheet" href="/static/window-design-gallery.css?v=5">
-<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v1">
+<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v2">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -4025,6 +4025,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                     <div id="infillFluteWrap" hidden><label class="l" for="infillFluteDirection">Flute direction</label><select id="infillFluteDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></div>
                     <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
                     <div id="infillLibraryGlassWrap" hidden><label class="l" for="infillLibraryGlass">Glass Library</label><select id="infillLibraryGlass"></select></div>
+                    <div id="infillCustomAppearanceWrap" hidden><label class="l" for="infillCustomAppearance">Custom glass appearance</label><select id="infillCustomAppearance"><option value="">Other custom glass</option><option value="cloud">Cloud / hammered glass</option></select></div>
                     <div id="infillFabricWrap" hidden><label class="l" for="infillFabricSample">Fabric sample</label><select id="infillFabricSample"><option value="">Custom / other glass</option></select><small>Enter your actual supplier glass rate below.</small></div>
                     <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
                     <div><label class="l" for="infillGlassRate">₹ / billed sq ft</label><input id="infillGlassRate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue rate"></div>
@@ -5979,7 +5980,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
-<script src="/static/room-view.js?v=20261225-room-v1" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v2" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -23262,6 +23263,7 @@ function renderInfillGlassFields() {
   $('infillFluteDirection').value=raw.fluteDirection||'vertical';
   $('infillGlassName').value=raw.name || '';
   $('infillFabricSample').value=raw.fabricPattern||'';
+  $('infillCustomAppearance').value=raw.glassAppearance||((raw.type==='custom'&&/cloud glass|hammered|water ripple/i.test(raw.name||''))?'cloud':'');
   $('infillGlassRate').value=raw.rate ?? '';
   syncInfillGlassSize(raw.thickness, raw.glassId);
 }
@@ -23283,6 +23285,7 @@ function syncInfillGlassSize(wanted, libraryId) {
   $('infillGlassColour').disabled=useLibrary;
   $('infillGlassName').disabled=type!=='custom'||!!$('infillFabricSample').value;
   $('infillFabricWrap').hidden=type!=='custom';
+  $('infillCustomAppearanceWrap').hidden=type!=='custom';
   $('infillGlassFinish').disabled=type==='ready_nano';
 }
 function renderPartitionDesign(q) {
@@ -24031,13 +24034,14 @@ $('draftMirror').onclick=()=>copyDraftDoor(true);
 $('infillGlassType').onchange=()=>{
   $('infillFluteWrap').hidden=$('infillGlassType').value!=='fluted';
   $('infillGlassRate').value='';
-  if($('infillGlassType').value!=='custom')$('infillFabricSample').value='';
+  if($('infillGlassType').value!=='custom'){$('infillFabricSample').value='';$('infillCustomAppearance').value='';}
   syncInfillGlassSize();
 };
 $('infillFabricSample').oninput=()=>{
-  const pick=$('infillFabricSample');if(pick.value){$('infillGlassName').value=pick.selectedOptions[0].textContent;$('infillGlassRate').value='';}
+  const pick=$('infillFabricSample');if(pick.value){$('infillCustomAppearance').value='';$('infillGlassName').value=pick.selectedOptions[0].textContent;$('infillGlassRate').value='';}
   syncInfillGlassSize();
 };
+$('infillCustomAppearance').oninput=()=>{if($('infillCustomAppearance').value==='cloud'){$('infillFabricSample').value='';$('infillGlassName').value='Cloud / hammered glass';$('infillGlassRate').value='';}syncInfillGlassSize();};
 $('infillMode').onchange=()=>{
   const oval=['oval','capsule','arch'].includes($('infillMode').value);
   $('infillStartLabel').textContent=oval ? 'Insert width %' : 'Start %';
@@ -24117,7 +24121,7 @@ $('infillDividerList').onclick=e=>{
 $('infillGlassMm').addEventListener('input',()=>syncInfillGlassSize());
 let zoneGlassTimer;
 for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
-                 'infillLibraryGlass','infillFabricSample','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
+                 'infillLibraryGlass','infillFabricSample','infillCustomAppearance','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
   const {panel,zone}=selectedInfill();
   if (!panel||!zone) return;
   clearTimeout(zoneGlassTimer);
@@ -24127,6 +24131,7 @@ for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGl
       ...($('infillGlassType').value==='catalogue'?{glassId:$('infillLibraryGlass').value}:{}),
       ...($('infillGlassType').value==='fluted'?{fluteDirection:$('infillFluteDirection').value}:{}),
       ...($('infillGlassType').value==='custom'&&$('infillFabricSample').value?{fabricPattern:$('infillFabricSample').value}:{}),
+      ...($('infillGlassType').value==='custom'&&$('infillCustomAppearance').value?{glassAppearance:$('infillCustomAppearance').value}:{}),
       colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
       rate:$('infillGlassRate').value, name:$('infillGlassName').value,
       surchargeName:$('infillGlassSpecialName').value.trim(),surchargeRate:$('infillGlassSpecialRate').value};

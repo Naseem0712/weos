@@ -246,12 +246,15 @@ def compute_partition(cfg, *, geometry_only=False):
         if mm > RULES["telescopic"]["maximumMm"] or mm not in basis["thicknessMm"]:
             raise ValueError("Use 4, 5, 6, 8 or 10 mm glass for a glass zone")
         typ = value["type"]
+        glass_appearance=value.get("glassAppearance") or ("cloud" if typ=="custom" and any(token in str(value.get("name","")).lower() for token in ("cloud glass","hammered","water ripple")) else None)
+        if glass_appearance is not None and (glass_appearance!="cloud" or typ!="custom"):
+            raise ValueError("Cloud / hammered appearance requires custom glass with actual rate.")
         fabric_pattern=value.get("fabricPattern")
         fabric_sample=None
         if fabric_pattern:
             from WEOS.factory.woodenmax_telescopic import _fabric_swatches
             fabric_sample=_fabric_swatches().get(fabric_pattern)
-            if typ!="custom" or not fabric_sample:
+            if typ!="custom" or not fabric_sample or glass_appearance:
                 raise ValueError("Select a supported fabric glass sample.")
         colour = str(value.get("colour") or "clear")
         coat = value.get("finish") or "none"
@@ -305,7 +308,8 @@ def compute_partition(cfg, *, geometry_only=False):
                 "thickness":mm, "rate":rate, "finish":coat, "finishRate":finish_rate,
                 "fluted":typ == "fluted", "colour":colour, "type":typ,
                 "horizontalFlutes": typ == "fluted" and horizontal_flutes,
-                **({"fabricPattern":fabric_pattern} if fabric_sample else {})})
+                **({"fabricPattern":fabric_pattern} if fabric_sample else {}),
+                **({"glassAppearance":glass_appearance} if glass_appearance else {})})
 
     def zone_surcharge(value,spec):
         charge = value.get("surchargeRate")
@@ -446,7 +450,8 @@ def compute_partition(cfg, *, geometry_only=False):
                                              "colour":spec["colour"],"fluted":spec["fluted"],
                                              "texture":spec["type"]=="custom", "finish":spec["finish"],
                                              "horizontalFlutes":spec.get("horizontalFlutes", False),
-                                             **({"fabricPattern":spec["fabricPattern"]} if spec.get("fabricPattern") else {})})
+                                             **({"fabricPattern":spec["fabricPattern"]} if spec.get("fabricPattern") else {}),
+                                             **({"glassAppearance":spec["glassAppearance"]} if spec.get("glassAppearance") else {})})
             for guide in guides:
                 if guide["curved"]:
                     lengths = [seg["lengthMm"] for seg in guide["segments"]]
@@ -681,12 +686,13 @@ def partition_svg(q, *, rose_gloss=True):
         fill = "#e9f5fb" if moving else "#f3f8fb"
         base_glass_colour=escape(str(q.get("glassColour","clear")))
         base_glass_style="fluted" if "fluted" in str(q.get("glassLabel","")).lower() else "plain"
+        base_glass_finish="extra_clear" if "extra clear" in str(q.get("glassLabel","")).lower() else "none"
         motion = f' data-motion-part="p{i}"' if moving else ''
         motion += f' data-motion-leaf="p{i} {(x-x0)/s:.4f} {(xx-x0)/s:.4f} {delta.get(i,0):.4f} {bank:d}"'
         out.append(f'<g{motion} aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'
                    f' data-draft-panel="{x:.6f} {yy:.6f} {s:.8f} {(ph-2*rf)/(p["heightMm"]-2*b["horizontalFaceMm"]):.8f} {b["horizontalFaceMm"]:g}" data-role="{p["role"]}" data-overlap-step-mm="{lift_mm:g}" data-floor-gap-mm="{p["bottomGapMm"]:g}">'
                    f'<rect x="{x:.2f}" y="{sa:.2f}" width="{pw:.2f}" height="{sb-sa:.2f}" data-profile-coat="1" fill="#f2f2f3" stroke="{stroke}" stroke-width="{sw}"/>'
-                   f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65" data-glass-zone="{i+1}-1" data-glass-colour="{base_glass_colour}" data-glass-style="{base_glass_style}"/>')
+                   f'<rect x="{gx:.2f}" y="{gt:.2f}" width="{gr-gx:.2f}" height="{gb-gt:.2f}" fill="{fill}" stroke="{stroke}" stroke-width=".65" data-glass-zone="{i+1}-1" data-glass-colour="{base_glass_colour}" data-glass-style="{base_glass_style}" data-glass-finish="{base_glass_finish}"/>')
         if collar:
             for cy in (y,sb):
                 out.append(f'<rect x="{gx:.2f}" y="{cy:.2f}" width="{gr-gx:.2f}" height="{collar:.2f}"'
@@ -705,10 +711,10 @@ def partition_svg(q, *, rose_gloss=True):
                 colour = palette.get(z["colour"], palette["clear"])
                 if z["colour"] == "clear":
                     colour = "#d7e0e4" if z["finish"] in ("frosting", "nr") else ("#d4e9ec" if z["texture"] else colour)
-                glass_style="fluted" if z["fluted"] else "custom" if z["texture"] else "frosted" if z["finish"] in ("frosting","nr") else "plain"
+                glass_style="cloud" if z.get("glassAppearance")=="cloud" else "fluted" if z["fluted"] else "custom" if z["texture"] else "frosted" if z["finish"] in ("frosting","nr") else "plain"
                 fabric_attr=(f' data-fabric-glass="1" data-fabric-pattern="{escape(z["fabricPattern"])}"' if z.get("fabricPattern") else "")
                 out.append(f'<path d="{d}" fill="{colour}" fill-rule="evenodd" data-glass-zone="{i+1}-{z["id"]}"'
-                           f' data-glass-colour="{escape(z["colour"])}" data-glass-style="{glass_style}"{fabric_attr}/>')
+                           f' data-glass-colour="{escape(z["colour"])}" data-glass-style="{glass_style}" data-glass-finish="{escape(z["finish"])}"{fabric_attr}/>')
                 if z["fluted"] or z["texture"]:
                     hatch = " ".join(path_mm(seg) for seg in texture_strokes(rings,fluted=z["fluted"],horizontal=z.get("horizontalFlutes",False)))
                     if hatch:

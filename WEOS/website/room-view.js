@@ -15,7 +15,7 @@ const SWATCH={
  'metalam-black':{label:'Metalam Black',atlas:2,col:1,row:0,tile:150,opacity:.72},
  'vertical-black-thread-sample':{label:'Vertical Fine Black Thread · sample',atlas:2,col:0,row:1,tile:145,opacity:.43},
 };
-const glassPalette={clear:'#d6eef1',grey:'#78838b',brown:'#aa8065',black:'#242a30',blue:'#77a9ce',green:'#80ad8c',bronze:'#b68964',white:'#f0f0eb',frosted:'#e4e8e6'};
+const glassPalette={extra_clear:'#f7fbfa',clear:'#d6eef1',grey:'#78838b',brown:'#aa8065',black:'#242a30',blue:'#77a9ce',green:'#80ad8c',bronze:'#b68964',white:'#f0f0eb',frosted:'#e4e8e6'};
 const finishes={
  'matt_black':['#454546','#101113','#37383b'],
  'brush_gold':['#e1cea0','#9c7a3c','#c9aa65'],
@@ -75,15 +75,32 @@ function open(source,opts={}){
  }
  // Restrained distortion layer in selected textured glazing, with the sampled
  // background kept fixed to the opening during each leaf's native translation.
- const ripple=S('filter',{id:serial+'-ripple',x:'-10%',y:'-10%',width:'120%',height:'120%'});
- ripple.append(S('feTurbulence',{type:'fractalNoise',baseFrequency:'.14 .009',numOctaves:1,result:'noise'}),S('feDisplacementMap',{in:'SourceGraphic',in2:'noise',scale:2.8,xChannelSelector:'R',yChannelSelector:'G'}));
- const frost=S('filter',{id:serial+'-frost'});frost.append(S('feGaussianBlur',{stdDeviation:2.5}));
- defs.append(ripple,frost);
+ // The optical scenes are baked from our original room illustrations.
+ // Mobile browsers no longer run turbulence or blur filters on every sash
+ // during animation. The stable scene is sampled through the moving aperture.
+ const flutes=S('pattern',{id:serial+'-rib',patternUnits:'userSpaceOnUse',width:Math.max(1.3,s*10),height:10});
+ const ribW=Math.max(1.3,s*10);
+ flutes.append(S('rect',{x:0,y:0,width:ribW*.31,height:10,fill:'#ffffff','fill-opacity':.24}),
+   S('rect',{x:ribW*.7,y:0,width:ribW*.20,height:10,fill:'#293b45','fill-opacity':.18}));
+ defs.append(flutes);
+ let activeScene='kitchen';
+ function sceneAsset(style){return base+'room-assets/'+activeScene+(style==='cloud'||style==='fluted'||style==='frosted'?'-'+style:'')+'.webp';}
  for(const [id,t] of Object.entries(SWATCH)){
   const size=Math.max(3,t.tile*s),p=S('pattern',{id:serial+'-'+id,patternUnits:'userSpaceOnUse',width:size,height:size,viewBox:(t.col*512+8)+' '+(t.row*512+8)+' 496 496',preserveAspectRatio:'none'});
   p.append(S('image',{href:base+'room-assets/fabric-atlas-'+t.atlas+'.webp',width:1024,height:1024,preserveAspectRatio:'none'}));defs.append(p);
  }
- const panes=[],motion=new Map(),sceneSamples=[];
+ function renderMaterial(p,style,tone,fabricId){
+  const fabric=!!fabricId,isCloud=style==='cloud',isFluted=style==='fluted',frozen=style==='frosted';
+  p.holder.setAttribute('display',!fabric&&(isCloud||isFluted||frozen)?'inline':'none');
+  if(!fabric&&(isCloud||isFluted||frozen))p.optical.setAttribute('href',sceneAsset(style));
+  p.rib.setAttribute('display',!fabric&&isFluted?'inline':'none');
+  const shade=glassPalette[tone]||glassPalette.clear,baseOpacity=tone==='extra_clear'?.025:tone==='clear'?.08:tone==='black'?.60:.39;
+  p.pane.setAttribute('fill',SWATCH[fabricId]?'url(#'+serial+'-'+fabricId+')':fabric?p.nativeFill:shade);
+  p.pane.setAttribute('fill-opacity',String(fabric?(SWATCH[fabricId]?.opacity??.75):frozen?.56:isCloud?Math.max(.12,baseOpacity):isFluted?Math.max(.12,baseOpacity):baseOpacity));
+  p.pane.setAttribute('data-room-glass-look',fabric?'fabric':style);
+  p.pane.setAttribute('data-room-glass-tone',tone);
+ }
+ const panes=[],motion=new Map();
  const groups=[...assembly.querySelectorAll('[data-partition-panel]')];
  for(const group of groups){
   const children=[...group.children],frame=children.find(e=>e.localName==='rect'&&e.hasAttribute('data-profile-coat')),basePane=children.find(e=>e.localName==='rect'&&e.hasAttribute('data-glass-zone'));
@@ -95,24 +112,24 @@ function open(source,opts={}){
   if(id&&group.hasAttribute('data-motion-part'))motion.set(id,{delta,parts:[...assembly.querySelectorAll('[data-motion-part="'+id+'"]')],samples:[]});
   for(const pane of actual){
    const nativeFill=pane.getAttribute('fill')||'#ecf6fc',fabricId=pane.getAttribute('data-fabric-pattern'),fabric=pane.hasAttribute('data-fabric-glass');
-   const colour=pane.getAttribute('data-glass-colour')||'',style=pane.getAttribute('data-glass-style')||'';
-   const fill=fabric?nativeFill:(glassPalette[colour]||nativeFill);
+   const colour=pane.getAttribute('data-glass-colour')||'clear',style=pane.getAttribute('data-glass-style')||'plain';
+   const finish=pane.getAttribute('data-glass-finish')||'none';
    const next=pane.nextElementSibling,texture=style==='fluted'||style==='custom'||!!next?.hasAttribute('data-zone-texture');
    const frosted=style==='frosted'||colour==='frosted'||(['#d7e0e4','#d4e9ec'].includes(nativeFill.toLowerCase())&&!texture);
-   const clear=colour==='clear'||(!colour&&['#ecf6fc','#e9f5fb','#f3f8fb'].includes(nativeFill.toLowerCase()));
-   const opacity=fabric?(SWATCH[fabricId]?.opacity??.75):frosted?.55:colour==='black'?.62:texture?.28:clear?.09:.43;
-   const state={pane,fill,opacity,fabricId,texture,zone:pane.getAttribute('data-glass-zone')||''};panes.push(state);
-   if(!fabric&&(texture||frosted)){
-    const cid=serial+'-pane-'+panes.length,mask=S('clipPath',{id:cid}),shape=pane.cloneNode();
-    for(const attr of [...shape.attributes])if(!['d','x','y','width','height','rx','ry','fill-rule'].includes(attr.name))shape.removeAttribute(attr.name);
-    mask.append(shape);defs.append(mask);
-    const holder=S('g',{'clip-path':'url(#'+cid+')','data-room-refraction':'1'});
-    const optical=makeImage(base+'room-assets/kitchen.webp',{filter:'url(#'+serial+(frosted?'-frost':'-ripple')+')','data-room-scene':'1'});
-    holder.append(optical);pane.before(holder);sceneSamples.push(optical);
-    motion.get(id)?.samples.push(optical);
-   }
-   pane.setAttribute('fill',fill);pane.setAttribute('fill-opacity',String(opacity));
-   if(SWATCH[fabricId])pane.setAttribute('fill','url(#'+serial+'-'+fabricId+')');
+   const originalStyle=frosted?'frosted':style==='cloud'?'cloud':texture?'fluted':'clear';
+   const originalTone=finish==='extra_clear'&&colour==='clear'?'extra_clear':colour;
+   const cid=serial+'-pane-'+(panes.length+1),mask=S('clipPath',{id:cid}),shape=pane.cloneNode();
+   for(const attr of [...shape.attributes])if(!['d','x','y','width','height','rx','ry','fill-rule'].includes(attr.name))shape.removeAttribute(attr.name);
+   mask.append(shape);defs.append(mask);
+   const holder=S('g',{'clip-path':'url(#'+cid+')','data-room-refraction':'1'});
+   const optical=makeImage(base+'room-assets/kitchen.webp',{'data-room-scene':'1'});
+   holder.append(optical);pane.before(holder);motion.get(id)?.samples.push({holder,optical});
+   const rib=pane.cloneNode();for(const attr of [...rib.attributes])if(!['d','x','y','width','height','rx','ry','fill-rule'].includes(attr.name))rib.removeAttribute(attr.name);
+   rib.setAttribute('fill','url(#'+serial+'-rib)');rib.setAttribute('pointer-events','none');rib.setAttribute('data-room-ribs','1');pane.after(rib);
+   if(next?.hasAttribute('data-zone-texture'))next.setAttribute('display','none');
+   const state={pane,holder,optical,rib,nativeFill,originalStyle,originalTone,fabric,fabricId,zone:pane.getAttribute('data-glass-zone')||''};panes.push(state);
+   renderMaterial(state,originalStyle,originalTone,fabric?fabricId||'existing':null);
+
   }
  }
  // Decorative outlines from the CAD drawing stay crisp, but avoid dimension strokes.
@@ -132,32 +149,73 @@ function open(source,opts={}){
  const sample=H('select',{'aria-label':'Fabric visual sample'});sample.append(new Option('As selected in design',''),...Object.entries(SWATCH).map(([k,v])=>new Option(v.label,k)));
  const target=H('select',{'aria-label':'Fabric sample region'});target.append(new Option('All glass zones','all'),new Option('Pattern zone A','A'),new Option('Pattern zone B','B'));
  const sl=H('label',{},'Preview sample ');sl.append(sample);const tl=H('label',{},'Apply to ');tl.append(target);sampleControls.append(sl,tl,H('span',{class:'weos-room-label'},'Visual comparison only'));
+ const glassDetails=H('details',{class:'weos-room-glass-options'});
+ glassDetails.append(H('summary',{},'Compare glass appearance'));
+ const glassControls=H('div',{class:'weos-room-controls'});
+ const glassStyle=H('select',{'aria-label':'Glass optical style'});glassStyle.append(new Option('As selected',''),new Option('Clear smooth glass','clear'),new Option('Vertical fluted glass','fluted'),new Option('Cloud / hammered glass','cloud'));
+ const glassTone=H('select',{'aria-label':'Glass tint'});glassTone.append(new Option('As selected',''),new Option('Clear','clear'),new Option('Extra clear','extra_clear'),new Option('Grey','grey'),new Option('Brown','brown'));
+ const glassTarget=H('select',{'aria-label':'Glass comparison region'});glassTarget.append(new Option('All glass zones','all'),new Option('Pattern zone A','A'),new Option('Pattern zone B','B'));
+ const label=(t,el)=>{const l=H('label',{},t+' ');l.append(el);return l;};
+ glassControls.append(label('Style',glassStyle),label('Colour',glassTone),label('Apply to',glassTarget),
+  H('span',{class:'weos-room-label'},'Appearance only · cloud price requires actual supplier rate'));
+ glassDetails.append(glassControls);
  const stage=H('div',{class:'weos-room-stage'});stage.append(svg);
  const note=H('footer',{},'Illustrative interior and sample-inspired texture. Actual shade, pattern scale and light transmission vary; verify physical glass before order. CAD, dimensions, prices and cutting data remain unchanged.');
- dialog.append(header,controls,stage,sampleControls,note);document.body.append(dialog);
- let progress=opts.initialOpen?1:0,raf=0;
- function setProgress(t){
+ dialog.append(header,controls,stage,glassDetails,sampleControls,note);document.body.append(dialog);
+ let progress=opts.initialOpen?1:0,raf=0,destination=progress,lastUI=0;
+ function setProgress(t,forceUI=false){
   progress=clamp(t);
   for(const m of motion.values()){const dx=m.delta*progress;
-   for(const part of m.parts){part.setAttribute('transform','translate('+dx+' 0)');part.setAttribute('data-room-travel',String(dx));}
-   for(const img of m.samples)img.setAttribute('transform','translate('+(-dx)+' 0)');
+   for(const part of m.parts){
+    part.setAttribute('transform','translate('+dx+' 0)');
+    if(forceUI)part.setAttribute('data-room-travel',String(dx));
+   }
+   // The optical background remains fixed in room coordinates even though
+   // its clipping mask travels with the sash. Hidden optical layers do not
+   // incur per-frame transform updates.
+   for(const item of m.samples)if(item.holder.getAttribute('display')!=='none')
+    item.optical.setAttribute('transform','translate('+(-dx)+' 0)');
   }
-  range.value=String(Math.round(progress*100));amount.textContent=progress===0?'Closed':progress===1?'Fully open':Math.round(progress*100)+'% open';
-  play.textContent=progress>.5?'Slide closed':'Slide open';
+  const now=performance.now();
+  if(forceUI||now-lastUI>=80){
+   lastUI=now;const pct=String(Math.round(progress*100));if(range.value!==pct)range.value=pct;
+   const label=progress===0?'Closed':progress===1?'Fully open':pct+'% open';
+   if(amount.textContent!==label)amount.textContent=label;
+  }
  }
- function animate(end){cancelAnimationFrame(raf);const from=progress,started=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1000*Math.max(.2,Math.abs(end-from));
-  const frame=now=>{let t=duration?clamp((now-started)/duration):1;const eased=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;setProgress(from+(end-from)*eased);if(t<1)raf=requestAnimationFrame(frame);};raf=requestAnimationFrame(frame);}
- scene.addEventListener('change',()=>{const url=base+'room-assets/'+scene.value+'.webp';background.setAttribute('href',url);for(const img of sceneSamples)img.setAttribute('href',url);});
+ function animate(end){
+  cancelAnimationFrame(raf);destination=end;play.textContent=end===1?'Slide closed':'Slide open';
+  const from=progress,started=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:
+     1900*Math.max(.28,Math.abs(end-from));
+  const frame=now=>{
+   const t=duration?clamp((now-started)/duration):1;
+   // Quintic smoothstep has zero velocity and acceleration at both ends.
+   // This is a visual soft-close/soft-open, not a hardware specification.
+   const eased=t*t*t*(t*(6*t-15)+10);
+   setProgress(from+(end-from)*eased,t===1);
+   if(t<1)raf=requestAnimationFrame(frame);else raf=0;
+  };
+  raf=requestAnimationFrame(frame);
+ }
+ scene.addEventListener('change',()=>{
+  activeScene=scene.value==='privacy'?'privacy':'kitchen';
+  background.setAttribute('href',sceneAsset('clear'));sampleView();
+ });
  function sampleView(){for(const p of panes){
-  const chosen=SWATCH[sample.value]&&(target.value==='all'||p.zone.endsWith(target.value))?sample.value:p.fabricId;
-  p.pane.setAttribute('fill',SWATCH[chosen]?'url(#'+serial+'-'+chosen+')':p.fill);
-  p.pane.setAttribute('fill-opacity',String(SWATCH[chosen]?.opacity??p.opacity));
- }}
- sample.addEventListener('change',sampleView);target.addEventListener('change',sampleView);
- play.addEventListener('click',()=>animate(progress>.5?0:1));range.addEventListener('input',()=>{cancelAnimationFrame(raf);setProgress(Number(range.value)/100)});
+  const glassOverride=(glassStyle.value||glassTone.value)&&(glassTarget.value==='all'||p.zone.endsWith(glassTarget.value));
+  const fabricOverride=SWATCH[sample.value]&&(target.value==='all'||p.zone.endsWith(target.value));
+  // Glass and fabric may occupy different adjacent zones. Explicit material
+  // selection wins only in the selected preview region, never in the quote.
+  const chosenFabric=fabricOverride?sample.value:glassOverride?null:p.fabric?p.fabricId||'existing':null;
+  const style=glassOverride?(glassStyle.value||p.originalStyle):p.originalStyle;
+  const tone=glassOverride?(glassTone.value||p.originalTone):p.originalTone;
+  renderMaterial(p,style,tone,chosenFabric);
+ }setProgress(progress,true);}
+ for(const el of [sample,target,glassStyle,glassTone,glassTarget])el.addEventListener('change',sampleView);
+ play.addEventListener('click',()=>animate(destination===1?0:1));range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;setProgress(Number(range.value)/100,true);destination=progress>.5?1:0;play.textContent=destination?'Slide closed':'Slide open';});
  const cleanup=()=>{cancelAnimationFrame(raf);document.documentElement.classList.remove('weos-room-open');dialog.remove();};
  close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',cleanup,{once:true});
- document.documentElement.classList.add('weos-room-open');dialog.showModal();setProgress(progress);return {dialog,panelCount:groups.length};
+ document.documentElement.classList.add('weos-room-open');dialog.showModal();setProgress(progress,true);play.textContent=destination?'Slide closed':'Slide open';return {dialog,panelCount:groups.length};
 }
 window.WeosRoomPreview={open,swatches:Object.keys(SWATCH)};
 })();

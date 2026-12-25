@@ -501,16 +501,16 @@
         }
         const offsets=new Map(active.map(p=>{
           const delay=info.system==='telescopic' ? Math.min(120,Math.max(0,(on ? 6-p.rank : p.rank-1)*24)) : 0;
-          const t=instant?1:Math.min(1,Math.max(0,(elapsed-delay)/610));
+          const t=instant?1:Math.min(1,Math.max(0,(elapsed-delay)/(info.system==='telescopic'?1900:610)));
           if (t<1) finished=false;
-          const eased=t*t*(3-2*t); // slow into both end stops
+          const eased=info.system==='telescopic'?t*t*t*(t*(6*t-15)+10):t*t*(3-2*t); // visual soft start/stop, no geometry change
           const from=starts.get(p.id)||0, to=on?p.travel:0;
           return [p.id, from+(to-from)*eased];
         }));
         render(offsets,on || !finished);
         if (!finished) { raf=requestAnimationFrame(frame); return; }
         if (!on) active=[];
-        if (!instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
+        if (info.system!=='telescopic' && !instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
       };
       if (instant) frame(start); else raf=requestAnimationFrame(frame);
       return true;
