@@ -12393,23 +12393,27 @@ function gulfHeightDraft() {
   const number = id => $(id)?.value.trim() === '' ? null : Number($(id)?.value);
   const series=s35WorkshopSeries(), el=$('lineGulfHeightEnabled');
   const legacy=series==='35mm_gulf' && el.dataset.ruleVersion==='1';
-  const config={version:legacy?1:2, outerMarginMm:number('lineGulfOuterMargin'),
+  const corrected=series==='35mm_prestige' && el.dataset.ruleVersion==='3';
+  const config={version:legacy?1:corrected?3:2, outerMarginMm:number('lineGulfOuterMargin'),
     topTrackMm:number('lineGulfTopTrack'), bottomTrackMm:number('lineGulfBottomTrack'),
     topInsertionMm:series==='35mm_prestige'?22:15, railMm:legacy?3:5};
   if(!legacy)Object.assign(config,{series,outerMarginWidthMm:number('lineGulfWidthMargin')});
   return config;
 }
+function s35ShutterDeduction(c) {
+  return c.version===3 ? 70+(c.topTrackMm-48)+(c.bottomTrackMm-48) : c.topTrackMm-c.topInsertionMm+c.bottomTrackMm+c.railMm;
+}
 function gulfHeightInputIssue(config=gulfHeightDraft()) {
   if (!config) return '';
   const vals=[config.outerMarginMm, config.topTrackMm, config.bottomTrackMm];
-  if(config.version===2) vals.push(config.outerMarginWidthMm);
+  if(config.version!==1) vals.push(config.outerMarginWidthMm);
   if(vals.some(v=>v===null || !Number.isFinite(v) || v<0 || v>150) ||
     config.topTrackMm<config.topInsertionMm || config.bottomTrackMm<=0)
     return 'Enter valid track dimensions and installation margins.';
   const h=Number($('lineH')?.value), w=Number($('lineW')?.value);
-  if(h-config.outerMarginMm-config.topTrackMm+config.topInsertionMm-config.bottomTrackMm-config.railMm<=0)
+  if(s35ShutterDeduction(config)<0 || h-config.outerMarginMm-s35ShutterDeduction(config)<=0)
     return '35 mm height deductions exceed the opening.';
-  if(config.version===2 && w-config.outerMarginWidthMm-36<=0)
+  if(config.version!==1 && w-config.outerMarginWidthMm-36<=0)
     return '35 mm horizontal outer track does not fit the opening.';
   return '';
 }
@@ -12428,12 +12432,12 @@ function updateGulfHeightHint() {
   if(!c){hint.textContent='Historical geometry preserved. Enable to use this item’s new workshop rule.';return;}
   if(issue){hint.textContent=issue;return;}
   const outer=Number($('lineH')?.value)-c.outerMarginMm;
-  const d=c.topTrackMm-c.topInsertionMm+c.bottomTrackMm+c.railMm;
+  const d=s35ShutterDeduction(c);
   const fmt=v=>String(Math.round(v*1000)/1000);
-  let note='Outer H '+fmt(outer)+' mm · shutter vertical '+fmt(outer-d)+' mm · deduction '+fmt(d)+' mm ('+c.topInsertionMm+' mm insertion, '+c.railMm+' mm rail deduction).';
-  if(c.version===2) {
+  let note='Outer H '+fmt(outer)+' mm · shutter vertical '+fmt(outer-d)+' mm · deduction '+fmt(d)+' mm'+(c.version===3?' (70 mm standard inclusive; adjusted for changed track depths; no extra deductions).':' ('+c.topInsertionMm+' mm insertion, '+c.railMm+' mm rail deduction).');
+  if(c.version!==1) {
     const ow=Number($('lineW')?.value)-c.outerMarginWidthMm;
-    note+=' Outer W '+fmt(ow)+' mm · horizontal track '+fmt(ow-36)+' mm (18+18 mm less). Rail 3 mm + 2 mm extra clearance.';
+    note+=' Outer W '+fmt(ow)+' mm · horizontal track '+fmt(ow-36)+' mm (18+18 mm less).'+(c.version===3?'':' Rail 3 mm + 2 mm extra clearance.');
   } else note+=' Previous saved rule. Reset standard to use latest 5 mm rail allowance.';
   hint.textContent=note+' Shutter width/glass and rail seat still require verification.';
 }
@@ -12441,8 +12445,8 @@ function loadGulfHeightSnapshot(value, fresh=false) {
   if(!$('lineGulfHeightEnabled'))return;
   const series=s35WorkshopSeries(), def=series==='35mm_prestige'?48:30;
   const el=$('lineGulfHeightEnabled');
-  el.checked=fresh||[1,2].includes(value?.version);
-  el.dataset.ruleVersion=String(value?.version===1?1:2);
+  el.checked=fresh||[1,2,3].includes(value?.version);
+  el.dataset.ruleVersion=String([1,2,3].includes(value?.version)?value.version:series==='35mm_prestige'?3:2);
   $('lineGulfOuterMargin').value=value?.outerMarginMm??5;
   $('lineGulfWidthMargin').value=value?.outerMarginWidthMm??5;
   $('lineGulfTopTrack').value=value?.topTrackMm??def;

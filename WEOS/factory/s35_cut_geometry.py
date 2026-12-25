@@ -77,7 +77,7 @@ GULF_HEIGHT_DEFAULTS = {
 }
 
 
-def gulf_height_rule(height, raw):
+def gulf_height_rule(height, raw, *, _deduction_adjustment=0):
     if not isinstance(raw, Mapping) or raw.get("version") != 1:
         raise ValueError("Invalid Gulf height rule version.")
     values = {}
@@ -99,8 +99,9 @@ def gulf_height_rule(height, raw):
         raise ValueError("Gulf height: track must be positive and insertion cannot exceed top track.")
     outer = height - values["outerMarginMm"]
     deduction = values["topTrackMm"] - values["topInsertionMm"] + values["bottomTrackMm"] + values["railMm"]
+    deduction += _deduction_adjustment
     vertical = outer - deduction
-    if not isfinite(outer) or vertical <= 0:
+    if not isfinite(outer) or deduction < 0 or vertical <= 0:
         raise ValueError("Gulf height: deductions exceed available opening.")
     return {"version": 1, **values, "outerHeightMm": round(outer, 3),
             "shutterDeductionMm": round(deduction, 3), "shutterVerticalMm": round(vertical, 3)}
@@ -115,6 +116,9 @@ S35_TRACK_V2_DEFAULTS = {
 }
 
 
+S35_PRESTIGE_V3_DEFAULTS = {**S35_TRACK_V2_DEFAULTS["35mm_prestige"], "version": 3}
+
+
 def s35_track_rule(width, height, raw, series):
     """Confirmed frame and shutter vertical workshop dimensions only.
 
@@ -125,7 +129,9 @@ def s35_track_rule(width, height, raw, series):
         raise ValueError("Invalid S35 workshop rule.")
     if raw.get("version") == 1 and series == "35mm_gulf":
         return gulf_height_rule(height, raw)
-    if raw.get("version") != 2 or raw.get("series") != series or series not in S35_TRACK_V2_DEFAULTS:
+    version = raw.get("version")
+    if (version not in (2, 3) or raw.get("series") != series or series not in S35_TRACK_V2_DEFAULTS
+            or (version == 3 and series != "35mm_prestige")):
         raise ValueError("S35 workshop rule belongs to a different series or version.")
     default = S35_TRACK_V2_DEFAULTS[series]
     for key in ("topInsertionMm", "railMm"):
@@ -136,7 +142,10 @@ def s35_track_rule(width, height, raw, series):
     legacy = {**GULF_HEIGHT_DEFAULTS, **{k: raw.get(k, default[k])
                  for k in ("outerMarginMm", "topTrackMm", "bottomTrackMm")},
               "topInsertionMm": default["topInsertionMm"], "railMm": 5}
-    result = gulf_height_rule(height, legacy)
+    # Prestige v3: owner-confirmed aggregate 70 mm at standard 48/48 mm tracks.
+    # The 9 mm correction is not a separate clearance or inferred component.
+    # Actual track-depth edits adjust the aggregate by their change from standard.
+    result = gulf_height_rule(height, legacy, _deduction_adjustment=-9 if version == 3 else 0)
     try:
         wm = raw.get("outerMarginWidthMm", default["outerMarginWidthMm"])
         if isinstance(wm, bool): raise ValueError()
@@ -149,6 +158,6 @@ def s35_track_rule(width, height, raw, series):
     horizontal = outer_width - 36
     if not isfinite(horizontal) or horizontal <= 0:
         raise ValueError("S35 workshop: horizontal track does not fit opening.")
-    return {**result, "version":2, "series":series, "outerMarginWidthMm":wm,
+    return {**result, "version":version, "series":series, "outerMarginWidthMm":wm,
             "outerWidthMm":round(outer_width,3), "horizontalTrackMm":round(horizontal,3),
             "horizontalButtDeductionMm":36, "actualRailMm":3, "railClearanceMm":2}

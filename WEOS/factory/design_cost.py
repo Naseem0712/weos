@@ -2575,7 +2575,7 @@ def compute_sliding_design_cost(
             if _line_opt(line, "partitions"):
                 raise ValueError("Confirm Gulf track and outer height separately for each partitioned module.")
             gulf_height = s35_track_rule(W, H, raw_height, series_id)
-            if gulf_height["version"] == 2:
+            if gulf_height["version"] in (2, 3):
                 fabrication_issues.append("Confirm configuration-specific shutter widths, glass bite and rail seat before fabrication.")
         except ValueError as exc:
             fabrication_issues.append(str(exc))
@@ -2601,7 +2601,7 @@ def compute_sliding_design_cost(
             order.update(paneHeightMm=order["panes"][0]["heightMm"],
                          areaSft=sum(p["widthMm"]*p["heightMm"] for p in order["panes"])/92903.04,
                          perimeterM=sum(2*(p["widthMm"]+p["heightMm"]) for p in order["panes"])/1000,
-                         basis="Gulf shutter height confirmed; nominal glass deductions — HOLD")
+                         basis="35 mm shutter height confirmed; nominal glass deductions — HOLD")
     if verified_cuts:
         gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
         order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(int(shutters))],
@@ -3246,7 +3246,7 @@ def compute_sliding_design_cost(
         "pricingIssues": pricing_issues,
         "commercialEstimateOnly": bool(issues or pricing_issues),
 
-        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending and not (gulf_height and gulf_height.get("version")==2),
+        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending and not (gulf_height and gulf_height.get("version") in (2, 3)),
         "longStockJoinPending":long_stock_pending,
         "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,

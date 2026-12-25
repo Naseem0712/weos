@@ -1,6 +1,6 @@
 from collections import Counter
 from unittest import TestCase
-from WEOS.factory.s35_cut_geometry import S35_TRACK_V2_DEFAULTS, GULF_HEIGHT_DEFAULTS, s35_track_rule
+from WEOS.factory.s35_cut_geometry import S35_TRACK_V2_DEFAULTS, S35_PRESTIGE_V3_DEFAULTS, GULF_HEIGHT_DEFAULTS, s35_track_rule
 from WEOS.factory.design_cost import compute_design_cost
 from WEOS.factory.materials_list import build_quote_materials_list
 from WEOS.factory.workshop_export import render_workshop_export
@@ -61,3 +61,50 @@ class S35FrameRule(TestCase):
                 self.assertEqual(r.status_code,200,r.text[:600])
                 self.assertEqual(r.json()["designCost"]["gulfHeightSetup"]["shutterVerticalMm"],expected)
                 self.assertEqual(calculate_line(q,include_preview=False)["options"]["gulfHeightSetup"],S35_TRACK_V2_DEFAULTS[series])
+
+
+class Prestige70Rule(TestCase):
+    def test_standard_and_track_override(self):
+        cfg = S35_PRESTIGE_V3_DEFAULTS
+        rule = s35_track_rule(4871, 2332, cfg, "35mm_prestige")
+        self.assertEqual((rule["version"], rule["outerHeightMm"], rule["shutterDeductionMm"], rule["shutterVerticalMm"], rule["horizontalTrackMm"]), (3,2327,70,2257,4830))
+        override = s35_track_rule(4871,2332,dict(cfg,outerMarginMm=0,topTrackMm=50,bottomTrackMm=49),"35mm_prestige")
+        self.assertEqual((override["shutterDeductionMm"],override["shutterVerticalMm"]),(73,2259))
+        with self.assertRaises(ValueError):
+            s35_track_rule(4871,2332,dict(cfg,series="35mm_gulf"),"35mm_gulf")
+        with self.assertRaises(ValueError):
+            s35_track_rule(4871,2332,dict(cfg,topTrackMm=22,bottomTrackMm=1),"35mm_prestige")
+
+    def test_cut_bom_and_historical(self):
+        for tracks, count in [(2,2),(3,2),(3,3),(2,4),(3,4)]:
+            item = dict(line("35mm_prestige"),trackCount=tracks,glassShutters=count,opening="center" if count==4 else "side")
+            previous=compute_design_cost(item)
+            corrected=compute_design_cost(dict(item,gulfHeightSetup=S35_PRESTIGE_V3_DEFAULTS))
+            self.assertEqual(previous["gulfHeightSetup"]["shutterVerticalMm"],2248)
+            self.assertEqual(corrected["gulfHeightSetup"]["shutterVerticalMm"],2257)
+            verticals = [c for c in corrected["cutSpecs"] if c.get("verticalRuleConfirmed") and c["use"]!="track"]
+            self.assertTrue(verticals)
+            self.assertTrue(all(c["lengthM"]==2.257 for c in verticals))
+            frames=Counter(round(c["lengthM"],3) for c in corrected["cutSpecs"] if c["use"]=="track")
+            self.assertEqual(frames,Counter({2.327:2,4.83:2}))
+            self.assertFalse(corrected["geometryVerified"])
+            self.assertEqual(previous["gulfHeightSetup"]["version"],2)
+
+    def test_workshop_report(self):
+        html=render_workshop_export(build_quote_materials_list([dict(line("35mm_prestige"),gulfHeightSetup=S35_PRESTIGE_V3_DEFAULTS)]),part="cutlist")
+        self.assertIn("Total deduction 70 mm",html)
+        self.assertIn("shutter vertical 2257 mm",html)
+        self.assertIn("4830",html)
+        self.assertIn("GEOMETRY HOLD",html)
+
+    def test_api_and_snapshot(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from WEOS.api.server import app
+        from WEOS.factory.project_engine import calculate_line
+        q=dict(line("35mm_prestige"),gulfHeightSetup=S35_PRESTIGE_V3_DEFAULTS,editorPricingOnly=True,lookupSavedRate=False)
+        with patch("WEOS.factory.company_store.gst_for_session_token",return_value="SYNTHETIC-S35"), patch("WEOS.factory.company_workspace.gst_for_session_token",return_value="SYNTHETIC-S35"):
+            r=TestClient(app).post("/api/quote/live",headers={"X-WEOS-Session":"synthetic-s35"},json=q)
+            self.assertEqual(r.status_code,200,r.text[:600])
+            self.assertEqual(r.json()["designCost"]["gulfHeightSetup"]["shutterVerticalMm"],2257)
+            self.assertEqual(calculate_line(q,include_preview=False)["options"]["gulfHeightSetup"],S35_PRESTIGE_V3_DEFAULTS)
