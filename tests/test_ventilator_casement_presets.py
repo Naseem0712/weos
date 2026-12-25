@@ -175,3 +175,14 @@ def test_public_placement_metadata_and_rates(seller):
     assert [p["role"] for p in direct["clear_bays"]]==["fan_glass","louvers"]
     reject=estimate(600,450,1,"side_louver",exhaust=True,orientation="right",fan_diameter_mm=263)
     assert reject["status"]=="HOLD" and reject["hold_code"]=="unsupported_dimensions" and "does not fit" in reject["reason"]
+
+@pytest.mark.parametrize("placement",["below_louvers","glass_cutout"])
+def test_fan_dimensions_legible_outside_native_panel(seller,placement):
+    req=cfg("side_louver",exhaust=True,louversSide="right",fanPlacement=placement)
+    req.update(widthMm=600,heightMm=450,qty=1,sectionSeries=DEFAULT_SERIES)
+    q=compute_ventilator(req);r=ET.fromstring(ventilator_svg(req,q))
+    groups=[e for e in r.iter() if e.get("data-panel-role") in {"fan_bay","fan_glass"}]
+    assert len(groups)==1 and not any(e.tag.rsplit("}",1)[-1]=="text" for e in groups[0].iter())
+    labels=[e for e in r.iter() if e.get("data-fan-spec")=="1"]
+    assert len(labels)==1 and "Ø200 mm" in labels[0].text and float(labels[0].get("y"))>238
+    assert float(labels[0].get("y"))+8<float(r.get("height"))

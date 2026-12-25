@@ -249,7 +249,10 @@ def preset_svg(cfg,q):
         # overlay as if it were an approved construction detail.
         return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" width="360" height="120"><text x="10" y="28" font-size="10">HOLD: historical fan/louver overlap.</text><text x="10" y="48" font-size="10">Edit layout to specify a separate fan bay or glass cutout.</text></svg>'
     s=210/h; x0,y0=24,28; ew,eh=w*s,h*s; stroke="#222"; sw=.65
-    parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{ew+90}" height="{eh+101}" viewBox="0 0 {ew+90} {eh+101}" data-model-system="ventilator" data-layout-preset="{escape(plan["preset"])}">',
+    fans=[p for p in plan["panels"] if p.get("fan")]
+    page_w=max(ew+90,230) if fans else ew+90
+    page_h=eh+(112 if fans else 101)
+    parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{page_w}" height="{page_h}" viewBox="0 0 {page_w} {page_h}" data-model-system="ventilator" data-layout-preset="{escape(plan["preset"])}">',
            '<rect width="100%" height="100%" fill="white"/>',
            f'<text x="24" y="16" font-size="11">Bathroom ventilator · {mm_n(w)}×{mm_n(h)} mm</text>']
     fill="#dfe0e8" if "frost" in q["glassColour"] else "#dcebf5"
@@ -284,7 +287,8 @@ def preset_svg(cfg,q):
                 ang=j*60
                 parts.append(f'<path d="M {cx+r*.16},{cy} Q {cx+r*.48},{cy-r*.48} {cx+r*.76},{cy-r*.23} Q {cx+r*.85},{cy+r*.04} {cx+r*.29},{cy+r*.20} Z" transform="rotate({ang} {cx} {cy})" fill="#8f979e" stroke="#42484d" stroke-width=".45" data-fan-blade="schematic"/>')
             parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r*.18}" fill="#4e555b" stroke="#303438" stroke-width=".6" data-fan-hub="schematic"/>')
-            parts.append(f'<text x="{x+pw/2}" y="{y+ph/2+fan["diameterMm"]*s/2+11}" font-size="8" text-anchor="middle">Ø{mm_n(fan["diameterMm"])} mm · HOLD</text>')
+            # Fan type/diameter are placed in the footer, not within the
+            # available glazing or near the lower frame. No text intersects blades.
         label_y=y+ph/2 if role=="top_hung" else y+ph-5
         if role=="top_hung":
             # Standard elevation opening symbol inside the actual glazed sash,
@@ -292,14 +296,19 @@ def preset_svg(cfg,q):
             parts.append(f'<path d="M {sx+t},{sy+sheight-t} L {sx+swidth/2},{sy+t} L {sx+swidth-t},{sy+sheight-t}" fill="none" stroke="#737b82" stroke-width=".45" stroke-dasharray="3 2"/>')
         if role.startswith("louvers"):
             label_y=y+ph-3
-        parts.append(f'<text x="{x+pw/2}" y="{label_y}" font-size="8" text-anchor="middle">{escape(role.replace("_"," "))}</text></g>')
+        if not fan:
+            parts.append(f'<text x="{x+pw/2}" y="{label_y}" font-size="8" text-anchor="middle">{escape(role.replace("_"," "))}</text>')
+        parts.append('</g>')
     for d in plan["dividers"]:
         parts.append(f'<rect x="{x0+d["x"]*s}" y="{y0+d["y"]*s}" width="{d["width"]*s}" height="{d["height"]*s}" fill="#eee" stroke="{stroke}" stroke-width="{sw}" data-mullion="1" data-axis="{d["axis"]}"><title>Casement divider visible face {plan["mullionFaceMm"]:g} mm</title></rect>')
     _outer_frame(parts,x0,y0,ew,eh,plan["frameFaceMm"]*s,stroke,sw)
     parts.append(f'<text x="{x0}" y="{eh+89-18}" font-size="7">Frame face {plan["frameFaceMm"]:g} mm · divider {plan["mullionFaceMm"]:g} mm</text>')
     _dim_line_h(parts,tx=float,ty=float,x0=x0,x1=x0+ew,y=y0+eh+20,text=f"{mm_n(w)} mm",text_y=y0+eh+30,font=10)
     _dim_line_v(parts,tx=float,ty=float,y0=y0,y1=y0+eh,x=x0+ew+20,text=f"{mm_n(h)} mm",text_x=x0+ew+30,font=10)
+    if fans:
+        mounting="separate fan bay" if any(p["role"]=="fan_bay" for p in fans) else "glass cutout"
+        parts.append(f'<text data-fan-spec="1" x="{x0}" y="{eh+84}" font-size="8">Fan Ø{mm_n(plan["fanDiameterMm"])} mm · {mounting}</text>')
     if plan["geometryState"]=="HOLD":
-        parts.append(f'<text x="24" y="{eh+91}" font-size="9" fill="#a60">Fabrication verification required</text>')
+        parts.append(f'<text x="24" y="{eh+(100 if fans else 91)}" font-size="9" fill="#a60">Fabrication verification required</text>')
     parts.append("</svg>")
     return colour_structure("\n".join(parts),q["colour"],"ventilator")
