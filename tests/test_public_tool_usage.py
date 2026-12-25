@@ -66,8 +66,7 @@ def test_entry_points_outcome_channel_and_no_identity(monkeypatch):
     # application instance with the same public installer and production tools.
     from fastapi import FastAPI
     from WEOS.api import public_mcp as public
-    fresh = public.ObservedMCP("WEOS", stateless_http=True, json_response=True,
-                               transport_security=public.mcp.settings.transport_security)
+    fresh = public.ObservedMCP("WEOS")
     for func in (public.get_products, public.get_configurations, public.calculate_estimate,
                  public.validate_configuration, public.compare_products):
         fresh.tool(annotations=public.READ)(func)
@@ -205,7 +204,7 @@ def test_credential_and_mcp_stage_at_live_entrypoint(aggregates, monkeypatch):
     from fastapi import FastAPI
     from WEOS.api import public_mcp as public
     from datetime import datetime,timezone
-    fresh=public.ObservedMCP("WEOS",stateless_http=True,json_response=True,transport_security=public.mcp.settings.transport_security)
+    fresh=public.ObservedMCP("WEOS")
     for func in (public.get_products,public.get_configurations,public.calculate_estimate,public.validate_configuration,public.compare_products):
         fresh.tool(annotations=public.READ)(func)
     monkeypatch.setattr(public,"mcp",fresh)

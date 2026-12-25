@@ -32,8 +32,7 @@ def db(monkeypatch,tmp_path):
     engine.dispose()
 
 def test_fixed_reasons_actual_http_and_tool_errors(db,monkeypatch):
-    fresh=public.ObservedMCP("WEOS",stateless_http=True,json_response=True,
-                            transport_security=public.mcp.settings.transport_security)
+    fresh=public.ObservedMCP("WEOS")
     @fresh.tool(name="get_products",annotations=public.READ)
     def deliberate_failure() -> dict[str,str]:
         raise ValueError("synthetic internal failure, not invalid arguments")

@@ -6,11 +6,16 @@ from typing import Literal, Annotated
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import (ToolAnnotations, CallToolResult, TextContent,
+                       CLIENT_INFO_META_KEY, HEADER_MISMATCH, INVALID_PARAMS,
+                       UNSUPPORTED_PROTOCOL_VERSION)
+from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS
+from mcp.shared.inbound import (classify_inbound_request, InboundLadderRejection,
+                                find_duplicated_routing_header)
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from starlette.concurrency import run_in_threadpool
 
 from WEOS.factory import tenant_catalogue, public_tool_usage as usage
@@ -20,50 +25,59 @@ from WEOS.factory.woodenmax_window_preview import (
 )
 
 HOSTS = ["weos.allukraft.com", "www.weos.allukraft.com"]
-class ObservedMCP(FastMCP):
-    async def call_tool(self, name, arguments):
-        tool = name if name in {"get_products","get_configurations","calculate_estimate","validate_configuration","compare_products"} else "unknown"
+TRANSPORT_SECURITY = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=HOSTS + [h + ":443" for h in HOSTS] + ["localhost:*", "127.0.0.1:*"],
+    allowed_origins=["https://" + h for h in HOSTS],
+)
+SUPPORTED_VERSIONS = (*MODERN_PROTOCOL_VERSIONS, *HANDSHAKE_PROTOCOL_VERSIONS)
+PUBLIC_TOOLS = {"get_products", "get_configurations", "calculate_estimate",
+                "validate_configuration", "compare_products"}
+
+
+class ObservedMCP(MCPServer):
+    def __init__(self, name="WEOS"):
+        # WEOS has no subscription or server-initiated work. Keep both eras
+        # stateless; never expose a long-lived subscription stream.
+        super().__init__(name, subscriptions=False, version="2.0.0", log_level=None)
+
+    async def call_tool(self, name, arguments, context=None):
+        tool = name if name in PUBLIC_TOOLS else "unknown"
         started = monotonic()
         scope = usage.SCOPE.set(("mcp", tool))
         outcome, reason = "error", "tool_error"
         try:
-            result = await super().call_tool(name, arguments)
-            outcome = usage.result_outcome(result)
-            reason = usage.result_reason(result)
+            if tool == "unknown":
+                outcome, reason = "rejected", "unknown_tool"
+                return CallToolResult(is_error=True, content=[TextContent(type="text",
+                    text="Unknown tool. Call tools/list to discover available WEOS tools.")])
+            result = await super().call_tool(name, arguments, context)
+            # v2 returns a typed result, not the v1 (content, structured) tuple.
+            payload = result.structured_content if isinstance(result, CallToolResult) else None
+            outcome = "error" if getattr(result, "is_error", False) else usage.result_outcome(payload)
+            reason = "tool_error" if outcome == "error" and payload is None else usage.result_reason(payload)
             if tool == "get_configurations":
                 product = arguments.get("product")
                 if isinstance(product, str):
                     usage.product_result(product, outcome, started, reason)
             return result
         except ToolError as exc:
-            if tool == "unknown":
-                outcome, reason = "rejected", "unknown_tool"
+            if not isinstance(exc, UnexpectedToolError) and isinstance(exc.__cause__, ValidationError):
+                outcome, reason = "rejected", "invalid_tool_arguments"
+                message = "Invalid tool arguments. Check tools/list input schema and get_configurations for supported options."
             else:
-                # A ToolError may wrap either invalid arguments OR a real
-                # tool/engine failure. Recheck only the registered argument
-                # schema (never execute the tool again, never log arguments).
-                # A valid argument schema is not evidence of input rejection.
-                try:
-                    registered=self._tool_manager.get_tool(name)
-                    meta=registered.fn_metadata
-                    meta.arg_model.model_validate(meta.pre_parse_json(arguments))
-                except ValidationError:
-                    outcome, reason = "rejected", "invalid_tool_arguments"
-                except Exception:
-                    pass
-            raise
+                outcome, reason = "error", "tool_error"
+                message = "WEOS could not complete this tool. Retry later or request review."
+            # Return a real MCP error result; never emit exception text or raw
+            # rejected values into logs or public outputs.
+            return CallToolResult(is_error=True, content=[TextContent(type="text", text=message)])
         finally:
             usage.record("mcp", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
             usage.SCOPE.reset(scope)
 
 
-mcp = ObservedMCP("WEOS", stateless_http=True, json_response=True,
-              max_request_body_size=32768,
-              transport_security=TransportSecuritySettings(
-                  enable_dns_rebinding_protection=True,
-                  allowed_hosts=HOSTS + [h + ":443" for h in HOSTS] + ["localhost:*", "127.0.0.1:*"],
-                  allowed_origins=["https://" + h for h in HOSTS]))
-READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+mcp = ObservedMCP()
+READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 Product = Literal["c40", "c50", "s25", "domal27", "s29", "gulf35", "minimal",
                   "telescopic", "shower16x45", "shower_frameless", "iron_gate", "iron_grill", "aluminium_louver", "glass_partition", "ventilator", "skylight", "folding"]
 # family, commercial tier, native identifier
@@ -391,7 +405,10 @@ async def compare(body: Comparison):
 def install(app):
     from collections import OrderedDict
     buckets = OrderedDict()
-    transport = mcp.streamable_http_app()
+    transport = mcp.streamable_http_app(
+        stateless_http=True, json_response=True,
+        max_request_body_size=32768, transport_security=TRANSPORT_SECURITY,
+    )
     original = app.router.lifespan_context
 
     @asynccontextmanager
@@ -457,6 +474,12 @@ def install(app):
                         "/api/public/v1/marketing-preview": "marketing_preview"}.get(path)
                 if tool:
                     usage.record("rest", "tool", tool, "all", outcome, monotonic() - started, reason=reason)
+            if channel == "mcp" and status == 405 and request.method == "GET":
+                # GET is a legal 405 for a stateless Streamable HTTP server,
+                # not a broken estimate; tell human/integration probes what to do.
+                return JSONResponse({"detail": "WEOS MCP uses Streamable HTTP POST. Use server/discover for modern clients or initialize for legacy clients.",
+                                     "endpoint": "/mcp", "supportedProtocolVersions": list(SUPPORTED_VERSIONS)},
+                                    405, headers={"Allow": "POST", "Cache-Control": "no-store"})
             return response
         finally:
             usage.record(channel, "transport", request.state.public_transport_kind, "all", outcome, monotonic() - started, reason=reason)
@@ -466,8 +489,8 @@ def install(app):
     async def _mcp_transport_reason(request,status):
         """Classify only observed HTTP rejection conditions.
 
-        MCP SDK 1.29 validates content-type, host/origin, Accept, JSON,
-        JSON-RPC envelope, then protocol version. No response text, JSON-RPC
+        The SDK validates content type, host/origin, Accept and the JSON-RPC
+        envelope; modern requests also require matching routing metadata. No response text, JSON-RPC
         IDs, arguments, prompt or header values are retained. If there is no
         matching observable condition, the reason stays unknown/HTTP-only.
         """
@@ -478,6 +501,14 @@ def install(app):
         if status==406: return "mcp_not_acceptable"
         if status==421: return "mcp_host_rejected"
         if status==403 and request.headers.get("origin"): return "mcp_origin_rejected"
+        if status==404 and request.method=="POST":
+            try:
+                body=await request.json()
+                method=body.get("method") if isinstance(body,dict) else None
+                if method not in {"resources/read","prompts/get","completion/complete"}:
+                    return "mcp_unknown_method"
+            except (TypeError,ValueError):
+                pass
         if status!=400 or request.method!="POST": return usage.http_reason(status)
         content_type=request.headers.get("content-type","")
         if not content_type.lower().startswith("application/json"): return "mcp_invalid_content_type"
@@ -486,26 +517,34 @@ def install(app):
         except (ValueError,TypeError):
             return "mcp_json_parse_error"
         try:
-            from mcp.types import JSONRPCMessage, JSONRPCRequest
-            parsed=JSONRPCMessage.model_validate(body)
+            from mcp.types import JSONRPCMessage
+            TypeAdapter(JSONRPCMessage).validate_python(body)
         except ValidationError:
             return "mcp_invalid_jsonrpc"
         except Exception:
             return "invalid_request"
         try:
-            from mcp.server.streamable_http import SUPPORTED_PROTOCOL_VERSIONS, DEFAULT_NEGOTIATED_VERSION
-            if not(isinstance(parsed.root,JSONRPCRequest) and parsed.root.method=="initialize"):
-                if request.headers.get("mcp-protocol-version",DEFAULT_NEGOTIATED_VERSION) not in SUPPORTED_PROTOCOL_VERSIONS:
-                    return "mcp_unsupported_protocol"
+            version = request.headers.get("mcp-protocol-version")
+            if version is not None and version not in HANDSHAKE_PROTOCOL_VERSIONS:
+                if find_duplicated_routing_header(request.headers.items()):
+                    return "mcp_header_mismatch"
+                verdict = classify_inbound_request(body, headers=request.headers)
+                if isinstance(verdict, InboundLadderRejection):
+                    if verdict.code == UNSUPPORTED_PROTOCOL_VERSION:
+                        return "mcp_unsupported_protocol"
+                    if verdict.code == HEADER_MISMATCH:
+                        return "mcp_header_mismatch"
+                    if verdict.code == INVALID_PARAMS:
+                        # Older clients sometimes send an unsupported header
+                        # without a modern envelope; do not call it a valid
+                        # negotiation or falsely label supported versions.
+                        return "mcp_unsupported_protocol" if version not in SUPPORTED_VERSIONS else "mcp_missing_metadata"
         except Exception:
             pass
         return "invalid_request"
 
     async def _protect(request, call_next, path):
         if path == "/mcp" or path.startswith("/api/public/v1/"):
-            if request.method == "GET" and path == "/mcp":
-                request.state.public_rejection_reason="mcp_get_post_only"
-                return JSONResponse({"detail": "Use POST"}, 405, headers={"Allow": "POST"})
             if request.method == "POST":
                 size = request.headers.get("content-length", "")
                 if not size.isdigit() or len(size) > 6 or int(size) > 32768:
@@ -558,12 +597,26 @@ def install(app):
                                 version=usage.client_version(info.get("version"),label)
                             declaration=usage.client_platform(info.get("platform"))
                             if declaration!="Unknown": usage.REQUEST_PLATFORM.set(declaration)
-                    elif method in ("tools/list","resources/list","prompts/list","resources/templates/list"):
+                    elif method in ("server/discover","tools/list","resources/list","prompts/list","resources/templates/list"):
                         request.state.public_transport_kind = "mcp_discovery"
                     elif method == "tools/call":
                         request.state.public_transport_kind = "mcp_tool_call"
                     elif method in ("notifications/initialized", "notifications/cancelled", "ping"):
                         request.state.public_transport_kind = "mcp_notification"
+                    # Modern clientInfo is explicitly self-reported on each
+                    # request; it is not an authenticated identity.
+                    if isinstance(body, dict):
+                        params = body.get("params")
+                        meta = params.get("_meta") if isinstance(params, dict) else None
+                        modern_info = meta.get(CLIENT_INFO_META_KEY) if isinstance(meta, dict) else None
+                        if isinstance(modern_info, dict):
+                            reported = usage.client_label(modern_info.get("name"), explicit=True)
+                            if reported != "Unknown":
+                                label = reported
+                                version = usage.client_version(modern_info.get("version"), label)
+                            declaration = usage.client_platform(modern_info.get("platform"))
+                            if declaration != "Unknown":
+                                usage.REQUEST_PLATFORM.set(declaration)
                 except (ValueError, TypeError):
                     pass
             usage.REQUEST_SOURCE.set((traffic, label, version))

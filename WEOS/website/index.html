@@ -8062,12 +8062,13 @@ async function loadPublicUsage(){
   const testButton=el('button','Generate scoped identifier (1 hour)','btn ghost sm');testButton.type='button';
   const sourceChoice=el('select');sourceChoice.setAttribute('aria-label','Credential category');
   for(const [v,t] of [['internal','Internal test'],['external','Verified external integration']]){const opt=el('option',t);opt.value=v;sourceChoice.append(opt);}
-  const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it. The manual verification button creates five internal test requests.','public-usage-range');
+  const testInfo=el('p','Optional: use the generated credential in the returned HTTP header. External credentials should only be given to an approved integration. It grants no workspace access. Never include it in public links or commit it. Legacy verification creates five internal test requests. Modern protocol verification creates two discovery-only requests.','public-usage-range');
   const identifier=el('input');identifier.type='password';identifier.readOnly=true;identifier.hidden=true;identifier.autocomplete='off';identifier.setAttribute('aria-label','Temporary test credential');
   identifier.style.maxWidth='100%';
   const copyTest=el('button','Copy test identifier','btn ghost sm');copyTest.type='button';copyTest.hidden=true;
   const testResult=el('p');testResult.setAttribute('role','status');
   const verifyButton=el('button','Run internal verification (5 requests)','btn ghost sm');verifyButton.type='button';
+  const modernVerifyButton=el('button','Verify modern MCP (2 requests)','btn ghost sm');modernVerifyButton.type='button';
   let testExpiry;
   const eraseTest=()=>{clearTimeout(testExpiry);identifier.value='';identifier.hidden=true;copyTest.hidden=true;delete copyTest.dataset.header;};
   publicUsageCleanup=eraseTest;
@@ -8096,6 +8097,35 @@ async function loadPublicUsage(){
     }catch(_){if(current())testResult.textContent='Internal verification did not finish. Check counters and connection; no success assumed.';}
     finally{verifyButton.disabled=false;}
   };
+  modernVerifyButton.onclick=async()=>{
+    modernVerifyButton.disabled=true;
+    try{
+      const {token:credential}=await api('/api/platform/public-tool-test-token?kind=internal',{method:'POST',body:{}});
+      if(!current())return;
+      const version='2026-07-28';
+      const meta={'io.modelcontextprotocol/protocolVersion':version,
+        'io.modelcontextprotocol/clientCapabilities':{},
+        'io.modelcontextprotocol/clientInfo':{name:'WEOS website',version:'1.0.0'}};
+      const rpc=async(method,id)=>{
+        if(!current())throw Error('Workspace changed');
+        const headers={'X-WEOS-Test-Token':credential,'X-WEOS-Client':'WEOS website',
+          'Content-Type':'application/json','Accept':'application/json, text/event-stream',
+          'MCP-Protocol-Version':version,'Mcp-Method':method};
+        const r=await fetch('/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id,method,params:{_meta:meta}})});
+        const data=await r.json();
+        return {ok:r.ok&&!data.error&&Boolean(data.result),result:data.result,session:r.headers.get('Mcp-Session-Id')};
+      };
+      const discovery=await rpc('server/discover',1);
+      const listing=await rpc('tools/list',2);
+      const supported=discovery.ok&&!discovery.session&&discovery.result?.supportedVersions?.includes(version)
+        &&discovery.result?._meta?.['io.modelcontextprotocol/serverInfo']?.name==='WEOS';
+      const names=new Set(listing.result?.tools?.map(t=>t.name)||[]);
+      const complete=listing.ok&&!listing.session&&names.size===5&&['get_products','get_configurations','calculate_estimate','validate_configuration','compare_products'].every(n=>names.has(n));
+      if(current())testResult.textContent='2026-07-28 server/discover: '+(supported?'PASS':'FAIL')+
+        ' · tools/list (5 native tools): '+(complete?'PASS':'FAIL')+' · 2 internal discovery requests, no product calculations.';
+    }catch(_){if(current())testResult.textContent='Modern verification did not finish. No success assumed.';}
+    finally{modernVerifyButton.disabled=false;}
+  };
   testButton.onclick=async()=>{
     testButton.disabled=true;eraseTest();identifier.type='password';
     try{
@@ -8113,7 +8143,7 @@ async function loadPublicUsage(){
     try{await navigator.clipboard.writeText(identifier.value);if(current())testResult.textContent='Copied. Use only in the '+copyTest.dataset.header+' request header.';}
     catch(_){if(current()){identifier.type='text';identifier.select();testResult.textContent='Copy the selected credential manually.';}}
   };
-  const controlRow=el('div',null,'public-usage-control-row');controlRow.append(sourceChoice,testButton,verifyButton);
+  const controlRow=el('div',null,'public-usage-control-row');controlRow.append(sourceChoice,testButton,verifyButton,modernVerifyButton);
   testPanel.append(controlRow,testInfo,identifier,copyTest,testResult);body.append(testPanel);
 }
 

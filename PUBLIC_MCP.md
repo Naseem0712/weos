@@ -1,6 +1,21 @@
 # WEOS public estimator
 
 Use https://weos.allukraft.com/mcp with Streamable HTTP (POST, JSON responses, stateless).
+The official Python SDK 2.4.1 serves modern MCP **2026-07-28** and the legacy
+handshake revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25 on the
+same URL. Modern clients use `server/discover` or direct requests, with
+`MCP-Protocol-Version: 2026-07-28`, `Mcp-Method`, and `Mcp-Name` for
+tool calls. Their params._meta must supply
+`io.modelcontextprotocol/protocolVersion` and
+`io.modelcontextprotocol/clientCapabilities`; optional clientInfo is
+self-reported. Legacy clients continue using `initialize` then
+`tools/list`. The endpoint returns 405 with Allow: POST for GET: WEOS is
+stateless and does not offer an SSE subscription/session stream.
+Unsupported versions, missing or mismatched routing metadata, unknown tools
+and invalid arguments remain explicit errors; do not retry the same invalid
+request or loosen the security settings.
+See the [official versioning specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning).
+
 No account is needed. No quote, customer, vendor, purchase rate or payment tools.
 Request sizes in millimetres. Estimates are indicative INR before GST. State the
 returned finish, layout, glass, quantity and scope. Never infer a price on HOLD.
@@ -44,7 +59,7 @@ Monitor saturation and proxy address handling before a broad rollout.
 
 The company dashboard's **MCP & API monitoring** shortcut opens a separate owner-only view. Its counters are transport requests, actual tool calls and product selections (do not add these together). The report supports filtered hourly, daily, Monday-based weekly and calendar-month comparisons in IST over a 90-day aggregate retention window; historic daily counts remain intact and older previously-pruned data cannot be recovered. PDF/XLSX exports use the same owner-only filtered report. Historic daily counts remain unknown and cannot be backfilled with client, hour or reason detail.
 
-Owner-issued one-hour scoped identifiers are optional: use the returned header `X-WEOS-Test-Token` only for internal testing, or `X-WEOS-External-Token` only for an owner-approved external integration. The two credentials cannot be interchanged and grant no workspace or pricing access. The public endpoints remain anonymous; an uncredentialed connection is **unknown** even if it supplies a recognized application name. `X-WEOS-Client` and `X-WEOS-Client-Version` are optional self-reported metadata; only known application names and bounded numeric release versions are recorded; unrecognized explicit names become generic Other without raw name/version. MCP initialize clientInfo is recognized for that request only; stateless HTTP does not associate later calls with it. No raw inputs, prompts, credentials, customer details, IPs or user identity are retained by the analytics. Temporary verifiers are separate and expire; counts never reference them. Successful initialize HTTP requests are observed anonymous session starts, not unique sessions or people; REST session counts are unavailable. HTTP status counters are distinct from engineering HOLD/SDK tool rejection counters. Unknown or historical reasons are explicitly labeled unavailable, not guessed.
+Owner-issued one-hour scoped identifiers are optional: use the returned header `X-WEOS-Test-Token` only for internal testing, or `X-WEOS-External-Token` only for an owner-approved external integration. The two credentials cannot be interchanged and grant no workspace or pricing access. The public endpoints remain anonymous; an uncredentialed connection is **unknown** even if it supplies a recognized application name. `X-WEOS-Client` and `X-WEOS-Client-Version` are optional self-reported metadata; only known application names and bounded numeric release versions are recorded; unrecognized explicit names become generic Other without raw name/version. Legacy initialize clientInfo is recognized for that request only; modern per-request clientInfo is recognized independently on each request. Stateless HTTP does not associate later calls with a former request. No raw inputs, prompts, credentials, customer details, IPs or user identity are retained by the analytics. Temporary verifiers are separate and expire; counts never reference them. Successful initialize HTTP requests are observed anonymous session starts, not unique sessions or people; REST session counts are unavailable. HTTP status counters are distinct from engineering HOLD/SDK tool rejection counters. Unknown or historical reasons are explicitly labeled unavailable, not guessed.
 
 
 Ventilators: 40 mm default, minimum four square feet billed per opening; actual dimensions unchanged. Select exact available glazing and hardware; no price on incomplete catalogue inputs. Skylights: standard laminated roof preview with 13.52 mm default; reinforcement, support and access hardware require site verification. Folding: owner-approved indicative aluminium commercial package with minimum billable width and height of 8 ft each, glass allowance separately included; nominal equal-leaf planning, 2.5–3.5 ft preferred and maximum 4 ft per leaf; exact manufacturing BOM remains unverified. Cladding and uPVC temporarily paused for new work; saved records preserved.

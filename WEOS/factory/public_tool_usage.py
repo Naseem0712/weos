@@ -35,7 +35,7 @@ REASONS = frozenset({"none", "unspecified", "historical_unknown", "shower_price_
                      "server_error", "tool_error", "mcp_invalid_content_type",
                      "mcp_json_parse_error", "mcp_invalid_jsonrpc", "mcp_unsupported_protocol",
                      "mcp_get_post_only", "mcp_method_not_supported", "mcp_no_session_termination",
-                     "mcp_not_acceptable", "mcp_origin_rejected", "mcp_host_rejected"})
+                     "mcp_not_acceptable", "mcp_origin_rejected", "mcp_host_rejected", "mcp_header_mismatch", "mcp_missing_metadata", "mcp_unknown_method"})
 PLATFORMS = frozenset({"Windows", "macOS", "Linux", "Android", "iOS", "Web", "Unknown"})
 REQUEST_SOURCE = ContextVar("public_tool_request_source", default=("unknown", "Unknown", ""))
 REQUEST_PLATFORM = ContextVar("public_tool_request_platform", default="Unknown")

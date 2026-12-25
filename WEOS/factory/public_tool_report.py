@@ -31,6 +31,9 @@ REASON_LABELS = {"none":"None", "unspecified":"Reason unavailable", "historical_
     "mcp_json_parse_error":"HTTP 400: malformed JSON",
     "mcp_invalid_jsonrpc":"HTTP 400: invalid JSON-RPC envelope",
     "mcp_unsupported_protocol":"HTTP 400: unsupported MCP protocol version",
+    "mcp_header_mismatch":"HTTP 400: MCP routing header does not match the request",
+    "mcp_missing_metadata":"HTTP 400: required modern MCP metadata missing",
+    "mcp_unknown_method":"HTTP 404: unrecognized MCP method",
     "mcp_get_post_only":"HTTP 405: GET unsupported; WEOS MCP is POST-only",
     "mcp_method_not_supported":"HTTP 405: HTTP method unsupported",
     "mcp_no_session_termination":"HTTP 405: DELETE session termination unsupported in stateless MCP",
@@ -245,7 +248,7 @@ def _repeat_cohort_table(rows):
 
 
 _HTTP_CODES={"mcp_invalid_content_type":"400","mcp_json_parse_error":"400","mcp_invalid_jsonrpc":"400",
-    "mcp_unsupported_protocol":"400","invalid_request":"400","access_denied":"401/403",
+    "mcp_unsupported_protocol":"400","mcp_header_mismatch":"400","mcp_missing_metadata":"400","mcp_unknown_method":"404","invalid_request":"400","access_denied":"401/403",
     "mcp_origin_rejected":"403","mcp_host_rejected":"421","mcp_get_post_only":"405",
     "mcp_method_not_supported":"405","mcp_no_session_termination":"405","method_not_allowed":"405",
     "mcp_not_acceptable":"406","unsupported_media":"415","invalid_test_token":"401",
