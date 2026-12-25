@@ -115,6 +115,7 @@ def _persist_window_options(
         "lockType",
         "trackRailMaterial",
         "workshopStockLengthFt",
+        "gulfHeightSetup",
         "frameMaterial",
         "reinforcement",
         "reinforcementMaterial",

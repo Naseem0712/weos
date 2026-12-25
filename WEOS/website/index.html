@@ -3094,6 +3094,16 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </select>
             </div>
             <div id="wrapWorkshopStockFt" style="display:none"><label class="l">Workshop stock</label><select id="lineWorkshopStockFt"><option value="auto">Auto · 12/16 ft</option><option value="12">12 ft</option><option value="16">16 ft</option></select></div>
+            <div id="wrapGulfHeight" style="display:none;flex:1 1 100%;min-width:0;border:1px solid var(--line,#ddd);border-radius:8px;padding:.45rem">
+              <label class="chk"><input id="lineGulfHeightEnabled" type="checkbox" checked/> Gulf workshop height</label>
+              <div class="row" style="flex-wrap:wrap;gap:.35rem">
+                <label style="flex:1 1 105px;min-width:0"><span class="l">Outer margin (mm)</span><input id="lineGulfOuterMargin" type="number" min="0" max="150" step=".1" value="5" inputmode="decimal" style="width:100%;box-sizing:border-box"/></label>
+                <label style="flex:1 1 105px;min-width:0"><span class="l">Top track (mm)</span><input id="lineGulfTopTrack" type="number" min="15" max="150" step=".1" value="30" inputmode="decimal" style="width:100%;box-sizing:border-box"/></label>
+                <label style="flex:1 1 105px;min-width:0"><span class="l">Bottom track (mm)</span><input id="lineGulfBottomTrack" type="number" min="1" max="150" step=".1" value="30" inputmode="decimal" style="width:100%;box-sizing:border-box"/></label>
+              </div>
+              <small id="lineGulfHeightHint" class="muted" aria-live="polite"></small>
+              <button id="lineGulfHeightReset" type="button" class="btn ghost sm">Reset standard</button>
+            </div>
             <div id="wrapTrackRailMaterial" style="display:none"><label class="l" for="lineTrackRailMaterial">Track rail</label>
               <select id="lineTrackRailMaterial" style="max-width:100%">
                 <option value="">Series default</option>
@@ -9282,6 +9292,7 @@ function lineIdentityKey(ln) {
     rise,
     String(ln.frameMaterial || (ln.options && ln.options.frameMaterial) || ''),
     String(ln.glass || ''),
+    ...(ln.gulfHeightSetup || ln.options?.gulfHeightSetup ? [JSON.stringify(ln.gulfHeightSetup ?? ln.options?.gulfHeightSetup)] : []),
     world === 'pergola' ? JSON.stringify([ln.qty, ln.options?.pergola || null, ln.sellingRate, ln.saleUnit]) : '',
   ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '')
     + (meshOverlay ? '|' + meshOverlay : '') + (savedPowder(ln) ? '|powder:' + savedPowder(ln).id : '') + (ln.drawFinish === false ? '|cad' : '');
@@ -9390,6 +9401,7 @@ function captureSeriesDesignFromForm(opts) {
     system: draft.system,
     sectionSeries: draft.sectionSeries || null,
     workshopStockLengthFt: draft.workshopStockLengthFt ?? null,
+    gulfHeightSetup: draft.gulfHeightSetup ?? null,
     width: draft.width,
     height: draft.height,
     glass: draft.glass,
@@ -9460,6 +9472,7 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineHandleName')) $('lineHandleName').value = entry.handleName || '';
   if ($('lineHwBrand')) $('lineHwBrand').value = entry.hardwareBrand || '';
   if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = String(entry.workshopStockLengthFt ?? 'auto');
+  loadGulfHeightSnapshot(entry.gulfHeightSetup, !entry.gulfHeightSetup);
   if ($('lineMeshName')) $('lineMeshName').value = (entry.meshName || '').replace(/ · (Matt Black|Grey|Mill)$/, '');
   if ($('lineMeshFinish')) $('lineMeshFinish').value = (entry.meshName || '').match(/ · (Matt Black|Grey|Mill)$/)?.[1] || 'Matt Black';
   if ($('lineDesc')) $('lineDesc').value = entry.description || '';
@@ -12358,8 +12371,53 @@ function slidingSizeProblem(draft) {
   if(maxW&&w>maxW+0.000001)return 'MINIMUL '+count+' shutters: maximum opening width '+(maxW/304.8).toFixed(1).replace(/\.0$/,'')+' ft.';
   return '';
 }
+function gulfHeightActive() {
+  return $('lineSystem')?.value === 'sliding' &&
+    ($('lineSeries')?.value === '35mm_gulf' || $('lineProduct')?.value === '35mm_gulf');
+}
+function gulfHeightDraft() {
+  if (!gulfHeightActive() || !$('lineGulfHeightEnabled')?.checked) return null;
+  const number = id => $(id)?.value.trim() === '' ? null : Number($(id)?.value);
+  return {version:1, outerMarginMm:number('lineGulfOuterMargin'),
+    topTrackMm:number('lineGulfTopTrack'), bottomTrackMm:number('lineGulfBottomTrack'),
+    topInsertionMm:15, railMm:3};
+}
+function gulfHeightInputIssue(config=gulfHeightDraft()) {
+  if (!config) return '';
+  const vals=[config.outerMarginMm, config.topTrackMm, config.bottomTrackMm];
+  if(vals.some(v=>v===null || !Number.isFinite(v) || v<0 || v>150) || config.topTrackMm<15 || config.bottomTrackMm<=0)
+    return 'Enter valid track dimensions and outer margin.';
+  const h=Number($('lineH')?.value);
+  if(h-config.outerMarginMm-config.topTrackMm+15-config.bottomTrackMm-3<=0)
+    return 'Gulf height deductions exceed the opening.';
+  return '';
+}
+function updateGulfHeightHint() {
+  const box=$('wrapGulfHeight'), hint=$('lineGulfHeightHint');
+  if(!box||!hint)return;
+  box.style.display=gulfHeightActive()?'':'none';
+  const c=gulfHeightDraft(), issue=gulfHeightInputIssue(c);
+  for(const id of ['lineGulfOuterMargin','lineGulfTopTrack','lineGulfBottomTrack']) {
+    if($(id))$(id).disabled=!c;
+  }
+  if(!c){hint.textContent='Historical geometry preserved. Enable to use this item’s confirmed height rule.';return;}
+  if(issue){hint.textContent=issue;return;}
+  const outer=Number($('lineH')?.value)-c.outerMarginMm;
+  const d=c.topTrackMm-15+c.bottomTrackMm+3;
+  const fmt=v=>String(Math.round(v*1000)/1000);
+  hint.textContent='Outer '+fmt(outer)+' mm · shutter vertical '+fmt(outer-d)+' mm · deduction '+fmt(d)+' mm (15 mm insertion, 3 mm rail). Width/glass deductions still require verification.';
+}
+function loadGulfHeightSnapshot(value, fresh=false) {
+  if(!$('lineGulfHeightEnabled'))return;
+  $('lineGulfHeightEnabled').checked=fresh||value?.version===1;
+  $('lineGulfOuterMargin').value=value?.outerMarginMm??5;
+  $('lineGulfTopTrack').value=value?.topTrackMm??30;
+  $('lineGulfBottomTrack').value=value?.bottomTrackMm??30;
+  updateGulfHeightHint();
+}
 function applySystemUiRules(opts) {
   syncSlidingWindowGallery();
+  updateGulfHeightHint();
   opts = opts || {};
   const sys = ($('lineSystem') && $('lineSystem').value) || 'sliding';
   const minimul = selectedProductMeta()?.id === 'minimul' || $('lineSeries')?.value === 'minimul';
@@ -13803,6 +13861,7 @@ function syncDraftFromLine(ln) {
   if ($('secLeaf')) $('secLeaf').value = ss.leafStile != null ? ss.leafStile : '';
   if ($('lineHandleName')) $('lineHandleName').value = ln.handleName || '';
   if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = String(ln.workshopStockLengthFt ?? ln.options?.workshopStockLengthFt ?? 'auto');
+  loadGulfHeightSnapshot(ln.gulfHeightSetup ?? ln.options?.gulfHeightSetup);
   if ($('lineMeshName')) $('lineMeshName').value = (ln.meshName || '').replace(/ · (Matt Black|Grey|Mill)$/, '');
   if ($('lineMeshFinish')) $('lineMeshFinish').value = (ln.meshName || '').match(/ · (Matt Black|Grey|Mill)$/)?.[1] || 'Matt Black';
   // Mesh type / add-on (standard/premium/rolling/collapsible) — restore from line or options
@@ -14237,6 +14296,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
     } : {}),
     sectionSeries,
     drawFinish: !neutralDrawing(),
+    gulfHeightSetup: gulfHeightDraft(),
     workshopStockLengthFt: sys==='casement' && ['40mm_casement_standard','50mm_casement_prestige'].includes(sectionSeries) ? ($('lineWorkshopStockFt')?.value || 'auto') : null,
     productType: (p && p.productType) || null,
     category: (p && p.category) || null,
@@ -15257,14 +15317,14 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     setAutoPriceStatus('Cost unavailable. Check the configuration, then recalculate.', true);
     return;
   }
-  if (!draft.product || !draft.width || !draft.height || draftTrackSetupMissing(draft)) {
+  if (!draft.product || !draft.width || !draft.height || draftTrackSetupMissing(draft) || gulfHeightInputIssue(draft.gulfHeightSetup)) {
     const restoreInvalid = holdEditorViewport();
     try {
     if (!pricingOnly) renderWindowUnitWeight(null);
     if ($('lineProfitPct')?.value) $('lineSellRate').value = '';
     clearSellReadout();
     setSellingCostHint('lineSellRate', null, null);
-    setAutoPriceStatus(draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.');
+    setAutoPriceStatus(gulfHeightInputIssue(draft.gulfHeightSetup) || (draftTrackSetupMissing(draft) ? 'Configure tracks in Series Setup.' : 'Select a product and enter width and height to calculate the rate.'));
     $('liveCost').textContent = '₹ —';
     if ($('liveCostBreak')) $('liveCostBreak').style.display = 'none';
     if ($('liveCostParts')) $('liveCostParts').hidden = true;
@@ -15517,6 +15577,7 @@ function previewRequestForLine(ln, useEditor = false) { return {
       mullionSize: ln.mullionSize || (ln.casementLayout && ln.casementLayout.mullionSize) || null,
       sectionSeries: ln.sectionSeries || null,
       workshopStockLengthFt: ln.workshopStockLengthFt ?? ln.options?.workshopStockLengthFt ?? null,
+      gulfHeightSetup: ln.gulfHeightSetup ?? ln.options?.gulfHeightSetup ?? null,
       system: ln.system || 'sliding',
       glassShutters: ln.glassShutters != null ? ln.glassShutters : null,
       meshShutters: ln.meshShutters != null ? ln.meshShutters : null,
@@ -19510,6 +19571,8 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  const heightIssue=gulfHeightInputIssue(draft.gulfHeightSetup);
+  if(heightIssue){toast(heightIssue);return;}
   const glassKey = draft.sectionSeries || draft.product;
   const glassPolicy = state.glassCompatibility;
   if (glassPolicy?.rules?.[glassKey] && !(glassPolicy.allowedIds[glassKey]||[]).includes(draft.glass)) {
@@ -26433,6 +26496,7 @@ function resetIndependentItemOverrides({newQuote = false} = {}) {
   if ($('shQty')) $('shQty').value = '1';
   if ($('gtFixedSupportRods')) $('gtFixedSupportRods').checked = false;
   if ($('lineWorkshopStockFt')) $('lineWorkshopStockFt').value = 'auto';
+  loadGulfHeightSnapshot(null,true);
   if ($('lineMeshFinish')) $('lineMeshFinish').value = 'Matt Black';
   if ($('lineMeshType')) $('lineMeshType').value = 'regular';
   if ($('lineHandleFinish')) $('lineHandleFinish').value = 'auto';
@@ -26686,6 +26750,16 @@ function bindSellingRateEntry(input) {
   }, true);
 }
 for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']) bindSellingRateEntry($(id));
+for(const id of ['lineGulfHeightEnabled','lineGulfOuterMargin','lineGulfTopTrack','lineGulfBottomTrack']) {
+  $(id)?.addEventListener('input',()=>{
+    updateGulfHeightHint(); invalidatePdfCache(); scheduleLivePrice();
+  });
+}
+$('lineGulfHeightReset')?.addEventListener('click',()=>{
+  loadGulfHeightSnapshot(null,true); invalidatePdfCache(); scheduleLivePrice();
+});
+$('lineH')?.addEventListener('input',updateGulfHeightHint);
+
 ['lineW','lineH','lineQty','lineColour','lineGlass','lineProduct','lineSeries','lineSaleUnit','lineSellRate','lineProfitPct','lineHandle','lineDesc','cartCustomer','lineTrack','partSize','lineFrameMaterial','lineReinfPresent','lineReinfMaterial','lineHwBrand','lineWheel','lineMeshWheel','lineSideStayInch','lineTopHungStayInch','lineHingeQty'].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener('focus', () => {
@@ -26753,6 +26827,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       el.value = rounded == null || rounded < 0 ? '' : formatRateInput(rounded);
     }
     if (id === 'lineProduct') {
+      loadGulfHeightSnapshot(null,true);
       setDrawingFinish(false);
       const prevBucket = state._seriesDesignBucketBefore || '';
       resetWindowGeometryDraft({system:systemForProduct(selectedProductMeta()),resetFill:true});
@@ -26768,6 +26843,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       forceCanvasRebuild('product-change');
     }
     if (id === 'lineSeries') {
+      loadGulfHeightSnapshot(null,true);
       setDrawingFinish(false);
       const prevBucket = state._seriesDesignBucketBefore || '';
       resetWindowGeometryDraft({resetFill:true});

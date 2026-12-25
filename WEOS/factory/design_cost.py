@@ -2564,16 +2564,51 @@ def compute_sliding_design_cost(
             geometry_warning = str(exc)
     elif domal_workshop:
         geometry_warning = "Regular Domal workshop cuts not verified for this track, shutter or partition layout."
+    # Owner-confirmed vertical sizing is independent of shutter count and
+    # width/meeting/glass bite verification.  Only new or explicitly updated
+    # Gulf lines carry this versioned per-item snapshot.
+    gulf_height = None
+    raw_height = line.get("gulfHeightSetup") if "gulfHeightSetup" in line else _line_opt(line, "gulfHeightSetup")
+    if gulf_workshop and raw_height is not None:
+        from WEOS.factory.s35_cut_geometry import gulf_height_rule
+        try:
+            if _line_opt(line, "partitions"):
+                raise ValueError("Confirm Gulf track and outer height separately for each partitioned module.")
+            gulf_height = gulf_height_rule(H, raw_height)
+        except ValueError as exc:
+            fabrication_issues.append(str(exc))
     order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm)
+    if gulf_height and verified_cuts:
+        # Existing verified horizontal geometry is left untouched. The old
+        # measured SGU bite is still used; only the leaf height changes.
+        verified_cuts = dict(verified_cuts)
+        delta = gulf_height["shutterVerticalMm"] - verified_cuts["sashVerticalMm"]
+        verified_cuts.update(jambMm=gulf_height["outerHeightMm"],
+                             sashVerticalMm=gulf_height["shutterVerticalMm"],
+                             innerSashHeightMm=round(verified_cuts["innerSashHeightMm"] + delta, 6),
+                             glassHeightMm=int(verified_cuts["glassHeightMm"] + delta + 1e-9))
+    elif gulf_height:
+        # Keep the legacy linked glass WIDTH deductions. Its height is an
+        # indicative budget dimension only; an exact DGU pocket is not known.
+        for leaf, pane in zip(order["leafSizes"], order["panes"]):
+            delta = gulf_height["shutterVerticalMm"] - leaf["heightMm"]
+            leaf["heightMm"] = gulf_height["shutterVerticalMm"]
+            leaf["glazingHeightMm"] = max(0, leaf["glazingHeightMm"] + delta)
+            pane["heightMm"] = round(max(0, pane["heightMm"] + delta), 2)
+        if order["panes"]:
+            order.update(paneHeightMm=order["panes"][0]["heightMm"],
+                         areaSft=sum(p["widthMm"]*p["heightMm"] for p in order["panes"])/92903.04,
+                         perimeterM=sum(2*(p["widthMm"]+p["heightMm"]) for p in order["panes"])/1000,
+                         basis="Gulf shutter height confirmed; nominal glass deductions — HOLD")
     if verified_cuts:
         gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
         order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(int(shutters))],
                      paneCount=int(shutters), paneWidthMm=gw, paneHeightMm=gh,
                      areaSft=shutters*gw*gh/92903.04, perimeterM=2*shutters*(gw+gh)/1000,
                      basis="verified regular 27mm Domal cut geometry" if domal_workshop else "verified S35 cut geometry")
-        if domal_workshop:
+        if domal_workshop or gulf_height:
             order["leafSizes"] = [
-                {**leaf, "widthMm": verified_cuts["sashHorizontalMm"], "heightMm": verified_cuts["sashVerticalMm"],
+                {**leaf, "widthMm": verified_cuts["sashHorizontalMm"] if domal_workshop else leaf["widthMm"], "heightMm": verified_cuts["sashVerticalMm"],
                  "glazingWidthMm": gw, "glazingHeightMm": gh} for leaf in order["leafSizes"]]
     # Glass weight → suggest/filter wheels; mesh shutters → regular mesh wheels
     norm, wheel_meta = _apply_sliding_wheel_clarity(
@@ -2663,6 +2698,8 @@ def compute_sliding_design_cost(
                 length_mm = (2 * W + 2 * H) / max(_f(tf.get("qty"), 4), 1)
         if verified_cuts:
             length_mm = verified_cuts["jambMm" if role in ("track_vertical", "track_left", "track_right") else "horizontalTrackMm"]
+        if gulf_height and role in ("track_vertical", "track_left", "track_right"):
+            length_mm = gulf_height["outerHeightMm"]
         q = _f(tf.get("qty"), 1)
         Lm = length_mm / 1000.0
         al_m = _section_rate_per_m(s)
@@ -2787,6 +2824,11 @@ def compute_sliding_design_cost(
                     Lm = verified_cuts["sashVerticalMm"] / 1000
                 elif use_tag == "track_rail":
                     Lm = verified_cuts["railMm"] / 1000
+            height_confirmed = bool(gulf_height and (
+                use_tag in {"shutter_vertical", "shutter_handle", "meeting"}
+                or (use_tag.startswith("interlock_") and "mesh" not in use_tag)))
+            if height_confirmed:
+                Lm = gulf_height["shutterVerticalMm"] / 1000
             al_m = _section_rate_per_m(s)
             coat_m = _coating_per_m(s, colour=colour)
             al_amt_l = Lm * q * al_m
@@ -2812,6 +2854,7 @@ def compute_sliding_design_cost(
                     "role": ident["role"] or use_tag,
                     "colour": colour,
                     "use": use_tag,
+                    **({"verticalRuleConfirmed": True} if height_confirmed else {}),
                     **({"startAngle": angles[0], "endAngle": angles[1]} if angles else {}),
                 })
             profile_lines.append({
@@ -2831,6 +2874,7 @@ def compute_sliding_design_cost(
                 "amount": round(al_amt_l + coat_amt_l, 2),
                 "rateUnit": _str(s.get("rateUnit") or "kg"),
                 "use": use_tag,
+                **({"verticalRuleConfirmed": True} if height_confirmed else {}),
                 "role": ident["role"] or use_tag,
                 "roleLabel": ident.get("roleLabel") or use_tag.replace("_", " "),
                 "seriesId": ident["seriesId"] or series_label,
@@ -3031,6 +3075,14 @@ def compute_sliding_design_cost(
             _append_bom_profile_lines([rail], default_use="track_rail")
 
     bom["hardware"] = [row for row in bom.get("hardware") or [] if not is_glass_wheel(row)] + rollers
+    if gulf_height:
+        # Brush remains the existing per-leaf perimeter formula; only its
+        # glass-shutter vertical allowance changes. EPDM already uses the
+        # recalculated glazing perimeter, mesh remains separately estimated.
+        change = 2 * glass_count * (gulf_height["shutterVerticalMm"] - H) / 1000
+        for row in bom["hardware"]:
+            if "brush" in _str(row.get("name")).lower() and _str(row.get("unit")).upper() in {"RM", "M"}:
+                row["qty"] = round(max(0, _f(row.get("qty")) + change), 4)
     wheel_meta["wheelOptions"] = [dict(row, rate=row["unitRate"], fits=True) for row in rollers]
     wheel_meta["selectedWheel"] = wheel_meta["wheelOptions"][0] if len(rollers) == 1 else None
 
@@ -3193,6 +3245,7 @@ def compute_sliding_design_cost(
         "longStockJoinPending":long_stock_pending,
         "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,
+        **({"gulfHeightSetup": gulf_height} if gulf_height else {}),
         "separateRailCuts": rail_cuts,
         "trackRailMaterial": rail_pack.get("material") if rail_pack.get("lines") else None,
         "trackRailRequiresSs": requires_ss_rail,

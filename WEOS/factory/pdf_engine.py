@@ -619,6 +619,13 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                          f"Angle: {angle} deg" if angle else "",
                                          "Estimate – verify template" if cut.get("templateRequired") else "",
                                          "Projecting collar: square (90 deg)" if cut.get("collarSquare") else ""))
+        gh = design.get("gulfHeightSetup") or {}
+        if gh:
+            paragraph(f"Gulf height: opening minus {gh['outerMarginMm']:g} mm installation margin = "
+                      f"{gh['outerHeightMm']:g} mm outer. Top {gh['topTrackMm']:g} minus insertion "
+                      f"{gh['topInsertionMm']:g} + bottom {gh['bottomTrackMm']:g} + rail {gh['railMm']:g} "
+                      f"= {gh['shutterDeductionMm']:g} mm; shutter vertical {gh['shutterVerticalMm']:g} mm. "
+                      "Width and glass bite require separate verification.", font="Helvetica-Bold")
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
         for issue in design.get("costIssues") or []:

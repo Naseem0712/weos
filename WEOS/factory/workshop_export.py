@@ -402,6 +402,12 @@ updateSupplierPrintDate();
         if row.get("geometryVerified") is not True:
             geometry_checks.insert(0, "Actual profile joint, shutter and glass deductions are not verified for this design. Dimensions below are indicative.")
 
+        gulf_h = row.get("gulfHeightSetup") or {}
+        gulf_note = ("<p><b>Confirmed Gulf vertical rule:</b> " +
+            cell(f"Opening {row.get('height')} mm − outer margin {gulf_h['outerMarginMm']:g} = outer {gulf_h['outerHeightMm']:g} mm; "
+                 f"top {gulf_h['topTrackMm']:g} − insertion {gulf_h['topInsertionMm']:g} + bottom {gulf_h['bottomTrackMm']:g} + rail {gulf_h['railMm']:g} "
+                 f"= {gulf_h['shutterDeductionMm']:g} mm; shutter vertical {gulf_h['shutterVerticalMm']:g} mm. "
+                 "Width and glass deductions remain subject to workshop verification.") + "</p>") if gulf_h else ""
         glass_kg = g.get("glassKgPerWindow")
         glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
                    f"{n(glass_kg * scale)} kg for this item (unpacked).</p>"
@@ -412,6 +418,7 @@ updateSupplierPrintDate();
                else "<p>Confirm measurements, joint angles and hardware before cutting.</p>")
             + ("<p><b>Geometry checks:</b> " + cell(" · ".join(map(str, geometry_checks))) + "</p>" if geometry_checks else "")
             + ("<p><b>Hardware / specification / procurement checks (not a cut-size hold):</b> " + cell(" · ".join(map(str, hardware_checks))) + "</p>" if hardware_checks else "")
+            + gulf_note
             + drawing_reference(row)
             + ("<p>" + cell(" · ".join(row.get("showerSiteNotes") or [])) + "</p>" if row.get("showerSiteNotes") else "")
             + "<h3>Profile cuts</h3>"

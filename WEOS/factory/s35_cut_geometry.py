@@ -67,3 +67,40 @@ def sliding_glass_cuts(width, height, config, *, glazing, shutter_count):
 def two_track_two_glass(width, height, config, *, glazing):
     """Backwards-compatible two-shutter geometry for other S35 products."""
     return sliding_glass_cuts(width, height, config, glazing=glazing, shutter_count=2)
+
+
+# Versioned per-item workshop setting.  Do not apply to historical lines without
+# an explicit snapshot, other series, or anonymous marketing quotations.
+GULF_HEIGHT_DEFAULTS = {
+    "version": 1, "outerMarginMm": 5.0, "topTrackMm": 30.0,
+    "bottomTrackMm": 30.0, "topInsertionMm": 15.0, "railMm": 3.0,
+}
+
+
+def gulf_height_rule(height, raw):
+    if not isinstance(raw, Mapping) or raw.get("version") != 1:
+        raise ValueError("Invalid Gulf height rule version.")
+    values = {}
+    for key, default in GULF_HEIGHT_DEFAULTS.items():
+        if key == "version":
+            continue
+        value = raw.get(key, default)
+        try:
+            if isinstance(value, bool):
+                raise ValueError()
+            value = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Gulf height: invalid {key}.") from None
+        if not isfinite(value) or not 0 <= value <= 150:
+            raise ValueError(f"Gulf height: invalid {key}.")
+        values[key] = value
+    if (values["topTrackMm"] <= 0 or values["bottomTrackMm"] <= 0
+            or values["topInsertionMm"] > values["topTrackMm"]):
+        raise ValueError("Gulf height: track must be positive and insertion cannot exceed top track.")
+    outer = height - values["outerMarginMm"]
+    deduction = values["topTrackMm"] - values["topInsertionMm"] + values["bottomTrackMm"] + values["railMm"]
+    vertical = outer - deduction
+    if not isfinite(outer) or vertical <= 0:
+        raise ValueError("Gulf height: deductions exceed available opening.")
+    return {"version": 1, **values, "outerHeightMm": round(outer, 3),
+            "shutterDeductionMm": round(deduction, 3), "shutterVerticalMm": round(vertical, 3)}
