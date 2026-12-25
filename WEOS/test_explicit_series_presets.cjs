@@ -14,7 +14,7 @@ let persisted=JSON.stringify({[key]:legacy,[namedKey]:named});
 const original=persisted;
 const get=id=>nodes[id];
 const noop=()=>{};
-const ctx={state,$:get,selectedProductMeta:()=>product,systemForProduct:p=>p.system,
+const ctx={state,$:get,selectedProductMeta:()=>product,systemForProduct:p=>p?.system,windowLibraryFamily:()=>product.system,cartProductChoices:()=>[product],clearLineEdit:()=>{state.editingLineId=null;},setDrawingFinish:noop,
 savedCompanyGst:()=> 'synthetic-company',localStorage:{getItem:k=>persisted,setItem:(k,v)=>{assert.match(k,/synthetic-company$/);persisted=v;writes++;}},
 currentLineDraft:()=>({product:product.id,productId:product.id,system:product.system,sectionSeries:nodes.lineSeries.value,
   glassShutters:+nodes.lineGlassShutters.value,fixShutters:nodes.lineFixShutters.value||null,partitions:state.draftPartitions,
@@ -32,7 +32,7 @@ vm.runInContext(block("const WEOS_SERIES_DESIGNS_KEY", "function syncCurvedTopUi
 // Test native selection/storage and decision code; mock only layout renderer for explicit Load.
 ctx.applySeriesDesignToForm=(entry)=>{loaded.push(entry);nodes.lineFixShutters.value=entry.fixShutters;};
 vm.runInContext(block('function clearSlidingFixedDraft()', 'function applyProductWorld(opts)'),ctx);
-const productHandler=block("    if (id === 'lineProduct') {\n      const prevBucket", "    if (id === 'lineSeries') {");
+const productHandler=block("    if (id === 'lineProduct') {\n      setDrawingFinish(false);", "    if (id === 'lineSeries') {");
 vm.runInContext('function switchProduct(){const id="lineProduct";'+productHandler+'}',ctx);
 nodes.lineProduct.dispatchEvent=()=>ctx.switchProduct();
 nodes.lineProductFamily={addEventListener:(type,fn)=>{if(type==='change')ctx.familyChange=fn;}};

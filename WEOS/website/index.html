@@ -2849,7 +2849,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </div>
             </div>
             <details class="partition-canvas-tools" id="engineeringWindowLibrary" hidden>
-              <summary><b>Engineering Design Library · 7 configurations</b></summary>
+              <summary><b>Engineering Design Library</b></summary>
               <p class="muted">Click a design to load an editable template into the actual canvas. Current workspace prices and stock rules apply; customer quote stays unchanged until you add the item.</p>
               <div id="engineeringWindowCards" class="preset-card-grid"></div>
               <p id="engineeringWindowStatus" class="muted" role="status" aria-live="polite"></p>
@@ -5934,8 +5934,8 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
   <p id="cutlistInstallStatus" role="status"></p>
 </dialog>
 
-<script src="/static/engineering-window-presets.js?v=1"></script>
-<script src="/static/window-design-gallery.js?v=3" defer></script>
+<script src="/static/engineering-window-presets.js?v=2"></script>
+<script src="/static/window-design-gallery.js?v=4" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -9431,14 +9431,20 @@ function applySeriesDesignToForm(entry, opts) {
   if ($('lineSavedDesignName')) $('lineSavedDesignName').value = entry.name || '';
   return true;
 }
+function savedSeriesDesignMatches(entry) {
+  const normalize=s=>['openable','opening','side_hung','top_hung'].includes(String(s||'').toLowerCase())?'casement':String(s||'').toLowerCase();
+  const sys=normalize(windowLibraryFamily() || systemForProduct(selectedProductMeta()) || $('lineSystem')?.value);
+  const entrySys=normalize(entry?.system || systemForProduct(cartProductChoices().find(p=>p.id===(entry?.productId||entry?.product))));
+  return !!sys && sys===entrySys;
+}
 function refreshSeriesDesignSelect(preferredKey) {
   const sel = $('lineSavedDesign');
   if (!sel) return;
   const map = loadSeriesDesignMap();
   const bucket = seriesDesignBucketKey(typeof currentLineDraft === 'function' ? currentLineDraft() : {});
   const entries = Object.keys(map).map(k => ({ key: k, entry: map[k] }))
-    .filter(x => x.entry && typeof x.entry === 'object');
-  // Prefer same series bucket, then same product, then all.
+    .filter(x => x.entry && typeof x.entry === 'object' && savedSeriesDesignMatches(x.entry));
+  // Prefer exact series, then other products of the same system.
   entries.sort((a, b) => {
     const ab = seriesDesignBucketKey(a.entry);
     const bb = seriesDesignBucketKey(b.entry);
@@ -9478,8 +9484,9 @@ function loadSelectedSeriesDesign(opts) {
   const sel = $('lineSavedDesign');
   const key = (opts && opts.key) || (sel && sel.value) || '';
   const map = loadSeriesDesignMap();
-  if (!key || !map[key]) { toast('Pick a saved design'); return false; }
+  if (!key || !map[key] || !savedSeriesDesignMatches(map[key])) { toast('Pick a saved design for this system'); return false; }
   state.selectedLine = null;
+  clearLineEdit();
   state._previewLineId = null;
   state._previewKey = null;
   const entry = map[key];
@@ -12178,13 +12185,31 @@ function renderTelescopicCardPreviews(){
 }
 $('engineeringWindowLibrary')?.addEventListener('toggle',renderEngineeringCardPreviews);
 $('wmTelescopicGallery')?.addEventListener('toggle',renderTelescopicCardPreviews);
+function windowLibraryFamily() {
+  const product=selectedProductMeta();
+  const system=systemForProduct(product);
+  return designerWorld()==='window' && ['sliding','casement'].includes(system) &&
+    cartProductFamily(product)===system ? system : null;
+}
+function engineeringPresetFamily(design) {
+  return design.entry?.system || design.family || null;
+}
 function syncEngineeringWindowLibrary() {
   const gallery=$('engineeringWindowLibrary'), host=$('engineeringWindowCards');
   if (!gallery || !host) return;
-  gallery.hidden=designerWorld()!=='window';
-  if(gallery.hidden) return;
-  if(host.childElementCount) {if(typeof renderEngineeringCardPreviews==='function')renderEngineeringCardPreviews();return;}
-  for(const design of window.WEOS_ENGINEERING_WINDOW_PRESETS || []) {
+  const family=windowLibraryFamily();
+  const designs=(window.WEOS_ENGINEERING_WINDOW_PRESETS||[]).filter(d=>engineeringPresetFamily(d)===family);
+  gallery.hidden=!family || !designs.length;
+  if(gallery.hidden) {gallery.open=false;return;}
+  if(host.dataset.family===family && host.childElementCount) {if(typeof renderEngineeringCardPreviews==='function')renderEngineeringCardPreviews();return;}
+  for(const old of host.querySelectorAll('[data-object-url]')){
+    if(old.dataset.objectUrl)URL.revokeObjectURL(old.dataset.objectUrl);
+  }
+  host.replaceChildren();host.dataset.family=family;
+  const heading=gallery.querySelector('summary b');
+  if(heading)heading.textContent=(family==='casement'?'Casement':'Sliding')+' Engineering Design Library · '+designs.length+' configurations';
+  $('engineeringWindowStatus').textContent='';
+  for(const design of designs) {
     const card=document.createElement('button');
     card.type='button'; card.className='btn ghost sm native-preset-card'; card.title=design.details+' · '+(design.blocked||design.note||'');
     card.dataset.engineeringPreset=design.id;
@@ -12202,6 +12227,7 @@ function syncEngineeringWindowLibrary() {
 }
 async function loadEngineeringWindowPreset(design) {
   const status=$('engineeringWindowStatus');
+  if(engineeringPresetFamily(design)!==windowLibraryFamily())return;
   if(design.blocked) { status.textContent=design.blocked; return; }
   const entry=JSON.parse(JSON.stringify(design.entry));
   const product=cartProductChoices().find(p=>p.id===entry.product && !p.savedOnly && quoteWorkTypeAllows(p));
@@ -12210,12 +12236,14 @@ async function loadEngineeringWindowPreset(design) {
   // Keep the workspace's visible rate/finish entry; user may apply it explicitly.
   const visibleFinish=$('lineColour')?.value;
   delete entry.colour;
-  if(state.selectedLine!=null && !window.confirm('Load this as a new editable draft without replacing the saved quote item?')) return;
-  state.selectedLine=null; state.quoteCanvasCopyAnchor=null; state._previewLineId=null; state._previewKey=null;
+  // One click prepares a new unsaved draft, never an Update of the old item.
+  state.selectedLine=null; clearLineEdit(); state._previewLineId=null; state._previewKey=null;
+  const request=state._engineeringPresetRequest=(state._engineeringPresetRequest||0)+1;
   resetDraftPlacementAfterAdd();
   renderCartProductOptions(cartProductFamily(product),entry.product);
   applyProductWorld({rebuildPreview:false,rebindSeries:true});
   await loadCartGlassOptions(entry.glass);
+  if(request!==state._engineeringPresetRequest||selectedProductMeta()?.id!==entry.product||windowLibraryFamily()!==entry.system)return;
   if(!Array.from($('lineGlass').options).some(o=>o.value===entry.glass)) {
     status.textContent='Required glass specification is not in the workspace. Select or add that exact glass before using this design.'; return;
   }
@@ -12230,6 +12258,7 @@ async function loadEngineeringWindowPreset(design) {
 }
 function syncSlidingWindowGallery() {
   syncEngineeringWindowLibrary();
+  if(typeof window.syncNativeWindowDesignLibrary==='function')window.syncNativeWindowDesignLibrary();
   const gallery = $('wmWindowGallery');
   if (!gallery) return;
   const product = selectedProductMeta();
@@ -26454,7 +26483,10 @@ $('wmWindowGallery').onclick = event => {
     status.textContent = 'Choose a sliding series with ' + count + ' tracks set up in your workspace.';
     return;
   }
-  if (!window.confirm('Apply this layout to the current drawing? Your sizes, glass, finish and rates stay as entered.')) return;
+  if(state.selectedLine!=null || state.editingLineId) {
+    state.selectedLine=null;clearLineEdit();state._previewLineId=null;state._previewKey=null;
+    resetIndependentItemOverrides();clearDraftSellingPrice();
+  }
   const withMesh = count === '3';
   delete track.dataset.meshPreviousTrack;
   track.value = count;

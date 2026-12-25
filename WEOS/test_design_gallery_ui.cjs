@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('n
 const html=fs.readFileSync('WEOS/website/index.html','utf8');
 for (const id of ['wmWindowGallery','wmTelescopicGallery','gtWoodenMaxGallery']) {
   const gallery=html.match(new RegExp('<details[^>]*id="'+id+'"[\\s\\S]*?</details>'))[0];
-  assert.match(gallery,/<svg /);
+  if(id==='wmTelescopicGallery')assert.match(gallery,/data-wm-tel-card/);else assert.match(gallery,/<svg /);
   assert.doesNotMatch(gallery,/<img\b|<a\b|reference only/i);
 }
 const windowHandler=html.slice(html.indexOf("$('wmWindowGallery').onclick"),html.indexOf("$('lineProductFamily')?.addEventListener('focus'"));
@@ -12,7 +12,7 @@ Object.assign($('lineTrack'),{options:[{value:'2'},{value:'3'}],dataset:{meshPre
 $('lineSystem').value='sliding';$('lineSellRate').value='2120';
 const state={draftHandleOverrides:{old:1}};
 let world='window';
-const ctx={$,state,designerWorld:()=>world,window:{confirm:()=>true},isIntrackMeshType:()=>true,
+const ctx={$,state,designerWorld:()=>world,window:{confirm:()=>{throw Error('unexpected confirmation')}},isIntrackMeshType:()=>true,
   currentMeshType:()=> 'standard',applyMeshTrackRules:()=>effects.push('mesh'),
   renderSlidingHandleList:()=>{},forceCanvasRebuild:()=>effects.push('drawing'),scheduleLivePrice:()=>effects.push('price')};
 vm.runInNewContext(windowHandler,ctx);

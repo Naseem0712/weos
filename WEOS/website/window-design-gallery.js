@@ -8,13 +8,18 @@
   const seriesPicker=byId('nativeWindowLibrarySeries'), search=byId('nativeWindowLibrarySearch');
   const status=byId('nativeWindowLibraryStatus'),grid=byId('nativeWindowLibraryCards'),pager=byId('nativeWindowLibraryPager');
   const prev=byId('nativeWindowLibraryPrev'),next=byId('nativeWindowLibraryNext'),pageText=byId('nativeWindowLibraryPage');
-  const perPage=18; let page=0, presets=null, pending=null, applying=false, urls=[],renderEpoch=0;const thumbCache=new Map();
+  const perPage=18; let page=0, presets=null, pending=null, applying=false, urls=[],renderEpoch=0,displayedFamily=null;const thumbCache=new Map();
   const clone=x=>JSON.parse(JSON.stringify(x));
   const actualSeries=p=>p?.sectionSeries||p?.catalogue?.sectionSeries||p?.id||'';
   const currentSeries=()=>byId('lineSeries')?.value||actualSeries(selectedProductMeta());
+  function activeFamily(){
+    const p=selectedProductMeta(), family=cartProductFamily(p);
+    return ['sliding','casement'].includes(family)&&systemForProduct(p)===family?family:null;
+  }
   function availableProducts(){
-    return cartProductChoices().filter(p=>!p.savedOnly&&quoteWorkTypeAllows(p)&&
-      ['sliding','casement'].includes(cartProductFamily(p))&&['sliding','casement'].includes(systemForProduct(p)));
+    const family=activeFamily();
+    return family?cartProductChoices().filter(p=>!p.savedOnly&&quoteWorkTypeAllows(p)&&
+      cartProductFamily(p)===family&&systemForProduct(p)===family):[];
   }
   function productFor(sid,family){
     return availableProducts().find(p=>actualSeries(p)===sid&&systemForProduct(p)===family);
@@ -73,7 +78,8 @@
     if(!presets)return;
     cleanImages();const epoch=renderEpoch;grid.replaceChildren();
     const sid=seriesPicker.value, q=search.value.toLowerCase().trim();
-    const records=presets.filter(p=>(!sid||p.series.includes(sid))&&p.series.some(s=>productFor(s,p.family))&&
+    const family=activeFamily();
+    const records=presets.filter(p=>p.family===family&&(!sid||p.series.includes(sid))&&p.series.some(s=>productFor(s,p.family))&&
       (!q||[p.id,p.name,p.family,p.notes||p.review||''].join(' ').toLowerCase().includes(q)));
     const pages=Math.max(1,Math.ceil(records.length/perPage));page=Math.min(page,pages-1);
     status.textContent=records.length+' compatible design'+(records.length===1?'':'s')+(sid?' · '+seriesPicker.selectedOptions[0].textContent:' · select a series before applying');
@@ -111,14 +117,15 @@
     if(!sid){status.textContent='Choose an exact profile series before selecting the design.';seriesPicker.focus();return;}
     const product=productFor(sid,record.family);
     if(!product||!record.series.includes(sid)){status.textContent='This configuration is not verified for the selected series.';return;}
-    if(state.selectedLine!=null&&!window.confirm('Load this design as a new draft? Your saved quote item stays unchanged.'))return;
+    if(record.family!==activeFamily())return;
     applying=true;
     try{
       const oldGlass=byId('lineGlass')?.value;
       const colour=byId('lineColour')?.value;
       const config=record.family==='casement'?{casementLayout:clone(record.layout),glassShutters:record.layout.bands.reduce((n,b)=>n+b.panels.length,0),mesh:false,meshShutters:0,fixShutters:null,partitions:[]} :clone(record.config||{});
       // Product selection is explicit; no fabricated product/series fallback.
-      state.selectedLine=null;state._previewLineId=null;state._previewKey=null;
+      state.selectedLine=null;clearLineEdit();state._previewLineId=null;state._previewKey=null;
+      resetIndependentItemOverrides();clearDraftSellingPrice();
       if(typeof setDrawingFinish==='function')setDrawingFinish(false);
       renderCartProductOptions(cartProductFamily(product),product.id);
       if(byId('lineProduct')?.value!==product.id)throw Error('Product unavailable in this workspace');
@@ -142,6 +149,7 @@
       // Native catalogue selection remains editable and cannot inherit a glass
       // from a different incompatible series. No manual selling value applied.
       await loadCartGlassOptions(oldGlass);
+      if(activeFamily()!==record.family||byId('lineProduct')?.value!==product.id)return;
       applySystemUiRules();
       const actual=currentLineDraft({pricingOnly:true,forceNew:true});
       if(!sameConfiguration(draft,actual))throw Error('This workspace did not reproduce the exact native layout. Review series and options; no automatic quote item was saved.');
@@ -153,10 +161,22 @@
     }catch(e){status.textContent='Unable to load exact design: '+(e.message||'Please review the selected series.');}
     finally{applying=false;}
   }
+  window.syncNativeWindowDesignLibrary=()=>{
+    const family=activeFamily();
+    if(!family){const shell=byId('nativeWindowLibraryShell');if(shell)shell.hidden=true;panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();displayedFamily=null;return;}
+    const shell=byId('nativeWindowLibraryShell');if(shell)shell.hidden=false;
+    toggle.textContent='▦ '+(family==='casement'?'Casement':'Sliding')+' design library';
+    if(displayedFamily!==family){
+      displayedFamily=family;search.value='';page=0;seriesPicker.value='';
+      if(presets&&!panel.hidden){rebuildSeries();render();}
+    }
+  };
   toggle.addEventListener('click',async()=>{
+    window.syncNativeWindowDesignLibrary();
+    if(!activeFamily())return;
     if(!panel.hidden){panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();return;}
     panel.hidden=false;toggle.setAttribute('aria-expanded','true');status.textContent='Loading native window layouts…';
-    try{await load();rebuildSeries();page=0;render();}catch(e){status.textContent='Design library unavailable. Retry without modifying your quote.';}
+    try{await load();if(!activeFamily()||panel.hidden)return;rebuildSeries();page=0;render();}catch(e){status.textContent='Design library unavailable. Retry without modifying your quote.';}
   });
   seriesPicker.addEventListener('change',()=>{page=0;render()});search.addEventListener('input',()=>{page=0;render()});
   prev.addEventListener('click',()=>{page=Math.max(0,page-1);render();grid.scrollTop=0});next.addEventListener('click',()=>{page++;render();grid.scrollTop=0});
