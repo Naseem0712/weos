@@ -403,11 +403,17 @@ updateSupplierPrintDate();
             geometry_checks.insert(0, "Actual profile joint, shutter and glass deductions are not verified for this design. Dimensions below are indicative.")
 
         gulf_h = row.get("gulfHeightSetup") or {}
-        gulf_note = ("<p><b>Confirmed Gulf vertical rule:</b> " +
+        s35_label = "Prestige" if gulf_h.get("series")=="35mm_prestige" else "Gulf"
+        gulf_note = (f"<p><b>Confirmed {s35_label} vertical rule:</b> " +
             cell(f"Opening {row.get('height')} mm − outer margin {gulf_h['outerMarginMm']:g} = outer {gulf_h['outerHeightMm']:g} mm; "
                  f"top {gulf_h['topTrackMm']:g} − insertion {gulf_h['topInsertionMm']:g} + bottom {gulf_h['bottomTrackMm']:g} + rail {gulf_h['railMm']:g} "
                  f"= {gulf_h['shutterDeductionMm']:g} mm; shutter vertical {gulf_h['shutterVerticalMm']:g} mm. "
                  "Width and glass deductions remain subject to workshop verification.") + "</p>") if gulf_h else ""
+        if gulf_h.get("version") == 2:
+            gulf_note += ("<p><b>Confirmed horizontal outer track rule:</b> " +
+                cell(f"Outer width {gulf_h['outerWidthMm']:g} mm − (18 + 18) mm = "
+                     f"{gulf_h['horizontalTrackMm']:g} mm top/bottom. Rail actual 3 mm + 2 mm height clearance. "
+                     "Shutter width/glass deductions and rail seat remain HOLD.") + "</p>")
         glass_kg = g.get("glassKgPerWindow")
         glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
                    f"{n(glass_kg * scale)} kg for this item (unpacked).</p>"

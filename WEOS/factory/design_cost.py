@@ -2569,12 +2569,14 @@ def compute_sliding_design_cost(
     # Gulf lines carry this versioned per-item snapshot.
     gulf_height = None
     raw_height = line.get("gulfHeightSetup") if "gulfHeightSetup" in line else _line_opt(line, "gulfHeightSetup")
-    if gulf_workshop and raw_height is not None:
-        from WEOS.factory.s35_cut_geometry import gulf_height_rule
+    if not public_quote and series_id in {"35mm_gulf", "35mm_prestige"} and raw_height is not None:
+        from WEOS.factory.s35_cut_geometry import s35_track_rule
         try:
             if _line_opt(line, "partitions"):
                 raise ValueError("Confirm Gulf track and outer height separately for each partitioned module.")
-            gulf_height = gulf_height_rule(H, raw_height)
+            gulf_height = s35_track_rule(W, H, raw_height, series_id)
+            if gulf_height["version"] == 2:
+                fabrication_issues.append("Confirm configuration-specific shutter widths, glass bite and rail seat before fabrication.")
         except ValueError as exc:
             fabrication_issues.append(str(exc))
     order = _glass_order_area_sft(line, width_mm=W, height_mm=H, product=product, setup=norm)
@@ -2698,8 +2700,11 @@ def compute_sliding_design_cost(
                 length_mm = (2 * W + 2 * H) / max(_f(tf.get("qty"), 4), 1)
         if verified_cuts:
             length_mm = verified_cuts["jambMm" if role in ("track_vertical", "track_left", "track_right") else "horizontalTrackMm"]
-        if gulf_height and role in ("track_vertical", "track_left", "track_right"):
-            length_mm = gulf_height["outerHeightMm"]
+        if gulf_height:
+            if role in ("track_vertical", "track_left", "track_right"):
+                length_mm = gulf_height["outerHeightMm"]
+            elif gulf_height.get("horizontalTrackMm") is not None:
+                length_mm = gulf_height["horizontalTrackMm"]
         q = _f(tf.get("qty"), 1)
         Lm = length_mm / 1000.0
         al_m = _section_rate_per_m(s)
@@ -3199,7 +3204,7 @@ def compute_sliding_design_cost(
     # workshop issue so material/cut exports continue to hold unsafe geometry.
     import re
     workshop_advisory = re.compile(
-        r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured\.|Regular Domal workshop cuts not verified|Mesh fabric area estimated)",
+        r"^(Missing profile weight:|Confirm (?:configuration-specific shutter widths|reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured\.|Regular Domal workshop cuts not verified|Mesh fabric area estimated)",
         re.I,
     )
     pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue) and not four_wheel_advisory(issue) and not stock_join_advisory(issue)]
@@ -3241,7 +3246,7 @@ def compute_sliding_design_cost(
         "pricingIssues": pricing_issues,
         "commercialEstimateOnly": bool(issues or pricing_issues),
 
-        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending,
+        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending and not (gulf_height and gulf_height.get("version")==2),
         "longStockJoinPending":long_stock_pending,
         "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,

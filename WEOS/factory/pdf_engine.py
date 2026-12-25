@@ -621,11 +621,16 @@ def _factory_reportlab(payload: Mapping[str, Any]) -> bytes:
                                          "Projecting collar: square (90 deg)" if cut.get("collarSquare") else ""))
         gh = design.get("gulfHeightSetup") or {}
         if gh:
-            paragraph(f"Gulf height: opening minus {gh['outerMarginMm']:g} mm installation margin = "
+            s35_label = "Prestige" if gh.get("series")=="35mm_prestige" else "Gulf"
+            paragraph(f"{s35_label} height: opening minus {gh['outerMarginMm']:g} mm installation margin = "
                       f"{gh['outerHeightMm']:g} mm outer. Top {gh['topTrackMm']:g} minus insertion "
                       f"{gh['topInsertionMm']:g} + bottom {gh['bottomTrackMm']:g} + rail {gh['railMm']:g} "
                       f"= {gh['shutterDeductionMm']:g} mm; shutter vertical {gh['shutterVerticalMm']:g} mm. "
-                      "Width and glass bite require separate verification.", font="Helvetica-Bold")
+                      "Shutter width and glass bite require separate verification.", font="Helvetica-Bold")
+            if gh.get("version")==2:
+                paragraph(f"Outer width {gh['outerWidthMm']:g} mm - (18+18) = {gh['horizontalTrackMm']:g} mm "
+                          "top/bottom track. Actual rail 3 mm + 2 mm height clearance; rail seat HOLD.",
+                          font="Helvetica-Bold")
         if design.get("geometryVerified") is False or any("fallback" in str(x) for x in design.get("costIssues") or []):
             paragraph("Check frame and sash cut sizes against the selected series before cutting.")
         for issue in design.get("costIssues") or []:
