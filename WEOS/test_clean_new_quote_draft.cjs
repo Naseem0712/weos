@@ -11,7 +11,7 @@ const historic={description:'HK09 historic quote',handleName:'Old client handle'
 const rateDefaults={labourPerSft:120,installationPerSft:40};
 const state={projectId:'OLD',lines:[historic],selectedLine:0,quoteServiceRates:rateDefaults,quoteServiceFieldsEdited:true,quoteServiceEffective:{},livePrice:{old:1},_lastUnitCost:900};
 const events=[];const noop=()=>{};let resolve;
-const ctx={state,$:id=>nodes[id],designerWorld:()=> 'window',resetHandleDrawingForProduct:noop,
+const ctx={state,setDrawingFinish:value=>{state._drawingFinishExplicit=value;},$:id=>nodes[id],designerWorld:()=> 'window',resetHandleDrawingForProduct:noop,
 pendingWorkspacePrices:new Map([['session',{controller:{abort(){events.push('aborted');}}}]]),savedSessionToken:()=> 'session',_previewGen:1,clearTimeout,
 clearSellingCostHints:noop,renderWindowUnitWeight:noop,clearSeriesDesignSelection:noop,clearSlidingFixedDraft:noop,resetWindowGeometryDraft:()=>events.push('geometry'),
 maybeSeedStarterWindow:noop,DEFAULT_CART_QUOTE_GROUPS:['Main'],clearDraftSellingPrice:noop,syncPartEntryVisibility:noop,
@@ -32,7 +32,7 @@ vm.runInContext(block('async function refreshQuoteCopySuggestions(opts)',"if ($(
   assert.equal(state.projectId,null);assert.equal(state.lines.length,0);assert.equal(state.selectedLine,null);
   assert.equal(nodes.lineQty.value,'1');assert.equal(nodes.shQty.value,'1');
   assert.equal(nodes.lineW.value,'2050');assert.equal(nodes.lineH.value,'1970');
-  assert.equal(nodes.lineColour.value,'white');assert.equal(nodes.lineGlass.value,'5mm_clear_toughened');
+  assert.equal(state._drawingFinishExplicit,false);assert.equal(nodes.lineColour.value,'white');assert.equal(nodes.lineGlass.value,'5mm_clear_toughened');
   assert.equal(nodes.lineHandleFinish.value,'auto');assert.equal(nodes.quoteSupplyOnly.checked,false);
   assert.equal(nodes.quoteInstallRate.disabled,false);assert.equal(state.quoteServiceRates,rateDefaults);
   assert.equal(state.livePrice,null);assert.equal(state._lastUnitCost,null);assert.ok(events.includes('aborted'));assert.ok(events.includes('geometry'));

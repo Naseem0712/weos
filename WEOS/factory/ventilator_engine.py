@@ -891,4 +891,4 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
         parts[0] = parts[0][:-1] + meta + ">"
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure
-    return colour_structure("\n".join(parts), None if str(cfg.get("frameMaterial")).lower() == "upvc" else cfg.get("colour"), "ventilator")
+    return colour_structure("\n".join(parts), None if cfg.get("cadPreview") or str(cfg.get("frameMaterial")).lower() == "upvc" else cfg.get("colour"), "ventilator")

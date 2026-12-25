@@ -488,7 +488,9 @@ def _plan(q,runs, *, compact=False):
     return "".join(parts)
 
 
-def render_shower_runs_svg(q,*,for_pdf=False):
+def render_shower_runs_svg(q,*,for_pdf=False,cad_preview=False):
+    if cad_preview:
+        q={**q,"geometrySettings":{**q.get("geometrySettings",{}),"hardware_finish":"silver"}}
     runs=q["showerRuns"]
     if len(runs)>1:
         side=_elevation(q,runs[1],show_glass=False)

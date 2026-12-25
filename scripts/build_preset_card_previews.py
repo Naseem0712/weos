@@ -50,7 +50,7 @@ def engineering():
             partitions=line.get("partitions"),opening=line.get("opening"),opening_explicit=line.get("openingExplicit",False),
             fixed_shutters=line.get("fixShutters"),drawing_only=True)
         assert job.layout_meta["system"]==line["system"],model["id"]
-        out[model["id"]]=compact(render_svg_string(job.drawing,colour="matt_black",annotations=False,include_plan=False))
+        out[model["id"]]=compact(render_svg_string(job.drawing,colour=None,annotations=False,include_plan=False))
     return out
 
 def ventilators():
@@ -72,7 +72,7 @@ def ventilators():
             q=compute_ventilator(cfg)
             assert q["presetPlan"]["preset"]==preset
             if exhaust:assert not any(p.get("fan") and p.get("role")=="louvers" for p in q["presetPlan"]["panels"])
-            out[series][key]=compact(ventilator_svg(cfg,q),(24,28,900*210/800,210))
+            out[series][key]=compact(ventilator_svg({**cfg,"cadPreview":True},q),(24,28,900*210/800,210))
     return out
 
 def telescopic():

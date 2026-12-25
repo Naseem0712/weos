@@ -60,6 +60,25 @@ def powder_finish(value):
             "finish": finish}
 
 
+def visual_finish(value):
+    """Indicative legacy menu shades, for drawing only (never a rate lookup)."""
+    row = powder_finish(value)
+    if row or not isinstance(value, str):
+        return row
+    key = value.strip().lower().replace(" ", "_").replace("-", "_")
+    shade = {
+        "white":"#f2f2f1", "white_plain":"#f2f2f1",
+        "black":"#202628","black_texture":"#202628","texture_black":"#202628",
+        "matt_black":"#202628","matte_black":"#202628","brown":"#634333",
+        "bronze":"#695246","wood_oak":"#956539","wood_grain":"#956539","wood_finish":"#956539",
+        "brush_gold":"#b0a06b","brushed_gold":"#b0a06b","gold":"#ba9655",
+        "grey":"#777d82","gray":"#777d82","dark_grey":"#535a61","dark_gray":"#535a61"
+    }.get(key)
+    if shade:
+        return dict(id=key,baseId=key,hex=shade,apply=True,texture=key in ("black_texture","texture_black"))
+    return None
+
+
 def powder_name(value):
     row = powder_finish(value)
     return row["label"] if row else None
@@ -219,7 +238,7 @@ def gloss_rose_gold(svg, *, hardware_only=False):
 
 def colour_structure(svg, selected, product):
     """Tint only known profile shapes. Never tint glazing, dimensions or photos."""
-    row = powder_finish(selected)
+    row = visual_finish(selected)
     if not row or not svg:
         return svg
     if not row["apply"]:
@@ -277,7 +296,8 @@ def colour_structure(svg, selected, product):
             area = 'data-louver=' in tag
             stroke = area or 'data-coated-outline=' in tag
         elif product == "ventilator":
-            stroke = any(k in tag for k in ('data-outer-frame=', 'data-sash=', 'data-mullion=', 'data-frame-miter=','data-coated-outline='))
+            stroke = any(k in tag for k in ('data-outer-frame=', 'data-sash=', 'data-mullion=', 'data-frame-miter=','data-coated-outline=','data-louver='))
+            area = stroke and (tag.startswith("<rect ") or tag.startswith("<path ")) and 'fill="none"' not in tag
         corner = any(k in tag for k in ('data-mitre-line=', 'data-frame-joint=', 'data-chokhat-mitre=',
             'data-chokhat-miter=', 'data-collar-angle=', 'data-mullion-joint=')) or (
             product in {"shower", "ventilator"} and 'data-miter=' in tag)

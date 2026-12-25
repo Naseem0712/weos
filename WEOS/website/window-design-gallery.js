@@ -119,6 +119,7 @@
       const config=record.family==='casement'?{casementLayout:clone(record.layout),glassShutters:record.layout.bands.reduce((n,b)=>n+b.panels.length,0),mesh:false,meshShutters:0,fixShutters:null,partitions:[]} :clone(record.config||{});
       // Product selection is explicit; no fabricated product/series fallback.
       state.selectedLine=null;state._previewLineId=null;state._previewKey=null;
+      if(typeof setDrawingFinish==='function')setDrawingFinish(false);
       renderCartProductOptions(cartProductFamily(product),product.id);
       if(byId('lineProduct')?.value!==product.id)throw Error('Product unavailable in this workspace');
       renderCartSeriesOptions(sid);

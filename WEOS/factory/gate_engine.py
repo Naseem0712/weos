@@ -3038,7 +3038,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
     q = quote or compute_gate(cfg)
     if q.get("sharedPrivacyScreen"):
         from WEOS.factory.shared_privacy_screen import shared_screen_svg
-        return shared_screen_svg(q)
+        return shared_screen_svg({**q,"cadPreview":cfg.get("cadPreview") is True})
     if q.get("skylight"):
         from WEOS.factory.iron_skylight_view import roof_sketch
         return roof_sketch(q)
@@ -3462,7 +3462,7 @@ def gate_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None) -> 
         parts.append(gate_fixing_section_group(track, y=540, hidden=True))
     parts.append("</svg>")
     from WEOS.factory.powder_finishes import colour_structure
-    finish = None if (q.get("coating") or {}).get("enabled") is False or gate_coating_disabled(cfg) else (
+    finish = None if cfg.get("cadPreview") or (q.get("coating") or {}).get("enabled") is False or gate_coating_disabled(cfg) else (
         cfg.get("coatingFinish") or cfg.get("finish"))
     return colour_structure("".join(parts), finish, "gate")
 

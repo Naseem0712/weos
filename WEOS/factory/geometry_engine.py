@@ -2149,6 +2149,10 @@ def _build_casement_profiles(model: DrawingModel, L: SlidingLayout) -> None:
         ol = neighbour_front_left(sp)
         orr = neighbour_front_right(sp)
         if fixed:
+            # The fixed glazing bead is a metal face, not glass. Keep its exact
+            # outer/glass bounds for the finish renderer without changing cuts.
+            model.metadata.setdefault("coatingFixedFaces", []).append((
+                (o.x0,o.y0,o.x1,o.y1), (g.x0,g.y0,g.x1,g.y1)))
             # Fix lite: glass + rebate. Omit edges coincident with outer-frame inner.
             model.add_polyline(rect_polyline(g, closed=True, layer="GLASS", name=f"{prefix}_{sp.index}_glass"))
             if sp.pack != "sliding":

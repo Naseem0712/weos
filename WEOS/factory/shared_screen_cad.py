@@ -89,26 +89,27 @@ def _elevation(s,run,q,*,top=145,base=360):
     scale=min(790/run["lengthMm"],(base-top)/maxh)
     left=155;right=left+run["lengthMm"]*scale
     highest=base-maxh*scale
-    frame=_swatch(q["screenSpec"]["frameworkFinish"])
+    frame="#f4f4f4" if q.get("cadPreview") else _swatch(q["screenSpec"]["frameworkFinish"])
+    edge=INK if q.get("cadPreview") else frame
     s.hdim(left,right,highest-43,highest,f"Overall {fmt(run['lengthMm'])}",21)
     s.vdim(highest,base,left-14,left,f"H {fmt(maxh)}",16)
     for i,p in enumerate(panels):
         x=left+p["xMm"]*scale;y=base-p["heightMm"]*scale
         ww=p["widthMm"]*scale;hh=p["heightMm"]*scale
         ph=max(p["heightMm"],panels[i-1]["heightMm"] if i else 0)
-        s.rect(x-pf*scale,base-ph*scale,pf*scale,ph*scale,frame,frame)
+        s.rect(x-pf*scale,base-ph*scale,pf*scale,ph*scale,frame,edge)
         r=p["railFaceMm"]*scale;b=p["louverFaceMm"]*scale
-        if r:s.rect(x,y,ww,r,frame,frame);s.rect(x,base-r,ww,r,frame,frame)
+        if r:s.rect(x,y,ww,r,frame,edge);s.rect(x,base-r,ww,r,frame,edge)
         for j in range(p["bladeCount"]):
             yy=y+(p["railFaceMm"]+p["edgeGapMm"]+j*(p["louverFaceMm"]+p["gapMm"]))*scale
-            s.rect(x,yy,ww,b,_swatch(p["louverFinish"]),INK,0.65)
+            s.rect(x,yy,ww,b,("#f4f4f4" if q.get("cadPreview") else _swatch(p["louverFinish"])),INK,0.65)
         if ww>=80:
             s.hdim(x,x+ww,base+37,base,fmt(p["widthMm"]),15)
             s.text(x+ww/2,base+59,p["id"],15,INK,"middle")
         # Tiny tightly packed bays are numbered by the separate detail sheets.
         if ww>=125 and p["heightMm"]!=maxh:
             s.text(x+ww/2,y-6,f"H {fmt(p['heightMm'])}",14,INK,"middle")
-    last=panels[-1];s.rect(right-pf*scale,base-last["heightMm"]*scale,pf*scale,last["heightMm"]*scale,frame,frame)
+    last=panels[-1];s.rect(right-pf*scale,base-last["heightMm"]*scale,pf*scale,last["heightMm"]*scale,frame,edge)
     if len(panels)>0:s.text(28,base+84,"Clear widths are between adjacent post faces. Individual panel sheets include size, gap and profile callouts.",15)
     return base+105
 
@@ -137,10 +138,12 @@ def _detail(s,p,q,x,y,w):
     x0=x+100;y0=y+44;ww=pw*scale;hh=ph*scale
     s.rect(x0,y0,ww,hh,"none",INK)
     r=p["railFaceMm"]*scale
-    if r:s.rect(x0,y0,ww,r,FRAME,FRAME);s.rect(x0,y0+hh-r,ww,r,FRAME,FRAME)
+    if r:
+        frame,edge=("#f4f4f4",INK) if q.get("cadPreview") else (FRAME,FRAME)
+        s.rect(x0,y0,ww,r,frame,edge);s.rect(x0,y0+hh-r,ww,r,frame,edge)
     for j in range(p["bladeCount"]):
         by=y0+(p["railFaceMm"]+p["edgeGapMm"]+j*(p["louverFaceMm"]+p["gapMm"]))*scale
-        s.rect(x0,by,ww,p["louverFaceMm"]*scale,_swatch(p["louverFinish"]),INK,0.6)
+        s.rect(x0,by,ww,p["louverFaceMm"]*scale,("#f4f4f4" if q.get("cadPreview") else _swatch(p["louverFinish"])),INK,0.6)
     s.hdim(x0,x0+ww,y0+hh+25,y0+hh,f"Clear W {fmt(pw)}",16)
     s.vdim(y0,y0+hh,x0-10,x0,f"H {fmt(ph)}",15)
     yy=y+248
@@ -148,8 +151,8 @@ def _detail(s,p,q,x,y,w):
     # Two actual faces and one actual open gap, relative scaling preserved.
     bf=p["louverFaceMm"];gap=p["gapMm"];eg=p["edgeGapMm"];scale=min(1.2,100/max(2*bf+gap,1))
     bx=x+95;by=yy+15;bw=120;bh=bf*scale;gh=gap*scale
-    s.rect(bx,by,bw,bh,_swatch(p["louverFinish"]),INK)
-    s.rect(bx,by+bh+gh,bw,bh,_swatch(p["louverFinish"]),INK)
+    s.rect(bx,by,bw,bh,("#f4f4f4" if q.get("cadPreview") else _swatch(p["louverFinish"])),INK)
+    s.rect(bx,by+bh+gh,bw,bh,("#f4f4f4" if q.get("cadPreview") else _swatch(p["louverFinish"])),INK)
     s.vdim(by,by+bh,bx-7,bx,f"Face {fmt(bf)}",15)
     s.vdim(by+bh,by+bh+gh,bx+bw+18,bx+bw,f"Gap {fmt(gap)}",15)
     s.text(x,yy+135,f"Edge clearance (each): {fmt(eg)} mm",15)

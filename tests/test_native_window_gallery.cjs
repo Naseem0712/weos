@@ -3,7 +3,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync('WEOS/website/window-design-gallery.js','utf8');
 const html=fs.readFileSync('WEOS/website/index.html','utf8');
-assert(html.includes('nativeWindowLibraryToggle')&&html.includes('/static/window-design-gallery.js?v=2'));
+assert(html.includes('nativeWindowLibraryToggle')&&html.includes('/static/window-design-gallery.js?v=3'));
 const els={};
 class El{
  constructor(id=''){this.id=id;this.hidden=id==='nativeWindowLibraryPanel';this.children=[];this.listeners={};this.value='';this.options=[];this.scrollTop=0;this.isConnected=true;}

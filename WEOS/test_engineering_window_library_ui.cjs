@@ -11,7 +11,7 @@ const effects=[],state={selectedLine:42};
 let world='window',applied,cleared=0;
 const ctx={$,document:{createElement:el},window:{WEOS_ENGINEERING_WINDOW_PRESETS:presets,confirm:()=>true},
  designerWorld:()=>world,cartProductChoices:()=>presets.filter(p=>p.entry).map(p=>({id:p.entry.product})),
- quoteWorkTypeAllows:()=>true,state,resetDraftPlacementAfterAdd:()=>effects.push('reset'),
+ quoteWorkTypeAllows:()=>true,state,resetDraftPlacementAfterAdd:()=>effects.push('reset'),setDrawingFinish:v=>effects.push(v),
  renderCartProductOptions:()=>effects.push('product'),cartProductFamily:()=>'window',applyProductWorld:()=>effects.push('world'),
  loadCartGlassOptions:async()=>{},applySeriesDesignToForm:(entry,opts)=>{applied=entry;assert.equal(opts.keepDims,false)},
  clearDraftSellingPrice:()=>cleared++,renderPartChips:()=>{},syncAddButton:()=>{},forceCanvasRebuild:()=>{},scheduleLivePrice:()=>{}};
@@ -26,8 +26,8 @@ vm.runInNewContext(html.slice(html.indexOf('function syncEngineeringWindowLibrar
  await cards[3].onclick();
  assert.equal(applied.partitions[0].connector.depthMm,50);
  const prev=applied;
- await cards[4].onclick();assert.match($('engineeringWindowStatus').textContent,/Requested finish/);assert.equal(applied,prev);
- await cards[5].onclick();assert.match($('engineeringWindowStatus').textContent,/HOLD/);assert.equal(applied,prev);
+ await cards[4].onclick();assert.notEqual(applied,prev);assert.equal(applied.colour,undefined);assert.equal(effects.at(-1),false);
+ const current=applied;await cards[5].onclick();assert.match($('engineeringWindowStatus').textContent,/HOLD/);assert.equal(applied,current);
  world='gate';ctx.syncEngineeringWindowLibrary();assert.equal($('engineeringWindowLibrary').hidden,true);
  console.log('PASS engineering library: 7 cards, native draft inputs, no saved-line replacement, exact finish / unsupported HOLD');
 })().catch(e=>{console.error(e);process.exitCode=1});

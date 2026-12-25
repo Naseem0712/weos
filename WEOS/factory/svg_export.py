@@ -1336,14 +1336,24 @@ def _window_powder_faces(model, tx, ty, coat, motion=None, closed_sashes=None):
         for name, box in profiles.items():
             if name.startswith("mullion"):
                 draw(box, kind="mullion")
+    # Fixed glass beads/rebates and external fixed modules use the same
+    # selected finish as the frame; draw rings, never fill the actual glazing.
+    for box, opening in (model.metadata or {}).get("coatingFixedFaces") or ():
+        draw(tuple(box), tuple(opening), kind="glazing_bead")
+    for name, box in profiles.items():
+        if (name.startswith("fix_") and name.endswith("_outer")
+                and name[:-6] + "_glass" in glazing):
+            draw(box, glazing[name[:-6] + "_glass"], kind="glazing_bead")
+        elif name.startswith("fixed_interface_"):
+            draw(box, kind="fixed_connector")
     # Sash bounding faces remain exact even where a rear sash's outline is
     # split into segments to show the interlock overlap.
     for sh in (model.metadata or {}).get("shutters") or ():
         if not isinstance(sh, Mapping) or sh.get("role") != "glass" or sh.get("operable") is False:
             continue
         index = sh.get("index")
-        g = glazing.get(f"shutter_{index}_glass")
-        box = profiles.get(f"shutter_{index}_outer")
+        g = glazing.get(f"shutter_{index}_glass") or glazing.get(f"leaf_{index}_glass")
+        box = profiles.get(f"shutter_{index}_outer") or profiles.get(f"leaf_{index}_outer")
         if not box:
             try:
                 box = tuple(float(sh[key]) for key in ("x0", "y0", "x1", "y1"))
@@ -1433,7 +1443,7 @@ def render_svg_string(
     # Drafting style: profile outlines only (never solid dark fills).
     # Strokes are in model-mm so they stay readable when the SVG is fit into
     # the live preview (~420px) or the quote PDF column.
-    from WEOS.factory.powder_finishes import draft_tag, frame_ink, gloss_rose_gold, is_rose_gold, joint_ink, powder_finish, window_grain
+    from WEOS.factory.powder_finishes import draft_tag, frame_ink, gloss_rose_gold, is_rose_gold, joint_ink, powder_finish, visual_finish, window_grain
 
     coat = powder_finish(colour)
     # Plain finish menu entries predate the coded swatches. Preview their
@@ -1441,14 +1451,8 @@ def render_svg_string(
     rose_gloss = not coat and is_rose_gold(colour)
     if rose_gloss:
         coat = dict(id=colour, baseId="rose_gold", hex="#b88575", apply=True, texture=False)
-    if not coat and not pdf and str((model.metadata or {}).get("system")) == "casement":
-        shade = {
-            "black": "#202628", "black_texture": "#202628", "matt_black": "#202628",
-            "brown": "#634333", "bronze": "#695246", "wood_oak": "#956539",
-            "brush_gold": "#b0a06b", "gold": "#ba9655", "grey": "#777d82", "rose_gold": "#b88575",
-        }.get(colour)
-        if shade:
-            coat = dict(id=colour, baseId=colour, hex=shade, apply=True, texture=colour == "black_texture")
+    if not coat and not pdf:
+        coat = visual_finish(colour)
     painted = bool(coat and coat["apply"])
     # Outline the *existing visible* edges on top of the face fill. A stroke
     # in the same RGB as its infill disappears in both SVG and raster export.
@@ -1596,7 +1600,7 @@ def render_svg_string(
             joinery_revision += f'data-weos-sliding-joints="{revision}" ' 
     if _sys0 == "sliding" and _tc0 == 3 and len([s for s in _meta0.get("shutters", []) if s.get("role") == "glass"]) == 3:
         joinery_revision += 'data-weos-three-track-review="v2" ' 
-    paint_revision = 'data-coated-linework="v2" ' if painted else ""
+    paint_revision = 'data-coated-linework="v2" data-fixed-bead-finish="v1" ' if painted else ""
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.1f}" height="{h:.1f}" {paint_revision}{joinery_revision}'
         f'viewBox="0 0 {w:.1f} {h:.1f}" data-model-minx="{min_x:.3f}" data-model-maxy="{max_y:.3f}" '

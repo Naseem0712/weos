@@ -1252,24 +1252,29 @@ def shower_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = None, *
     """Elevation + floor-plan SVG used by live canvas and customer PDF."""
     q = quote if isinstance(quote, Mapping) and quote else compute_shower(cfg)
     from WEOS.factory.powder_finishes import colour_structure, gloss_rose_gold, is_rose_gold, slim_shower_linework
+    neutral = cfg.get("cadPreview") is True
     coat = cfg.get("powderCoatId")
 
     def finish_drawing(svg):
+        if neutral:
+            return svg
         if not coat and is_rose_gold(q.get("colour") or cfg.get("colour") or cfg.get("systemColor")):
             return gloss_rose_gold(svg, hardware_only=bool(q.get("frameless")))
-        return colour_structure(svg, coat, "shower")
+        return colour_structure(svg, coat or q.get("colour") or cfg.get("colour"), "shower")
     if q.get("partitionConfig"):
         from WEOS.factory.glass_partition_engine import partition_svg
 
-        return finish_drawing(partition_svg(q, rose_gloss=not coat))
+        return finish_drawing(partition_svg(q, rose_gloss=not coat and not neutral))
     if q.get("showerRuns"):
         from WEOS.factory.shower_runs import render_shower_runs_svg
 
-        return render_shower_runs_svg(q,for_pdf=for_pdf)
+        return render_shower_runs_svg(q,for_pdf=for_pdf,cad_preview=neutral)
     if q.get("showerDesigner") and q.get("shape") in ("straight", "L") and not q.get("customLayout"):
         from WEOS.factory.shower_geometry import render_shower_quote_svg, render_shower_svg
 
         geometry = {**q["geometrySettings"], "glass_thickness_mm":q.get("glassThicknessMm")}
+        if neutral:
+            geometry["hardware_finish"] = "silver"
         handle_text = str(q.get("handleName") or cfg.get("handleName") or "").casefold()
         handle_type = str(q.get("handleType") or cfg.get("handleType") or "").casefold()
         recessed = any(tok in handle_text or tok in handle_type for tok in ("concealed","touch","flush","recess"))

@@ -2451,7 +2451,7 @@ def railing_svg(cfg: Mapping[str, Any], *, quote: Mapping[str, Any] | None = Non
     from WEOS.factory.powder_finishes import colour_structure
 
     def coat(svg):
-        return colour_structure(svg, cfg.get("powderCoatId"), "railing")
+        return colour_structure(svg, None if cfg.get("cadPreview") else cfg.get("powderCoatId"), "railing")
 
     if shape == "straight" and len(g.get("segments") or []) <= 1:
         return coat(_svg_elevation_straight(cfg, q, g))

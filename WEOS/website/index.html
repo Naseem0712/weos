@@ -2664,6 +2664,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <button class="btn ghost sm" type="button" id="btnPrevLens" aria-label="Magnifier" aria-pressed="false" title="One finger magnifies; drag with two fingers to move the drawing"><span class="toolbar-desktop-label">Magnifier</span><span class="toolbar-phone-label">Lens</span></button>
               <button class="btn ghost sm" type="button" id="btnPrevDownload" aria-label="Save design image" aria-haspopup="dialog" title="Export the exact current design with dimensions and available weight"><span class="toolbar-desktop-label">Image</span><span class="toolbar-phone-label">Image</span></button>
               <button class="btn ghost sm" type="button" id="btnPowderPalette" aria-label="Powder colours" aria-haspopup="dialog">Powder colours</button>
+              <button class="btn ghost sm" type="button" id="btnDrawingFinish" aria-pressed="false" title="Switch between neutral CAD and selected finish">CAD · Apply colour</button>
             </div>
           </div>
           <div class="cart-tb-group cart-tb-quote">
@@ -5934,7 +5935,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 </dialog>
 
 <script src="/static/engineering-window-presets.js?v=1"></script>
-<script src="/static/window-design-gallery.js?v=2" defer></script>
+<script src="/static/window-design-gallery.js?v=3" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -8678,10 +8679,27 @@ function syncPreviewDimsUi() {
 const designCanvasMeta = new WeakMap();
 let designImageUrl = '';
 let designImageSnapshot = null;
+// Visual finish is independent of commercial catalogue and approved quote rates.
+function setDrawingFinish(enabled) {
+  state._drawingFinishExplicit = !!enabled;
+  const b = $('btnDrawingFinish');
+  if (!enabled) {
+    const host=$('livePreview');
+    if (host?.querySelector('svg[data-coat-applied="1"],svg[data-coated-linework],svg[data-metal-sheen]')) host.textContent='Drawing…';
+    if (state._gateLastSvg && /data-coat-applied="1"|data-coated-linework|data-metal-sheen/.test(state._gateLastSvg)) state._gateLastSvg=null;
+  }
+  if (b) {
+    b.setAttribute('aria-pressed',String(!!enabled));
+    b.textContent = enabled ? 'Colour · CAD' : 'CAD · Apply colour';
+  }
+}
+function neutralDrawing(line) {
+  return line ? line.drawFinish === false : state._drawingFinishExplicit !== true;
+}
 function markDesignCanvas({title,width,height,qty,weight,details,line,gatePrint,gateSvg} = {}) {
   const svg = $('livePreview')?.querySelector('svg');
   const detail = $('selectedPowderDetail');
-  const selected = paletteRecord(svg?.getAttribute('data-powder-coat'));
+  const selected = neutralDrawing() ? null : paletteRecord(svg?.getAttribute('data-powder-coat'));
   if (detail) {
     detail.hidden = !selected;
     detail.textContent = selected ? 'Profile finish: '+selected.label : '';
@@ -9218,7 +9236,7 @@ function lineIdentityKey(ln) {
     String(ln.glass || ''),
     world === 'pergola' ? JSON.stringify([ln.qty, ln.options?.pergola || null, ln.sellingRate, ln.saleUnit]) : '',
   ].join('|') + (drawingHandleStyle(ln) !== 'standard' ? '|' + drawingHandleStyle(ln) : '')
-    + (meshOverlay ? '|' + meshOverlay : '') + (savedPowder(ln) ? '|powder:' + savedPowder(ln).id : '');
+    + (meshOverlay ? '|' + meshOverlay : '') + (savedPowder(ln) ? '|powder:' + savedPowder(ln).id : '') + (ln.drawFinish === false ? '|cad' : '');
 }
 function stampLinePreviewSvg(ln, svg) {
   if (!ln || typeof ln !== 'object') return;
@@ -9229,6 +9247,8 @@ function stampLinePreviewSvg(ln, svg) {
 function linePreviewIsValid(ln) {
   const p = ln && ln.preview;
   if (!p || !p.svg) return false;
+  if (p.svg.includes('data-coated-linework=') && p.svg.includes('data-model-system="casement"') && !p.svg.includes('data-fixed-bead-finish="v1"')) return false;
+  if (ln.drawFinish === false && p.svg.includes('data-coat-applied="1"')) return false;
   if (p.svg.includes('data-role="track_round_bar"') && (!p.svg.includes('data-gate-track-layout="clearance-v3"') || !p.svg.includes('data-gate-fixing-section="v2"'))) return false;
   if (p.svg.includes('data-model-system="gate"') && p.svg.includes('data-role="handle"') &&
       !p.svg.includes('data-pull-revision="gate-pull-v3"')) return false;
@@ -9238,7 +9258,7 @@ function linePreviewIsValid(ln) {
   if (p.svg.includes('data-model-system="shower"') && !p.svg.includes('data-shower-linework="slim-v2"')) return false;
   if (p.svg.includes('data-coat-applied="1"') && !p.svg.includes('data-coated-linework="v2"') &&
       /data-model-system="(?:sliding|casement|openable|opening|bifold|telescopic|shower|gate)"/.test(p.svg)) return false;
-  if (savedPowder(ln)?.apply && p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-powder-face=')) return false;
+  if (ln.drawFinish !== false && savedPowder(ln)?.apply && p.svg.includes('data-model-system="sliding"') && !p.svg.includes('data-powder-face=')) return false;
   if (p.svg.includes('data-mesh-member=') && !p.svg.includes('data-weos-mesh-style="inside-plan-v2"')) return false;
   if (/^(casement|openable|opening|sliding|telescopic|synchro|synchron)$/.test(String(ln.system || 'sliding')) &&
       externalFixedParts(ln).length && !p.svg.includes('data-weos-external-modules="v1"')) return false;
@@ -9383,6 +9403,7 @@ function applySeriesDesignToForm(entry, opts) {
   }
   if ($('lineGlass') && entry.glass) $('lineGlass').value = entry.glass;
   if ($('lineColour') && entry.colour) $('lineColour').value = entry.colour;
+  setDrawingFinish(false);
   if ($('lineHandle') && entry.handle) $('lineHandle').value = entry.handle;
   if ($('lineHandleFinish')) $('lineHandleFinish').value = entry.handleFinish || 'auto';
   if ($('lineHandleStyle')) $('lineHandleStyle').value = drawingHandleStyle(entry);
@@ -11014,10 +11035,12 @@ function pickPowder(row) {
   const sel = $('lineColour');
   if (!sel) return;
   if (row) {
+    setDrawingFinish(row.apply);
     if (![...sel.options].some(o => o.value===row.id)) sel.add(new Option(row.label,row.id));
     sel.value = row.id;
   } else {
     const prev = state._beforePowder;
+    setDrawingFinish(false);
     if (!paletteRecord(sel.value)) return;
     sel.value = [...sel.options].some(o=>o.value===prev) ? prev : 'black_texture';
   }
@@ -11081,6 +11104,18 @@ async function openPowderPalette() {
   $('powderPaletteDialog').showModal();
 }
 $('btnPowderPalette')?.addEventListener('click',openPowderPalette);
+$('btnDrawingFinish')?.addEventListener('click',()=>{
+  setDrawingFinish(neutralDrawing());
+  forceCanvasRebuild('drawing-finish');
+});
+for (const id of ['lineColour','shColour','vtColour','gtScreenFrameworkFinish','gtScreenLouverFinish']) {
+  $(id)?.addEventListener('change',event=>{
+    if (!event.isTrusted) return;
+    setDrawingFinish(true);
+    refreshPreview();
+  });
+}
+
 $('clearPowderPalette')?.addEventListener('click',()=>pickPowder(null));
 
 function casementPanelRole(r) {
@@ -12171,10 +12206,10 @@ async function loadEngineeringWindowPreset(design) {
   const entry=JSON.parse(JSON.stringify(design.entry));
   const product=cartProductChoices().find(p=>p.id===entry.product && !p.savedOnly && quoteWorkTypeAllows(p));
   if(!product) {status.textContent='Required profile series is not available in this workspace. No replacement was selected.';return;}
-  const exactFinish=Array.from($('lineColour').options).find(o=>o.value===entry.colour ||
-      (entry.colour==='dark_grey' && /^dark[ -]?gr[ae]y$/i.test(o.textContent.trim())));
-  if(!exactFinish) {status.textContent='Requested finish is not in your workspace. Add or select the exact finish in the colour library before applying '+design.id+'. No substitute will be selected.'; return;}
-  entry.colour=exactFinish.value;
+  // A library design is a geometry choice, not a commercial finish selection.
+  // Keep the workspace's visible rate/finish entry; user may apply it explicitly.
+  const visibleFinish=$('lineColour')?.value;
+  delete entry.colour;
   if(state.selectedLine!=null && !window.confirm('Load this as a new editable draft without replacing the saved quote item?')) return;
   state.selectedLine=null; state.quoteCanvasCopyAnchor=null; state._previewLineId=null; state._previewKey=null;
   resetDraftPlacementAfterAdd();
@@ -12184,7 +12219,9 @@ async function loadEngineeringWindowPreset(design) {
   if(!Array.from($('lineGlass').options).some(o=>o.value===entry.glass)) {
     status.textContent='Required glass specification is not in the workspace. Select or add that exact glass before using this design.'; return;
   }
+  if(visibleFinish && [...$('lineColour').options].some(o=>o.value===visibleFinish)) $('lineColour').value=visibleFinish;
   applySeriesDesignToForm({...entry,frameMaterial:'aluminium',saleUnit:'sqft',description:design.name},{keepDims:false});
+  setDrawingFinish(false);
   $('lineQty').value='1';
   // Never retain the previously selected quote item's manually entered rate or markup.
   clearDraftSellingPrice();
@@ -14111,6 +14148,7 @@ function currentLineDraft({forceNew = false, pricingOnly = false} = {}) {
       })?.installationPerSft ?? null
     } : {}),
     sectionSeries,
+    drawFinish: !neutralDrawing(),
     workshopStockLengthFt: sys==='casement' && ['40mm_casement_standard','50mm_casement_prestige'].includes(sectionSeries) ? ($('lineWorkshopStockFt')?.value || 'auto') : null,
     productType: (p && p.productType) || null,
     category: (p && p.category) || null,
@@ -15373,6 +15411,7 @@ function cartLineProductLabel(ln) {
 }
 function previewRequestForLine(ln, useEditor = false) { return {
       product: ln.product, width:+ln.width, height:+ln.height,
+      cadPreview: useEditor ? neutralDrawing() : neutralDrawing(ln),
       options: ln.system === 'pergola' ? ln.options : null,
       colour: ln.colour||'white', glass: ln.glass||'5mm_clear', handle: ln.handle||'standard',
       partitions: ln.partitions || [],
@@ -16631,7 +16670,7 @@ async function startVerifiedWindowDrawing() {
   try {
     const request = selected ? previewRequestForLine(selected) : {
       product:'25mm_prestige', width, height, system:'sliding',
-      trackCount:2, glassShutters:2, mesh:false, colour:'white',
+      trackCount:2, glassShutters:2, mesh:false, colour:'white', cadPreview:true,
       glass:$('lineGlass')?.value || '5mm_clear',
     };
     // A short grace period avoids a duplicate request on an already warm catalogue.
@@ -19361,6 +19400,7 @@ function commitCartLine(line, opts) {
   return { line: added, updated: false };
 }
 function placeCartLine(line, opts) {
+  if (line.drawFinish == null) line.drawFinish = !neutralDrawing();
   const placed = commitCartLine(line, opts);
   markWorkspaceRefreshSaved('cart');
   if (placed.updated) toast('Updated ' + (placed.line.serial || 'line') + ' in the same place');
@@ -19634,7 +19674,7 @@ if ($('btnSaveFactoryPdf')) $('btnSaveFactoryPdf').onclick = () => exportFactory
     ['btnToggleQuoteLines', stage, null],
     ...[
       ['quoteMoreQuote',['btnQuoteLoadMore','btnPrintCopyToggle','btnOpenQuoteDecision','btnCalc']],
-      ['quoteMoreDesign',['btnPowderPalette','btnToggleInspector','btnMaterialsList','btnMaterialsCuts','btnStockViewer','btnSaveFactoryPdf']],
+      ['quoteMoreDesign',['btnPowderPalette','btnDrawingFinish','btnToggleInspector','btnMaterialsList','btnMaterialsCuts','btnStockViewer','btnSaveFactoryPdf']],
       ['quoteMoreExport',['quotePdfRateDisplay','btnEmailQuote','btnEmailQuoteParty','btnAutoDocumentMail','linkCustPrint','linkCustXlsx','linkFact']]
     ].flatMap(([group, ids]) => ids.map(id => [id, $(group), null]))
   ].map(([id, target, before]) => {
@@ -21298,7 +21338,7 @@ async function railingCalc(){
       cfg.heightMm = +$('lineH').value;
       if ($('rHtMm') && !$('rHtMm').value) $('rHtMm').value = cfg.heightMm;
     }
-    const res = await api('/api/railing/quote', { method:'POST', body: cfg });
+    const res = await api('/api/railing/quote', { method:'POST', body: {...cfg,cadPreview:neutralDrawing()} });
     if (gen !== _previewGen) return null;
     restoreViewport = holdEditorViewport();
     state.railing = { cfg, quote: res.quote };
@@ -22253,6 +22293,7 @@ function populateGateTools(cfg) {
 /** Re-bind Specs + canvas from a saved cart/project line (gates restore without re-pick). */
 async function restoreCartLineOntoCanvas(ln) {
   if (!ln || typeof ln !== 'object') return;
+  setDrawingFinish(ln.drawFinish !== false);
   ensureProductOptionFromLine(ln, { select: true });
   if ($('lineProduct')) $('lineProduct').value = ln.productId || ln.product || $('lineProduct').value;
   if ($('lineW') && ln.width != null) $('lineW').value = ln.width;
@@ -22949,7 +22990,7 @@ async function gateCalc() {
     state.gate = cfg;
     state.gateMode = true;
     const fabricationPreview = !!$('gtFabricationView')?.checked;
-    const res = await readLatestEditorDrawing('/api/gate/quote', {...cfg, fabricationPreview}, 12000);
+    const res = await readLatestEditorDrawing('/api/gate/quote', {...cfg, fabricationPreview,cadPreview:neutralDrawing()}, 12000);
     if (!current()) return null;
     restoreViewport = holdEditorViewport();
     const q = (res && res.quote) || {};
@@ -24999,7 +25040,7 @@ async function showerCalc() {
     syncShowerUi();
     const cfg = showerConfig();
     const cfgKey=JSON.stringify(cfg);
-    const res = await readCanvasEndpoint('/api/shower/quote', cfg, 15000);
+    const res = await readCanvasEndpoint('/api/shower/quote', {...cfg,cadPreview:neutralDrawing()}, 15000);
     if (!current() || (cfg.showerRuns && JSON.stringify(showerConfig())!==cfgKey)) return null;
     restoreViewport = holdEditorViewport();
     const q = res.quote || {};
@@ -25305,7 +25346,7 @@ async function ventCalc() {
     showVentTools(true);
     syncVentUi();
     const cfg = ventConfig();
-    const res = await api('/api/ventilator/quote', { method: 'POST', body: cfg });
+    const res = await api('/api/ventilator/quote', { method: 'POST', body: {...cfg,cadPreview:neutralDrawing()} });
     if (gen !== _previewGen) return null;
     restoreViewport = holdEditorViewport();
     const q = res.quote || {};
@@ -26213,6 +26254,7 @@ if ($('lineLocation')) {
 // Boundary between an independently designed item and its previous quote/item.
 function resetIndependentItemOverrides({newQuote = false} = {}) {
   state._itemDraftEpoch = (state._itemDraftEpoch || 0) + 1;
+  setDrawingFinish(false);
   if ($('vtMarkup')) $('vtMarkup').value = '';
   if ($('vtSellRate')) $('vtSellRate').value = '';
   // Free-form customer/fabrication labels must never be inherited implicitly.
@@ -26436,6 +26478,7 @@ $('lineProductFamily')?.addEventListener('focus', () => {
 });
 $('lineProductFamily')?.addEventListener('change', e => {
   // Product change performs the clean geometry reset. No draft is saved on switching.
+  setDrawingFinish(false);
   if (paletteRecord($('lineColour').value)) $('lineColour').value = 'black_texture';
   renderCartProductOptions(e.target.value);
   $('lineProduct')?.dispatchEvent(new Event('change'));
@@ -26542,6 +26585,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       el.value = rounded == null || rounded < 0 ? '' : formatRateInput(rounded);
     }
     if (id === 'lineProduct') {
+      setDrawingFinish(false);
       const prevBucket = state._seriesDesignBucketBefore || '';
       resetWindowGeometryDraft({system:systemForProduct(selectedProductMeta()),resetFill:true});
       applyProductSystem({ rebindSeries: true });
@@ -26556,6 +26600,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       forceCanvasRebuild('product-change');
     }
     if (id === 'lineSeries') {
+      setDrawingFinish(false);
       const prevBucket = state._seriesDesignBucketBefore || '';
       resetWindowGeometryDraft({resetFill:true});
       fillLineTrackOptions();

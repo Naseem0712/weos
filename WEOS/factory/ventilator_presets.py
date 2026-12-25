@@ -311,4 +311,4 @@ def preset_svg(cfg,q):
     if plan["geometryState"]=="HOLD":
         parts.append(f'<text x="24" y="{eh+(100 if fans else 91)}" font-size="9" fill="#a60">Fabrication verification required</text>')
     parts.append("</svg>")
-    return colour_structure("\n".join(parts),q["colour"],"ventilator")
+    return colour_structure("\n".join(parts),None if cfg.get("cadPreview") else q["colour"],"ventilator")

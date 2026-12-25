@@ -126,7 +126,7 @@ def louver_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | Non
     ])
     from WEOS.factory.powder_finishes import line_powder, colour_structure
     coat = line_powder(line or {})
-    return colour_structure("".join(parts), coat["id"] if coat else None, "louver")
+    return colour_structure("".join(parts), coat["id"] if coat else (line or {}).get("colour"), "louver")
 
 
 def pergola_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | None = None) -> str:
@@ -270,7 +270,9 @@ def surface_svg(line: Mapping[str, Any] | None, *, quote: Mapping[str, Any] | No
         fill = "#dbeafe"
 
     from WEOS.factory.powder_finishes import line_powder, draft_tag
-    coat = line_powder(line or {})
+    coat = None if (line or {}).get("cadPreview") else line_powder(line or {})
+    if (line or {}).get("cadPreview"):
+        fill = "#f3f4f5"
     # Do not present an HPL laminate as powder-coated metal.
     if coat and coat["apply"] and "hpl" not in blob:
         fill = coat["hex"]

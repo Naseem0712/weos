@@ -545,6 +545,7 @@ class PreviewRequest(BaseModel):
     height: float = 1800
     qty: int = 1
     colour: str = "white"
+    cadPreview: bool = False
     frameMaterial: str | None = None
     glass: str = "5mm_clear"
     handle: str = "standard"
@@ -1571,13 +1572,14 @@ def api_ventilator_quote(body: dict[str, Any]) -> dict[str, Any]:
         from WEOS.factory.ventilator_engine import compute_ventilator, ensure_ventilator_dims, ventilator_svg
 
         raw = dict(body or {})
+        cad_preview = raw.pop("cadPreview", False) is True
         cfg = ensure_ventilator_dims(
             raw,
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
             height=float(raw.get("height") or raw.get("heightMm") or 0) or None,
         )
         quote = compute_ventilator(cfg)
-        svg = ventilator_svg(cfg, quote=quote)
+        svg = ventilator_svg({**cfg, "cadPreview": cad_preview}, quote=quote)
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=400, detail=f"ventilator quote failed: {exc}") from exc
@@ -1602,6 +1604,7 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
         from WEOS.factory.shower_engine import compute_shower, ensure_shower_dims, shower_svg
 
         raw = dict(body or {})
+        cad_preview = raw.pop("cadPreview", False) is True
         cfg = raw if raw.get("partitionConfig") else ensure_shower_dims(
             raw,
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
@@ -1617,7 +1620,7 @@ def api_shower_quote(body: dict[str, Any]) -> dict[str, Any]:
             # as a live selling price. Historical engine/export data is unchanged.
             quote["sellingPerUnit"] = quote["commercial"]["sellingRate"]
             quote["sellingTotal"] = quote["commercial"]["sellingAmount"]
-        svg = shower_svg(cfg, quote=quote)
+        svg = shower_svg({**cfg, "cadPreview": cad_preview}, quote=quote)
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=400, detail=f"shower quote failed: {exc}") from exc
@@ -1631,6 +1634,7 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
         from WEOS.factory.gate_engine import compute_gate, ensure_gate_dims, gate_svg
 
         raw = dict(body or {})
+        cad_preview = raw.pop("cadPreview", False) is True
         cfg = ensure_gate_dims(
             raw,
             width=float(raw.get("width") or raw.get("widthMm") or 0) or None,
@@ -1642,9 +1646,9 @@ def api_gate_quote(body: dict[str, Any]) -> dict[str, Any]:
         quote["commercial"] = special_commercial(quote, cfg, "gate")
         if quote.get("sharedPrivacyScreen"):
             from WEOS.factory.shared_screen_cad import named_svg_sheets
-            sheets=named_svg_sheets(quote)
+            sheets=named_svg_sheets({**quote, "cadPreview": cad_preview})
             return {"quote":quote,"svg":sheets[0]["svg"],"cadSheets":sheets}
-        svg = gate_svg(cfg, quote=quote)
+        svg = gate_svg({**cfg, "cadPreview": cad_preview}, quote=quote)
         if raw.get("fabricationPreview") and not quote.get("skylight") and not quote.get("sharedPrivacyScreen"):
             from WEOS.factory.fabrication import gate_geometry, marking_svg
 
@@ -1795,13 +1799,14 @@ def api_railing_quote(body: dict[str, Any]) -> dict[str, Any]:
         from WEOS.factory.railing_engine import compute_railing, ensure_railing_dims, railing_svg
 
         raw = dict(body or {})
+        cad_preview = raw.pop("cadPreview", False) is True
         cfg = ensure_railing_dims(
             raw,
             width=float(raw.get("width") or 0) or None,
             height=float(raw.get("height") or 0) or None,
         )
         quote = compute_railing(cfg)
-        svg = railing_svg(cfg, quote=quote)
+        svg = railing_svg({**cfg, "cadPreview": cad_preview}, quote=quote)
         return {"quote": quote, "svg": svg}
     except Exception as exc:  # pragma: no cover - defensive
         raise HTTPException(status_code=400, detail=f"railing quote failed: {exc}") from exc
@@ -1868,7 +1873,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             cfg["finish"] = body.colour
         q = compute_gate(cfg)
         return {
-            "svg": gate_svg(cfg, quote=q),
+            "svg": gate_svg({**cfg, "cadPreview": body.cadPreview}, quote=q),
             "system": "gate",
             "productType": "gate",
             "gate": q,
@@ -1907,7 +1912,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             cfg["colour"] = body.colour
         q = compute_ventilator(cfg)
         return {
-            "svg": ventilator_svg(cfg, quote=q),
+            "svg": ventilator_svg({**cfg, "cadPreview": body.cadPreview}, quote=q),
             "system": "ventilator",
             "productType": "bathroom_ventilator",
             "ventilator": q,
@@ -1943,7 +1948,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             cfg["colour"] = body.colour
         q = compute_shower(cfg)
         return {
-            "svg": shower_svg(cfg, quote=q),
+            "svg": shower_svg({**cfg, "cadPreview": body.cadPreview}, quote=q),
             "system": "shower",
             "productType": "shower_partition",
             "shower": q,
@@ -1992,7 +1997,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
                 f"{sg.get('steps') or cfg.get('stairSteps') or '—'} steps"
             )
         return {
-            "svg": railing_svg(cfg, quote=q),
+            "svg": railing_svg({**cfg, "cadPreview": body.cadPreview}, quote=q),
             "system": "railing",
             "productType": "staircase_railing" if shape == "staircase" else "railing",
             "railing": q,
@@ -2018,7 +2023,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             "panelFill": panel_fill if isinstance(panel_fill, dict) else {"fillType": "louvers"},
         }
         return {
-            "svg": louver_svg(cfg),
+            "svg": louver_svg({**cfg,"colour":None} if body.cadPreview else cfg),
             "system": "louver",
             "productType": "louvers",
             "specifications": {
@@ -2040,7 +2045,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
         cfg = {"width": body.width, "height": body.height, "qty": body.qty, "options": body.options, "colour": body.colour}
         plan = calculate(cfg)
         return {
-            "svg": drawing(plan),
+            "svg": drawing({**plan,"powderCoatId":None} if body.cadPreview else plan),
             "system": "pergola",
             "productType": "pergolas",
             "pergola": plan,
@@ -2065,7 +2070,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             "displayName": "ACP Cladding" if "acp" in prod else "Surface panel",
         }
         return {
-            "svg": surface_svg(cfg),
+            "svg": surface_svg({**cfg,"cadPreview":body.cadPreview}),
             "system": "surface",
             "productType": getattr(body, "productType", None) or "surface",
             "specifications": {
@@ -2223,7 +2228,7 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
         colour_raw = str(body.colour or "white")
         svg = render_svg_string(
             job.drawing,
-            colour=None if str(body.frameMaterial or "").lower() == "upvc" else colour_raw.lower().replace(" ", "_"),
+            colour=None if body.cadPreview or str(body.frameMaterial or "").lower() == "upvc" else colour_raw.lower().replace(" ", "_"),
             annotations=True,
             include_plan=True,
             grid=body.grid if str(body.system or "").lower() != "grid" else None,
