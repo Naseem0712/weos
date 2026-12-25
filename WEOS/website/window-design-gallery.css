@@ -12,3 +12,26 @@
 .native-window-library-card small{font-size:.61rem;color:#6b5b35;line-height:1.15}
 .native-window-library-pager{display:flex;align-items:center;justify-content:space-between;gap:.4rem;margin-top:.3rem;font-size:.7rem}
 @media(max-width:480px){.native-window-library-cards{grid-template-columns:repeat(auto-fill,minmax(86px,1fr));max-height:270px}.native-window-library-card img{height:56px}}
+
+/* Compact cards lead with an actual native elevation, never wall-of-text. */
+.preset-card-grid,.rail-tools .rt-shapes.preset-card-grid{
+  display:grid!important;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:.35rem;width:100%;min-width:0
+}
+.native-preset-card,.rail-tools .rt-shapes .native-preset-card{
+  display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;
+  gap:.25rem;padding:.28rem;border:1px solid var(--line,#d6dce0);border-radius:8px;white-space:normal;
+  min-width:0;max-width:100%;font-size:.74rem;line-height:1.2;overflow-wrap:anywhere
+}
+.native-preset-card.active,.rail-tools .rt-shapes .native-preset-card.active{outline:2px solid #15766b;outline-offset:-2px}
+.native-preset-card small{font-size:.65rem}
+.preset-card-visual,.native-window-library-visual{position:relative;width:100%;height:86px;background:#fff;border-radius:5px;
+  border:1px solid #e0e6e8;box-sizing:border-box;display:grid;place-items:center;overflow:hidden}
+.preset-card-visual img,.native-window-library-visual img{width:100%;height:100%;object-fit:contain;display:block;padding:2px;box-sizing:border-box}
+.preset-preview-status{font-size:.65rem;color:#526670;padding:.3rem;text-align:center}
+.native-window-library-card .native-window-library-visual{height:86px}
+.native-window-library-card .native-window-library-visual img{height:100%}
+.native-window-library-card{font-size:.71rem}
+.native-window-library-cards{grid-template-columns:repeat(auto-fill,minmax(98px,1fr));max-height:370px}
+@media(max-width:480px){.native-window-library-cards{grid-template-columns:repeat(auto-fill,minmax(95px,1fr));max-height:315px}.native-window-library-card .native-window-library-visual,.preset-card-visual{height:78px}}
+.preset-card-visual > *, .native-window-library-visual > *{grid-area:1/1}
+.native-window-library-visual img[hidden]{display:none!important}

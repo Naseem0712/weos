@@ -2203,7 +2203,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
   }
 }
 </style>
-<link rel="stylesheet" href="/static/window-design-gallery.css?v=1">
+<link rel="stylesheet" href="/static/window-design-gallery.css?v=2">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -2850,7 +2850,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <details class="partition-canvas-tools" id="engineeringWindowLibrary" hidden>
               <summary><b>Engineering Design Library · 7 configurations</b></summary>
               <p class="muted">Click a design to load an editable template into the actual canvas. Current workspace prices and stock rules apply; customer quote stays unchanged until you add the item.</p>
-              <div id="engineeringWindowCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.4rem"></div>
+              <div id="engineeringWindowCards" class="preset-card-grid"></div>
               <p id="engineeringWindowStatus" class="muted" role="status" aria-live="polite"></p>
             </details>
             <details class="partition-canvas-tools" id="wmWindowGallery" hidden>
@@ -3844,7 +3844,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <div class="rt-body">
             <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
               <summary><b>WoodenMax design gallery</b></summary>
-              <p class="muted">Choose a layout for your current size. Edit it in Drawing tools and price it using your workspace rates.</p>
+              <p class="muted">Native 1+3 sample elevations. Apply a design to your selected track layout and current size; edit details in Drawing tools.</p>
               <div class="rt-row">
                 <label for="wmTelescopicDesign">Design</label>
                 <select id="wmTelescopicDesign" style="max-width:100%">
@@ -3863,11 +3863,18 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 </select>
                 <button class="btn ghost sm" type="button" id="wmTelescopicUse">Use design</button>
               </div>
-              <div class="rt-row" id="wmTelescopicCards">
-                <button type="button" class="btn ghost sm" data-wm-tel-card="capsule" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><rect x="43" y="15" width="34" height="42" rx="17"/><path d="M4 36h39m34 0h39"/></svg><span>Capsule</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="alternating-capsule" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M60 5v62M4 25h14m27 0h15m0 22h13m28 0h15"/><rect x="18" y="11" width="27" height="29" rx="13"/><rect x="73" y="32" width="28" height="29" rx="14"/></svg><span>High / low capsule</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="arch" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M33 67V34a27 19 0 0 1 54 0v33"/></svg><span>Arch</span></button>
-                <button type="button" class="btn ghost sm" data-wm-tel-card="georgian-bars" style="display:grid;gap:.2rem;white-space:normal"><svg aria-hidden="true" viewBox="0 0 120 72" width="120" height="64" style="width:100%;max-width:140px" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="112" height="62" rx="2"/><path d="M60 5v62M4 25h112M4 47h112"/></svg><span>Georgian bars</span></button>
+              <div id="wmTelescopicCards" class="preset-card-grid" role="group" aria-label="Telescopic layout previews">
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="plain"><span>Full-panel glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="double-divider"><span>Double divider</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="mixed-fluted"><span>Alternating fluted glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="capsule"><span>Capsule</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="alternating-capsule"><span>High / low capsules</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch"><span>Arch</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-bars"><span>Georgian grid</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="fluted-cross-band"><span>Horizontal fluted band</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-transom"><span>Georgian transom</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="low-contrast-band"><span>Lower brown fluted band</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="nr-privacy"><span>NR privacy glass</span></button>
               </div>
               <p class="muted" id="wmTelescopicStatus" role="status"></p>
             </details>
@@ -4568,18 +4575,26 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="rt-row" style="flex-wrap:wrap"><details><summary>Optional exact vendor rates</summary><div class="rt-row" style="flex-wrap:wrap">
                 <div><label class="l">Glass / sqft</label><input id="vtGlassRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
                 <div><label class="l">Handle / pc</label><input id="vtHandleRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
+                <div><label class="l">Louver blade + retention / sqft</label><input id="vtLouverRate" type="number" min="0" step=".01" placeholder="Confirm actual" style="width:90px"/></div>
+                <div><label class="l">Fan opening / pc</label><input id="vtOpeningRate" type="number" min="0" step=".01" placeholder="Confirm actual" style="width:90px"/></div>
                 <div><label class="l">Fan bay mounting / pc</label><input id="vtFanMountRate" type="number" min="0" step=".01" placeholder="Confirm actual" style="width:90px"/></div>
                 <div><label class="l">Hinge / pc</label><input id="vtHingeRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
               </div></details></div>
               <div class="rt-row">
                 <span class="l" style="margin:0">Casement ventilator design</span>
-                <div class="rt-shapes" id="vtPresetBtns" style="display:flex;flex-wrap:wrap;gap:.35rem">
-                  <button type="button" data-vt-preset="split" class="active">Fixed + top-hung</button>
-                  <button type="button" data-vt-preset="fixed">Two fixed</button>
-                  <button type="button" data-vt-preset="fixed_full">Full fixed glass</button>
-                  <button type="button" data-vt-preset="full_cutout">Fixed glass + fan hole</button>
-                  <button type="button" data-vt-preset="side_louver">Side louvers + fixed / separate fan</button>
-                  <button type="button" data-vt-preset="top_hung_fan_bottom_fixed">Top-hung + fan + bottom fixed</button>
+                <span class="muted" style="font-size:.67rem">Native sample drawings · exact opening and fan bay remain editable.</span>
+                <div class="rt-shapes preset-card-grid" id="vtPresetBtns" role="group" aria-label="Ventilator layout previews">
+                  <button type="button" class="native-preset-card active" data-vt-preset="split" data-vt-card="split"><span>Fixed + top-hung</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="fixed" data-vt-card="fixed"><span>Two fixed</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="fixed_full" data-vt-card="fixed_full"><span>Full fixed glass</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="full_cutout" data-vt-card="full_cutout"><span>Fixed glass + fan hole</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver"><span>Side louvers + fixed</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver_below_louvers" data-vt-fan="below_louvers"><span>Fan below louvers</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver_above_louvers" data-vt-fan="above_louvers"><span>Fan above louvers</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver_left_of_louvers" data-vt-fan="left_of_louvers"><span>Fan left of louvers</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver_right_of_louvers" data-vt-fan="right_of_louvers"><span>Fan right of louvers</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="side_louver" data-vt-card="side_louver_glass_cutout" data-vt-fan="glass_cutout"><span>Louvers + glass fan cutout</span></button>
+                  <button type="button" class="native-preset-card" data-vt-preset="top_hung_fan_bottom_fixed" data-vt-card="top_hung_fan_bottom_fixed"><span>Top-hung + fan + bottom fixed</span></button>
                 </div>
                 <input type="hidden" id="vtLayoutPreset" value="split"/>
               </div>
@@ -5919,7 +5934,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 </dialog>
 
 <script src="/static/engineering-window-presets.js?v=1"></script>
-<script src="/static/window-design-gallery.js?v=1" defer></script>
+<script src="/static/window-design-gallery.js?v=2" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -12081,24 +12096,72 @@ function currentGridSpec() {
   return { cols: g.cols.slice(), rows: g.rows.slice(), cells: (g.cells || []).map(x => ({ ...x })) };
 }
 
+// Source is offline-generated by WEOS's actual native engines; never calls a
+// calculation API, modifies the current draft or loads another workspace.
+const presetCardAssetCache = new Map();
+function mountNativePresetCardPreview(card, family, key, blocked=false) {
+  if(!card || !card.querySelector) return;
+  let frame=card.querySelector('.preset-card-visual');
+  if(!frame){frame=document.createElement('span');frame.className='preset-card-visual';card.prepend(frame);}
+  const revision=family+':'+key;
+  if(frame.dataset.previewKey===revision)return;
+  frame.dataset.previewKey=revision;
+  if(frame.dataset.objectUrl){URL.revokeObjectURL(frame.dataset.objectUrl);delete frame.dataset.objectUrl;}
+  frame.replaceChildren();
+  const status=document.createElement('span');status.className='preset-preview-status';
+  status.textContent=blocked?'HOLD · no verified layout':'Loading design…';frame.append(status);
+  if(blocked)return;
+  if(!presetCardAssetCache.has(family)){
+    const asset=fetch('/static/preset-card-'+family+'.json?v=1',{credentials:'same-origin',cache:'force-cache'}).
+      then(r=>{if(!r.ok)throw Error('Preview asset unavailable');return r.json();});
+    presetCardAssetCache.set(family,asset);
+    asset.catch(()=>{if(presetCardAssetCache.get(family)===asset)presetCardAssetCache.delete(family);});
+  }
+  presetCardAssetCache.get(family).then(rows=>{
+    if(frame.dataset.previewKey!==revision||!card.isConnected)return;
+    const svg=rows?.[key];if(typeof svg!=='string'||!svg.startsWith('<svg')||svg.length>200000)throw Error('No native preview');
+    const img=document.createElement('img');img.alt='';img.decoding='async';img.className='preset-card-image';
+    const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+    frame.dataset.objectUrl=url;
+    img.onload=()=>{if(frame.dataset.previewKey===revision)status.remove();};
+    img.onerror=()=>{status.textContent='Preview unavailable · reopen to retry';delete frame.dataset.previewKey;URL.revokeObjectURL(url);img.remove();};
+    img.src=url;frame.append(img);
+  }).catch(()=>{if(frame.dataset.previewKey===revision){status.textContent='Preview unavailable · reopen to retry';delete frame.dataset.previewKey;}});
+}
+function renderEngineeringCardPreviews(){
+  const gallery=$('engineeringWindowLibrary');
+  if(!gallery?.open || gallery.hidden)return;
+  for(const card of $('engineeringWindowCards').querySelectorAll('[data-engineering-preset]')){
+    const model=(window.WEOS_ENGINEERING_WINDOW_PRESETS||[]).find(p=>p.id===card.dataset.engineeringPreset);
+    if(model)mountNativePresetCardPreview(card,'engineering',model.id,!!model.blocked);
+  }
+}
+function renderTelescopicCardPreviews(){
+  const gallery=$('wmTelescopicGallery');if(!gallery?.open||gallery.hidden)return;
+  for(const card of $('wmTelescopicCards').querySelectorAll('[data-wm-tel-card]'))
+    mountNativePresetCardPreview(card,'telescopic',card.dataset.wmTelCard);
+}
+$('engineeringWindowLibrary')?.addEventListener('toggle',renderEngineeringCardPreviews);
+$('wmTelescopicGallery')?.addEventListener('toggle',renderTelescopicCardPreviews);
 function syncEngineeringWindowLibrary() {
   const gallery=$('engineeringWindowLibrary'), host=$('engineeringWindowCards');
   if (!gallery || !host) return;
   gallery.hidden=designerWorld()!=='window';
   if(gallery.hidden) return;
-  if(host.childElementCount) return;
+  if(host.childElementCount) {if(typeof renderEngineeringCardPreviews==='function')renderEngineeringCardPreviews();return;}
   for(const design of window.WEOS_ENGINEERING_WINDOW_PRESETS || []) {
     const card=document.createElement('button');
-    card.type='button'; card.className='btn ghost sm'; card.style.cssText='text-align:left;display:grid;gap:.3rem;padding:.55rem;white-space:normal';
+    card.type='button'; card.className='btn ghost sm native-preset-card'; card.title=design.details+' · '+(design.blocked||design.note||'');
     card.dataset.engineeringPreset=design.id;
     const title=document.createElement('strong'); title.textContent=design.id+' · '+design.name;
-    const detail=document.createElement('span'); detail.textContent=design.details;
-    const flag=document.createElement('small'); flag.textContent=design.blocked || design.note;
+    const detail=document.createElement('span'); detail.textContent=design.entry?design.entry.width+' × '+design.entry.height+' mm':'';
+    const flag=document.createElement('small'); flag.textContent=design.blocked?'HOLD · not supported':(design.entry?.partitions?.length?'Fabrication review':'Editable layout');
     flag.style.color=design.blocked?'#a12d26':'var(--muted,#667085)';
     card.append(title,detail,flag);
     card.onclick=()=>loadEngineeringWindowPreset(design);
     host.append(card);
   }
+  if(typeof renderEngineeringCardPreviews==='function')renderEngineeringCardPreviews();
 }
 async function loadEngineeringWindowPreset(design) {
   const status=$('engineeringWindowStatus');
@@ -12480,7 +12543,7 @@ function applyNewQuoteWorkType({reset = false, newItem = false} = {}) {
   const keep = reset ? '' : picker.value;
   const family = reset ? '' : $('lineProductFamily')?.value;
   if ((reset || newItem) && $('lineFrameMaterial')?.value === 'upvc') $('lineFrameMaterial').value = 'aluminium';
-  if (reset || newItem) {for(const id of ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtFanMountRate','vtFanBay','vtTopH','vtLeftW']) if($(id)) $(id).value='';if($('vtLayoutPreset')) $('vtLayoutPreset').value='split';state.vtMode='split';if($('vtFanDia')) $('vtFanDia').value='200';if($('vtFanPlacement')) $('vtFanPlacement').value='below_louvers';if($('vtLouversSide')) $('vtLouversSide').value='left';if($('vtExhaust')) $('vtExhaust').checked=false;}
+  if (reset || newItem) {for(const id of ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtLouverRate','vtOpeningRate','vtFanMountRate','vtFanBay','vtTopH','vtLeftW']) if($(id)) $(id).value='';if($('vtLayoutPreset')) $('vtLayoutPreset').value='split';state.vtMode='split';if($('vtFanDia')) $('vtFanDia').value='200';if($('vtFanPlacement')) $('vtFanPlacement').value='below_louvers';if($('vtLouversSide')) $('vtLouversSide').value='left';if($('vtExhaust')) $('vtExhaust').checked=false;}
   if (reset && $('shPartition')) $('shPartition').value = '';
   renderCartProductOptions(family, keep);
   if (picker.value && (picker.value !== keep || reset || designerWorld() === 'shower')) applyProductWorld();
@@ -23994,6 +24057,7 @@ function syncShowerUi() {
   const partition = !!$('shPartition')?.value;
   $('shPartitionSetup')?.classList.toggle('hidden', !partition);
   $('wmTelescopicGallery').hidden = !partition;
+  if(partition)renderTelescopicCardPreviews();
   syncPartitionRates(partition);
   for (const id of ['shLegacySaleUnit','shLegacySell']) $(id).classList.toggle('hidden', partition);
   syncPartitionGlassPicker();
@@ -25052,7 +25116,13 @@ function showVentTools(on) {
 function syncVentUi() {
   const mode = state.vtMode || 'split';
   const preset=$('vtLayoutPreset')?.value||'';
-  document.querySelectorAll('#vtPresetBtns [data-vt-preset]').forEach(b=>b.classList.toggle('active',b.dataset.vtPreset===preset));
+  const fanVariant=preset==='side_louver'&&$('vtExhaust')?.checked?$('vtFanPlacement')?.value||'below_louvers':'';
+  const fanSeries=$('vtSeries')?.value==='50mm_casement_prestige'?'ventilator-c50':'ventilator-c40';
+  document.querySelectorAll('#vtPresetBtns [data-vt-preset]').forEach(b=>{
+    const selected=b.dataset.vtPreset===preset&&(b.dataset.vtFan||'')===fanVariant;
+    b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));
+    if(isVentMode()||state.ventMode)mountNativePresetCardPreview(b,fanSeries,b.dataset.vtCard);
+  });
   const isSplit=preset?['split','fixed','side_louver','top_hung_fan_bottom_fixed'].includes(preset):mode==='split';
   if ($('wrapVtSplit')) $('wrapVtSplit').style.display = isSplit ? '' : 'none';
   if ($('wrapVtExhaust')) $('wrapVtExhaust').style.display = (preset==='side_louver'||!preset&&mode==='split') ? '' : 'none';
@@ -25117,7 +25187,7 @@ function ventConfig() {
   const rate = rateRaw === '' ? null : +rateRaw;
   const mode = state.vtMode || 'split';
   const rates = {};
-  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)?.value!=='') rates[key]=Number($(id).value);
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtLouverRate','louverPerSqft'],['vtOpeningRate','fanOpeningPerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)?.value!=='') rates[key]=Number($(id).value);
   return {
     ...($('vtSeries')?.value ? {sectionSeries:$('vtSeries').value} : {}),
     ...($('vtMinBill')?.value!=='' ? {minimumBillingSqft:Number($('vtMinBill').value)} : {}),
@@ -25168,7 +25238,7 @@ function populateVentTools(cfg) {
   setV('vtColour', cfg.colour);
   if($('vtSeries')) $('vtSeries').value=cfg.sectionSeries||'';
   if($('vtMinBill')) $('vtMinBill').value=cfg.minimumBillingSqft??'';
-  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)) $(id).value=cfg.rates?.[key]??'';
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtLouverRate','louverPerSqft'],['vtOpeningRate','fanOpeningPerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)) $(id).value=cfg.rates?.[key]??'';
   if ($('vtMarkup')) $('vtMarkup').value = cfg.markupPercent ?? '';
   if ($('vtSellRate')) $('vtSellRate').value = cfg.markupPercent == null ? (cfg.manualRatePerUnit ?? cfg.sellingRate ?? '') : '';
   setV('vtHandleName', cfg.handleName);
@@ -25577,14 +25647,19 @@ document.querySelectorAll('#vtPresetBtns [data-vt-preset]').forEach(btn=>{
   btn.onclick=()=>{
     const preset=btn.dataset.vtPreset; if($('vtLayoutPreset')) $('vtLayoutPreset').value=preset;
     state.vtMode=preset==='full_cutout'?'full_cutout':'split';state.ventMode=true;
+    if($('vtLouversSide')&&['split','fixed','side_louver','top_hung_fan_bottom_fixed'].includes(preset))$('vtLouversSide').value='right';
     if($('vtLouversFill')) $('vtLouversFill').value=preset==='side_louver'?'louvers':'glass';
     if($('vtRemainFill')) $('vtRemainFill').value=['split','top_hung_fan_bottom_fixed'].includes(preset)?'top_hung':'glass';
-    if($('vtExhaust')&&preset!=='side_louver') $('vtExhaust').checked=['full_cutout','top_hung_fan_bottom_fixed'].includes(preset);
+    if($('vtExhaust')) $('vtExhaust').checked=preset==='side_louver'?!!btn.dataset.vtFan:['full_cutout','top_hung_fan_bottom_fixed'].includes(preset);
+    if(preset==='side_louver'&&btn.dataset.vtFan){
+      if($('vtFanPlacement')?.value!==btn.dataset.vtFan&&$('vtFanBay'))$('vtFanBay').value='';
+      if($('vtFanPlacement'))$('vtFanPlacement').value=btn.dataset.vtFan;
+    }
     syncVentGlassLibrary();syncVentUi();ventCalc();
   };
 });
 if($('vtSeries')) $('vtSeries').addEventListener('change',()=>syncVentGlassLibrary());
-['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtFanPlacement','vtFanBay','vtFanMountRate','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
+['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtFanPlacement','vtFanBay','vtLouverRate','vtOpeningRate','vtFanMountRate','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.ventMode || isVentMode()) { syncVentUi(); ventCalc(); } };
   el.addEventListener('input', () => { if(id==='vtSellRate') $('vtMarkup').value=''; if(id==='vtMarkup') $('vtSellRate').value=''; });

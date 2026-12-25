@@ -36,8 +36,27 @@
     if(typeof record.thumbnail==='string')return record.thumbnail;
     const asset=record.thumbAssetBySeries?.[sid]||record.thumbAsset||Object.values(record.thumbAssetBySeries||{})[0];
     if(!/^window-design-thumbs-[0-9]+\.json$/.test(asset||''))return null;
-    if(!thumbCache.has(asset))thumbCache.set(asset,fetch('/static/'+asset,{credentials:'same-origin',cache:'force-cache'}).then(r=>{if(!r.ok)throw Error();return r.json();}).catch(()=>null));
-    const chunk=await thumbCache.get(asset);return chunk?.[record.id]||null;
+    if(!thumbCache.has(asset)){
+      const request=fetch('/static/'+asset,{credentials:'same-origin',cache:'force-cache'}).then(r=>{if(!r.ok)throw Error();return r.json();});
+      thumbCache.set(asset,request);
+      request.catch(()=>{if(thumbCache.get(asset)===request)thumbCache.delete(asset);});
+    }
+    try{const chunk=await thumbCache.get(asset);return chunk?.[record.id]||null;}catch(_){return null;}
+  }
+  // The actual native drawing's paths/positions remain unchanged. Minimum
+  // thumbnail stroke width keeps white and slim profiles readable on mobile.
+  function readableThumbnail(svg){
+    if(typeof DOMParser==='undefined'||typeof XMLSerializer==='undefined')return svg;
+    const doc=new DOMParser().parseFromString(svg,'image/svg+xml'), root=doc.documentElement;
+    if(root.localName!=='svg'||doc.querySelector('parsererror'))return svg;
+    for(const el of root.querySelectorAll('[stroke][stroke-width]')){
+      if(el.closest('defs')||el.getAttribute('stroke')==='none')continue;
+      el.setAttribute('vector-effect','non-scaling-stroke');
+      el.setAttribute('stroke-width','0.65');
+      const stroke=el.getAttribute('stroke');
+      if(/^#(?:6a7274|737b80|596163|949ba0|b8bcc0)$/i.test(stroke||''))el.setAttribute('stroke','#39484f');
+    }
+    return new XMLSerializer().serializeToString(root);
   }
   function sameConfiguration(expected,actual){
     if(actual.system!==expected.system||actual.sectionSeries!==expected.sectionSeries||Number(actual.width)!==Number(expected.width)||Number(actual.height)!==Number(expected.height))return false;
@@ -61,9 +80,16 @@
     for(const record of records.slice(page*perPage,(page+1)*perPage)){
       const card=document.createElement('button');card.type='button';card.className='native-window-library-card';
       card.title='Load '+record.name+' as a new editable draft';card.setAttribute('aria-label',card.title);
-      const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.hidden=true;card.append(img);
+      const visual=document.createElement('span');visual.className='native-window-library-visual';card.append(visual);
+      const loading=document.createElement('span');loading.className='preset-preview-status';loading.textContent='Loading design…';visual.append(loading);
+      const img=document.createElement('img');img.alt='';img.decoding='async';img.hidden=true;
       thumbnailFor(record,sid).then(svg=>{if(epoch!==renderEpoch||!card.isConnected)return;
-        if(typeof svg==='string'&&svg.startsWith('<svg')&&svg.length<200000){const src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));urls.push(src);img.src=src;img.hidden=false;}
+        if(typeof svg==='string'&&svg.startsWith('<svg')&&svg.length<200000){
+          const src=URL.createObjectURL(new Blob([readableThumbnail(svg)],{type:'image/svg+xml'}));urls.push(src);
+          img.onload=()=>{if(epoch===renderEpoch){img.hidden=false;loading.remove();}};
+          img.onerror=()=>{loading.textContent='Preview unavailable · reopen to retry';img.remove();};
+          img.src=src;visual.append(img);
+        }else loading.textContent='Preview unavailable · reopen to retry';
       });
       const name=document.createElement('span');name.textContent=record.name;card.append(name);
       const note=document.createElement('small');note.textContent=(record.geometryState==='HOLD'||record.config?.partitions?.length)?'Fabrication review':record.family==='casement'?'Casement layout':'Sliding layout';card.append(note);
