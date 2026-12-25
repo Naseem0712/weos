@@ -13,7 +13,7 @@
   const presets=Object.fromEntries(fragment.entries());
   let preset=requested?presets:null;
   let invalidPreset=requested&&(location.hash.length>450||[...fragment.keys()].some(k=>!allowed.has(k)||fragment.getAll(k).length!==1)||
-    ![...product.options].some(o=>o.value===presets.product)||!validNumeric(presets.width_mm,300,6500)||!validNumeric(presets.height_mm,300,3500)||!validNumeric(presets.qty,1,20,true));
+    ![...product.options].some(o=>o.value===presets.product)||!validNumeric(presets.width_mm,300,100000)||!validNumeric(presets.height_mm,300,10000)||!validNumeric(presets.qty,1,20,true));
   if(requested&&ventKeys.some(k=>presets[k]!==undefined)){
     if(presets.product!=='ventilator'||!form.elements.vent_series)invalidPreset=true;
     else for(const k of ventKeys){const v=presets[k];if(v===undefined)continue;
@@ -29,14 +29,23 @@
   }
   if(preset&&!invalidPreset){product.value=preset.product;form.elements.width.value=preset.width_mm;form.elements.height.value=preset.height_mm;form.elements.quantity.value=preset.qty;}
   const priced=new Set(['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','iron_gate','ventilator','skylight','folding']);
-  let serial=0, url=null, finishesByLayout=null, glassBySeries=null, glassSpecsBySeries=null, glassLabels={}; const submit=form.querySelector('button[type=submit]');
+  let serial=0, url=null, finishesByLayout=null, glassBySeries=null, glassSpecsBySeries=null, glassLabels={}, dimensionRules=null, previewLimits=null; const submit=form.querySelector('button[type=submit]');
   const actions=document.createElement('div');actions.className='buttons';actions.hidden=true;actions.setAttribute('aria-label','Request commercial review');form.append(actions);
   const reset=()=>{actions.hidden=true;actions.replaceChildren();if(url)URL.revokeObjectURL(url);url=null;drawing.removeAttribute('src');drawing.hidden=true;total.textContent='—';specs.replaceChildren();};
   const opts=(input,values=[])=>{input.replaceChildren(...values.map(v=>new Option(input===glass&&glassLabels[v]?glassLabels[v]:v.replaceAll('_',' '),v)));input.disabled=!values.length;input.parentElement.hidden=!values.length;};
   let clearLink;
   function clearRequired(message){status.textContent=message;submit.disabled=true;if(!clearLink){clearLink=document.createElement('button');clearLink.type='button';clearLink.className='btn secondary';clearLink.textContent='Clear preset and choose configuration';clearLink.addEventListener('click',()=>{preset=null;invalidPreset=false;clearLink.remove();clearLink=null;configure();});form.append(clearLink);}}
+  function syncSizeLimits(){
+    const w=form.elements.width,h=form.elements.height;
+    const maxWidth=dimensionRules?.maximumWidthByShuttersMm?.[layout.value]||previewLimits?.width_mm?.[1]||6500;
+    w.step=h.step=dimensionRules?'0.1':'1';
+    w.min=String(previewLimits?.width_mm?.[0]||300);h.min=String(previewLimits?.height_mm?.[0]||300);
+    w.max=String(maxWidth);h.max=String(previewLimits?.height_mm?.[1]||3500);
+    w.title=dimensionRules?.maximumWidthByShuttersMm?'Maximum width for selected shutter count: '+(maxWidth/304.8).toFixed(1)+' ft':(dimensionRules?'Long openings are estimated; track joins and support require verification.':'');
+    h.title=dimensionRules?'Maximum series height: '+(dimensionRules.maximumHeightMm/304.8).toFixed(1)+' ft':'';
+  }
   async function configure(){if(clearLink){clearLink.remove();clearLink=null;}
-    const id=++serial;reset();finishesByLayout=null;glassBySeries=null;glassSpecsBySeries=null;glassLabels={};submit.disabled=true;for(const select of [layout,glass,finish])opts(select);
+    const id=++serial;reset();finishesByLayout=null;glassBySeries=null;glassSpecsBySeries=null;glassLabels={};dimensionRules=null;previewLimits=null;syncSizeLimits();submit.disabled=true;for(const select of [layout,glass,finish])opts(select);
     if(invalidPreset){clearRequired('This design link contains unsupported or incomplete specifications. Clear the invalid link and select the requirements manually.');return;}
     if(!priced.has(product.value)){
       if(preset){const fixed=fixedChoices[product.value]||{};const bad=['layout','glass','finish'].some(k=>preset[k]!==undefined&&preset[k]!==fixed[k]);preset=null;
@@ -45,6 +54,7 @@
 
     const selected=product.value;status.textContent='Loading supported configuration options…';
     try {const res=await fetch('/api/public/v1/configurations?product='+encodeURIComponent(selected),{credentials:'omit',cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(id!==serial)return;
+      dimensionRules=data.dimensionRules||null;previewLimits=data.preview_limits||null;
       opts(layout,data.layouts);
       glassBySeries=data.glassBySeries||null;glassSpecsBySeries=data.glassSpecificationsBySeries||null;
       const gs=form.elements.vent_series?.value||data.series;
@@ -52,6 +62,7 @@
       opts(glass,glassBySeries?.[gs]||data.glass);finishesByLayout=data.finishesByLayout||null;
       const has=(select,value)=>[...select.options].some(o=>o.value===value);
       if(preset&&has(layout,preset.layout))layout.value=preset.layout;
+      syncSizeLimits();
       opts(finish,finishesByLayout?.[layout.value]||data.finishes);
       if(data.defaultGlass&&data.glass.includes(data.defaultGlass))glass.value=data.defaultGlass;
       if(preset){const selectedPreset=preset;preset=null;
@@ -65,7 +76,7 @@
   }
   function add(text){const item=document.createElement('li');item.textContent=text;specs.append(item);}
   form.addEventListener('submit',async e=>{
-    e.preventDefault();if([layout,glass,finish].some(el=>!el.disabled&&!el.value)){status.textContent='Select the required configuration options before generating.';return;}const id=++serial;reset();status.textContent='Generating with the native WEOS engine…';
+    e.preventDefault();syncSizeLimits();if(!form.elements.width.checkValidity()||!form.elements.height.checkValidity()){status.textContent='Opening exceeds selected series dimensions. Adjust size or select a compatible layout.';return;}if([layout,glass,finish].some(el=>!el.disabled&&!el.value)){status.textContent='Select the required configuration options before generating.';return;}const id=++serial;reset();status.textContent='Generating with the native WEOS engine…';
     const body={product:product.value,width_mm:Number(form.elements.width.value),height_mm:Number(form.elements.height.value),qty:Number(form.elements.quantity.value)};
     if(!layout.disabled)body.layout=layout.value;if(!glass.disabled)body.glass=glass.value;if(!finish.disabled)body.finish=finish.value;
     if(body.product==='ventilator'&&form.elements.vent_series){syncVent();for(const k of ventKeys){const el=form.elements[k];if(!el||el.disabled||!el.value)continue;body[k]=k==='exhaust'?el.value==='true':['vent_series','orientation'].includes(k)?el.value:Number(el.value);}}
@@ -103,6 +114,6 @@
 
     }catch(err){if(id!==serial)return;status.textContent='Native preview request failed. '+(String(err.message).startsWith('HTTP ')?err.message+'. ':'')+'Retry or open WEOS.';total.textContent='Unavailable';}
   });
-  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;syncVent();
+  form.addEventListener('input',e=>{if(e.target===product||submit.disabled)return;syncVent();syncSizeLimits();
   if(e.target===form.elements.vent_series&&glassBySeries){const prev=glass.value,gs=form.elements.vent_series.value;glassLabels=Object.fromEntries((glassSpecsBySeries?.[gs]||[]).map(g=>[g.id,g.label]));opts(glass,glassBySeries[gs]||[]);if([...glass.options].some(o=>o.value===prev))glass.value=prev;else glass.selectedIndex=-1;}if(e.target===layout&&finishesByLayout){const before=finish.value;opts(finish,finishesByLayout[layout.value]||[]);if([...finish.options].some(o=>o.value===before))finish.value=before;}++serial;reset();status.textContent='Input changed. Generate a new native preview.';}); product.addEventListener('change',()=>{preset=null;invalidPreset=false;configure();});configure();
 })();
