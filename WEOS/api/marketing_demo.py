@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold
-from WEOS.factory.tenant_catalogue import vendor_gst
+from WEOS.factory.tenant_catalogue import vendor_gst, memoize_export_catalogue_reads
 from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
 
 router = APIRouter(prefix='/api/public/v1')
@@ -54,6 +54,7 @@ def _image(svg):
                 if not targets or any(not re.fullmatch(r'#[A-Za-z0-9_.:-]+',x.strip().strip("\"'")) for x in targets): return None
     return svg
 
+@memoize_export_catalogue_reads
 def build(req):
     p,w,h,n=req.product,req.width_mm,req.height_mm,req.qty
     response={'product':p,'size_mm':[w,h],'qty':n,'area_sqft':round(w*h*n/92903.04,2),'status':'HOLD','note':'Native design preview only. Final rates, deductions, structural suitability and hardware capacity require review. No production release.'}
@@ -86,6 +87,8 @@ def build(req):
             from WEOS.factory.woodenmax_window_preview import FINDER_PAGE,locked_window_preview
             args=dict(opening=layout) if f=='casement' else dict(zip(('tracks','glass_count','mesh_count'),map(int,layout.split('-'))))
             q=locked_window_preview(FINDER_PAGE,w,h,glass,finish,n,series=series,**args); svg=q.get('previewSvg'); price=q.get('priceBeforeGst'); response['scope']=q.get('serviceScope'); response.update(reason=q['publicPriceReason']) if q.get('publicPriceReason') else None; materials=['Aluminium outer frame','Glass','Compatible opening hardware'] if f=='casement' else ['Aluminium track and sash','Glass shutters','Interlock and operating hardware']
+        if 'q' in locals() and isinstance(q,dict) and q.get("glazingValidation"):
+            response["glazingValidation"]=q["glazingValidation"]
     elif p in EXTRAS:
         if p in {'ventilator','skylight','folding'}:
             from WEOS.api.public_mcp import compute, _get_configurations
@@ -171,6 +174,9 @@ def _finish(response,svg,materials,price):
         else:
             response.setdefault('reason','no_public_price')
             response['note']=response.pop('price_review_note',MISSING.get(response['product'],'No verified public tariff for this selection. Request a measured quote.'))+' Native design remains available.'
+    review=response.get("glazingValidation") or {}
+    if review.get("status")=="HOLD":
+        response["note"] += " Fabrication HOLD: " + " ".join(review.get("checks",[]))
     return response
 
 async def _marketing_preview(req: Demo):

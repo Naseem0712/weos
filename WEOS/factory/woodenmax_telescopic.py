@@ -136,12 +136,25 @@ def _glass_basis():
             if color in colors:
                 key = f"fluted_{mm}_{color}"
                 options[key] = {"id": key, "thicknessMm": int(mm), "label": f"{mm} mm {color.title()} Fluted"}
+    from WEOS.factory.glass_catalogue import list_glass
+    from WEOS.factory.glass_compatibility import glass_issue, measured_glass
+    # Append exact active single catalogue shades; retain the existing
+    # partition-specific fluted IDs/pricing and only supported thicknesses.
+    for item in list_glass():
+        key = item.get("id")
+        kind, mm, _ = measured_glass(item)
+        if (isinstance(key,str) and re.fullmatch(r"[a-z0-9_]{1,36}",key)
+                and not key.startswith("fluted_") and key not in options and kind=="single"
+                and not glass_issue("telescopic",item) and item.get("toughened")
+                and mm in partition_catalogue()["thicknessMm"]
+                and item.get("colour") in ("clear","black","grey","brown","frosted","blue","green","bronze","white")):
+            options[key]={"id":key,"thicknessMm":mm,"label":f"{mm:g} mm {item['colour']} toughened"}
     return options
 
 
 def _positive_glass_rate(spec):
     key = spec["id"]
-    if key in CLEAR_GLASS:
+    if not key.startswith("fluted_"):
         item = partition_glass_library_item(key, spec["thicknessMm"])
         if not item.get("toughened"):
             return False
@@ -388,7 +401,7 @@ def telescopic_public_options():
     if not glass:
         raise TelescopicPricingUnavailable()
     ids = [g["id"] for g in glass]
-    ids8 = [g["id"] for g in glass if g["thicknessMm"] == 8]
+    ids8 = [g["id"] for g in glass if g["thicknessMm"] == 8 and (g["id"] == "8mm_toughened" or g["id"].startswith("fluted_"))]
     return {
         "apiVersion": API_VERSION,
         "profile": "16 × 45 mm",
@@ -479,7 +492,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     if decorative:
         accent_id = body.accentGlass or ("fluted_8_brown" if body.glass != "fluted_8_brown" else "fluted_8_clear")
         accent = _glass_basis().get(accent_id)
-        if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass:
+        if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass or (accent_id != "8mm_toughened" and not accent_id.startswith("fluted_8_")):
             raise ValueError("Choose two different 8 mm glass options for this design")
         try:
             if not _positive_glass_rate(accent):
@@ -631,6 +644,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
                            "wideFallback": panel_width > PANEL_PREFERRED_MAX},
         "glass": body.glass,
         "glassLabel": glass_label,
+        "glazingValidation": {"status":"HOLD", "withinSeriesLimit":True, "thicknessMm":glass["thicknessMm"], "makeup":"single", "glassWeightKgPerUnit":(quote.get("windowUnitWeight") or {}).get("glassKg"), "checks":["Verify individual moving panel weight, top roller kit rated capacity and glazing fit before fabrication."]},
         "designPreset": body.designPreset,
         "accentGlass": accent["id"] if accent else None,
         "accentGlassLabel": accent["label"] if accent else None,

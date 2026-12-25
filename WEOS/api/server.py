@@ -2131,6 +2131,11 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             if not skip_window_engine:
                 engine_ids.append("29mm_sliding")
 
+        from WEOS.factory.glass_compatibility import line_glass_issue
+        glazing_issue = line_glass_issue({"product":body.product, "sectionSeries":body.sectionSeries,
+                                         "glass":body.glass}, meta)
+        if glazing_issue:
+            raise HTTPException(status_code=422, detail=glazing_issue)
         last_exc: Exception | None = None
         job = None
         for engine_id in engine_ids:
@@ -2243,6 +2248,8 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
             "specifications": meta.get("specifications"),
             "sectionSeries": section_series,
         }
+    except HTTPException:
+        raise
     except Exception as exc:
         # A catalogue/stub product that still cannot be drawn falls back to its
         # image rather than erroring, so the cart preview stays usable.
@@ -8638,14 +8645,17 @@ def api_commercial_apply_glass_defaults() -> dict[str, Any]:
 @app.get("/api/glass/cart-options")
 def api_glass_cart_options() -> dict[str, Any]:
     """Full glass list for the cart dropdown (defaults + Glass Library extras)."""
-    from WEOS.factory.glass_catalogue import cart_glass_options
+    from WEOS.factory.glass_catalogue import cart_glass_options, list_glass
+    from WEOS.factory.glass_compatibility import RULES, glass_issue
 
     opts = cart_glass_options(merge_library=True)
+    catalogue = {g.get("id"):g for g in list_glass() if isinstance(g,dict) and g.get("id")}
+    valid = {series:[gid for gid,g in catalogue.items() if glass_issue(series,g) is None] for series in RULES}
     from WEOS.factory.tenant_catalogue import vendor_gst
     if not vendor_gst.get():
         from WEOS.api.workspace_boundary import scalar_metadata, GLASS_FIELDS
         opts = [scalar_metadata(o, GLASS_FIELDS) for o in opts]
-    return {"options": opts, "count": len(opts)}
+    return {"options": opts, "count": len(opts), "glassCompatibility": {"rules":RULES,"allowedIds":valid}}
 
 
 @app.post("/api/glass/sync-products")

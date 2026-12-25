@@ -38,7 +38,7 @@ CLEAR_TUFF_RATE_PER_SFT: dict[float, float] = {
 DGU_CHARGE_PER_SFT = 150.0
 ARGON_CHARGE_PER_SFT = 50.0
 LAMINATION_CHARGE_PER_SFT = 250.0
-DGU_MAX_OVERALL_MM = 28.0
+DGU_MAX_OVERALL_MM = 30.0
 LAMINATED_MAX_OVERALL_MM = 13.52
 
 # DGU overall thickness → default layer makeup (glass / air gap / glass) in mm.
@@ -53,6 +53,7 @@ DGU_MAKEUPS_MM: dict[float, dict[str, float]] = {
     25.0: {"glass1Mm": 5.0, "airGapMm": 12.0, "glass2Mm": 8.0},  # 5+12A+8
     26.0: {"glass1Mm": 6.0, "airGapMm": 12.0, "glass2Mm": 8.0},  # 6+12A+8
     28.0: {"glass1Mm": 8.0, "airGapMm": 12.0, "glass2Mm": 8.0},  # 8+12A+8
+    30.0: {"glass1Mm": 5.0, "airGapMm": 20.0, "glass2Mm": 5.0},  # C50 only; exact rate must exist
 }
 
 # Laminated overall thickness → default makeup (glass + PVB + glass) in mm.

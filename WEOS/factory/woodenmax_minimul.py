@@ -49,7 +49,7 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
         product_limits = product["catalogue"]
         pane = get_glass(glass)
         if not _valid_glass(pane, product_limits):
-            raise ValueError("MINIMUL needs 5–13.5 mm non-DGU glass.")
+            raise ValueError("MINIMUL needs 5–13.52 mm non-DGU glass.")
         glass_name = ("10 mm clear toughened" if glass == "10mm_toughened" else
                       pane.get("display_label") or pane.get("name") or glass)
         opening = "center" if glassShutters == 4 else "side"
@@ -65,9 +65,11 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
         svg = render_svg_string(job.drawing, colour=finish, annotations=True, include_plan=True, style="preview")
         status = "custom"
         before = after = None
+        glazing_validation = None
         message = "Engineering review required above the 12 ft documented height limit."
         if height <= float(product_limits["maxHeightMm"]):
             calc = compute_design_cost(line,product=product,public_quote=True)
+            glazing_validation = calc.get("glazingValidation")
             raw = calc.get("perWindowCost") if calc.get("costComplete") else calc.get("budgetEstimatePerWindow")
             if raw and all((calc.get(k) or 0) > 0 for k in ("aluminiumCost","glassCost","hardwareCost","coatingCost")):
                 status = "budget"
@@ -100,6 +102,6 @@ def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colo
                 "widthMm":width,"heightMm":height,"glassShutters":glassShutters,"quantity":qty,
                 "market":market,"currency":"INR","serviceScope":"supply_only","glass":glass,
                 "finish":finish,"rollingMesh":bool(rollingMesh),
-                "installationGeometry":installation,"areaSqft":round(width*height/92903.04,2),"priceBasis":"indicative" if status=="budget" else "pending"}
+                "installationGeometry":installation,"glazingValidation":glazing_validation,"areaSqft":round(width*height/92903.04,2),"priceBasis":"indicative" if status=="budget" else "pending"}
     finally:
         tenant_catalogue.vendor_gst.reset(token)

@@ -7,6 +7,7 @@ from WEOS.factory.product_loader import load_product
 from WEOS.factory.glass_catalogue import get_glass, list_glass
 from WEOS.factory.public_package_quote import _apply_lock_override, _render_preview
 from WEOS.factory import tenant_catalogue
+from WEOS.factory.glass_compatibility import RULES, glass_issue, measured_glass, catalogue_rate_available
 from WEOS.factory.woodenmax_rate_source import (WOODENMAX_CATALOGUE_GST, apply_linked_hardware_rates,
                                                linked_window_hardware_ids, service_rates)
 
@@ -147,23 +148,22 @@ def _pricing_line(line, finish):
     return {**line, "colour": "black", "options": {**line["options"], "colour": "black"}}
 
 
-CASEMENT_GLASS_LIMITS = {EURO_40:24, EURO_50:30}
+CASEMENT_GLASS_LIMITS = {p: RULES[p]["maximumMm"] for p in (EURO_40, EURO_50)}
 
 def casement_glass_rows(product):
     """Exact shared/seller glass specs, never arbitrary private labels or rates."""
-    limit=CASEMENT_GLASS_LIMITS[product]
     token=tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
+        tenant_catalogue.prefetch_calculation_kind("glass")
         rows=list_glass()
         out=[]
         import re
         for g in rows:
-            key=g.get("id"); mm=g.get("overallMm") or g.get("thicknessMm")
+            key=g.get("id"); kind, mm, _=measured_glass(g)
             if not isinstance(key,str) or not re.fullmatch(r"[a-z0-9_]{1,36}",key) or g.get("_hidden") or str(g.get("status") or "active").lower()!="active":continue
-            if not isinstance(mm,(float,int)) or not isfinite(mm) or not 0<mm<=limit or not isinstance(g.get("rate") or g.get("ratePerSft"),(float,int)) or (g.get("rate") or g.get("ratePerSft") or 0)<=0:continue
+            if glass_issue(product,g) or not catalogue_rate_available(g):continue
             # Generate public label from exact structured technical data, not
             # free-form names/brands/tenant notes or purchase values.
-            kind=str(g.get("makeup") or "single").lower()
             colour=str(g.get("colour") or "clear").lower()
             if colour not in {"clear","black","grey","gray","brown","frosted","blue","green","bronze","white"}:continue
             def num(k):
@@ -177,6 +177,10 @@ def casement_glass_rows(product):
                 layers=[num("glass1Mm"),num("pvbMm"),num("glass2Mm")]
                 if not all(layers):continue
                 label=f"{mm:g} mm laminated ({'+'.join(layers)}) · {colour}"
+            elif kind=="lam_dgu":
+                layers=[num("glass1Mm"),num("pvbMm"),num("glass2Mm"),num("airGapMm"),num("glass3Mm")]
+                if not all(layers):continue
+                label=f"{mm:g} mm laminated DGU ({'+'.join(layers)}) · {colour}"
             elif kind=="single":
                 label=f"{mm:g} mm {colour}"+(" toughened" if g.get("toughened") else "")
                 if key.startswith("fluted_"):label+=" fluted"
@@ -187,7 +191,7 @@ def casement_glass_rows(product):
     finally: tenant_catalogue.vendor_gst.reset(token)
 
 def _glass_rows(product):
-    if product in CASEMENT_GLASS_LIMITS:return casement_glass_rows(product)
+    if product in RULES:return casement_glass_rows(product)
     if product in SLIDING_SERIES:
         limit = SLIDING_SERIES[product][1]
     else:
@@ -426,7 +430,8 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
         raise ValueError("Choose a supported window configuration.")
     if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
         raise ValueError("Enter valid width and height in millimetres.")
-    if tracks not in (2, 3) or glass not in GLASS or finish not in FINISH or not 1 <= qty <= 100:
+    allowed_glasses = {g["id"]:g["label"] for g in _glass_rows(product_id)} if show_estimate else GLASS
+    if tracks not in (2, 3) or glass not in allowed_glasses or finish not in FINISH or not 1 <= qty <= 100:
         raise ValueError("Choose a supported window configuration.")
     mesh_count = int(tracks == 3) if mesh_count is None else mesh_count
     mesh = bool(mesh_count)
@@ -443,7 +448,13 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
     track_options = (product.get("catalogue") or {}).get("trackOptions") or []
     if product.get("sectionSeries") != product_id or tracks not in track_options:
         raise ValueError("Profile or track data is unavailable.")
-    drawing = _render_preview(line, product)
+    token = tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
+    try:
+        tenant_catalogue.prefetch_window_calculation_reads(product_id, product_id, system="sliding", glass_id=glass)
+        tenant_catalogue.prefetch_calculation_kind("hardware")
+        drawing = _render_preview(line, product)
+    finally:
+        tenant_catalogue.vendor_gst.reset(token)
     if not drawing.get("svg") or (drawing.get("trackCount"), drawing.get("glassShutters"), drawing.get("meshShutters")) != (tracks, glass_count, mesh_count):
         raise ValueError("Preview is unavailable for this size and layout.")
     # Use unmarked engine cost. Do not turn
@@ -495,8 +506,9 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
         "serviceScope": _window_service_scope(market)[1], "widthMm": width, "heightMm": height, "trackCount": tracks,
         "glassShutters": glass_count, "meshShutters": mesh_count, "quantity": qty,
         "glass": glass, "finish": finish,
-        "glassLabel": GLASS[glass], "finishLabel": FINISH[finish],
+        "glassLabel": allowed_glasses[glass], "finishLabel": FINISH[finish],
         "priceBasis": basis, "priceNotes": notes, "windowSpecs": window_specs,
+        "glazingValidation": (design or {}).get("glazingValidation"),
         "previewSvg": drawing["svg"], "currency": "INR", "priceBeforeGst": price,
     }
 
@@ -525,6 +537,8 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
     line = dict(product=product_id, sectionSeries=product_id, width=width, height=height, qty=qty, options=options, **options)
     token=tenant_catalogue.vendor_gst.set(WOODENMAX_CATALOGUE_GST)
     try:
+        tenant_catalogue.prefetch_window_calculation_reads(product_id, product_id, system="casement", glass_id=glass)
+        tenant_catalogue.prefetch_calculation_kind("hardware")
         job = generate_job(width, height, product_id, glass=glass, colour=colour,
                            system="casement", section_series=product_id, glass_count=1,
                            opening_explicit=True, casement_panels=panels)
@@ -578,6 +592,7 @@ def _euro_casement_preview(width, height, glass, finish, qty, opening, *, produc
         "glassShutters": 1, "meshShutters": 0, "quantity": qty,
         "glass": glass, "finish": finish, "glassLabel": allowed[glass], "finishLabel": FINISH[finish],
         "priceBasis": "indicative" if price else "unavailable", "priceNotes": notes,
+        "glazingValidation": design.get("glazingValidation"),
         **({"publicPriceReason":reason} if reason else {}),
         "windowSpecs": window_specs, "previewSvg": svg, "currency": "INR", "priceBeforeGst": price,
     }

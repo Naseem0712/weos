@@ -38,7 +38,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertEqual(data["priceBeforeGst"]["lineTotal"], round(expected_per_opening * 3, 2))
         self.assertEqual(data["priceBeforeGst"]["unitPrice"], expected_per_opening)
         self.assertEqual(set(data), {
-            "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel",
+            "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel", "glazingValidation",
             "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
             "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg", "knownUnitWeightKg", "knownTotalWeightKg",
             "apiVersion", "designPreset", "profile", "hardwareSummary", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "accentGlass", "accentGlassLabel", "fabricMode", "fabricPanel", "fabricZone", "fabricZones", "decorativeAmount", "fabricGlassAreaSqft", "fabricGlassAmount", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",

@@ -194,7 +194,8 @@ def compute_partition(cfg, *, geometry_only=False):
     masses = {key: setting(key) for key in ("verticalStockKg", "horizontalStockKg", "dividerStockKg",
               "trackKgPerFt", "cornerConnectorKg", "hardwareKgPerSet", "glassDensityKgM3")}
     thickness = number(cfg.get("glassThicknessMm"), "glass thickness", 1, 100)
-    if thickness not in basis["thicknessMm"]:
+    from WEOS.factory.glass_compatibility import RULES
+    if thickness > RULES["telescopic"]["maximumMm"] or thickness not in basis["thicknessMm"]:
         raise ValueError("Glass thickness is not supported by this partition system")
     treatment = cfg.get("partitionGlassFinish") or "none"
     treatment_rates = basis["glassFinishRates"]
@@ -238,7 +239,7 @@ def compute_partition(cfg, *, geometry_only=False):
                 return spec
             return zone_surcharge(value,spec)
         mm = number(value.get("thickness"), "zone glass thickness", 1, 100)
-        if mm not in basis["thicknessMm"]:
+        if mm > RULES["telescopic"]["maximumMm"] or mm not in basis["thicknessMm"]:
             raise ValueError("Use 4, 5, 6, 8 or 10 mm glass for a glass zone")
         typ = value["type"]
         colour = str(value.get("colour") or "clear")

@@ -10757,6 +10757,8 @@ async function loadCartGlassOptions(preferId) {
   let opts = [];
   const pid = sel && $('lineProduct') ? $('lineProduct').value : '';
   const p = (state.products || []).find(x => x && x.id === pid);
+  const seriesKey = $('lineSeries')?.value || p?.sectionSeries || p?.catalogue?.sectionSeries || pid;
+  let master = state.glassCompatibilityScope===workspace+"|"+session ? state.glassCompatibility : null;
   if (p && Array.isArray(p.glassOptions) && p.glassOptions.length) {
     opts = p.glassOptions.slice();
   }
@@ -10767,6 +10769,7 @@ async function loadCartGlassOptions(preferId) {
   try {
     const d = await api('/api/glass/cart-options');
     shared = d.options || [];
+    master = d.glassCompatibility || master;
   } catch (_) {}
   if (!shared.length) {
     try {
@@ -10793,16 +10796,14 @@ async function loadCartGlassOptions(preferId) {
       }
     });
   }
-  if (!opts.length) return; // keep static HTML fallback
+  if (!opts.length && !master?.rules?.[seriesKey]) return; // legacy ungoverned fallback
   const ventGlassLibrary=shared.length?shared.slice():opts.slice();
-  const minimul = p?.id === 'minimul';
-  const casementLimit={'40mm_casement_standard':24,'50mm_casement_prestige':30}[p?.sectionSeries||p?.catalogue?.sectionSeries||pid];
-  if(casementLimit)opts=opts.filter(o=>Number(o?.overallMm??o?.thicknessMm)>0&&Number(o?.overallMm??o?.thicknessMm)<=casementLimit);
-  if (minimul) opts = opts.filter(o => {
-    const mm = Number(o?.overallMm ?? o?.thicknessMm);
-    return mm >= 5 && mm <= 13.5 && !Number(o?.airGapMm) &&
-      !['dgu','igu','double','triple'].includes(String(o?.makeup || '').toLowerCase());
-  });
+  const governed = !!master?.rules?.[seriesKey];
+  const allowed = governed ? new Set(master.allowedIds[seriesKey] || []) : null;
+  if (governed) {
+    // Use the exact scoped library metadata, not older product-rule aliases.
+    opts = shared.filter(o=>allowed.has(String(o.id)));
+  }
   const seen = new Set();
   const cleaned = [];
   for (const o of opts) {
@@ -10836,10 +10837,10 @@ async function loadCartGlassOptions(preferId) {
   }
   const ln = state.lines[state.selectedLine];
   const snapG = ln && (ln.glass_snapshot || ln.glassSnapshot || (ln.itemSnapshot && ln.itemSnapshot.glass_snapshot));
-  if (pid !== ($('lineProduct')?.value || '')) return; // Ignore options computed for another product.
+  if (pid !== ($('lineProduct')?.value || '') || seriesKey !== ($('lineSeries')?.value || p?.sectionSeries || p?.catalogue?.sectionSeries || pid)) return; // Ignore options computed for another product.
   const userPick = sel.value !== prev ? sel.value : '';
   const keepId = String(preferId || userPick || (ln && ln.glass) || (snapG && snapG.glass_id) || prev || '').trim();
-  if (keepId && !seen.has(keepId) && !minimul && !casementLimit) {
+  if (keepId && !seen.has(keepId) && !governed) {
     cleaned.unshift({
       id: keepId,
       label: (snapG && snapG.display_label) || keepId,
@@ -10859,22 +10860,24 @@ async function loadCartGlassOptions(preferId) {
     seen.add(keepId);
   }
   if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
+  state.glassCompatibility=master;
+  state.glassCompatibilityScope=workspace+"|"+session;
   state.ventGlassLibrary=ventGlassLibrary;
   state.glassOptions = cleaned;
   sel.innerHTML = cleaned.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
   if (keepId && cleaned.some(o => o.id === keepId)) sel.value = keepId;
   else if (prev && cleaned.some(o => o.id === prev)) sel.value = prev;
-  else if(casementLimit&&keepId){
+  else if(governed&&keepId){
     const selectedSaved=ln&&(ln.product===pid||ln.productId===pid||ln.sectionSeries===pid)&&(ln.glass===keepId||snapG?.glass_id===keepId);
     if(selectedSaved){const historical=new Option('Saved glass — review series compatibility',keepId,true,true);historical.disabled=true;sel.add(historical);sel.value=keepId;}
-    else{sel.selectedIndex=-1;}
+    else{sel.selectedIndex=-1;setAutoPriceStatus('Select compatible glass for this series.');}
   }
   // Never silently substitute 8mm_toughened / first option over a saved line glass.
   const fillSelect = (el, prefer, extraKeep) => {
     if (!el) return;
     const prevV = el.value;
     const keep = String(prefer || extraKeep || prevV || '').trim();
-    const merged = cleaned.slice();
+    const merged = ventGlassLibrary.map(o=>({id:o.id,label:o.label||o.name||o.id}));
     const seenIds = new Set(merged.map(o => o.id));
     [...el.options].forEach(o => {
       if (o.value && !seenIds.has(o.value)) {
@@ -15141,6 +15144,9 @@ async function refreshLivePrice({pricingOnly = false, signal} = {}) {
     }
     } catch (error) { console.warn('Could not update hardware controls', error); }
     if (design.blockedFinalCost && !markup && draft.sellingRate == null) setAutoPriceStatus();
+    if (!design.blockedFinalCost && design.glazingFabricationHold && design.glazingValidation?.checks?.length) {
+      setAutoPriceStatus("Fabrication HOLD: " + design.glazingValidation.checks.join(" "));
+    }
     const explicitRate = draft.sellingRate != null && Number(draft.sellingRate) >= 0
       && String($('lineSellRate').value).trim() !== '';
     const sellN = explicitRate ? Number(lineLiveAmount(Object.assign({}, state.lines[state.selectedLine] || {}, draft)) || 0) : 0;
@@ -19269,6 +19275,11 @@ function addDraftLineToCart(overrides, opts) {
   opts = opts || {};
   if (state.quoteServiceRatesSaving) { toast('Wait for the window rates to finish saving.'); return; }
   const draft = currentLineDraft({forceNew: !!opts.forceNew});
+  const glassKey = draft.sectionSeries || draft.product;
+  const glassPolicy = state.glassCompatibility;
+  if (glassPolicy?.rules?.[glassKey] && !(glassPolicy.allowedIds[glassKey]||[]).includes(draft.glass)) {
+    toast('Select an exact compatible glass for this series before adding.'); return;
+  }
   if (!validateSlidingFixedDraft(draft).valid) { confirmSlidingFixedDraft(draft); return; }
   if (draftTrackSetupMissing(draft)) { toast('Set up or select a track for this series before adding the design.'); return; }
   const automatic = $('lineProfitPct').value !== '';
@@ -23885,7 +23896,7 @@ $('partitionWorkList').onclick=e=>{
   if(btn) editPartitionDesign(next=>next.extraWork.splice(+btn.dataset.partWorkRemove,1));
 };
 function compatiblePartitionGlass(mm) {
-  return (state.glassOptions||[]).filter(g=>g.id && (g.makeup||'single')==='single' &&
+  return (state.ventGlassLibrary||state.glassOptions||[]).filter(g=>g.id && (g.makeup||'single')==='single' &&
     Number(g.overallMm ?? g.thicknessMm)===mm &&
     !/flut|dgu|igu|laminat/i.test(g.id+' '+g.label));
 }
@@ -25016,9 +25027,9 @@ function syncVentUi() {
 function syncVentGlassLibrary(preferId) {
   const select=$('vtGlass'); if(!select||!$('vtLayoutPreset')?.value)return;
   const series=$('vtSeries')?.value||'40mm_casement_standard';
-  const limit=series==='50mm_casement_prestige'?30:24;
-  const library=(state.ventGlassLibrary||[]).filter(o=>Number(o.overallMm??o.thicknessMm)>0&&Number(o.overallMm??o.thicknessMm)<=limit);
-  if(!library.length)return;
+  const allowed=state.glassCompatibility?.allowedIds?.[series];
+  const library=(state.ventGlassLibrary||[]).filter(o=>allowed?.includes(o.id));
+  if(!allowed)return;
   const old=preferId||select.value;
   const choices=[{id:'5mm_frosted_tuff',label:'5 mm Frosted toughened',overallMm:5},...library.filter(o=>o.id!=='5mm_frosted_tuff')];
   select.replaceChildren(...choices.map(o=>new Option(o.label||o.name||o.id,o.id)));
@@ -26421,6 +26432,7 @@ for (const id of ['lineSellRate','partSell','rManual','vtSellRate','shSellRate']
       resetWindowGeometryDraft({resetFill:true});
       fillLineTrackOptions();
       loadTrackRailChoice();
+      void loadCartGlassOptions();
       if ($('lineDomalLock')) $('lineDomalLock').value = 'single_point';
       deselectCartIfSeriesChanged(prevBucket);
       clearSeriesDesignSelection();

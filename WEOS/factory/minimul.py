@@ -93,10 +93,9 @@ def drawing_interlock_cards(product, *, height, glass_count, track_count, openin
 
 
 def _valid_glass(glass, options):
-    return (str(glass.get("makeup") or "single").lower() not in ("dgu", "igu", "double", "triple")
-            and not (_num(glass.get("airGapMm")) or 0)
-            and options["glassThicknessMinMm"] <= (_num(glass.get("overallMm") or glass.get("thicknessMm")) or 0)
-            <= options["glassThicknessMaxMm"])
+    from WEOS.factory.glass_compatibility import glass_issue
+    return glass_issue("minimul", glass) is None
+
 
 
 def minimul_installation(product, interlocks, *, sections=None):
@@ -153,7 +152,7 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     except FileNotFoundError:
         glass = {}
     if not _valid_glass(glass, limits):
-        issues.append("Select 5–13.5 mm non-DGU glass for MINIMUL.")
+        issues.append("Select 5–13.52 mm non-DGU glass for MINIMUL.")
 
     base = dict(ok=True, costEngine="live", costComplete=False, blockedFinalCost=True,
                 geometryVerified=False, profitAmount=0, total=0, unitTotal=0,

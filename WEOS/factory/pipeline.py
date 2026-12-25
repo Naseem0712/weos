@@ -204,7 +204,11 @@ def generate_job(
     from WEOS.factory.layout_options import resolve_mesh_track, resolve_shutter_config
 
     product = load_product(product_id)
-    product = apply_customer_options(product, glass=glass, colour=colour, handle=handle)
+    from WEOS.factory.glass_compatibility import line_glass_issue
+    issue = line_glass_issue({"sectionSeries": section_series, "product": str(product_id), "glass": glass}, product)
+    if issue:
+        raise ValueError(issue)
+    product = apply_customer_options(product, glass=glass, colour=colour, handle=handle, section_series=section_series)
     product = apply_geometry_overrides(product, overrides)
 
     # Strip non-engineering meta from glass before engine (options catalogue)

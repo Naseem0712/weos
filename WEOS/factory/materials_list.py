@@ -426,6 +426,15 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
 
     if design is None:
         design = compute_design_cost(line, product=product)
+    from WEOS.factory.glass_compatibility import line_glass_issue, checked_cost
+    glass_issue = line_glass_issue(line, product)
+    if glass_issue:
+        return {"lineId":line.get("lineId"), "product":_product_label(line), "productId":pid,
+                "qty":_f(line.get("qty"),1), "geometryVerified":False, "stockPlanPending":True,
+                "materials":[], "hardware":[], "glass":{}, "procurementWarnings":[glass_issue],
+                "costIssues":[glass_issue]}
+    design = checked_cost(line, product, dict(design))
+    glazing_hold = bool(design.get("glazingFabricationHold"))
     materials: list[dict[str, Any]] = []
     hardware: list[dict[str, Any]] = []
 
@@ -618,7 +627,7 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
     line_opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
     external_fixed = any(p["role"] in {"fix", "fixed"} for p in
                          normalize_partitions(line.get("partitions") or line_opts.get("partitions")))
-    fabrication = None if external_fixed or design.get("externalFixedModules") or design.get("mixedCasementBay") else build_casement_workshop_plan(line)
+    fabrication = None if glazing_hold or external_fixed or design.get("externalFixedModules") or design.get("mixedCasementBay") else build_casement_workshop_plan(line)
     if fabrication:
         materials = [m for m in materials if m.get("kind") != "profile"]
         materials.extend(dict(cut, kind="profile", colour=colour_raw, cutLengthM=cut.get("lengthM")) for cut in fabrication["cuts"])
@@ -662,9 +671,9 @@ def materials_rows_for_line(line: Mapping[str, Any], *, design: Mapping[str, Any
         "balanceCost": design.get("balanceCost"),
         "nestGroups": design.get("nestGroups") if isinstance(design.get("nestGroups"), list) else None,
         "costEngine": design.get("costEngine"),
-        "costIssues": design.get("costIssues") or [],
+        "costIssues": (design.get("costIssues") or []) + ((design.get("glazingValidation") or {}).get("checks",[]) if glazing_hold else []),
         "separateRailCuts": design.get("separateRailCuts") or [],
-        "geometryVerified": fabrication["state"] == "sized" if fabrication else design.get("geometryVerified") is True,
+        "geometryVerified": not glazing_hold and (fabrication["state"] == "sized" if fabrication else design.get("geometryVerified") is True),
         "glassWeightPerShutterKg": design.get("shutterGlassWeightKg"),
         "selectedWheel": design.get("selectedWheel"),
         "automaticGlassWheels": design.get("automaticGlassWheels"),

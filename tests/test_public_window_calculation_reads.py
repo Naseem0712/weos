@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from unittest.mock import patch
+import pytest
 
 from WEOS.api.public_mcp import Request, compute
 from WEOS.factory import tenant_catalogue as cat
@@ -13,7 +14,8 @@ from WEOS.learning import material_formulas as formulas
 
 def test_public_window_batch_roundtrips_and_results():
     fixtures = [
-        ("s25", 2), ("domal27", 2), ("minimal", 1), ("gulf35", 2),
+        ("s25", 3), ("domal27", 3), ("minimal", 2), ("gulf35", 3),
+        # One complete current glass catalogue per request is now required.
     ]
     for product, expected_reads in fixtures:
         req = Request(product=product, width_mm=1200, height_mm=2100)
@@ -25,12 +27,13 @@ def test_public_window_batch_roundtrips_and_results():
             assert result["total_before_gst"] > 0
             assert batch.call_count + listed.call_count == expected_reads
             assert exact.call_count == 0
-        # On failed batch reads, original exact reads remain available.
+        # If even the complete glass list is unavailable, fail closed instead of
+        # exposing stale or possibly disabled options.
         with patch.object(cat, "get_json_many", return_value=None), \
              patch.object(cat, "list_payloads", side_effect=ConnectionError("simulated outage")), \
              patch.object(cat, "get_json", return_value=None):
-            if product == "minimal":
-                assert compute(req) == result
+            with pytest.raises(ConnectionError):
+                compute(req)
         # Complete hardware snapshot list can fail while ordinary list reads succeed.
         def list_rows(*args, **kwargs):
             if kwargs.get("strict"):

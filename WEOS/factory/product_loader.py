@@ -457,6 +457,7 @@ def apply_customer_options(
     glass: str | None = None,
     colour: str | None = None,
     handle: str | None = None,
+    section_series: str | None = None,
 ) -> dict[str, Any]:
     """Apply website options (glass type, colour, handle) onto engineering + commercial rules."""
     doc = copy.deepcopy(product)
@@ -468,6 +469,13 @@ def apply_customer_options(
             # fuzzy: "8mm Toughened" → 8mm_toughened
             gnorm = glass.lower().replace(" ", "_")
             match = next((o for o in options if o.get("id") == gnorm), None)
+        from WEOS.factory.glass_compatibility import RULES, line_series, line_glass_issue, line_glass_spec
+        selection = {"sectionSeries": section_series, "glass": glass}
+        if line_series(selection, doc) in RULES:
+            issue = line_glass_issue(selection, doc)
+            if issue:
+                raise ValueError(issue)
+            match = line_glass_spec(selection)
         if match:
             if match.get("thicknessMm") is not None:
                 glass_rules["thicknessMm"] = match["thicknessMm"]

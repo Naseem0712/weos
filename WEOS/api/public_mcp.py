@@ -19,9 +19,13 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from starlette.concurrency import run_in_threadpool
 
 from WEOS.factory import tenant_catalogue, public_tool_usage as usage
+from WEOS.factory.glass_compatibility import RULES as _GLASS_RULES, series_key
+
+def _series_glass_rule(series):
+    return _GLASS_RULES.get(series_key(series), {})
 from WEOS.api.public_discovery import product_details, configuration_details, clarification, add_context
 from WEOS.factory.woodenmax_window_preview import (
-    FINDER_PAGE, SLIDING_LAYOUTS, locked_window_preview,
+    FINDER_PAGE, SLIDING_LAYOUTS, locked_window_preview, _glass_rows as _public_series_glasses,
 )
 
 HOSTS = ["weos.allukraft.com", "www.weos.allukraft.com"]
@@ -170,14 +174,15 @@ def _get_configurations(product: Product) -> dict[str, object]:
         data = telescopic_public_options()
         choices = [g["id"] for g in data["glasses"]]
         return {"product": product, "layouts": LAYOUTS, "glass": choices,
-                "defaultGlass": data["defaults"]["glass"], "limits": data["limits"],
+                "defaultGlass": data["defaults"]["glass"], "limits": data["limits"], "maximumGlassThicknessMm":_series_glass_rule(series)["maximumMm"],
                 "finishes": ["matt_black", "brush_gold", "rose_gold"], "area": "Hyderabad"}
     if family == "shower":
         from WEOS.factory.public_reference_pricing import shower_options
         return {"product":product, **shower_options(product)}
     if product == "minimal":
         layouts = ["2", "4"]
-        glass = ["10mm_toughened", "8mm_toughened", "12mm_toughened"]
+        rows = _public_series_glasses(series)
+        glass = [g["id"] for g in rows]
     else:
         from WEOS.factory.woodenmax_window_preview import _glass_rows, CASEMENT_GLASS_LIMITS
         layouts = (["side_hung_left", "side_hung_right", "fixed", "top_hung"]
@@ -185,7 +190,8 @@ def _get_configurations(product: Product) -> dict[str, object]:
         rows = _glass_rows(series)
         glass = [g["id"] for g in rows]
     return {"product": product, "layouts": layouts, "glass": glass, "finishes": finishes,
-            **({"maximumGlassThicknessMm": CASEMENT_GLASS_LIMITS[series],"glassSpecifications":rows} if family=="casement" else {}),
+            **({"maximumGlassThicknessMm": _series_glass_rule(series).get("maximumMm"),"glassSpecifications":rows}
+               if _series_glass_rule(series) else {}),
             "defaultGlass": "10mm_toughened" if product == "minimal" else "6mm_toughened",
             "layoutMeaning": "tracks-glassShutters-meshShutters" if family in ("system", "sliding")
                              and product != "minimal" else "shutters" if product == "minimal" else "opening"}
@@ -223,6 +229,7 @@ def selection_hold(product, exc):
     reason,note=known.get(str(exc),("unsupported_configuration","The selected size or configuration could not be processed. Exact cause was not verified; request review."))
     return {"product":product,"status":"HOLD","reason":reason,"note":note}
 
+@tenant_catalogue.memoize_export_catalogue_reads
 def compute(req, options=None):
     product = req.product
     family, _, series = PRODUCTS[product]
@@ -288,10 +295,11 @@ def compute(req, options=None):
         q = locked_window_preview(FINDER_PAGE, w, h, glass, finish, qty, series=series, **args)
     price = q.get("priceBeforeGst")
     if not price or not price.get("lineTotal", 0) > 0:
-        return dict(out, status="HOLD", reason=q.get("publicPriceReason") or "no_public_price", note="No verified public selling estimate for this selection. Confirm matching catalogue and engineering details.")
+        return dict(out, status="HOLD", reason=q.get("publicPriceReason") or "no_public_price", note="No verified public selling estimate for this selection. Confirm matching catalogue and engineering details.", **({"glazingValidation":q["glazingValidation"]} if q.get("glazingValidation") else {}))
     return dict(out, status="indicative", currency="INR", scope=q.get("serviceScope", out.get("scope")),
                 unit_before_gst=price["unitPrice"], total_before_gst=price["lineTotal"],
-                note="Indicative selling estimate before GST; not purchase costs or a final offer. Confirm dimensions, glass, hardware, service coverage and installation availability before ordering.")
+                note="Indicative selling estimate before GST; not purchase costs or a final offer. Confirm dimensions, glass, hardware, service coverage and installation availability before ordering.",
+                **({"glazingValidation":q["glazingValidation"]} if q.get("glazingValidation") else {}))
 
 
 slots = asyncio.Semaphore(2)
@@ -313,6 +321,7 @@ async def _evaluate(req):
     async with slots:
         token = tenant_catalogue.vendor_gst.set(None)
         try:
+            @tenant_catalogue.memoize_export_catalogue_reads
             def run():
                 options = _get_configurations(req.product)
                 missing = clarification(req, options)

@@ -1837,6 +1837,10 @@ def compute_casement_design_cost(
 ) -> dict[str, Any]:
     """Actual casement cost from canvas layout + series setup rates."""
     product = product if isinstance(product, Mapping) else {}
+    from WEOS.factory.glass_compatibility import line_glass_issue, incompatible_cost
+    compatibility_issue = line_glass_issue(line, product)
+    if compatibility_issue:
+        return incompatible_cost(compatibility_issue)
     setup_blob = resolve_costing_setup(line, product=product, setup=setup)
     if not isinstance(setup_blob, Mapping):
         return {"ok": False, "costEngine": "stub", "reason": "no_setup", "total": 0.0}
@@ -2421,6 +2425,10 @@ def compute_sliding_design_cost(
 ) -> dict[str, Any]:
     """Sliding cost from setup track/shutter rates + hardware (best-effort live)."""
     product = product if isinstance(product, Mapping) else {}
+    from WEOS.factory.glass_compatibility import line_glass_issue, incompatible_cost
+    compatibility_issue = line_glass_issue(line, product)
+    if compatibility_issue:
+        return incompatible_cost(compatibility_issue)
     setup_blob = resolve_costing_setup(line, product=product, setup=setup)
     if not isinstance(setup_blob, Mapping):
         return {"ok": False, "costEngine": "stub", "reason": "no_setup", "total": 0.0}
@@ -3533,6 +3541,10 @@ def compute_design_cost(
     if specialty:
         return {"ok": False, "costEngine": "stub", "reason": "specialty-materials",
                 "materialWorld": specialty, "total": 0.0}
+    from WEOS.factory.glass_compatibility import line_glass_issue, incompatible_cost, checked_cost
+    compatibility_issue = line_glass_issue(line, product)
+    if compatibility_issue:
+        return incompatible_cost(compatibility_issue)
     opts = line.get("options") or {}
     parts = line.get("partitions") or opts.get("partitions")
     if parts:
@@ -3543,14 +3555,14 @@ def compute_design_cost(
             mixed = _compute_external_fixed_cost(line, product, parts, remnant_pool=remnant_pool,
                                                  public_quote=public_quote)
             if mixed is not None:
-                return mixed
+                return checked_cost(line, product, mixed)
     if "minimul" in {product.get("id"), line.get("product"), line.get("productId"),
                      line.get("sectionSeries"), opts.get("sectionSeries")}:
         from WEOS.factory.minimul import compute_minimul_cost
         from WEOS.factory.product_loader import load_product
 
         series = product if product.get("id") == "minimul" else load_product("minimul")
-        return compute_minimul_cost(line, series)
+        return checked_cost(line, series, compute_minimul_cost(line, series))
     # Prefer Excel series product when cart product is an engine + sectionSeries
     payload = dict(line) if isinstance(line, Mapping) else {}
     series_id = _str(
@@ -3578,11 +3590,11 @@ def compute_design_cost(
         or ""
     ).lower()
     if "casement" in system or "openable" in system or (setup and _str(setup.get("type")) == "casement"):
-        return compute_casement_design_cost(payload, product=product, setup=setup)
+        return checked_cost(payload, product, compute_casement_design_cost(payload, product=product, setup=setup))
     if "sliding" in system or (setup and _str(setup.get("type")) == "sliding"):
-        return compute_sliding_design_cost(payload, product=product, setup=setup, public_quote=public_quote)
+        return checked_cost(payload, product, compute_sliding_design_cost(payload, product=product, setup=setup, public_quote=public_quote))
     if payload.get("casementLayout") or (payload.get("options") or {}).get("casementLayout"):
-        return compute_casement_design_cost(payload, product=product, setup=setup)
+        return checked_cost(payload, product, compute_casement_design_cost(payload, product=product, setup=setup))
     return {"ok": False, "costEngine": "stub", "reason": "unsupported", "total": 0.0}
 
 
