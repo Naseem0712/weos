@@ -2204,7 +2204,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 }
 </style>
 <link rel="stylesheet" href="/static/window-design-gallery.css?v=5">
-<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v2">
+<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v3">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -2721,6 +2721,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <button class="btn ghost sm" type="button" data-design-format="jpg">JPG</button>
                 <button class="btn ghost sm" type="button" data-design-format="svg">SVG</button>
                 <button class="btn ghost sm" type="button" data-design-format="pdf" hidden>Print A4 · standard fabrication drawing</button>
+                <button class="btn ghost sm" type="button" id="btnDesignRoomPhoto" hidden>Room photo · realistic view</button>
               </div>
               <p class="muted" id="designImageStatus" role="status"></p>
             </dialog>
@@ -5980,7 +5981,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
-<script src="/static/room-view.js?v=20261225-room-v2" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v3" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -9004,6 +9005,7 @@ function openDesignImageOptions() {
   dialog.dataset.busy='false';
   dialog.querySelector('[data-design-format="svg"]').hidden=false;
   dialog.querySelector('[data-design-format="pdf"]').hidden=!meta.gatePrint;
+  $('btnDesignRoomPhoto').hidden=!svg.getAttribute('data-sliding-demo')?.startsWith('telescopic ');
   dialog.showModal();
 }
 function buildDesignImageSvg(source,meta) {
@@ -9156,6 +9158,7 @@ function initPreviewZoom() {
   syncPreviewDimsUi();
   installCanvasMagnifier(box);
   $('btnPrevDownload').onclick=openDesignImageOptions;
+  $('btnDesignRoomPhoto').onclick=()=>{$('designImageDialog').close();$('btnRoomView').click();};
   const imageDialog=$('designImageDialog');
   if(!imageDialog._snapshotBound){
     imageDialog._snapshotBound=true;
@@ -23938,7 +23941,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const meta=svg&&designCanvasMeta.get(svg);
     if(!svg||!q?.partitionConfig||!meta||meta.generation!==_previewGen){toast('Wait for the current design to finish.');return;}
     try{window.WeosRoomPreview.open(svg,{widthMm:q.widthMm,heightMm:q.heightMm,finish:q.colour,
-      sceneBase:'/static/',closedSvg:box.dataset.partitionSvg||null,initialOpen:!!svg.querySelector('[data-motion-offset]')});}
+      sceneBase:'/static/',closedSvg:box.dataset.partitionSvg||null,initialOpen:!!svg.querySelector('[data-motion-offset]'),allowExport:true,exportMeta:{title:meta.title,qty:meta.qty,weight:meta.weight,details:meta.details,glass:q.glassLabel}});}
     catch(e){toast(e.message||'Room view unavailable.');}
   };
 });

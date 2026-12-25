@@ -21,3 +21,9 @@ html.weos-room-open,html.weos-room-open body{overflow:hidden!important;overscrol
 .weos-room-glass-options>summary{cursor:pointer;font-size:12px;font-weight:650;padding:4px 0}
 .weos-room-glass-options>.weos-room-controls{padding:5px 0 7px}
 .weos-room-glass-options select{max-width:100%}
+
+.weos-room-header-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.weos-room-header-actions button[data-room-photo]{background:#0b5a4a;color:white;border-color:#0b5a4a;font-size:12px;white-space:nowrap}
+.weos-room-header-actions button:disabled{opacity:.6;cursor:wait}
+.weos-room-export-status{font-size:12px;margin:4px 16px;color:#315f4b}
+@media(max-width:550px){.weos-room-view header{padding:10px 8px;gap:6px}.weos-room-view header strong{font-size:13px}.weos-room-header-actions button[data-room-photo]{padding:6px 7px;font-size:11px}}

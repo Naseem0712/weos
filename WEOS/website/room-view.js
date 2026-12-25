@@ -42,6 +42,80 @@ function paintRing(rect,glass){
  for(const attr of rect.attributes)if(!['x','y','width','height'].includes(attr.name))ring.setAttribute(attr.name,attr.value);
  rect.replaceWith(ring);
 }
+// The actual displayed native SVG is frozen at the instant Download is
+// tapped. Embed only our known same-origin room assets so Safari/Chrome can
+// rasterise it without dropping the scenery or fabric swatches.
+async function exportPhoto(source,wMm,hMm,scene,progress,meta={}){
+ const copy=source.cloneNode(true);
+ copy.querySelectorAll('[display="none"]').forEach(n=>n.remove());
+ copy.querySelectorAll('title,desc').forEach(n=>n.remove());
+ const images=[...copy.querySelectorAll('image[href]')],urls=new Map();
+ async function embed(href){
+  const u=new URL(href,location.href);
+  if(u.origin!==location.origin||!/^\/static\/room-assets\/[a-z0-9-]+\.webp$/.test(u.pathname))throw new Error('The room photo contains an unavailable image.');
+  if(!urls.has(u.href))urls.set(u.href,(async()=>{
+   const r=await fetch(u.href,{credentials:'same-origin'});
+   if(!r.ok)throw new Error('Could not load '+u.pathname.split('/').pop()+' (HTTP '+r.status+').');
+   const blob=await r.blob();if(!blob.size||!blob.type.startsWith('image/'))throw new Error('Room asset was not an image.');
+   return await new Promise((resolve,reject)=>{const read=new FileReader();read.onload=()=>resolve(read.result);read.onerror=()=>reject(Error('Could not read room image.'));read.readAsDataURL(blob);});
+  })());
+  return urls.get(u.href);
+ }
+ await Promise.all(images.map(async image=>image.setAttribute('href',await embed(image.getAttribute('href')))));
+ const aspect=wMm/hMm,long=3200,width=Math.max(1,Math.round(long*Math.min(1,aspect))),height=Math.max(1,Math.round(long*Math.min(1,1/aspect)));
+ copy.setAttribute('width',width);copy.setAttribute('height',height);
+ copy.removeAttribute('style');copy.removeAttribute('role');copy.removeAttribute('aria-label');
+ const raw=new XMLSerializer().serializeToString(copy);
+ const xmlURL=URL.createObjectURL(new Blob([raw],{type:'image/svg+xml;charset=utf-8'}));
+ try{
+  const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Room photo rendering failed.'));img.src=xmlURL;});
+  const canvas=document.createElement('canvas'),paperW=Math.max(1800,width),photoX=Math.round((paperW-width)/2),
+   pad=Math.round(paperW*.024),font=Math.round(paperW*.015),lineHeight=Math.round(font*1.42),headHeight=pad*2+Math.round(font*1.4);
+  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw Error('Photo export is unavailable in this browser.');
+  const num=v=>Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+  const pose=progress===0?'Closed':progress===1?'Fully open':Math.round(progress*100)+'% open';
+  const rows=[
+   'Width / length '+num(wMm)+' mm · Height '+num(hMm)+' mm'+(meta.qty?' · Quantity: '+num(meta.qty):''),
+   'Finish: '+(meta.finish||'As selected')+' · '+(scene==='privacy'?'Private lounge':'Kitchen & dining')+' · '+pose,
+   meta.glass?'Glass: '+meta.glass:'',
+   meta.details||'',meta.weight||'Weight not available for this drawing',
+   meta.visualNote||'',
+   'Illustrative room visualisation · physical glass shade and transparency may vary.'
+  ].filter(Boolean);
+  function wrap(text){const lines=[];let line='';for(const word of String(text).split(/\s+/)){
+    const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>paperW-pad*2){lines.push(line);line=word;}else line=next;
+   }if(line)lines.push(line);return lines;}
+  ctx.font=font+'px Arial, sans-serif';const lines=rows.flatMap(wrap);
+  const footHeight=pad*2+lines.length*lineHeight,photoY=headHeight;
+  canvas.width=paperW;canvas.height=headHeight+height+footHeight;
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#14634f';ctx.fillRect(pad,pad*.6,Math.max(5,pad*.09),font*1.5);
+  ctx.font='700 '+Math.round(font*1.35)+'px Arial, sans-serif';ctx.fillStyle='#17382e';
+  ctx.fillText(String(meta.title||'Telescopic glass partition')+' · Room photo',pad*1.3,pad*.6+font*1.18);
+  ctx.drawImage(image,photoX,photoY,width,height);
+  // Embed the watermark in raster pixels across the photograph, not in a
+  // removable SVG/text layer. Subtle repetition discourages simple cropping;
+  // it is intentionally not represented as impossible to remove.
+  ctx.save();ctx.beginPath();ctx.rect(photoX,photoY,width,height);ctx.clip();ctx.textAlign='center';ctx.textBaseline='middle';
+  const basis=Math.min(width,height),small=Math.max(16,Math.round(basis*.052)),large=Math.max(28,Math.round(basis*.15));
+  for(const fx of [.17,.5,.83])for(const fy of [.18,.5,.82]){
+   if(fx===.5&&fy===.5)continue;
+   ctx.save();ctx.translate(photoX+width*fx,photoY+height*fy);ctx.rotate(-Math.PI/9);ctx.font='700 '+small+'px Arial, sans-serif';
+   ctx.lineWidth=Math.max(1,small*.045);ctx.strokeStyle='rgba(18,55,42,.15)';ctx.fillStyle='rgba(255,255,255,.18)';
+   ctx.strokeText('WEOS',0,0);ctx.fillText('WEOS',0,0);ctx.restore();
+  }
+  ctx.save();ctx.translate(photoX+width/2,photoY+height/2);ctx.rotate(-Math.PI/9);ctx.font='700 '+large+'px Arial, sans-serif';
+  ctx.lineWidth=Math.max(1,large*.035);ctx.strokeStyle='rgba(18,55,42,.17)';ctx.fillStyle='rgba(255,255,255,.20)';
+  ctx.strokeText('WEOS',0,0);ctx.fillText('WEOS',0,0);ctx.restore();ctx.restore();
+  ctx.strokeStyle='#c3d2ca';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(pad,headHeight+height+pad*.4);ctx.lineTo(paperW-pad,headHeight+height+pad*.4);ctx.stroke();
+  ctx.font=font+'px Arial, sans-serif';ctx.fillStyle='#23353b';ctx.textBaseline='alphabetic';
+  lines.forEach((line,i)=>ctx.fillText(line,pad,headHeight+height+pad+font+i*lineHeight));
+  const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Photo export returned an empty file.')),'image/jpeg',.95));
+  const link=document.createElement('a'),download=URL.createObjectURL(jpeg);
+  link.href=download;link.download='WEOS-room-'+wMm+'x'+hMm+'-'+scene+'-'+Math.round(progress*100)+'pct.jpg';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(download),30000);
+ }finally{URL.revokeObjectURL(xmlURL);}
+}
 function open(source,opts={}){
  const svg=svgSource(opts.closedSvg||source);
  svg.querySelectorAll('script,foreignObject,iframe,animate,animateTransform,animateMotion,a').forEach(x=>x.remove());
@@ -137,7 +211,10 @@ function open(source,opts={}){
  let dialog=document.querySelector('dialog.weos-room-view');if(dialog?.open)dialog.close();dialog?.remove();
  dialog=H('dialog',{class:'weos-room-view','aria-label':'Interactive room view'});
  const header=H('header');header.append(H('strong',{},'Room view · '+wMm+' × '+hMm+' mm'));
- const close=H('button',{type:'button','aria-label':'Close room view'},'×');header.append(close);
+ const close=H('button',{type:'button','aria-label':'Close room view'},'×');
+ const actions=H('div',{class:'weos-room-header-actions'});
+ const photo=H('button',{type:'button','data-room-photo':'1','aria-label':'Download room photo'},'Download photo');
+ if(opts.allowExport===true)actions.append(photo);actions.append(close);header.append(actions);
  const controls=H('div',{class:'weos-room-controls'});
  const scene=H('select',{'aria-label':'Interior scene'});scene.append(new Option('Kitchen & dining','kitchen'),new Option('Private lounge','privacy'));
  const sceneLabel=H('label',{},'Scene ');sceneLabel.append(scene);
@@ -161,7 +238,8 @@ function open(source,opts={}){
  glassDetails.append(glassControls);
  const stage=H('div',{class:'weos-room-stage'});stage.append(svg);
  const note=H('footer',{},'Illustrative interior and sample-inspired texture. Actual shade, pattern scale and light transmission vary; verify physical glass before order. CAD, dimensions, prices and cutting data remain unchanged.');
- dialog.append(header,controls,stage,glassDetails,sampleControls,note);document.body.append(dialog);
+ const exportStatus=H('p',{class:'weos-room-export-status',role:'status'});exportStatus.hidden=true;
+ dialog.append(header,controls,stage,glassDetails,sampleControls,exportStatus,note);document.body.append(dialog);
  let progress=opts.initialOpen?1:0,raf=0,destination=progress,lastUI=0;
  function setProgress(t,forceUI=false){
   progress=clamp(t);
@@ -212,6 +290,12 @@ function open(source,opts={}){
   renderMaterial(p,style,tone,chosenFabric);
  }setProgress(progress,true);}
  for(const el of [sample,target,glassStyle,glassTone,glassTarget])el.addEventListener('change',sampleView);
+ photo.addEventListener('click',async()=>{
+  if(photo.disabled)return;photo.disabled=true;exportStatus.hidden=false;exportStatus.textContent='Preparing room photo…';
+  const visual=[glassStyle.value?glassStyle.selectedOptions[0].textContent:'',glassTone.value?glassTone.selectedOptions[0].textContent:'',sample.value?SWATCH[sample.value]?.label:''].filter(Boolean);
+  try{await exportPhoto(svg,wMm,hMm,activeScene,progress,{...opts.exportMeta,finish:String(opts.finish||'').replaceAll('_',' '),visualNote:visual.length?'Visual comparisons: '+visual.join(' · ')+' (quote selections unchanged)':''});exportStatus.textContent='HD room photo ready.';}
+  catch(e){exportStatus.textContent=e.message||'Room photo could not be downloaded.';}finally{photo.disabled=false;}
+ });
  play.addEventListener('click',()=>animate(destination===1?0:1));range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;setProgress(Number(range.value)/100,true);destination=progress>.5?1:0;play.textContent=destination?'Slide closed':'Slide open';});
  const cleanup=()=>{cancelAnimationFrame(raf);document.documentElement.classList.remove('weos-room-open');dialog.remove();};
  close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',cleanup,{once:true});
