@@ -2167,6 +2167,42 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 @media(prefers-reduced-motion:no-preference){#view-dashboard .dash-v60-actions button{transition:transform .18s,background .18s}#view-dashboard .dash-v60-actions button:hover{transform:translateY(-1px)}}
 @media print{#view-dashboard #dashLive:not(.hidden){background:#fff;box-shadow:none;padding:0}#view-dashboard .dash-v60-hero{color:#19342f;background:#fff;border-color:#aaa}#view-dashboard .dash-v60-hero :is(h2,p,.dash-eyebrow){color:#19342f}}
 </style>
+<style id="weos-mobile-compact-header">
+/* Mobile guest and other workspace views: the generic .grow mobile rule
+   previously forced the title onto a new row. Preserve the cart's dedicated grid. */
+@media (max-width:700px) {
+  body:not(:has(#view-cart:not(.hidden))) .top {
+    display:flex; flex-wrap:wrap; align-items:center; gap:.35rem;
+    padding:.3rem 0; margin:-.2rem 0 .5rem;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top > .grow { flex:1 1 0%; min-width:0; }
+  body:not(:has(#view-cart:not(.hidden))) .top > .burger {
+    box-sizing:border-box; flex:0 0 40px; width:40px; height:40px; padding:0;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top > :is(#enginePill,#wsPill,#proposalNoticeButton,#workspaceRefreshButton) {
+    flex:0 0 auto; margin:0;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top h1 {
+    font-size:1.15rem; line-height:1.15; margin:0;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top #subtitle {
+    font-size:.74rem; line-height:1.18; margin:.12rem 0 0;
+    overflow-wrap:anywhere;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top > :is(#proposalNoticeButton,#workspaceRefreshButton):not([hidden]) {
+    display:inline-flex; align-items:center; justify-content:center;
+    position:relative; box-sizing:border-box; width:36px; height:36px; min-width:36px; padding:0;
+  }
+  body:not(:has(#view-cart:not(.hidden))) .top #proposalNoticeCount {
+    position:absolute; inset:-.22rem -.22rem auto auto;
+  }
+  /* Retain the existing project information when signed in. Guest stays one row. */
+  body:not(:has(#view-cart:not(.hidden))) .top > #projPill:not([hidden]) {
+    flex:1 1 100%; max-width:100%; overflow-wrap:anywhere;
+  }
+}
+</style>
 <link rel="stylesheet" href="/static/window-design-gallery.css?v=1">
 </head>
 <body>
@@ -2236,8 +2272,8 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
     </dialog>
 
     <!-- DASHBOARD -->
-    <div id="workspaceStartupNotice" class="panel" role="status" style="margin:.55rem 0">
-      <span id="workspaceStartupText">Loading CutList…</span>
+    <div id="workspaceStartupNotice" class="panel hidden" role="status" style="margin:.55rem 0">
+      <span id="workspaceStartupText"></span>
       <button id="workspaceStartupRetry" class="btn ghost sm" type="button" hidden>Retry connection</button>
     </div>
     <div id="cutlistOfflineTools" class="panel hidden" style="margin:.55rem 0">
@@ -34006,6 +34042,7 @@ function takeSignupLink() {
 function showDirectSignup(verification = '') {
   setCompanyAuthMode('create');
   setView('company', {skipCompanyInit:true});
+  showWorkspaceStartup('');
   if (verification) {
     signupLinkToken = verification;
     $('coAuthTitle').textContent = 'Verify your email';

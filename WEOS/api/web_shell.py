@@ -45,7 +45,9 @@ def _prepare(index: Path, mtime_ns: int, size: int, motion_mtime: int | None = N
     script_tag = (
         f'<script defer src="/weos-app/{revision}.js" onerror="'
         "const hint = () => { const text = document.getElementById('workspaceStartupText'); "
-        "if (text) text.textContent = 'CutList could not load. Refresh this tab to try again.'; }; "
+        "if (text) text.textContent = 'CutList could not load. Refresh this tab to try again.'; "
+        "const panel = document.getElementById('workspaceStartupNotice'); "
+        "if (panel) panel.classList.remove('hidden'); }; "
         "if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hint, {once:true}); "
         'else hint();"></script>'
     )
