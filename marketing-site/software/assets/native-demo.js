@@ -5,7 +5,7 @@
   const status=form.querySelector('[role=status]'), drawing=form.querySelector('[data-native-image]'), total=form.querySelector('[data-native-price]'), specs=form.querySelector('[data-native-specs]');
   // Presets are non-identifying configuration only; fragments are never sent to the server until the user clicks Generate.
   const fragment=new URLSearchParams(location.hash.slice(1));
-  const ventKeys=['vent_series','divider_width_mm','top_height_mm','fan_diameter_mm','orientation','exhaust'];
+  const ventKeys=['vent_series','divider_width_mm','top_height_mm','fan_diameter_mm','orientation','exhaust','fan_placement','fan_bay_mm'];
   const allowed=new Set(['preview','product','width_mm','height_mm','qty','layout','glass','finish',...ventKeys]);
   const requested=fragment.get('preview')==='1';
   const validNumeric=(v,min,max,whole=false)=>/^\d+(?:\.\d+)?$/.test(v||'')&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max&&(!whole||Number.isInteger(Number(v)));
@@ -17,14 +17,15 @@
   if(requested&&ventKeys.some(k=>presets[k]!==undefined)){
     if(presets.product!=='ventilator'||!form.elements.vent_series)invalidPreset=true;
     else for(const k of ventKeys){const v=presets[k];if(v===undefined)continue;
-      const valid=k==='vent_series'?['40mm_casement_standard','50mm_casement_prestige'].includes(v):k==='orientation'?['left','right'].includes(v):k==='exhaust'?['true','false'].includes(v):validNumeric(v,1,2399,true);
-      if(!valid)invalidPreset=true;else form.elements[k].value=v;
+      const valid=k==='vent_series'?['40mm_casement_standard','50mm_casement_prestige'].includes(v):k==='orientation'?['left','right'].includes(v):k==='exhaust'?['true','false'].includes(v):k==='fan_placement'?['below_louvers','above_louvers','left_of_louvers','right_of_louvers','glass_cutout'].includes(v):validNumeric(v,1,2399,k!=='fan_bay_mm');
+      if(!valid||!form.elements[k])invalidPreset=true;else form.elements[k].value=v;
     }
   }
   function syncVent(){
     if(!form.elements.vent_series)return;
     const side=['split','fixed','side_louver','top_hung_fan_bottom_fixed'].includes(layout.value);
-    const show={side,top:layout.value==='top_hung_fan_bottom_fixed',exhaust:layout.value==='side_louver',fan:['full_cutout','top_hung_fan_bottom_fixed'].includes(layout.value)||(layout.value==='side_louver'&&form.elements.exhaust.value==='true')};
+    const sideFan=layout.value==='side_louver'&&form.elements.exhaust.value==='true';
+    const show={side,fanPlacement:sideFan,fanBay:sideFan&&form.elements.fan_placement?.value!=='glass_cutout',top:layout.value==='top_hung_fan_bottom_fixed',exhaust:layout.value==='side_louver',fan:['full_cutout','top_hung_fan_bottom_fixed'].includes(layout.value)||(layout.value==='side_louver'&&form.elements.exhaust.value==='true')};
     for(const el of form.querySelectorAll('[data-vent-field]')){el.hidden=!show[el.dataset.ventField];for(const f of el.querySelectorAll('input,select'))f.disabled=el.hidden;}
   }
   if(preset&&!invalidPreset){product.value=preset.product;form.elements.width.value=preset.width_mm;form.elements.height.value=preset.height_mm;form.elements.quantity.value=preset.qty;}
@@ -79,11 +80,11 @@
     e.preventDefault();syncSizeLimits();if(!form.elements.width.checkValidity()||!form.elements.height.checkValidity()){status.textContent='Opening exceeds selected series dimensions. Adjust size or select a compatible layout.';return;}if([layout,glass,finish].some(el=>!el.disabled&&!el.value)){status.textContent='Select the required configuration options before generating.';return;}const id=++serial;reset();status.textContent='Generating with the native WEOS engine…';
     const body={product:product.value,width_mm:Number(form.elements.width.value),height_mm:Number(form.elements.height.value),qty:Number(form.elements.quantity.value)};
     if(!layout.disabled)body.layout=layout.value;if(!glass.disabled)body.glass=glass.value;if(!finish.disabled)body.finish=finish.value;
-    if(body.product==='ventilator'&&form.elements.vent_series){syncVent();for(const k of ventKeys){const el=form.elements[k];if(!el||el.disabled||!el.value)continue;body[k]=k==='exhaust'?el.value==='true':['vent_series','orientation'].includes(k)?el.value:Number(el.value);}}
+    if(body.product==='ventilator'&&form.elements.vent_series){syncVent();for(const k of ventKeys){const el=form.elements[k];if(!el||el.disabled||!el.value)continue;body[k]=k==='exhaust'?el.value==='true':['vent_series','orientation','fan_placement'].includes(k)?el.value:Number(el.value);}}
     try {const res=await fetch('/api/public/v1/marketing-preview',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!res.ok)throw Error('HTTP '+res.status);const result=await res.json();if(id!==serial)return;
       const mismatch=result.svg&&(result.product!==body.product||!Array.isArray(result.size_mm)||result.size_mm[0]!==body.width_mm||result.size_mm[1]!==body.height_mm||result.qty!==body.qty||['layout','glass','finish'].some(k=>body[k]!==undefined&&result[k]!==body[k]&&!(k==='layout'&&body[k]==='auto')));
       const vd=result.selected_dimensions||{};
-      const ventMismatch=body.product==='ventilator'&&result.svg&&(body.vent_series!==undefined&&result.series!==body.vent_series||[['divider_width_mm','left_divider_nominal_mm'],['top_height_mm','top_nominal_height_mm'],['fan_diameter_mm','fan_diameter_mm'],['orientation','orientation'],['exhaust','exhaust']].some(([k,v])=>body[k]!==undefined&&body[k]!==vd[v]));
+      const ventMismatch=body.product==='ventilator'&&result.svg&&(body.vent_series!==undefined&&result.series!==body.vent_series||[['divider_width_mm','left_divider_nominal_mm'],['top_height_mm','top_nominal_height_mm'],['fan_diameter_mm','fan_diameter_mm'],['orientation','orientation'],['exhaust','exhaust'],['fan_placement','fan_placement'],['fan_bay_mm','fan_bay_mm']].some(([k,v])=>body[k]!==undefined&&body[k]!==vd[v]));
       if(mismatch||ventMismatch){status.textContent='The native drawing did not match the selected specification. No fallback was displayed; request a measured quotation.';total.textContent='HOLD — review required';return;}
       if(result.svg){url=URL.createObjectURL(new Blob([result.svg],{type:'image/svg+xml'}));drawing.src=url;drawing.hidden=false;}
       if(result.size_mm)add(result.size_mm.join(' × ')+' mm · '+result.qty+' unit(s)');if(Number.isFinite(result.area_sqft))add('Actual gross area: '+result.area_sqft+' sq ft');
@@ -95,6 +96,7 @@
       if(result.layout)add('Layout: '+result.layout);if(result.glass)add('Glass: '+result.glass.replaceAll('_',' '));if(result.finish)add('Finish: '+result.finish.replaceAll('_',' '));
       if(result.series&&body.product==='ventilator')add('Casement series: '+result.series.replaceAll('_',' '));
       for(const [k,v] of Object.entries(vd))add(k.replaceAll('_',' ')+': '+v);
+      if(Number.isFinite(result.fan_bay_clear_mm))add('Separate clear fan bay: '+result.fan_bay_clear_mm.toFixed(2)+' mm (housing and mounting to verify)');
       if(result.fabrication_note)add(result.fabrication_note);
       for(const material of result.materials||[])add(material);
       if(result.status==='indicative'&&Number.isFinite(result.total_before_gst)&&result.currency==='INR')total.textContent=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(result.total_before_gst)+' before GST';
@@ -107,7 +109,7 @@
       // Request contact only through the existing consent form; no automatic submission or user tracking.
       const config={product:body.product,width_mm:body.width_mm,height_mm:body.height_mm,qty:body.qty};
       for(const k of ['layout','glass','finish'])if(typeof result[k]==='string')config[k]=result[k];
-      if(body.product==='ventilator'&&result.series){config.vent_series=result.series;for(const [key,k] of [['divider_width_mm','left_divider_nominal_mm'],['top_height_mm','top_nominal_height_mm'],['fan_diameter_mm','fan_diameter_mm'],['orientation','orientation'],['exhaust','exhaust']])if(vd[k]!==undefined)config[key]=String(vd[k]);}
+      if(body.product==='ventilator'&&result.series){config.vent_series=result.series;for(const [key,k] of [['divider_width_mm','left_divider_nominal_mm'],['top_height_mm','top_nominal_height_mm'],['fan_diameter_mm','fan_diameter_mm'],['orientation','orientation'],['exhaust','exhaust'],['fan_placement','fan_placement'],['fan_bay_mm','fan_bay_mm']])if(vd[k]!==undefined)config[key]=String(vd[k]);}
       for(const [intent,label] of [['quote','Request quotation'],['measurement','Request site measurement']]){
         const a=document.createElement('a');a.className='btn secondary';a.href='/software/enquiry'+(location.search==='?source=weos_mcp'?'?source=weos_mcp':'')+'#'+new URLSearchParams({intent,...config});a.textContent=label;actions.append(a);}
       actions.hidden=false;
