@@ -2203,7 +2203,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
   }
 }
 </style>
-<link rel="stylesheet" href="/static/window-design-gallery.css?v=2">
+<link rel="stylesheet" href="/static/window-design-gallery.css?v=3">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -12153,7 +12153,9 @@ function syncEngineeringWindowLibrary() {
     const card=document.createElement('button');
     card.type='button'; card.className='btn ghost sm native-preset-card'; card.title=design.details+' · '+(design.blocked||design.note||'');
     card.dataset.engineeringPreset=design.id;
-    const title=document.createElement('strong'); title.textContent=design.id+' · '+design.name;
+    const title=document.createElement('strong');
+    const concise={W01:'50mm · 4-panel + top',W02:'40mm · centre split',W03:'29mm · 3-track',W04:'27mm · fixed + sliding',W05:'35mm · sliding + mesh',W06:'16×45 · 1+2',W07:'50mm · three bands'};
+    title.textContent=design.id+' · '+(concise[design.id]||design.name);
     const detail=document.createElement('span'); detail.textContent=design.entry?design.entry.width+' × '+design.entry.height+' mm':'';
     const flag=document.createElement('small'); flag.textContent=design.blocked?'HOLD · not supported':(design.entry?.partitions?.length?'Fabrication review':'Editable layout');
     flag.style.color=design.blocked?'#a12d26':'var(--muted,#667085)';
