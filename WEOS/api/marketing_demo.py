@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
-from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold, check_public_size
+from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold, check_public_size, telescopic_gallery_args
 from WEOS.factory.tenant_catalogue import vendor_gst, memoize_export_catalogue_reads
 from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
 from WEOS.factory.sliding_size_rules import PUBLIC_SERIES, ONLINE_WIDTH_MM
@@ -21,6 +21,9 @@ class Demo(BaseModel):
     layout: str|None = Field(default=None,max_length=25)
     glass: str|None = Field(default=None,max_length=36,pattern=r'^[a-z0-9_]+$')
     finish: str|None = Field(default=None,max_length=24)
+    design_preset: str|None = Field(default=None,max_length=32,pattern=r'^[a-z0-9-]+$')
+    accent_glass: str|None = Field(default=None,max_length=36,pattern=r'^[a-z0-9_]+$')
+    service_area: Literal['hyderabad','telangana','outside_telangana']|None = None
 
     vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
     fan_diameter_mm: float | None = Field(default=None, gt=0, le=2400)
@@ -33,6 +36,8 @@ class Demo(BaseModel):
 
     @model_validator(mode="after")
     def validate_vent_only(self):
+        if self.product not in ("telescopic","glass_partition") and any(v is not None for v in (self.design_preset,self.accent_glass,self.service_area)):
+            raise ValueError("Gallery options apply to glass partitions only")
         if self.product not in PUBLIC_SERIES and (self.width_mm>6500 or self.height_mm>3500):
             raise ValueError("Size exceeds the existing native preview bounds for this product.")
         if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
@@ -65,7 +70,7 @@ def build(req):
     response={'product':p,'size_mm':[w,h],'qty':n,'area_sqft':round(w*h*n/92903.04,2),'status':'HOLD','note':'Native design preview only. Final rates, deductions, structural suitability and hardware capacity require review. No production release.'}
     svg=None; materials=[]; price=None
     if p in PRODUCTS and p not in EXTRAS:
-        r=Request(product=p,width_mm=w,height_mm=h,qty=n,layout=req.layout,glass=req.glass,finish=req.finish)
+        r=Request(product=p,width_mm=w,height_mm=h,qty=n,layout=req.layout,glass=req.glass,finish=req.finish,design_preset=req.design_preset,accent_glass=req.accent_glass,service_area=req.service_area)
         f,_,series=PRODUCTS[p]; options=get_configurations(p)
         layout=r.layout or options['layouts'][0]; glass=r.glass or options.get('defaultGlass',options['glass'][0]); finish=r.finish or options.get('finishes',[None])[0]
         check_choices(options,layout,glass,finish)
@@ -85,7 +90,7 @@ def build(req):
             response['scope']='Supply only; transport and fitting separate'
         elif f=='telescopic':
             from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
-            q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=n,configuration=layout,glass=glass,finish=finish)); svg=q['svg']; price=q.get('priceBeforeGst'); materials=['16 × 45 mm frame',q['hardwareSummary'],'Glass panels']; response.update(layout=q['configuration'],scope=q['serviceNote'])
+            q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=n,configuration=layout,glass=glass,finish=finish,**telescopic_gallery_args(r,options,glass))); svg=q['svg']; price=q.get('priceBeforeGst'); materials=['16 × 45 mm frame',q['hardwareSummary'],'Glass panels']; response.update(layout=q['configuration'],scope=q['serviceNote'],design_preset=q['designPreset'],accent_glass=q['accentGlass'],service_area=q['serviceArea'])
         elif p=='minimal':
             from WEOS.factory.woodenmax_minimul import minimul_public_preview
             q=minimul_public_preview(width=w,height=h,qty=n,glass=glass,colour=finish,glassShutters=int(layout)); svg=q['svg']; price=q.get('priceBeforeGst'); materials=['MINIMUL profiles','Glass shutters','Recessed bottom track','Compatible operating hardware']; response['scope']=q.get('serviceScope')
@@ -155,9 +160,10 @@ def build(req):
             materials=['16×45 mm aluminium profile','8 mm clear toughened glass panels','Sliding track and compatible partition fittings']
             try:
                 q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=n,
-                    configuration='1+1',glass='8mm_toughened',finish='matt_black',serviceArea='outside_telangana'))
+                    configuration='1+1',glass='8mm_toughened',finish='matt_black',**telescopic_gallery_args(req,get_configurations('glass_partition'),'8mm_toughened')))
                 svg=q['svg'];price=q.get('priceBeforeGst')
             except ValueError:
+                if req.design_preset not in (None,'plain') or req.accent_glass is not None: raise
                 from WEOS.factory.glass_partition_engine import compute_partition,partition_svg
                 cfg=dict(widthMm=w,heightMm=h,partitionConfig='1+1',glassThicknessMm=8,glassId='8mm_clear_toughened',colour='black_matt',qty=n);q=compute_partition(cfg,geometry_only=True);svg=partition_svg(q)
                 response['price_review_note']='Selected opening is outside the verified 1+1 public selling package. Select a supported configuration in WEOS.'

@@ -123,6 +123,10 @@ class Request(BaseModel):
     glass: str | None = Field(default=None, max_length=36, pattern="^[a-z0-9_]+$")
     finish: str | None = Field(default=None, max_length=24)
     request_mode: Literal["confirmed", "illustrative"] = Field(default="illustrative", description="Confirmed: require all applicable selections, no guessing. Illustrative: labelled default scenario only; report every assumption.")
+    design_preset: str | None = Field(default=None,max_length=32,pattern=r"^[a-z0-9-]+$",description="Telescopic/1+1 partition gallery ID from get_configurations; plain if omitted.")
+    accent_glass: str | None = Field(default=None,max_length=36,pattern=r"^[a-z0-9_]+$",description="Exact compatible contrasting glass for an accent design.")
+    service_area: Literal["hyderabad","telangana","outside_telangana"] | None = None
+
 
     vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
     fan_diameter_mm: float | None = Field(default=None, gt=0, le=2400)
@@ -135,6 +139,10 @@ class Request(BaseModel):
 
     @model_validator(mode="after")
     def validate_vent_only(self):
+        if self.product not in ("telescopic","glass_partition") and any(v is not None for v in (self.design_preset,self.accent_glass,self.service_area)):
+            raise ValueError("Gallery options apply to telescopic and 1+1 glass partitions only")
+        if self.product=="glass_partition" and self.service_area not in (None,"outside_telangana"):
+            raise ValueError("The 1+1 partition package is supply only")
         if self.product not in PUBLIC_SERIES and self.width_mm>10000:
             raise ValueError("Width exceeds the existing public request bound for this product.")
         if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
@@ -151,7 +159,7 @@ def get_products() -> dict[str, object]:
 
 @mcp.tool(annotations=READ)
 def get_configurations(product: Product) -> dict[str, object]:
-    """Get supported layouts, glass and finish codes, required inputs, clarification questions and relevant public design/enquiry links. Ask for missing specifications before using confirmed estimate mode."""
+    """Get supported layouts, gallery designs with thumbnails where available, glass and finish codes, required inputs, clarification questions and relevant public design/enquiry links. Ask for missing specifications before using confirmed estimate mode."""
     return configuration_details(product, _get_configurations(product))
 
 
@@ -173,14 +181,20 @@ def _get_configurations(product: Product) -> dict[str, object]:
     if family == "budget":
         return {"product":product,"layouts":["fixed"],"glass":[],"defaultGlass":None,"finishes":[],"defaultFinish":None,"priceBasis":"published_category_budget","priceScope":"Telangana fitted planning range; exact design requires quotation."}
     if family == "partition":
-        return {"product":product,"layouts":["1+1"],"glass":["8mm_toughened"],"defaultGlass":"8mm_toughened","finishes":["matt_black"],"priceScope":"Supply only"}
+        from WEOS.factory.woodenmax_telescopic import telescopic_public_options
+        data=telescopic_public_options()
+        return {"product":product,"layouts":["1+1"],"glass":["8mm_toughened"],"defaultGlass":"8mm_toughened","finishes":["matt_black"],"priceScope":"Supply only",
+                "designPresets":[{**d,"allowedGlasses":["8mm_toughened"]} for d in data["designPresets"] if "8mm_toughened" in d["allowedGlasses"]],
+                "defaultDesignPreset":"plain","serviceAreas":[{"id":"outside_telangana","label":"Supply only"}]}
     if family == "telescopic":
         from WEOS.factory.woodenmax_telescopic import telescopic_public_options
         data = telescopic_public_options()
         choices = [g["id"] for g in data["glasses"]]
         return {"product": product, "layouts": LAYOUTS, "glass": choices,
                 "defaultGlass": data["defaults"]["glass"], "limits": data["limits"], "maximumGlassThicknessMm":_series_glass_rule(series)["maximumMm"],
-                "finishes": ["matt_black", "brush_gold", "rose_gold"], "area": "Hyderabad"}
+                "finishes": ["matt_black", "brush_gold", "rose_gold"], "area": "Hyderabad",
+                "designPresets":data["designPresets"],"defaultDesignPreset":"plain","serviceAreas":data["serviceAreas"],
+                "gallery_url":"https://woodenmax.in/products/telescope-windows/telescopic-slim-sliding-door"}
     if family == "shower":
         from WEOS.factory.public_reference_pricing import shower_options
         return {"product":product, **shower_options(product)}
@@ -216,6 +230,19 @@ def check_choices(options, layout, glass, finish):
         raise PublicSelectionError("unsupported_glass","Selected glass make-up or thickness is not available in this series' public catalogue. Ask for a compatible selection or custom quotation; do not substitute.")
     if finish not in (options.get("finishes") or [None]):
         raise PublicSelectionError("unsupported_finish","Selected finish is not available for this public series. Choose an exact supported finish from get_configurations.")
+
+def telescopic_gallery_args(req,options,glass):
+    design=req.design_preset or "plain"
+    option=next((row for row in options.get("designPresets",[]) if row["id"]==design),None)
+    if not option:
+        raise PublicSelectionError("unsupported_design","Choose an exact gallery design ID from get_configurations.")
+    if glass not in option.get("allowedGlasses",[]):
+        raise PublicSelectionError("unsupported_glass","Choose a main glass available for this design from get_configurations.")
+    accent=req.accent_glass
+    if accent is not None and (accent==glass or accent not in option.get("allowedAccentGlasses",[])):
+        raise PublicSelectionError("unsupported_accent_glass","Choose a different, compatible contrasting glass listed for this gallery design.")
+    return {"designPreset":design,"accentGlass":accent,
+            "serviceArea":req.service_area or ("outside_telangana" if req.product=="glass_partition" else "hyderabad")}
 
 def check_public_size(product,w,h,layout):
     series=PUBLIC_SERIES.get(product)
@@ -285,10 +312,10 @@ def compute(req, options=None):
         return dict(out,status="indicative_range",**category_budget(product,w,h,qty))
     if family == "partition":
         from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
-        q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=qty,configuration="1+1",glass=glass,finish=finish,serviceArea="outside_telangana"))
+        q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=qty,configuration="1+1",glass=glass,finish=finish,**telescopic_gallery_args(req,options,glass)))
         price=q.get("priceBeforeGst")
         if not price: return dict(out,status="HOLD",reason="no_public_price")
-        return dict(out,status="indicative",currency="INR",scope="supply_only",unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],note="Published 1+1 partition supply selling tariff; GST and fitting separately.")
+        return dict(out,status="indicative",currency="INR",scope="supply_only",unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design_preset=q["designPreset"],accent_glass=q["accentGlass"],service_area=q["serviceArea"],gallery_thumbnail_url=q["designThumbnailUrl"],note="Published 1+1 partition supply selling tariff; GST and fitting separately.")
     if family == "shower":
         from WEOS.factory.public_reference_pricing import shower_preview
         cfg,q,price=shower_preview(product,w,h,qty,layout,glass,finish)
@@ -299,8 +326,9 @@ def compute(req, options=None):
     if family == "telescopic":
         from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody, telescopic_public_preview
         q = telescopic_public_preview(WoodenMaxTelescopicPreviewBody(
-            width=w, height=h, qty=qty, configuration=layout, glass=glass, finish=finish))
-        out.update(layout=q["configuration"], scope=q["serviceNote"], area="Hyderabad")
+            width=w, height=h, qty=qty, configuration=layout, glass=glass, finish=finish,**telescopic_gallery_args(req,options,glass)))
+        out.update(layout=q["configuration"], scope=q["serviceNote"], area=q["serviceArea"],
+                   design_preset=q["designPreset"],accent_glass=q["accentGlass"],service_area=q["serviceArea"],gallery_thumbnail_url=q["designThumbnailUrl"])
     elif product == "minimal":
         from WEOS.factory.woodenmax_minimul import minimul_public_preview
         q = minimul_public_preview(width=w, height=h, qty=qty, glass=glass, colour=finish,
@@ -361,7 +389,7 @@ async def _evaluate(req):
 
 @mcp.tool(annotations=READ)
 async def calculate_estimate(request: Request) -> dict[str, object]:
-    """Calculate a public indicative selling estimate in INR before GST. For a user's actual project use request_mode=confirmed with exact measured width/height, qty, layout, glass and finish where applicable; call get_configurations and ask for missing specs instead of guessing. Illustrative mode is only a labelled default scenario. Return assumptions/HOLD, the exact native design link if supported, and consent-based quotation/site measurement enquiry links. Do not request or transmit personal contact information in the tool."""
+    """Calculate a public indicative selling estimate in INR before GST. For a user's actual project use request_mode=confirmed with exact measured width/height, qty, layout, glass and finish where applicable; for telescopic choose design_preset and accent_glass when applicable from the gallery; call get_configurations and ask for missing specs instead of guessing. Illustrative mode is only a labelled default scenario. Return assumptions/HOLD, the exact native design link if supported, and consent-based quotation/site measurement enquiry links. Do not request or transmit personal contact information in the tool."""
     return await evaluate(request)
 
 

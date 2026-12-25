@@ -92,9 +92,27 @@ def telescopic():
         out[preset]=compact(data["svg"],root_box)
     return out
 
+def vendor_telescopic_patterns():
+    from WEOS.factory.partition_gallery_patterns import ARCH_LAYOUTS, GEORGIAN_LAYOUTS
+    from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicDesignBody, telescopic_design_template
+    from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
+    output={}
+    for group,patterns in (("telescopic-arches",ARCH_LAYOUTS),("telescopic-georgian",GEORGIAN_LAYOUTS)):
+        rows={}
+        for preset in patterns:
+            w,h=3200,2130
+            template=telescopic_design_template(WoodenMaxTelescopicDesignBody(width=w,height=h,configuration="1+3",preset=preset))
+            quote=compute_partition(dict(widthMm=w,heightMm=h,qty=1,partitionConfig="1+3",glassThicknessMm=8,
+                                         glassId="8mm_toughened",colour="matt_black",partitionDesign=template),geometry_only=True)
+            svg=partition_svg(quote,rose_gloss=False)
+            x,ybottom,scale=map(float,ET.fromstring(svg).get("data-draft-frame").split())
+            rows[preset]=compact(svg,(x,ybottom-h*scale,w*scale,h*scale))
+        output[group]=rows
+    return output
+
 if __name__=="__main__":
     data={"engineering":engineering(),"ventilator":ventilators(),"telescopic":telescopic()}
     for name,rows in [("engineering",data["engineering"]),("ventilator-c40",data["ventilator"]["40mm_casement_standard"]),
-                      ("ventilator-c50",data["ventilator"]["50mm_casement_prestige"]),("telescopic",data["telescopic"])]:
+                      ("ventilator-c50",data["ventilator"]["50mm_casement_prestige"]),("telescopic",data["telescopic"]),*vendor_telescopic_patterns().items()]:
         (BASE/("preset-card-"+name+".json")).write_text(json.dumps(rows,separators=(",",":"),ensure_ascii=False))
     print(len(data["engineering"]), "engineering drawings;", sum(len(v) for v in data["ventilator"].values()),"ventilator drawings;",len(data["telescopic"]),"telescopic drawings")

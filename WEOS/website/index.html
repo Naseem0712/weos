@@ -3844,7 +3844,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </div>
             <div class="rt-body">
             <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
-              <summary><b>WoodenMax design gallery</b></summary>
+              <summary><b>Telescopic design gallery · 27 layouts</b></summary>
               <p class="muted">Native 1+3 sample elevations. Apply a design to your selected track layout and current size; edit details in Drawing tools.</p>
               <div class="rt-row">
                 <label for="wmTelescopicDesign">Design</label>
@@ -3861,21 +3861,54 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                   <option value="georgian-transom">Georgian transom</option>
                   <option value="low-contrast-band">Lower brown fluted band</option>
                   <option value="nr-privacy">Clear toughened · NR privacy</option>
+                  <option value="arch-alt-bottom-top">Alternating capsule · bottom / top</option>
+                  <option value="arch-alt-top-bottom">Alternating capsule · top / bottom</option>
+                  <option value="arch-top">Inverted capsule · top connected</option>
+                  <option value="arch-staggered">Staggered tall and short arches</option>
+                  <option value="arch-hourglass">Hourglass · opposed arches</option>
+                  <option value="arch-transom">Arched insert with Georgian rail</option>
+                  <option value="geo-cross">Georgian cross · 4 panes</option>
+                  <option value="geo-colonial-six">Colonial grid · 6 panes</option>
+                  <option value="geo-colonial-eight">Colonial grid · 8 panes</option>
+                  <option value="geo-nine">Fine Georgian grid · 9 panes</option>
+                  <option value="geo-prairie">Prairie border · large central glass</option>
+                  <option value="geo-offset">Art Deco offset blocks</option>
+                  <option value="geo-ladder">Horizontal ladder · alternating bands</option>
+                  <option value="geo-diagonal">Alternating diagonal glass</option>
+                  <option value="geo-chevron">Chevron · mirrored diagonal pair</option>
+                  <option value="geo-asymmetric">Asymmetric stepped grid</option>
                 </select>
                 <button class="btn ghost sm" type="button" id="wmTelescopicUse">Use design</button>
               </div>
+              <div class="rt-row"><label for="wmTelescopicFilter">Design category</label><select id="wmTelescopicFilter"><option value="all">All designs (27)</option><option value="arches">Arches &amp; capsules</option><option value="georgian">Georgian &amp; geometric</option><option value="glass">Glass styles</option></select></div>
               <div id="wmTelescopicCards" class="preset-card-grid" role="group" aria-label="Telescopic layout previews">
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="plain"><span>Full-panel glass</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="double-divider"><span>Double divider</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="mixed-fluted"><span>Alternating fluted glass</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="capsule"><span>Capsule</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="alternating-capsule"><span>High / low capsules</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch"><span>Arch</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-bars"><span>Georgian grid</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="fluted-cross-band"><span>Horizontal fluted band</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-transom"><span>Georgian transom</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="low-contrast-band"><span>Lower brown fluted band</span></button>
-                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="nr-privacy"><span>NR privacy glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="plain" data-wm-tel-group="glass"><span>Full-panel glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="double-divider" data-wm-tel-group="glass"><span>Double divider</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="mixed-fluted" data-wm-tel-group="glass"><span>Alternating fluted glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="capsule" data-wm-tel-group="arches"><span>Capsule</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="alternating-capsule" data-wm-tel-group="arches"><span>High / low capsules</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch" data-wm-tel-group="arches"><span>Arch</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-bars" data-wm-tel-group="georgian"><span>Georgian grid</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="fluted-cross-band" data-wm-tel-group="glass"><span>Horizontal fluted band</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="georgian-transom" data-wm-tel-group="georgian"><span>Georgian transom</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="low-contrast-band" data-wm-tel-group="glass"><span>Lower brown fluted band</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="nr-privacy" data-wm-tel-group="glass"><span>NR privacy glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-alt-bottom-top" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Alternating capsule · bottom / top</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-alt-top-bottom" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Alternating capsule · top / bottom</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-top" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Inverted capsule · top connected</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-staggered" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Staggered tall and short arches</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-hourglass" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Hourglass · opposed arches</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="arch-transom" data-wm-tel-group="arches" data-wm-tel-asset="telescopic-arches"><span>Arched insert with Georgian rail</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-cross" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Georgian cross · 4 panes</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-colonial-six" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Colonial grid · 6 panes</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-colonial-eight" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Colonial grid · 8 panes</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-nine" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Fine Georgian grid · 9 panes</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-prairie" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Prairie border · large central glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-offset" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Art Deco offset blocks</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-ladder" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Horizontal ladder · alternating bands</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-diagonal" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Alternating diagonal glass</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-chevron" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Chevron · mirrored diagonal pair</span></button>
+                <button type="button" class="btn ghost sm native-preset-card" data-wm-tel-card="geo-asymmetric" data-wm-tel-group="georgian" data-wm-tel-asset="telescopic-georgian"><span>Asymmetric stepped grid</span></button>
               </div>
               <p class="muted" id="wmTelescopicStatus" role="status"></p>
             </details>
@@ -3937,7 +3970,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <details style="margin:.4rem 0">
                   <summary>Profile, clearance, stock and rate setup</summary>
                   <p class="muted" style="font-size:.72rem">Blank uses the supplier default. Overrides are saved with this quote item.</p>
-                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Available track stock lengths (ft, comma separated; not opening limit)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
+                  <div class="rt-row" style="flex-wrap:wrap"><label class="grow" style="min-width:135px;font-size:.72rem">Vertical face (mm)<input data-partition-field="profileFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile depth (mm)<input data-partition-field="profileDepthMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal face (mm)<input data-partition-field="horizontalFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal collar (mm)<input data-partition-field="horizontalCollarMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider face (mm)<input data-partition-field="dividerFaceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass bite (mm)<input data-partition-field="glassBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider-side bite (mm)<input data-partition-field="dividerBiteMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Overlap per joint (mm)<input data-partition-field="overlapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Opening movement margin (mm)<input data-partition-field="movementGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Header thickness (mm)<input data-partition-field="topTrackMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Hardware clearance (mm)<input data-partition-field="hardwareAllowanceMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding bottom gap (mm)<input data-partition-field="slidingBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Fixed bottom gap (mm)<input data-partition-field="fixedBottomGapMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Round down to (mm)<input data-partition-field="cutStepMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Profile stock (mm)<input data-partition-field="profileStockMm" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Available track stock lengths (ft, comma separated; not opening limit)<input data-partition-field="trackStockFt" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass width slabs (mm, comma separated)<input data-partition-field="glassWidthStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Glass height slabs (mm, comma separated)<input data-partition-field="glassHeightStockMm" style="width:100%" type="text" maxlength="400"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Vertical profile ₹/bar<input data-partition-field="verticalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Horizontal profile ₹/bar<input data-partition-field="horizontalRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider ₹/bar<input data-partition-field="dividerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Bending ₹/full profile bar<input data-partition-field="bendingRate" style="width:100%" type="number" step="any" min="0" placeholder="800"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Track ₹/ft<input data-partition-field="trackRatePerFt" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Corner connector ₹/pc<input data-partition-field="cornerRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Divider connector ₹/pc<input data-partition-field="dividerConnectorRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Sliding kit ₹/set<input data-partition-field="kitRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Finish ₹/billable sq ft<input data-partition-field="glassFinishRate" style="width:100%" type="number" step="any" min="0"/></label><label class="grow" style="min-width:135px;font-size:.72rem">Ready nano glass ₹/billable sq ft<input data-partition-field="readyNanoRate" style="width:100%" type="number" step="any" min="0"/></label></div>
                 </details>
               </div>
               <details id="partitionInfillEditor" class="hidden" style="margin:.45rem 0">
@@ -3956,6 +3989,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                     <div id="infillTieWrap" hidden><label class="l" for="infillTie">Connect capsule to frame</label>
                       <select id="infillTie"><option value="horizontal">Left and right</option><option value="vertical">Top and bottom</option></select>
                     </div>
+                    <div id="infillArchWrap" hidden><label class="l" for="infillArchAnchor">Arch connects to</label><select id="infillArchAnchor"><option value="bottom">Bottom frame</option><option value="top">Top frame</option></select></div>
                     <div id="infillAbsolute" class="quote-rate-grid" hidden style="grid-column:1/-1">
                       <label class="l">Width mm <input id="infillAbsW" type="number" min="1" step=".1"></label>
                       <label class="l">Height mm <input id="infillAbsH" type="number" min="1" step=".1"></label>
@@ -12154,7 +12188,7 @@ function mountNativePresetCardPreview(card, family, key, blocked=false) {
   status.textContent=blocked?'HOLD · no verified layout':'Loading design…';frame.append(status);
   if(blocked)return;
   if(!presetCardAssetCache.has(family)){
-    const asset=fetch('/static/preset-card-'+family+'.json?v=1',{credentials:'same-origin',cache:'force-cache'}).
+    const asset=fetch('/static/preset-card-'+family+'.json?v=2',{credentials:'same-origin',cache:'force-cache'}).
       then(r=>{if(!r.ok)throw Error('Preview asset unavailable');return r.json();});
     presetCardAssetCache.set(family,asset);
     asset.catch(()=>{if(presetCardAssetCache.get(family)===asset)presetCardAssetCache.delete(family);});
@@ -12180,11 +12214,15 @@ function renderEngineeringCardPreviews(){
 }
 function renderTelescopicCardPreviews(){
   const gallery=$('wmTelescopicGallery');if(!gallery?.open||gallery.hidden)return;
-  for(const card of $('wmTelescopicCards').querySelectorAll('[data-wm-tel-card]'))
-    mountNativePresetCardPreview(card,'telescopic',card.dataset.wmTelCard);
+  const group=$('wmTelescopicFilter')?.value||'all';
+  for(const card of $('wmTelescopicCards').querySelectorAll('[data-wm-tel-card]')){
+    card.hidden=group!=='all'&&card.dataset.wmTelGroup!==group;
+    if(!card.hidden)mountNativePresetCardPreview(card,card.dataset.wmTelAsset||'telescopic',card.dataset.wmTelCard);
+  }
 }
 $('engineeringWindowLibrary')?.addEventListener('toggle',renderEngineeringCardPreviews);
 $('wmTelescopicGallery')?.addEventListener('toggle',renderTelescopicCardPreviews);
+$('wmTelescopicFilter')?.addEventListener('change',renderTelescopicCardPreviews);
 function windowLibraryFamily() {
   const product=selectedProductMeta();
   const system=systemForProduct(product);
@@ -13891,6 +13929,13 @@ function syncDraftFromLine(ln) {
     $('partSaleUnit').value = ['opening','kg'].includes(ln.saleUnit || sh.saleUnit) ? (ln.saleUnit || sh.saleUnit) : 'sqft';
     $('partMarkup').value = sh.partitionConfig ? (sh.partitionUserOverrides?.markupPercent ?? sh.partitionSetup?.markupPercent ?? '') : '';
     for (const el of partitionFields()) el.value = (sh.partitionUserOverrides || sh.partitionSetup)?.[el.dataset.partitionField] ?? '';
+    const bendingField=partitionFields().find(el=>el.dataset.partitionField==='bendingRate');
+    if(bendingField){
+      const saved=sh.partitionSetup?.bendingRate;
+      const legacy=!!sh.partitionSetup&&saved==null&&sh.partitionSetup.trackSpanMm!=null;
+      bendingField.value=sh.partitionUserOverrides?.bendingRate??saved??(legacy?0:'');
+      bendingField.dataset.legacyBending=legacy?'1':'';
+    }
     $('shSellRate').value = sh.partitionConfig ? (sh.manualRatePerUnit ?? '') : (sh.manualRatePerUnit || sh.sellingRate || ln.sellingRate || '');
     if (!sh.partitionConfig) {
       $('lineSaleUnit').value = ln.saleUnit || sh.saleUnit || 'sqft';
@@ -23242,7 +23287,7 @@ function renderPartitionDesign(q) {
     · ${g.widthMm}×${g.heightMm} mm${g.templateRequired ? ' stock blank' : ''} · ${g.billAreaSqft.toFixed(2)} billed sq ft</div>`).join('');
   const list=state.partitionDesignDraft?.panels?.[panelPick.value]?.dividers || [];
   $('infillDividerList').innerHTML=list.map((d,i)=>`<div class="quote-service-actions"><span>
-    ${esc(d.zone || 'Canvas')} · ${d.mode==='path' ? 'Drawn path' : ['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert' : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
+    ${esc(d.zone || 'Canvas')} · ${d.mode==='path' ? 'Drawn path' : ['oval','capsule','arch'].includes(d.mode) ? d.mode+' insert'+(d.mode==='arch'?' · '+esc(d.archAnchor||'bottom'):'') : (d.bow ? 'Bent ' : d.start!==d.end ? 'Angled ' : '')+(d.mode==='trim' ? 'trim' : d.axis+' divider')}
     </span><span><button ${d.mode==='path' ? 'hidden' : ''} class="btn ghost sm" data-infill-edit="${i}" type="button">Edit</button>
     <button class="btn ghost sm" data-infill-remove="${i}" type="button">Remove</button></span></div>`).join('');
   $('partitionWorkList').innerHTML=(q.extraWork||[]).map((w,i)=>`<div class="quote-service-actions"><span>
@@ -23966,6 +24011,7 @@ $('infillMode').onchange=()=>{
   $('infillEndLabel').textContent=oval ? 'Insert height %' : 'End %';
   $('infillAxis').disabled=$('infillBow').disabled=oval;
   $('infillTieWrap').hidden=$('infillMode').value!=='capsule';
+  $('infillArchWrap').hidden=$('infillMode').value!=='arch';
 };
 function cancelDividerEdit(){
   state.infillEdit=null;
@@ -23982,7 +24028,7 @@ $('infillAddDivider').onclick=async()=>{
   const mode=$('infillMode').value, axis=$('infillAxis').value;
   const start=+$('infillStart').value, end=+$('infillEnd').value, bow=+$('infillBow').value, pieces=+$('infillPieces').value;
   const edit=state.infillEdit;
-  const tie = mode==='capsule' ? {frameTie:$('infillTie').value} : {};
+  const tie = mode==='capsule' ? {frameTie:$('infillTie').value} : mode==='arch' ? {archAnchor:$('infillArchAnchor').value} : {};
   if (edit?.panel===panel) {
     const absolute = edit.absolute ? Object.fromEntries(
       [['widthMm','infillAbsW'],['heightMm','infillAbsH'],['xMm','infillAbsX'],['yMm','infillAbsY']]
@@ -24015,7 +24061,7 @@ $('infillDividerList').onclick=e=>{
     $('infillAbsolute').hidden=!absolute;
     $('infillStart').disabled=$('infillEnd').disabled=absolute;
     for (const [id,value] of Object.entries({infillMode:d.mode||'split',infillAxis:d.axis||'horizontal',infillStart:d.start??50,
-      infillEnd:d.end??50,infillBow:d.bow??0,infillPieces:d.pieces||1,infillTie:d.frameTie||'horizontal',
+      infillEnd:d.end??50,infillBow:d.bow??0,infillPieces:d.pieces||1,infillTie:d.frameTie||'horizontal',infillArchAnchor:d.archAnchor||'bottom',
       infillAbsW:d.widthMm,infillAbsH:d.heightMm,infillAbsX:d.xMm,infillAbsY:d.yMm})) $(id).value=value??'';
     $('infillMode').onchange();
     $('infillMode').disabled=true;
@@ -24968,12 +25014,18 @@ function applyShowerPreset(id) {
 function renderShowerBom(q) {
   if (q.partitionConfig && $('showerBom')) {
     for (const el of partitionFields()) el.placeholder = q.partitionSetup?.[el.dataset.partitionField] ?? '';
+    const bending=q.items?.find(r=>r.key==='bending');
+    const bends=bending?'<div><b>Bending:</b> '+bending.qty+' full '+(bending.stockLengthMm/1000).toFixed(3).replace(/0+$/,'').replace(/\.$/,'')+
+      ' m stock bars × '+money(bending.rate)+' = '+money(bending.amount)+' / opening</div>'+
+      (q.bendingStockPlan||[]).map(row=>'<div class="muted">'+esc(row.panel)+' · '+esc(row.zone)+' · '+Math.round(row.developedLengthMm)+' mm developed → '+row.stockBars+' full bar(s)</div>').join(''):'';
+
     $('showerBom').innerHTML = `<b>Telescopic ${esc(q.partitionConfig)} · ${q.panelWidthMm} mm panels</b>
       <div>Glass cut: ${q.glassCuts.map(g => `${esc(g.panel)}${q.customLayout ? '/' + esc(g.zone) : ''} ${g.widthMm}×${g.heightMm} mm${g.templateRequired ? ' blank' : ''}${g.qty > 1 ? ' × ' + g.qty : ''}`).join(' · ')}</div>
       <div>${q.trackCount} full-width tracks · <b>${q.fixingDepthMm} mm fixing depth</b></div>
       <div class="muted">${esc(q.fixingNote)}</div>
       ${q.customLayoutChecks?.length ? '<div class="muted">Custom layout: confirm templates and divider joints before cutting.</div>' : ''}
       <div>Glass billed: ${q.glassStockAreaSqft.toFixed(2)} sq ft / set</div>
+      ${bends}
       ${q.outdatedMemberDimensions?.length ? '<div class="err">Outdated CAD marks excluded from PDF. Re-mark in Drawing tools.</div>' : ''}
       ${q.missingRates.length ? '<div class="err">Missing: ' + q.missingRates.map(esc).join(', ') + '</div>' : ''}`;
     return;
@@ -25808,11 +25860,10 @@ $('wmTelescopicUse').onclick = async () => {
   const input = values(), layout = currentPartitionDesign(), signature = JSON.stringify(layout);
   if (!input.preset) { status.textContent = 'Choose a design first.'; return; }
   if (!input.configuration || state.partitionDesignBusy) return;
-  if ((Object.keys(layout.panels || {}).length || layout.assemblyPaths?.length || layout.dimensions?.length)
-      && !window.confirm('Replace the current dividers, pane glass and drawing marks? Your quote rates and extra work charges stay as entered.')) return;
-  const session = savedSessionToken(), workspace = savedCompanyGst(), product = state.selectedLine;
+  const session = savedSessionToken(), workspace = savedCompanyGst(), product = selectedProductMeta()?.id;
+  let expectedLine=state.selectedLine;
   const active = () => session === savedSessionToken() && workspace === savedCompanyGst()
-    && product === state.selectedLine && state.view === 'cart' && isShowerMode();
+    && expectedLine === state.selectedLine && product===selectedProductMeta()?.id && state.view === 'cart' && isShowerMode();
   button.disabled = true;
   status.textContent = 'Loading design…';
   try {
@@ -25821,6 +25872,12 @@ $('wmTelescopicUse').onclick = async () => {
     if (JSON.stringify(values()) !== JSON.stringify(input) || JSON.stringify(currentPartitionDesign()) !== signature
         || state.partitionDesignBusy) { status.textContent = 'The drawing changed. Choose Use design again.'; return; }
     const priorCanvas = canvasDraft;
+    // A gallery selection is an editable draft only; keep the saved line intact.
+    if(state.selectedLine!=null||state.editingLineId){
+      state.selectedLine=null;clearLineEdit();expectedLine=null;
+      const field=partitionFields().find(el=>el.dataset.partitionField==='bendingRate');
+      if(field?.dataset.legacyBending==='1'){field.value='';field.dataset.legacyBending='';}
+    }
     canvasDraft = null;
     const loaded = await editPartitionDesign(next => {
       // Do not import catalogue IDs, vendor selections, costs, or public website rates.
@@ -25829,6 +25886,10 @@ $('wmTelescopicUse').onclick = async () => {
       delete next.dimensions;
     });
     if (active() && !loaded) { canvasDraft = priorCanvas; void showerCalc(); }
+    if(active()&&loaded) for(const card of $('wmTelescopicCards').querySelectorAll('[data-wm-tel-card]')){
+      const chosen=card.dataset.wmTelCard===input.preset;
+      card.classList.toggle('active',chosen);card.setAttribute('aria-pressed',String(chosen));
+    }
     if (active()) status.textContent = loaded
       ? 'Design loaded. Edit any panel in Drawing tools; your workspace rates were not changed.'
       : 'This design did not fit the current setup. Your previous design was kept.';
@@ -25864,6 +25925,7 @@ function schedulePartitionPrice() {
 }
 for (const el of partitionFields()) {
   el.addEventListener('input', () => {
+    if(el.dataset.partitionField==='bendingRate')el.dataset.legacyBending='';
     if (el.id === 'partMarkup' && el.value !== '') $('partSell').value = '';
     schedulePartitionPrice();
   });
@@ -26283,6 +26345,10 @@ if ($('lineLocation')) {
 // Boundary between an independently designed item and its previous quote/item.
 function resetIndependentItemOverrides({newQuote = false} = {}) {
   state._itemDraftEpoch = (state._itemDraftEpoch || 0) + 1;
+  if(typeof partitionFields==='function'){
+    const bend=partitionFields().find(el=>el.dataset.partitionField==='bendingRate');
+    if(bend?.dataset.legacyBending==='1'){bend.value='';bend.dataset.legacyBending='';}
+  }
   setDrawingFinish(false);
   if ($('vtMarkup')) $('vtMarkup').value = '';
   if ($('vtSellRate')) $('vtSellRate').value = '';

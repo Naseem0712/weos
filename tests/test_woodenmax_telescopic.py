@@ -41,7 +41,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             "status", "svg", "widthMm", "heightMm", "quantity", "configuration", "glass", "glassLabel", "glazingValidation",
             "finish", "stackSide", "areaSqft", "trackCount", "fixingDepthMm", "fixingNote", "priceBeforeGst",
             "serviceArea", "serviceScope", "totalAreaSqft", "unitWeightKg", "totalWeightKg", "knownUnitWeightKg", "knownTotalWeightKg",
-            "apiVersion", "designPreset", "profile", "hardwareSummary", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "accentGlass", "accentGlassLabel", "fabricMode", "fabricPanel", "fabricZone", "fabricZones", "decorativeAmount", "fabricGlassAreaSqft", "fabricGlassAmount", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
+            "apiVersion", "designPreset", "designThumbnailUrl", "profile", "hardwareSummary", "requiredTrackSpanMm", "trackVerified", "installationVerified", "quoteNote", "layoutDecision", "accentGlass", "accentGlassLabel", "fabricMode", "fabricPanel", "fabricZone", "fabricZones", "decorativeAmount", "fabricGlassAreaSqft", "fabricGlassAmount", "fittingPerSet", "fittingAmount", "supplyAmount", "serviceNote",
         })
         self.assertEqual(data["serviceScope"], "supply_only")
         self.assertEqual((data["trackCount"], data["fixingDepthMm"]), (4, 200))
@@ -228,7 +228,8 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
         self.assertEqual(opts["apiVersion"], 2)
         self.assertEqual((opts["defaults"]["glass"], opts["defaults"]["finish"]), ("fluted_8_clear", "brush_gold"))
         self.assertEqual([v["id"] for v in opts["serviceAreas"]], ["hyderabad", "telangana", "outside_telangana"])
-        self.assertEqual([v["id"] for v in opts["designPresets"]], ["plain", "double-divider", "mixed-fluted", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy", "capsule", "alternating-capsule", "arch", "georgian-bars"])
+        from WEOS.factory.partition_gallery_patterns import VENDOR_LAYOUT_PRESETS
+        self.assertEqual({v["id"] for v in opts["designPresets"]}, {"plain", "double-divider", "mixed-fluted", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy", "capsule", "alternating-capsule", "arch", "georgian-bars"} | set(VENDOR_LAYOUT_PRESETS))
         self.assertNotIn("10mm_toughened", opts["designPresets"][1]["allowedGlasses"])
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(designPreset="double-divider", glass="10mm_toughened"))

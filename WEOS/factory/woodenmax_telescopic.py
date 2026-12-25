@@ -58,7 +58,36 @@ DECORATIVE_PRESETS = {
     "arch": "Arch with contrasting glass",
     "georgian-bars": "Georgian bar grid",
 }
-INSIDE_PRESETS = {"capsule", "alternating-capsule", "arch"}
+from WEOS.factory.partition_gallery_patterns import (
+    ARCH_LAYOUTS, GEORGIAN_LAYOUTS, VENDOR_LAYOUT_PRESETS, vendor_design,
+)
+PLAIN_GALLERY_PRESETS = {k:v for k,v in GEORGIAN_LAYOUTS.items() if k in
+                         {"geo-cross","geo-colonial-six","geo-colonial-eight","geo-nine"}}
+PRESET_LABELS.update(PLAIN_GALLERY_PRESETS)
+DECORATIVE_PRESETS.update({k:v for k,v in VENDOR_LAYOUT_PRESETS.items() if k not in PLAIN_GALLERY_PRESETS})
+INSIDE_PRESETS = {"capsule", "alternating-capsule", "arch",
+                  "arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered"}
+
+def gallery_category(key):
+    if key in ARCH_LAYOUTS or key in ("capsule","alternating-capsule","arch"):
+        return "arches"
+    if key in GEORGIAN_LAYOUTS or key in ("georgian-bars","georgian-transom"):
+        return "georgian"
+    return "glass"
+
+def gallery_thumbnail_url(key):
+    return "https://weos.allukraft.com/api/public/woodenmax/telescopic-gallery/"+key
+
+@lru_cache(maxsize=3)
+def _gallery_assets(asset):
+    return json.loads((Path(__file__).resolve().parents[1]/"website"/f"preset-card-{asset}.json").read_text())
+
+def telescopic_gallery_thumbnail(key):
+    if key not in PRESET_LABELS and key not in DECORATIVE_PRESETS:
+        raise ValueError("Unknown gallery design.")
+    asset="telescopic-arches" if key in ARCH_LAYOUTS else "telescopic-georgian" if key in GEORGIAN_LAYOUTS else "telescopic"
+    return _validate_svg(_gallery_assets(asset)[key])
+
 FABRIC_MODES = {
     "none": "No fabric glass",
     "inside": "Inside insert only",
@@ -118,7 +147,9 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     qty: int = Field(default=1, ge=1, le=QTY_MAX)
     stackSide: Literal["left", "right"] = "right"
     serviceArea: Literal["hyderabad", "telangana", "outside_telangana", "outside_hyderabad"] = "hyderabad"
-    designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy"] = "plain"
+    designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy",
+        "arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered","arch-hourglass","arch-transom",
+        "geo-cross","geo-colonial-six","geo-colonial-eight","geo-nine","geo-prairie","geo-offset","geo-ladder","geo-diagonal","geo-chevron","geo-asymmetric"] = "plain"
     accentGlass: str | None = Field(default=None, max_length=36, pattern=r"^[a-z0-9_]+$")
     fabricMode: Literal["none", "inside", "alternate-panels", "alternate-zones", "one-panel", "one-zone", "all"] = "none"
     fabricPattern: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9-]+$")
@@ -166,7 +197,7 @@ def _positive_glass_rate(spec):
 
 
 def _preset_available(preset, glass_ids):
-    if preset == "plain":
+    if preset == "plain" or preset in PLAIN_GALLERY_PRESETS:
         return list(glass_ids)
     if preset == "fluted-cross-band":
         return ["fluted_8_clear"] if "fluted_8_clear" in glass_ids else []
@@ -192,6 +223,8 @@ def _native_8mm_selection(accent):
 def _native_design(preset, kit, body, basis, accent):
     """Only server-authored inputs cross into the custom fabrication engine."""
     n = kit["fixed"] + kit["sliding"]
+    if preset in VENDOR_LAYOUT_PRESETS:
+        return vendor_design(preset,n,_native_8mm_selection(accent) if accent else None)
     brown = {"type": "fluted", "thickness": 8, "colour": "brown"}
     clear = {"type": "plain", "thickness": 8, "colour": "clear"}
     panels = {}
@@ -260,21 +293,23 @@ class WoodenMaxTelescopicDesignBody(BaseModel):
     """Vendor gallery inputs: geometry only, never catalogues or money."""
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
-    width: float = Field(ge=WIDTH_MIN, le=WIDTH_MAX)
-    height: float = Field(ge=HEIGHT_MIN, le=HEIGHT_MAX)
+    width: float = Field(gt=0, le=30000)
+    height: float = Field(gt=0, le=12000)
     configuration: Literal["1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
     preset: str = Field(max_length=32)
 
 
 def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
-    if body.preset not in PRESET_LABELS and body.preset not in DECORATIVE_PRESETS:
+    from WEOS.factory.partition_gallery_patterns import VENDOR_LAYOUT_PRESETS, vendor_design
+    if body.preset not in PRESET_LABELS and body.preset not in DECORATIVE_PRESETS and body.preset not in VENDOR_LAYOUT_PRESETS:
         raise ValueError("Unknown design.")
     basis = partition_catalogue()
     kit = basis["kits"][body.configuration]
     # Reuse the exact WoodenMax divider and pane rules, not a public quote.
-    design = _native_design(body.preset, kit, body, basis, "fluted_8_brown")
+    design = (vendor_design(body.preset, kit["fixed"]+kit["sliding"]) if body.preset in VENDOR_LAYOUT_PRESETS
+              else _native_design(body.preset, kit, body, basis, "fluted_8_brown"))
     dividers = {"zone", "axis", "start", "end", "mode", "pieces", "frameTie",
-                "widthMm", "heightMm", "xMm", "yMm"}
+                "widthMm", "heightMm", "xMm", "yMm", "archAnchor"}
     glazing = {"type", "thickness", "colour", "finish", "fluteDirection"}
     return {"panels": {
         panel: {
@@ -419,10 +454,10 @@ def telescopic_public_options():
         "finishes": [{"id": k, "label": label} for k, label in FINISHES.items() if k in basis["finishes"]],
         "serviceAreas": [{"id": key, "label": label} for key, label in PUBLIC_SERVICE_AREAS],
         "designPresets": [
-            {"id": key, "label": label, "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key)}
+            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key)}
             for key, label in PRESET_LABELS.items() if (usable := _preset_available(key, ids))
         ] + [
-            {"id": key, "label": label, "allowedGlasses": ids8, "allowedAccentGlasses": ids8,
+            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": ids8, "allowedAccentGlasses": ids8,
              "allowedFabricModes": _fabric_modes(key), "decorativeRatePerSqft": float(DECORATIVE_RATE)}
             for key, label in DECORATIVE_PRESETS.items() if len(ids8) >= 2
         ],
@@ -438,7 +473,7 @@ def telescopic_public_options():
 
 def _validate_svg(svg: str):
     """Fail closed rather than serving richer future/vendor drawings publicly."""
-    if len(svg.encode("utf-8")) > 200_000 or "<!" in svg or "<?" in svg:
+    if len(svg.encode("utf-8")) > 500_000 or "<!" in svg or "<?" in svg:
         raise TelescopicPricingUnavailable()
     try:
         root = ElementTree.fromstring(svg)
@@ -507,7 +542,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
     elif body.designPreset == "nr-privacy":
         if body.glass != "8mm_toughened":
             raise ValueError("The NR preset requires 8 mm clear toughened glass")
-    elif body.designPreset not in ("plain", "georgian-transom"):
+    elif body.designPreset not in ("plain", "georgian-transom") and body.designPreset not in PLAIN_GALLERY_PRESETS:
         if body.glass not in PRESET_GLASS:
             raise ValueError("This design requires compatible clear 8 mm glass")
         options = _glass_basis()
@@ -646,6 +681,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         "glassLabel": glass_label,
         "glazingValidation": {"status":"HOLD", "withinSeriesLimit":True, "thicknessMm":glass["thicknessMm"], "makeup":"single", "glassWeightKgPerUnit":(quote.get("windowUnitWeight") or {}).get("glassKg"), "gasketCompatibility":"owner_confirmed_for_compatible_glass", "checks":["Verify individual moving panel weight and top roller kit rated capacity before fabrication."]},
         "designPreset": body.designPreset,
+        "designThumbnailUrl": gallery_thumbnail_url(body.designPreset),
         "accentGlass": accent["id"] if accent else None,
         "accentGlassLabel": accent["label"] if accent else None,
         "fabricMode": body.fabricMode,

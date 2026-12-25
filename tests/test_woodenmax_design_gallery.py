@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from WEOS.api.server import api_woodenmax_telescopic_design
 from WEOS.factory.glass_partition_engine import compute_partition
 from WEOS.factory.tenant_catalogue import vendor_gst
+from WEOS.factory.partition_gallery_patterns import VENDOR_LAYOUT_PRESETS
 from WEOS.factory.woodenmax_telescopic import (
     PRESET_LABELS, DECORATIVE_PRESETS, WoodenMaxTelescopicDesignBody,
     telescopic_design_template,
@@ -18,7 +19,7 @@ class WoodenMaxDesignGalleryTest(unittest.TestCase):
         )
 
     def test_all_native_templates_render_and_have_no_prices(self):
-        for preset in [*PRESET_LABELS, *DECORATIVE_PRESETS]:
+        for preset in [*PRESET_LABELS, *DECORATIVE_PRESETS, *VENDOR_LAYOUT_PRESETS]:
             with self.subTest(preset=preset):
                 template = telescopic_design_template(self.body(preset))
                 self.assertEqual(set(template), {"panels"})

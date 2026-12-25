@@ -43,9 +43,9 @@ def supported_inputs(options):
 
 def configuration_details(product, options):
     base=product_details(product)
-    return {**options, **base, 'required_inputs_for_confirmed_estimate':supported_inputs(options),
+    return {**options, **base, **({'gallery_selection_guidance':'Select a design from designPresets (plain if unspecified); confirm a different accent glass where applicable. Thumbnail is illustrative, not a dimensioned fabrication drawing.'} if options.get('designPresets') else {}), 'required_inputs_for_confirmed_estimate':supported_inputs(options),
             'clarification_questions':['What are the exact overall opening width and height in mm, and quantity?',base['selection_question'],
-                 'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'],
+                 'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'] + (['Which gallery design (plain is an option) and contrasting glass, where supported?'] if options.get('designPresets') else []),
             'estimate_guidance':'Use confirmed mode for a real user configuration. Ask for missing selections; use illustrative mode only for a clearly labelled sample. Never silently substitute unsupported specifications.',
             'preview_limits':public_size_limits(product) or {'width_mm':[300,2400] if product=='ventilator' else [300,6500],'height_mm':[300,2400] if product=='ventilator' else [300,3500],'quantity_max':20},
             'enquiry_url':marketing_url('/software/enquiry')}
@@ -55,12 +55,20 @@ def _default_values(req, options):
     values={'qty':req.qty, 'layout':req.layout if req.layout is not None else options['layouts'][0],
             'glass':req.glass if req.glass is not None else options.get('defaultGlass',next(iter(options.get('glass',[])),None)),
             'finish':req.finish if req.finish is not None else next(iter(options.get('finishes',[])),None)}
+    if req.product in ('telescopic','glass_partition'):
+        values.update(design_preset=getattr(req,'design_preset',None) or 'plain',service_area=getattr(req,'service_area',None) or ('outside_telangana' if req.product=='glass_partition' else 'hyderabad'))
+        design=next((d for d in options.get('designPresets',[]) if d['id']==values['design_preset']),{})
+        if design.get('allowedAccentGlasses'):
+            values['accent_glass']=next((g for g in design['allowedAccentGlasses'] if g!=values['glass']),None)
     return values
 
 
 def unspecified(req, options):
     # A quantity of 1 is a reasonable illustrative default, never a measured assumption.
     fields=supported_inputs(options)
+    if req.product in ('telescopic','glass_partition'):
+        choice=next((d for d in options.get('designPresets',[]) if d['id']==getattr(req,'design_preset',None)),None)
+        if choice and choice.get('allowedAccentGlasses'):fields+=['accent_glass']
     if req.product=='ventilator':
         fields+=['vent_series']
         if req.layout in ('split','fixed','side_louver','top_hung_fan_bottom_fixed'): fields+=['divider_width_mm','orientation']
@@ -89,6 +97,10 @@ def _frag(mapping):
 def add_context(req, options, result):
     meta=product_details(req.product); result={**result,**{k:meta[k] for k in ('name','description','product_url','signup_url')}}
     result['configuration_url']=marketing_url(f'/software/{DETAILS[req.product][1]}')+'#demo'
+    if req.product in ('telescopic','glass_partition'):
+        result['gallery_url']='https://woodenmax.in/products/telescope-windows/telescopic-slim-sliding-door'
+        if req.product=='telescopic' or getattr(req,'design_preset',None) is not None:
+            result['configuration_url']=result['gallery_url']
     # Only the validated native result can supply a matched preview configuration. A failed request cannot default.
     bounds=public_size_limits(req.product) or {'width_mm':[300,6500],'height_mm':[300,3500]}
     if (req.product!='folding' and 'width_mm' in result and 'height_mm' in result and 'layout' in result and
@@ -97,7 +109,17 @@ def add_context(req, options, result):
         if req.product=='ventilator':
             d=result.get('selected_dimensions',{})
             config.update(vent_series=result.get('series'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=str(d['exhaust']).lower() if 'exhaust' in d else None,fan_placement=d.get('fan_placement') if req.fan_placement is not None else None,fan_bay_mm=d.get('fan_bay_mm'))
-        result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})
+        if req.product in ('telescopic','glass_partition') and result.get('design_preset') and (req.product=='telescopic' or getattr(req,'design_preset',None) is not None):
+            config.update(design_preset=result.get('design_preset'),accent_glass=result.get('accent_glass'),service_area=result.get('service_area'))
+            # The final native SVG and selling estimate are generated by the
+            # same public engine on WoodenMax, using exact selections.
+            result['design_preview_url']=result['configuration_url']+'#'+_frag({
+                'designPreset':result['design_preset'],'configuration':result['layout'],
+                'width_mm':result['width_mm'],'height_mm':result['height_mm'],'qty':result['qty'],
+                'glass':result.get('glass'),'finish':result.get('finish'),
+                'accentGlass':result.get('accent_glass'),'serviceArea':result.get('service_area')})
+        else:
+            result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})
         result['design_preview_note']='Prefilled exact configuration; click Generate native preview to see the drawing. Native geometry can still require review; this is not manufacturing approval.'
     else:
         config={'product':req.product,'width_mm':req.width_mm,'height_mm':req.height_mm,

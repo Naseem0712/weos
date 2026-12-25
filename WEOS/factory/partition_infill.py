@@ -93,7 +93,11 @@ def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, 
         if data["pieces"] > 1:
             pieces = [substring(seg,i/data["pieces"],(i+1)/data["pieces"],normalized=True)
                       for seg in pieces for i in range(data["pieces"])]
-        guides.append({"zone":zone,"mode":"path","axis":"free","curved":len(data["points"]) > 2,
+        # Multiple collinear click points are still a straight profile, not
+        # a bending operation. Curved freeform paths keep the existing HOLD.
+        non_collinear = any(abs((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])) > 0.01
+                            for a,b,c in zip(data["points"],data["points"][1:],data["points"][2:]))
+        guides.append({"zone":zone,"mode":"path","axis":"free","curved":non_collinear,
                        "angled":True, "segments":[{"path":list(p.coords),"lengthMm":round(p.length,3)} for p in pieces]})
         coords = list(line.coords)
         for at, direction in ((0,1),(-1,-1)):
@@ -201,11 +205,17 @@ def design_zones(layout, pw, ph, frame_x, frame_y, bite, joint_face, joint_bite,
             cx, spring = (x0+x1)/2,y1-height+ry
             path = LineString([(cx-rx,y1+h), *[(cx+rx*math.cos(math.pi+i*math.pi/48),
                               spring+ry*math.sin(math.pi+i*math.pi/48)) for i in range(49)], (cx+rx,y1+h)])
+            anchor = entry.get("archAnchor", "bottom")
+            if anchor not in ("top", "bottom"):
+                raise ValueError(f"{label} {zone}: select top or bottom arch anchor")
+            if anchor == "top":
+                path = scale(path, yfact=-1, origin=(0,(y0+y1)/2))
             pieces = list(split(poly,path).geoms)
             centre = path.intersection(poly).intersection(opening)
             if len(pieces) != 2 or centre.geom_type != "LineString":
-                raise ValueError(f"{label} {zone}: arch must enter and leave through the bottom of the zone")
-            pieces.sort(key=lambda geom:-geom.centroid.y)
+                raise ValueError(f"{label} {zone}: arch must enter and leave through the {anchor} of the zone")
+            # Zone A remains the inside accent regardless of which edge it meets.
+            pieces.sort(key=lambda geom:geom.centroid.y if anchor=="top" else -geom.centroid.y)
             gap = path.buffer(half_gap,cap_style=2)
             parts = [piece.difference(gap) for piece in pieces]
         else:

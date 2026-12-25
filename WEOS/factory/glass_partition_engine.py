@@ -178,6 +178,10 @@ def compute_partition(cfg, *, geometry_only=False):
     vertical_rate = setting("verticalRate", defaults.get("vertical"))
     horizontal_rate = setting("horizontalRate", defaults.get("horizontal"))
     divider_rate = setting("dividerRate", defaults.get("divider"))
+    # Old fully priced snapshots did not bill bending; do not rewrite them.
+    # A new design (or explicit override) uses the current catalogue setting.
+    historical_bending = ("trackSpanMm" in overrides and "bendingRate" not in overrides)
+    bending_rate = 0.0 if historical_bending else setting("bendingRate")
     track_rate = setting("trackRatePerFt")
     corner_rate = setting("cornerRate")
     divider_connector_rate = setting("dividerConnectorRate")
@@ -337,6 +341,7 @@ def compute_partition(cfg, *, geometry_only=False):
     frozen_layouts = deepcopy(layouts)
     glass_groups = {}
     custom_divider_segments = []
+    bending_plan = []
     custom_connectors = 0
     custom_hold = []
     kerf = setting("dividerStockKerfMm")
@@ -413,6 +418,17 @@ def compute_partition(cfg, *, geometry_only=False):
                                              "texture":spec["type"]=="custom", "finish":spec["finish"],
                                              "horizontalFlutes":spec.get("horizontalFlutes", False)})
             for guide in guides:
+                if guide["curved"]:
+                    lengths = [seg["lengthMm"] for seg in guide["segments"]]
+                    if lengths:
+                        # Each independent arch/bent member gets its own stock
+                        # consumption, minimum one full bar. Multiple pieces of
+                        # that arch can share a bar if they physically fit.
+                        bars = stock_bars(lengths, profile_stock, kerf)
+                        bending_plan.append(dict(panel=name, zone=guide["zone"], mode=guide["mode"],
+                            developedLengthMm=round(sum(lengths),3), segmentLengthsMm=lengths,
+                            stockLengthMm=profile_stock, stockBars=bars,
+                            ratePerBar=bending_rate, amount=None if bending_rate is None else round(bars*bending_rate,2)))
                 if guide["mode"] not in ("oval","capsule"):
                     custom_connectors += basis["connectorsPerDivider"]
                 for seg in guide["segments"]:
@@ -445,6 +461,11 @@ def compute_partition(cfg, *, geometry_only=False):
     row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
     row("custom_divider", "Custom divider – billed stock bars", stock_bars(custom_divider_segments, profile_stock, kerf), "pc", divider_rate)
+    bending_bars = sum(entry["stockBars"] for entry in bending_plan)
+    if bending_bars and not historical_bending:
+        row("bending", "Bending service – full profile stock lengths", bending_bars, "bar", bending_rate)
+        rows[-1]["stockLengthMm"] = profile_stock
+        rows[-1]["bendingPlan"] = bending_plan
     row("gi", "Heavy-duty GI corner connector", n * basis["cornersPerPanel"], "pc", corner_rate)
     row("divider_connector", "Divider connector", dividers * basis["connectorsPerDivider"] + custom_connectors, "pc", divider_connector_rate)
     row("sliding_kit", f"Sliding hardware kit {key}", 1, "set", kit_rate)
@@ -509,7 +530,7 @@ def compute_partition(cfg, *, geometry_only=False):
                     slidingBottomGapMm=moving_gap, fixedBottomGapMm=fixed_gap, cutStepMm=step,
                     profileStockMm=profile_stock, trackStockFt=track_stocks, glassHeightStockMm=glass_heights,
                     glassWidthStockMm=glass_widths, verticalRate=vertical_rate, horizontalRate=horizontal_rate,
-                    dividerRate=divider_rate, trackRatePerFt=track_rate, cornerRate=corner_rate,
+                    dividerRate=divider_rate, bendingRate=bending_rate, trackRatePerFt=track_rate, cornerRate=corner_rate,
                     dividerConnectorRate=divider_connector_rate, kitRate=kit_rate, labourPerSqft=labour,
                     installationPerSet=install, markupPercent=markup, trackSpanMm=track_span,
                     laneDepthMm=depth_per_lane, dividerStockKerfMm=kerf, **masses)
@@ -547,7 +568,7 @@ def compute_partition(cfg, *, geometry_only=False):
                 unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
-                fixingNote=fixing_note, fixingNoteVersion=2, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold,
+                fixingNote=fixing_note, fixingNoteVersion=2, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold, bendingStockPlan=bending_plan, bendingStockBars=bending_bars,
                 markedDimensions=marked_dimensions, outdatedMemberDimensions=outdated_dimensions, extraWork=extra_work,
                 partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,
                                          **({"assemblyPaths":assembly_paths} if assembly_paths else {}),

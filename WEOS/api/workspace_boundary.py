@@ -42,6 +42,12 @@ def is_public_api(method: str, path: str) -> bool:
         # with 404. Keep its non-disclosure behavior, without exempting future routes.
         return True
     if method in {"GET", "HEAD"}:
+        gallery_prefix="/api/public/woodenmax/telescopic-gallery/"
+        # Static public gallery only, single preset ID. The route validates the
+        # name against its fixed catalogue and never accepts a filesystem path.
+        if path.startswith(gallery_prefix):
+            name=path[len(gallery_prefix):]
+            return bool(name) and len(name)<=32 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in name)
         return (path in PUBLIC_READ or path.startswith("/api/sections/")
                 or path.startswith("/api/public/package-quote/") and path != "/api/public/package-quote/save")
     if method == "POST":

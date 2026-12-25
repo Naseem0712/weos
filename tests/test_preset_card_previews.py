@@ -13,9 +13,10 @@ def test_native_thumbnail_assets_are_complete_and_safe():
     assert "HOLD · no verified layout" in html
     assert set(load("ventilator-c40"))==set(load("ventilator-c50"))==set(re.findall('data-vt-card="([^"]+)"',html))
     assert len(load("ventilator-c40"))==11
-    assert set(load("telescopic"))==set(re.findall('data-wm-tel-card="([^"]+)"',html))
-    assert len(load("telescopic"))==11
-    for name in ("engineering","ventilator-c40","ventilator-c50","telescopic"):
+    groups=("telescopic","telescopic-arches","telescopic-georgian")
+    assert set().union(*(set(load(name)) for name in groups))==set(re.findall('data-wm-tel-card="([^"]+)"',html))
+    assert [len(load(name)) for name in groups]==[11,6,10]
+    for name in ("engineering","ventilator-c40","ventilator-c50",*groups):
         for asset in load(name).values():
             root=ET.fromstring(asset)
             assert root.tag.endswith("svg") and root.get("viewBox") and len(asset)<200000

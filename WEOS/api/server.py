@@ -5859,6 +5859,19 @@ def api_woodenmax_telescopic_options() -> Response:
         raise HTTPException(503, "Telescopic options temporarily unavailable.", headers=headers) from exc
 
 
+@app.get("/api/public/woodenmax/telescopic-gallery/{preset}")
+def api_woodenmax_telescopic_thumbnail(preset: str) -> Response:
+    from WEOS.factory.woodenmax_telescopic import TelescopicPricingUnavailable, telescopic_gallery_thumbnail
+    try:
+        svg=telescopic_gallery_thumbnail(preset)
+    except (ValueError,KeyError) as exc:
+        raise HTTPException(status_code=404,detail="Unknown gallery design.") from exc
+    except (TelescopicPricingUnavailable,FileNotFoundError) as exc:
+        raise HTTPException(status_code=503,detail="Preview temporarily unavailable.") from exc
+    return Response(svg,media_type="image/svg+xml",headers={
+        "Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff",
+        "Content-Security-Policy":"default-src 'none'; style-src 'none'; sandbox"})
+
 @app.post("/api/public/woodenmax/telescopic-preview")
 def api_woodenmax_telescopic_preview(body: WoodenMaxTelescopicPreviewBody, request: Request) -> Response:
     from WEOS.factory.woodenmax_telescopic import TelescopicPricingUnavailable, telescopic_public_preview
