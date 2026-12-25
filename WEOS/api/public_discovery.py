@@ -65,6 +65,7 @@ def unspecified(req, options):
         fields+=['vent_series']
         if req.layout in ('split','fixed','side_louver','top_hung_fan_bottom_fixed'): fields+=['divider_width_mm','orientation']
         if req.layout=='side_louver': fields+=['exhaust']
+        if req.layout=='side_louver' and req.exhaust: fields+=['fan_placement']
         if req.layout=='top_hung_fan_bottom_fixed': fields+=['top_height_mm']
         if req.layout in ('full_cutout','top_hung_fan_bottom_fixed') or (req.layout=='side_louver' and req.exhaust): fields+=['fan_diameter_mm']
     return [k for k in fields if k not in req.model_fields_set or getattr(req,k,None) is None]
@@ -95,7 +96,7 @@ def add_context(req, options, result):
         config={k:result.get(k) for k in ('product','width_mm','height_mm','qty','layout','glass','finish')}
         if req.product=='ventilator':
             d=result.get('selected_dimensions',{})
-            config.update(vent_series=result.get('series'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=str(d['exhaust']).lower() if 'exhaust' in d else None)
+            config.update(vent_series=result.get('series'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=str(d['exhaust']).lower() if 'exhaust' in d else None,fan_placement=d.get('fan_placement') if req.fan_placement is not None else None,fan_bay_mm=d.get('fan_bay_mm'))
         result['design_preview_url']=meta['product_url']+'#'+_frag({'preview':'1',**config})
         result['design_preview_note']='Prefilled exact configuration; click Generate native preview to see the drawing. Native geometry can still require review; this is not manufacturing approval.'
     else:
@@ -114,7 +115,7 @@ def add_context(req, options, result):
         defaults=_default_values(req,options)
         if req.product=='ventilator':
             d=result.get('selected_dimensions',{})
-            defaults.update(vent_series=result.get('series','40mm_casement_standard'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=d.get('exhaust'))
+            defaults.update(vent_series=result.get('series','40mm_casement_standard'),divider_width_mm=d.get('left_divider_nominal_mm'),top_height_mm=d.get('top_nominal_height_mm'),fan_diameter_mm=d.get('fan_diameter_mm'),orientation=d.get('orientation'),exhaust=d.get('exhaust'),fan_placement=d.get('fan_placement','below_louvers'))
         result['assumptions']={k:result.get(k,defaults.get(k)) for k in missing}
         result['confirmation_required']=missing
         result['estimate_mode']='illustrative_default_scenario'

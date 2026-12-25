@@ -24,7 +24,7 @@ def cfg(preset,series=DEFAULT_SERIES,**kw):
 
 @pytest.mark.parametrize("series",[DEFAULT_SERIES,"50mm_casement_prestige"])
 @pytest.mark.parametrize("preset,count,panes,clips",[("fixed_full",0,1,1),("fixed",1,2,2),
-    ("split",1,2,None),("full_cutout",0,1,1),("side_louver",1,1,1),("top_hung_fan_bottom_fixed",2,3,None)])
+    ("split",1,2,None),("full_cutout",0,1,1),("side_louver",2,1,1),("top_hung_fan_bottom_fixed",2,3,None)])
 def test_native_preset_bom_preview_and_connector_parity(seller,series,preset,count,panes,clips):
     q=compute_ventilator(cfg(preset,series,exhaust=True)); plan=q["presetPlan"]
     assert len(plan["dividers"])==count and len(plan["panes"])==panes
@@ -105,3 +105,73 @@ def test_factory_export_has_exact_preset_hold_without_generic_stock(seller):
     assert len(row["materials"])==len(q["presetPlan"]["cuts"])
     assert any("Ø200" in p["position"] and p["templateRequired"] for p in row["glass"]["panes"] if p.get("cutout"))
     assert row["elevationData"].startswith("data:image/svg+xml;base64,")
+
+@pytest.mark.parametrize("series",[DEFAULT_SERIES,"50mm_casement_prestige"])
+@pytest.mark.parametrize("placement",["above_louvers","below_louvers","left_of_louvers","right_of_louvers"])
+def test_fan_bay_disjoint_and_exact_mullion_bom(seller,series,placement):
+    req=cfg("side_louver",series,exhaust=True,fanPlacement=placement,fanBayMm=250,louversSide="right")
+    # Give the adjacent split enough clear width for two separate bays.
+    req["widthMm"]=1200
+    q=compute_ventilator(req); plan=q["presetPlan"]
+    fan=next(p for p in plan["panels"] if p["role"]=="fan_bay")
+    louver=next(p for p in plan["panels"] if p["role"]=="louvers")
+    assert min(fan["widthMm"],fan["heightMm"])>200
+    assert not (fan["x"]<louver["x"]+louver["widthMm"] and louver["x"]<fan["x"]+fan["widthMm"]
+                and fan["y"]<louver["y"]+louver["heightMm"] and louver["y"]<fan["y"]+fan["heightMm"])
+    assert len(plan["dividers"])==2 and sum(c["qty"] for c in plan["cuts"] if c["use"]=="mullion")==2
+    assert sum(r["qty"] for r in q["items"] if r["key"]=="mullion_connector")==4
+    assert len(plan["panes"])==1 and not any(p.get("cutout") for p in plan["panes"])
+    assert not any(c["use"]=="glass_clip" and c["sides"].startswith(fan["id"]+" ") for c in plan["cuts"])
+    assert next(r for r in q["items"] if r["key"]=="louvers")["qty"]==pytest.approx(louver["widthMm"]*louver["heightMm"]/92903.04,abs=.0001)
+    assert next(r for r in q["items"] if r["key"]=="fan_mount")["rate"]==0 and q["geometryStatus"]=="HOLD"
+    doc=ET.fromstring(ventilator_svg(req,q))
+    for g in [e for e in doc.iter() if e.get("data-panel-id")]:
+        assert not(any(e.get("data-louver") for e in g.iter()) and any(e.get("data-fan-housing") for e in g.iter()))
+    assert any(e.get("data-fan-bay") for e in doc.iter())
+
+def test_screenshot_dimensions_and_direct_glass_cut(seller):
+    req=cfg("side_louver",exhaust=True,louversSide="right")
+    req.update(widthMm=600,heightMm=450,qty=1,sectionSeries=DEFAULT_SERIES)
+    q=compute_ventilator(req);plan=q["presetPlan"]
+    assert [(p["role"],p["widthMm"],p["heightMm"]) for p in plan["panels"]]==[
+        ("glass",262.9,401.0),("louvers",262.9,131.85),("fan_bay",262.9,243.95)]
+    assert q["geometryStatus"]=="HOLD" and len(plan["panes"])==1
+    direct=compute_ventilator({**req,"fanPlacement":"glass_cutout"})
+    assert len(direct["presetPlan"]["dividers"])==1 and len(direct["presetPlan"]["panes"])==1
+    assert direct["presetPlan"]["panes"][0]["cutout"]["diameterMm"]==200
+    assert not any(r["key"]=="fan_mount" for r in direct["items"])
+    with pytest.raises(ValueError,match="Fan opening"):
+        compute_ventilator({**req,"fanDiameterMm":263})
+    with pytest.raises(ValueError,match="Fan opening"):
+        compute_ventilator({**req,"fanBayMm":190})
+    with pytest.raises(ValueError,match="does not use"):
+        compute_ventilator({**req,"fanPlacement":"glass_cutout","fanBayMm":230})
+
+def test_historical_overlay_not_procured_or_repriced(seller):
+    from WEOS.factory.materials_list import materials_rows_for_line
+    from WEOS.factory.project_engine import calculate_line
+    req=cfg("side_louver",exhaust=True)
+    q=compute_ventilator(req)
+    q["presetPlan"]["panels"][0].update(role="louvers_fan",fan={"diameterMm":200})
+    q["sellingTotal"]=12345.67
+    q["manualRatePerUnit"]=100
+    q["sellingPerUnit"]=100
+    q["qty"]=2
+    line={"product":"bathroom_ventilator","productType":"bathroom_ventilator","width":900,"height":800,"qty":2,
+          "options":{"ventilator":req,"ventilatorQuote":q}}
+    out=materials_rows_for_line(line)
+    assert not out["materials"] and "historical fan/louver overlap" in " ".join(out["procurementWarnings"])
+    assert "historical fan/louver overlap" in ventilator_svg(req,q)
+    assert calculate_line(line,include_preview=False)["selling"]["sellingAmount"]==12345.67
+
+def test_public_placement_metadata_and_rates(seller):
+    result=estimate(600,450,1,"side_louver",exhaust=True,orientation="right",include_svg=True)
+    assert result["selected_dimensions"]["fan_placement"]=="below_louvers"
+    assert result["status"]=="HOLD" and result["fan_bay_clear_mm"]==243.95
+    assert [p["role"] for p in result["clear_bays"]]==["glass","louvers","fan_bay"]
+    assert "data-fan-bay" in result["svg"] and "total_before_gst" not in result
+    direct=estimate(600,450,1,"side_louver",exhaust=True,orientation="right",fan_placement="glass_cutout",include_svg=True)
+    assert direct["selected_dimensions"]["fan_placement"]=="glass_cutout"
+    assert [p["role"] for p in direct["clear_bays"]]==["fan_glass","louvers"]
+    reject=estimate(600,450,1,"side_louver",exhaust=True,orientation="right",fan_diameter_mm=263)
+    assert reject["status"]=="HOLD" and reject["hold_code"]=="unsupported_dimensions" and "does not fit" in reject["reason"]

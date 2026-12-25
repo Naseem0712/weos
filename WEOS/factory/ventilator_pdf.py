@@ -70,6 +70,8 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
         c.saveState()
         try:
             plan=q["presetPlan"]
+            if any(p.get("fan") and p.get("role","").startswith("louvers") for p in plan["panels"]):
+                raise ValueError("Historical fan/louver overlap, edit layout")
             scale=min((box_w-24)/width,(box_h-42)/height)
             ox=x+(box_w-width*scale)/2; oy=y+21
             def box(bx,by,bw,bh,fill=True):
@@ -100,6 +102,7 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
                         row=by+bh*j/(p["illustrativeSlats"]+2)
                         c.setFillColorRGB(.8,.8,.8);box(bx,row,bw,bh/22)
                 else:
+                    if role=="fan_bay": c.setFillColorRGB(1,1,1)
                     box(bx,by,bw,bh)
                     if role=="top_hung":
                         sash=p["sash"];sx,sy,sw,sh=sash["x"],sash["y"],sash["widthMm"],sash["heightMm"]
@@ -136,6 +139,10 @@ def draw_ventilator_elevation(c, line: Mapping[str, Any], x: float, y: float, bo
     right_role = _s(q.get("rightRole"), "top_hung")
     exhaust = bool(q.get("exhaust")) or mode == "full_cutout"
     exhaust_side = _s(q.get("exhaustSide"), "center")
+    if mode=="split" and exhaust and "louvers" in (left_role,right_role):
+        c.setFillColorRGB(.75,.15,.05);c.setFont("Helvetica",8)
+        c.drawString(x+5,y+box_h/2,"HOLD: legacy fan/louver layout requires a separate bay")
+        return True
     fan_d = max(_f(q.get("fanDiameterMm"), 200), 40.0)
     hinge_n = min(max(_i(q.get("hingeCount") or q.get("hingesPerDoor"), 2), 2), 6)
     handle_on = bool(q.get("handle"))

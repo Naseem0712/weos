@@ -6,6 +6,7 @@ from WEOS.factory.fmt import mm_n, money_n
 
 PRESETS = ("split", "fixed", "fixed_full", "full_cutout", "side_louver", "top_hung_fan_bottom_fixed")
 SERIES = ("40mm_casement_standard", "50mm_casement_prestige")
+FAN_PLACEMENTS = ("below_louvers", "above_louvers", "left_of_louvers", "right_of_louvers", "glass_cutout")
 SQMM = 92903.04
 FT = 304.8
 
@@ -33,6 +34,16 @@ def preset_plan(cfg):
         raise ValueError("Choose left or right louver side.")
     def rw(role,width):
         return {"role":role,"widthMm":width}
+    diameter=float(cfg["fanDiameterMm"] if cfg.get("fanDiameterMm") is not None else 200)
+    fan_placement = str(cfg.get("fanPlacement") or "below_louvers")
+    if not isfinite(diameter) or diameter <= 0:
+        raise ValueError("Enter a positive fan opening diameter.")
+    if preset == "side_louver" and cfg.get("exhaust"):
+        if fan_placement not in FAN_PLACEMENTS:
+            raise ValueError("Choose a supported separate fan bay or direct glass cutout.")
+        if fan_placement=="glass_cutout" and cfg.get("fanBayMm") not in (None,""):
+            raise ValueError("A direct glass cutout does not use a separate fan bay dimension.")
+    fan_bay_mm = None
     if preset in ("fixed_full","full_cutout"):
         rows = [(h,[rw("fan_glass" if preset=="full_cutout" else "glass",w)])]
     elif preset=="top_hung_fan_bottom_fixed":
@@ -44,7 +55,9 @@ def preset_plan(cfg):
     else:
         roles=["glass","top_hung" if preset=="split" else "glass"]
         if preset=="side_louver":
-            roles[0]="louvers_fan" if cfg.get("exhaust") else "louvers"
+            roles[0]="louvers"
+            if cfg.get("exhaust") and fan_placement == "glass_cutout":
+                roles[1]="fan_glass"
         if side=="right": roles.reverse()
         rows=[(h,[rw(roles[0],left),rw(roles[1],w-left)])]
     bands=[]; panels=[]; dividers=[]
@@ -59,8 +72,44 @@ def preset_plan(cfg):
             role=p["role"]
             if j>1:
                 dividers.append({"axis":"vertical","x":float(x-face),"y":float(y),"width":float(face),"height":float(rh)})
-            panels.append({"id":f"R{i}P{j}","role":role,"x":float(x),"y":float(y),"widthMm":float(pw),"heightMm":float(rh)})
-            rr.append({"role":"top_hung" if role=="top_hung" else "fix","widthMm":p["widthMm"]})
+            label=f"R{i}P{j}"
+            base={"role":"top_hung" if role=="top_hung" else "fix","widthMm":p["widthMm"]}
+            separate = preset=="side_louver" and role=="louvers" and cfg.get("exhaust") and fan_placement!="glass_cutout"
+            if separate:
+                vertical=fan_placement in ("left_of_louvers","right_of_louvers")
+                axis="vertical" if vertical else "horizontal"
+                available=(pw if vertical else rh)-face
+                cross=rh if vertical else pw
+                if min(available,cross)<=_num(diameter):
+                    raise ValueError("Fan opening does not fit a separately framed clear bay; enlarge the selected bay or use a glass cutout.")
+                explicit=cfg.get("fanBayMm")
+                # Without a measured bay size, reserve a proportional clear
+                # space greater than the hole diameter. Not a manufacturer
+                # housing allowance; this schematic fit is always HOLD.
+                fan_size=(_num(explicit) if explicit not in (None,"") else
+                          max(available/2,_num(diameter)+(available-_num(diameter))/4))
+                if not _num(diameter)<fan_size<available:
+                    raise ValueError("Fan opening does not fit the requested separate clear bay.")
+                fan_bay_mm=float(fan_size)
+                first_fan=fan_placement in ("above_louvers","left_of_louvers")
+                first=fan_size if first_fan else available-fan_size
+                second=available-first
+                roles2=("fan_bay","louvers") if first_fan else ("louvers","fan_bay")
+                base["subdivision"]={"axis":axis,"firstRatio":float(first/available),
+                                     "children":[{"role":"fix"},{"role":"fix"}]}
+                for k,(child_role,child_span) in enumerate(zip(roles2,(first,second)),1):
+                    advance=(first+face) if k==2 else _num(0)
+                    panels.append({"id":f"{label}.{k}","role":child_role,
+                                   "x":float(x+advance) if vertical else float(x),
+                                   "y":float(y) if vertical else float(y+advance),
+                                   "widthMm":float(child_span if vertical else pw),
+                                   "heightMm":float(rh if vertical else child_span)})
+                dividers.append({"axis":axis,"x":float(x+first) if vertical else float(x),
+                                 "y":float(y) if vertical else float(y+first),
+                                 "width":float(face if vertical else pw),"height":float(rh if vertical else face)})
+            else:
+                panels.append({"id":label,"role":role,"x":float(x),"y":float(y),"widthMm":float(pw),"heightMm":float(rh)})
+            rr.append(base)
             x+=pw+face
         bands.append({"heightMm":rows[i-1][0],"panels":rr}); y+=rh+face
     # Native plan uses the original nominal ratios and exact workshop profile set.
@@ -70,10 +119,12 @@ def preset_plan(cfg):
              "casementLayout":layout})
     if not plan or not plan.get("cuts") or plan.get("state")=="hold":
         raise ValueError("Native casement workshop geometry cannot size this preset.")
-    louver_ids={p["id"] for p in panels if p["role"].startswith("louvers")}
-    # Louver bays are not glazed and do not inherit fixed-lite clips or panes.
-    cuts=[c for c in plan["cuts"] if not (c["use"]=="glass_clip" and any(c["sides"].startswith(k+" ") for k in louver_ids))]
-    panes=[p for p in plan["panes"] if not any(p["position"].startswith(k+" ") for k in louver_ids)]
+    louver_ids={p["id"] for p in panels if p["role"]=="louvers"}
+    dedicated_fan_ids={p["id"] for p in panels if p["role"]=="fan_bay"}
+    non_glass=louver_ids|dedicated_fan_ids
+    # Neither louvers nor a separate fan mounting bay is a glass pane.
+    cuts=[c for c in plan["cuts"] if not (c["use"]=="glass_clip" and any(c["sides"].startswith(k+" ") for k in non_glass))]
+    panes=[p for p in plan["panes"] if not any(p["position"].startswith(k+" ") for k in non_glass)]
     for panel in panels:
         if panel["role"]=="top_hung":
             matching=[c for c in cuts if c["use"]=="door" and c["sides"].startswith(panel["id"]+" ")]
@@ -88,8 +139,7 @@ def preset_plan(cfg):
         if panel["role"].startswith("louvers"):
             # Schematic display only: the spacing and blade geometry are not
             # issued as cuts and retain mandatory fabrication review.
-            panel["illustrativeSlats"]=7
-    diameter=float(cfg.get("fanDiameterMm") or 200)
+            panel["illustrativeSlats"]=max(1,min(7,int(panel["heightMm"]/28)))
     fan_panels=[p for p in panels if "fan" in p["role"]]
     if fan_panels and (not isfinite(diameter) or diameter<=0 or any(diameter>=min(p["widthMm"],p["heightMm"]) for p in fan_panels)):
         raise ValueError("Fan opening does not fit the selected clear bay.")
@@ -98,7 +148,7 @@ def preset_plan(cfg):
         panel["fan"]={"diameterMm":diameter,"centreXFromBayLeftMm":panel["widthMm"]/2,
                       "centreYFromBayTopMm":panel["heightMm"]/2,"fabricationStatus":"HOLD"}
         for pane in panes:
-            if pane["position"].startswith(panel["id"]+" "):
+            if panel["role"]=="fan_glass" and pane["position"].startswith(panel["id"]+" "):
                 pane["fabricationStatus"]="HOLD"
                 pane["cutout"]={"shape":"circle","diameterMm":diameter,
                     "centreXFromPaneLeftMm":pane["widthMm"]/2,
@@ -106,13 +156,17 @@ def preset_plan(cfg):
                     "verifyBeforeToughening":True}
                 if diameter>=min(pane["widthMm"],pane["heightMm"]):
                     raise ValueError("Fan opening does not fit the actual glass pane.")
-    if fan_panels: checks.append("Fan cutout fabrication, glass edge clearance, housing outside diameter and equipment specification require verification before glass toughening.")
+    if any(p["role"]=="fan_glass" for p in fan_panels):
+        checks.append("Fan cutout fabrication, glass edge clearance, housing outside diameter and equipment specification require verification before glass toughening.")
+    if dedicated_fan_ids:
+        checks.append("Separate fan bay: confirm housing outer dimensions, mounting/infill material, support and clearance; no glass/clip or louver runs through this bay.")
     if louver_ids: checks.append("Louver blade fabrication and retention detail require vendor verification.")
     if len(dividers)!=sum(c["qty"] for c in cuts if c["use"]=="mullion"):
         raise ValueError("Ventilator geometry and native mullion count disagree.")
     return {"preset":preset,"panels":panels,"dividers":dividers,"cuts":cuts,"panes":panes,
             "checks":checks,"geometryState":"HOLD" if checks else "sized",
-            "layout":layout,"glazingUnit":plan.get("glazingUnit"),"frameFaceMm":float(edge),"mullionFaceMm":float(face),"fanDiameterMm":diameter}
+            "layout":layout,"glazingUnit":plan.get("glazingUnit"),"frameFaceMm":float(edge),"mullionFaceMm":float(face),"fanDiameterMm":diameter,
+            **({"fanPlacement":fan_placement,"fanBayMm":fan_bay_mm} if preset=="side_louver" and cfg.get("exhaust") else {})}
 
 
 def apply_preset(cfg, q):
@@ -164,9 +218,10 @@ def apply_preset(cfg, q):
     for r in hardware:
         if r["name"] in actual_names:
             add("casement_hardware",r["name"],r["qty"],r["unit"].lower(),r["unitRate"],source=r["source"])
-    for role,key,ratefield in (("louvers","louvers","louverPerSqft"),("louvers_fan","louvers","louverPerSqft")):
-        a=sum(p["widthMm"]*p["heightMm"] for p in plan["panels"] if p["role"]==role)/SQMM
-        add(key,"Horizontal louvers",a,"sqft",float(rates.get(ratefield) or 0))
+    a=sum(p["widthMm"]*p["heightMm"] for p in plan["panels"] if p["role"]=="louvers")/SQMM
+    add("louvers","Horizontal louvers",a,"sqft",float(rates.get("louverPerSqft") or 0))
+    bay_count=sum(p["role"]=="fan_bay" for p in plan["panels"])
+    add("fan_mount","Dedicated fan bay mounting/infill (verify material and rate)",bay_count,"pc",float(rates.get("fanBayMountingPerPc") or 0))
     fan=sum("fan" in p["role"] for p in plan["panels"])
     add("exhaust",f"Exhaust opening Ø{mm_n(plan['fanDiameterMm'])} mm",fan,"pc",float(rates.get("fanOpeningPerPc") or 0))
     for r in q["items"]:
@@ -178,6 +233,7 @@ def apply_preset(cfg, q):
         add("hinge","Casement hinges (top)",hung*q["hingesPerDoor"],"pc",float(rates.get("hingePerPc") or 0))
     q.update(items=items,bomDetails=items,panels=plan["panels"],layoutPreset=plan["preset"],
              presetPlan=plan,geometryStatus=plan["geometryState"],missingClip=bool(profile.get("missingClip")),exhaust=bool(fan),
+             **({"fanPlacement":plan["fanPlacement"],"fanBayMm":plan.get("fanBayMm")} if "fanPlacement" in plan else {}),
              handle=bool(hung and cfg.get("handle",True)),hingeCount=hung*q["hingesPerDoor"],
              bomTotal=money_n(sum(x["amount"] for x in items)+q["extrasTotal"]))
     return q
@@ -188,6 +244,10 @@ def preset_svg(cfg,q):
     from WEOS.factory.svg_export import _dim_line_h,_dim_line_v
     from WEOS.factory.powder_finishes import colour_structure
     plan=q["presetPlan"]; w,h=q["widthMm"],q["heightMm"]
+    if any(p.get("fan") and p.get("role","").startswith("louvers") for p in plan["panels"]):
+        # Preserve the saved quote snapshot; never redraw the old invalid
+        # overlay as if it were an approved construction detail.
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" width="360" height="120"><text x="10" y="28" font-size="10">HOLD: historical fan/louver overlap.</text><text x="10" y="48" font-size="10">Edit layout to specify a separate fan bay or glass cutout.</text></svg>'
     s=210/h; x0,y0=24,28; ew,eh=w*s,h*s; stroke="#222"; sw=.65
     parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{ew+90}" height="{eh+101}" viewBox="0 0 {ew+90} {eh+101}" data-model-system="ventilator" data-layout-preset="{escape(plan["preset"])}">',
            '<rect width="100%" height="100%" fill="white"/>',
@@ -202,6 +262,8 @@ def preset_svg(cfg,q):
             for j in range(1,p["illustrativeSlats"]+1):
                 row=y+ph*j/(p["illustrativeSlats"]+2)
                 parts.append(f'<rect x="{x}" y="{row}" width="{pw}" height="{ph/22}" fill="#d7dadd" stroke="{stroke}" stroke-width="{sw}" data-louver="1"/>')
+        elif role=="fan_bay":
+            parts.append(f'<rect x="{x}" y="{y}" width="{pw}" height="{ph}" fill="#fff" stroke="{stroke}" stroke-width="{sw}" data-fan-bay="1"/>')
         elif role=="fan_glass":
             _glass_with_cutout(parts,x,y,pw,ph,x+pw/2,y+ph/2,plan["fanDiameterMm"]*s,fill,stroke)
         else:

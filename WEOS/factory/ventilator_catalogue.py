@@ -17,7 +17,7 @@ VENT_D_HANDLE_ID = "ventilator_d_type_handle_set"
 SELLER_D_HANDLE_REFERENCE = 550.0
 RATE_KEYS = frozenset({"glassPerSqft", "outerPerRft", "sashPerRft", "mullionPerRft",
                        "handlePerPc", "hingePerPc", "louverPerSqft", "fanOpeningPerPc",
-                       "meshPerSqft", "labourPerSqft", "installationPerSqft"})
+                       "meshPerSqft", "labourPerSqft", "installationPerSqft", "fanBayMountingPerPc"})
 
 
 def _number(value, *, allow_zero=False):

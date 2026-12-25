@@ -1184,7 +1184,18 @@ def _ventilator_line_result(line: Mapping[str, Any], *, include_preview: bool = 
         cfg["saleUnit"] = line.get("saleUnit")
     if cfg.get("manualRatePerUnit") in (None, "") and line.get("sellingRate") not in (None, ""):
         cfg["sellingRate"] = line.get("sellingRate")
-    q = compute_ventilator(cfg)
+    old_overlap=any(p.get("fan") and p.get("role","").startswith("louvers")
+                    for p in (prior.get("presetPlan") or {}).get("panels",[])) or (
+                    not prior.get("layoutPreset") and prior.get("mode")=="split" and prior.get("exhaust")
+                    and "louvers" in (prior.get("leftRole"),prior.get("rightRole")))
+    # Existing saved snapshots keep their quoted amounts. They are not
+    # manufacturing plans and must not be silently converted/repriced.
+    if old_overlap and not cfg.get("fanPlacement"):
+        if any(float(cfg.get(k) or 0)!=float(prior.get(k) or 0) for k in ("widthMm","heightMm","qty")):
+            raise ValueError("Edit the historical fan/louver overlap with a separate fan bay or glass cutout before changing dimensions or quantity.")
+        q= dict(prior,geometryStatus="HOLD")
+    else:
+        q = compute_ventilator(cfg)
     qty = int(line.get("qty") or line.get("quantity") or 1)
     unit_total = float(q.get("sellingTotal") or 0.0)
     subtotal = round(unit_total, 2)

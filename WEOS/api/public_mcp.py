@@ -108,7 +108,7 @@ PRODUCTS = {
 LAYOUTS = ["auto", "1+1", "1+2", "1+3", "1+4", "1+5", "2+2"]
 
 
-VENT_FIELDS = ("vent_series","fan_diameter_mm","divider_width_mm","top_height_mm","orientation","exhaust")
+VENT_FIELDS = ("vent_series","fan_diameter_mm","divider_width_mm","top_height_mm","orientation","exhaust","fan_placement","fan_bay_mm")
 
 def vent_kwargs(req):
     return {("series" if k=="vent_series" else k):getattr(req,k) for k in VENT_FIELDS if getattr(req,k,None) is not None}
@@ -126,6 +126,8 @@ class Request(BaseModel):
 
     vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
     fan_diameter_mm: float | None = Field(default=None, gt=0, le=2400)
+    fan_placement: Literal["below_louvers","above_louvers","left_of_louvers","right_of_louvers","glass_cutout"] | None = None
+    fan_bay_mm: float | None = Field(default=None, gt=0, le=2400)
     divider_width_mm: float | None = Field(default=None, gt=0, le=2400)
     top_height_mm: float | None = Field(default=None, gt=0, le=2400)
     orientation: Literal["left","right"] | None = None

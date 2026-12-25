@@ -10,7 +10,7 @@ from WEOS.factory.tenant_catalogue import vendor_gst
 PUBLIC_GLASS = {"5mm_frosted_tuff": ("frosted", "5 mm frosted toughened"),
                 "5mm_clear_toughened": ("clear", "5 mm clear toughened")}
 PUBLIC_FINISH = {"matt_black", "white"}
-from WEOS.factory.ventilator_presets import PRESETS, SERIES
+from WEOS.factory.ventilator_presets import PRESETS, SERIES, FAN_PLACEMENTS
 PUBLIC_LAYOUTS = set(PRESETS)
 
 
@@ -26,12 +26,13 @@ def options():
             "maximumGlassThicknessBySeries":{SERIES[0]:24,SERIES[1]:30},
             "defaultGlass": "5mm_frosted_tuff", "finishes": ["matt_black", "white"],
             "defaultFinish": "matt_black", "series": DEFAULT_SERIES,
+            "fanPlacements":list(FAN_PLACEMENTS),"defaultFanPlacement":"below_louvers",
             "minimumBillingSqft": DEFAULT_MINIMUM,
-            "editableFields": {"vent_series":"Select a published casement series", "divider_width_mm":"Nominal left module width for two-bay presets", "top_height_mm":"Nominal top row height for top-hung/fan/bottom-fixed", "fan_diameter_mm":"Whole-mm opening diameter for fan layouts; verify actual hole and hardware", "orientation":"left or right for side-by-side presets", "exhaust":"Boolean, optional only for side_louver"},
+            "editableFields": {"vent_series":"Select a published casement series", "divider_width_mm":"Nominal left module width for two-bay presets", "top_height_mm":"Nominal top row height for top-hung/fan/bottom-fixed", "fan_diameter_mm":"Whole-mm opening diameter for fan layouts; verify actual hole and hardware", "orientation":"left or right for side-by-side presets", "exhaust":"Boolean, optional only for side_louver", "fan_placement":"Separate bay below/above/left/right of louvers (default below), or existing fixed glass cutout", "fan_bay_mm":"Optional clear fan bay dimension along the selected split axis; hardware fit still requires verification"},
             "priceScope": "Supply only; installation and GST excluded."}
 
 
-def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_black", *, include_svg=False, series=DEFAULT_SERIES, fan_diameter_mm=None, divider_width_mm=None, top_height_mm=None, orientation=None, exhaust=False):
+def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_black", *, include_svg=False, series=DEFAULT_SERIES, fan_diameter_mm=None, divider_width_mm=None, top_height_mm=None, orientation=None, exhaust=False, fan_placement=None, fan_bay_mm=None):
     from WEOS.factory.ventilator_engine import compute_ventilator, ventilator_svg
     from WEOS.factory.woodenmax_rate_source import WOODENMAX_CATALOGUE_GST
 
@@ -45,6 +46,11 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
     side_layout = layout in {"split","fixed","side_louver","top_hung_fan_bottom_fixed"}
     if not isinstance(exhaust,bool) or (exhaust and layout!="side_louver"):
         raise ValueError("Additional exhaust is only selectable on the side-louver preset.")
+    side_fan=layout=="side_louver" and exhaust
+    if fan_placement is not None and (not side_fan or fan_placement not in FAN_PLACEMENTS):
+        raise ValueError("Fan placement is selectable only for the side-louver exhaust preset.")
+    if fan_bay_mm is not None and (not side_fan or fan_placement=="glass_cutout" or isinstance(fan_bay_mm,bool) or not isinstance(fan_bay_mm,(int,float)) or not isfinite(fan_bay_mm) or fan_bay_mm<=0 or fan_bay_mm>=max(w,h)):
+        raise ValueError("Enter an applicable positive clear separate fan bay dimension.")
     if orientation is not None and (not side_layout or orientation not in {"left","right"}):
         raise ValueError("Choose a compatible left/right orientation.")
     for name, value, cap, applicable in (
@@ -78,6 +84,7 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
            "layoutPreset": layout, "fanDiameterMm": fan_diameter_mm if fan_diameter_mm is not None else 200,
            "exhaust": exhaust, "louversSide": orientation or "left",
            "leftWidthMm": divider_width_mm, "topHeightMm": top_height_mm,
+           **({"fanPlacement":fan_placement or "below_louvers","fanBayMm":fan_bay_mm} if side_fan else {}),
            "glassId": glass, "glassColour": colour, "glassLabel": label, "glassThicknessMm": spec["overallMm"],
            "glassToughened": tough, "handleName": "D-type", "saleUnit": "sqft",
            "supplyOnly": True, "_publicPricing": True}
@@ -85,8 +92,9 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
     try:
         try:
             q = compute_ventilator(cfg)
-        except (ValueError, FileNotFoundError):
-            response["reason"] = "Selected dimensions or specification cannot be sized with the verified casement preset."
+        except (ValueError, FileNotFoundError) as exc:
+            response["reason"] = ("The selected fan opening does not fit the available clear bay. Enlarge the bay or select direct glass cutout."
+                                  if "Fan opening" in str(exc) else "Selected dimensions or specification cannot be sized with the verified casement preset.")
             response["hold_code"]="unsupported_dimensions"
             return response
         if include_svg:
@@ -101,6 +109,10 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
         if fan_layout:
             response["selected_dimensions"]["fan_diameter_mm"]=q["presetPlan"]["fanDiameterMm"]
         if layout=="side_louver": response["selected_dimensions"]["exhaust"]=exhaust
+        if side_fan:
+            response["selected_dimensions"]["fan_placement"]=q["presetPlan"]["fanPlacement"]
+            if fan_bay_mm is not None: response["selected_dimensions"]["fan_bay_mm"]=fan_bay_mm
+            response["fan_bay_clear_mm"]=q["presetPlan"].get("fanBayMm")
         response["clear_bays"]=[{"role": p["role"],"width_mm":round(p["widthMm"],2),"height_mm":round(p["heightMm"],2)} for p in q["panels"]]
         if q["geometryStatus"] == "HOLD":
             response["fabrication_note"] = "Selected fan/louver fabrication requires verification before manufacturing or glass toughening."
@@ -119,8 +131,8 @@ def estimate(w, h, qty, layout="split", glass="5mm_frosted_tuff", finish="matt_b
             elif "louvers" in missing:
                 response["reason"] = "Selected louver blade and retention package has no verified matching rate."
                 response["hold_code"]="louver_package_missing"
-            elif "exhaust" in missing:
-                response["reason"] = "The selected exhaust opening hardware/fabrication package requires review."
+            elif "exhaust" in missing or "fan_mount" in missing:
+                response["reason"] = "The selected exhaust opening and dedicated fan bay mounting/infill package require review."
                 response["hold_code"]="fan_package_missing"
             elif "glass" in missing:
                 response["reason"] = "The exact selected glass tariff requires review."

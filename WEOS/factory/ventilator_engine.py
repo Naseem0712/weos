@@ -155,6 +155,8 @@ def format_ventilator_description(
         bits.append(str(q["layoutPreset"]).replace("_"," "))
         if q.get("exhaust"):
             bits.append(f"fan Ø{mm_n(q.get('fanDiameterMm') or 200)} mm")
+            if q.get("fanPlacement"):
+                bits.append(str(q["fanPlacement"]).replace("_"," "))
     elif mode == "full_cutout":
         bits.append(f"fan cut-out Ø{mm_n(q.get('fanDiameterMm') or cfg.get('fanDiameterMm') or 200)} mm")
     else:
@@ -190,6 +192,8 @@ def compute_ventilator(cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
     )
     exhaust = _bool(cfg.get("exhaust") or cfg.get("exhaustFan"), False) or mode == "full_cutout"
     exhaust_side = _side(cfg.get("exhaustSide") or cfg.get("fanSide"), "center" if mode == "full_cutout" else louvers_side)
+    if not cfg.get("layoutPreset") and mode=="split" and exhaust and louvers_fill=="louvers" and not cfg.get("_legacyPricing"):
+        raise ValueError("Choose a separate fan bay or direct glass cutout from the casement ventilator design presets.")
     fan_d = max(_f(cfg.get("fanDiameterMm") or cfg.get("fanDiaMm") or cfg.get("fanDiameter"), 200.0), 80.0)
     left_w = _f(cfg.get("leftWidthMm") or cfg.get("splitLeftMm"), 0.0)
     if left_w <= 0:
@@ -691,6 +695,8 @@ def ventilator_svg(cfg: Mapping[str, Any], quote: Mapping[str, Any] | None = Non
     right_role = _s(q.get("rightRole"), "top_hung")
     exhaust = bool(q.get("exhaust"))
     exhaust_side = _s(q.get("exhaustSide"), "center")
+    if mode=="split" and exhaust and "louvers" in (left_role,right_role):
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="110"><text x="10" y="30" font-size="11">HOLD: legacy fan/louver layout requires a separate bay.</text><text x="10" y="52" font-size="11">Edit with the casement ventilator presets.</text></svg>'
     hinge_n = _i(q.get("hingeCount") or q.get("hingesPerDoor"), 2)
     handle_on = bool(q.get("handle"))
     hinge_pos = _s(q.get("hingePosition") or q.get("hingeSide"), "top").lower()

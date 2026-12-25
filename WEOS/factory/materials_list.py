@@ -241,6 +241,9 @@ def _ventilator_preset_materials(line,cfg,include_elevations=False):
         if not isinstance(q,Mapping) or not q.get("presetPlan"):
             q=compute_ventilator(cfg)
         plan=q["presetPlan"]
+        if any(p.get("fan") and p.get("role","").startswith("louvers") for p in plan["panels"]):
+            out["procurementWarnings"].append("HOLD: historical fan/louver overlap. Edit layout to specify an independent fan bay or glass cutout.")
+            return out
         out["materials"]=[dict(c,kind="profile",cutLengthM=c.get("lengthM"),colour=q["colour"]) for c in plan["cuts"]]
         order_keys={"mullion_connector","casement_hardware","handle","hinge"}
         out["hardware"]=[{"name":r["label"],"qty":r["qty"],"unit":r["unit"]} for r in q["items"] if r["key"] in order_keys]

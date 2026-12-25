@@ -4568,6 +4568,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="rt-row" style="flex-wrap:wrap"><details><summary>Optional exact vendor rates</summary><div class="rt-row" style="flex-wrap:wrap">
                 <div><label class="l">Glass / sqft</label><input id="vtGlassRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
                 <div><label class="l">Handle / pc</label><input id="vtHandleRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
+                <div><label class="l">Fan bay mounting / pc</label><input id="vtFanMountRate" type="number" min="0" step=".01" placeholder="Confirm actual" style="width:90px"/></div>
                 <div><label class="l">Hinge / pc</label><input id="vtHingeRate" type="number" min="0" step=".01" placeholder="Catalogue" style="width:90px"/></div>
               </div></details></div>
               <div class="rt-row">
@@ -4577,7 +4578,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                   <button type="button" data-vt-preset="fixed">Two fixed</button>
                   <button type="button" data-vt-preset="fixed_full">Full fixed glass</button>
                   <button type="button" data-vt-preset="full_cutout">Fixed glass + fan hole</button>
-                  <button type="button" data-vt-preset="side_louver">Side louver + fixed / fan</button>
+                  <button type="button" data-vt-preset="side_louver">Side louvers + fixed / separate fan</button>
                   <button type="button" data-vt-preset="top_hung_fan_bottom_fixed">Top-hung + fan + bottom fixed</button>
                 </div>
                 <input type="hidden" id="vtLayoutPreset" value="split"/>
@@ -4602,6 +4603,16 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               <div class="rt-row">
                 <label class="chk" id="wrapVtExhaust" style="font-size:.78rem"><input id="vtExhaust" type="checkbox"/> Exhaust fan</label>
                 <div><label class="l">Fan Ø mm</label><input id="vtFanDia" type="number" min="1" step="1" value="200" style="width:72px"/></div>
+                <div id="wrapVtFanPlacement" hidden><label class="l">Fan placement</label>
+                  <select id="vtFanPlacement" style="width:145px">
+                    <option value="below_louvers">Separate bay below louvers</option>
+                    <option value="above_louvers">Separate bay above louvers</option>
+                    <option value="left_of_louvers">Separate bay left of louvers</option>
+                    <option value="right_of_louvers">Separate bay right of louvers</option>
+                    <option value="glass_cutout">Cut through existing fixed glass</option>
+                  </select>
+                </div>
+                <div id="wrapVtFanBay" hidden><label class="l">Fan clear bay mm</label><input id="vtFanBay" type="number" min="1" step=".1" placeholder="Auto (verify)" style="width:90px"/></div>
                 <div id="wrapVtFanSide"><label class="l">Fan side</label>
                   <select id="vtFanSide" style="width:80px">
                     <option value="left">Left</option>
@@ -12469,7 +12480,7 @@ function applyNewQuoteWorkType({reset = false, newItem = false} = {}) {
   const keep = reset ? '' : picker.value;
   const family = reset ? '' : $('lineProductFamily')?.value;
   if ((reset || newItem) && $('lineFrameMaterial')?.value === 'upvc') $('lineFrameMaterial').value = 'aluminium';
-  if (reset || newItem) {for(const id of ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtLeftW']) if($(id)) $(id).value='';if($('vtLayoutPreset')) $('vtLayoutPreset').value='split';state.vtMode='split';if($('vtFanDia')) $('vtFanDia').value='200';if($('vtLouversSide')) $('vtLouversSide').value='left';if($('vtExhaust')) $('vtExhaust').checked=false;}
+  if (reset || newItem) {for(const id of ['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtFanMountRate','vtFanBay','vtTopH','vtLeftW']) if($(id)) $(id).value='';if($('vtLayoutPreset')) $('vtLayoutPreset').value='split';state.vtMode='split';if($('vtFanDia')) $('vtFanDia').value='200';if($('vtFanPlacement')) $('vtFanPlacement').value='below_louvers';if($('vtLouversSide')) $('vtLouversSide').value='left';if($('vtExhaust')) $('vtExhaust').checked=false;}
   if (reset && $('shPartition')) $('shPartition').value = '';
   renderCartProductOptions(family, keep);
   if (picker.value && (picker.value !== keep || reset || designerWorld() === 'shower')) applyProductWorld();
@@ -25045,6 +25056,9 @@ function syncVentUi() {
   const isSplit=preset?['split','fixed','side_louver','top_hung_fan_bottom_fixed'].includes(preset):mode==='split';
   if ($('wrapVtSplit')) $('wrapVtSplit').style.display = isSplit ? '' : 'none';
   if ($('wrapVtExhaust')) $('wrapVtExhaust').style.display = (preset==='side_louver'||!preset&&mode==='split') ? '' : 'none';
+  const sideFan=preset==='side_louver'&&$('vtExhaust')?.checked;
+  if($('wrapVtFanPlacement')) $('wrapVtFanPlacement').hidden=!sideFan;
+  if($('wrapVtFanBay')) $('wrapVtFanBay').hidden=!sideFan||$('vtFanPlacement')?.value==='glass_cutout';
   if ($('wrapVtFanSide')) $('wrapVtFanSide').style.display = (!preset&&mode==='split') ? '' : 'none';
   if ($('wrapVtLeftW')) $('wrapVtLeftW').hidden=!isSplit;
   if ($('wrapVtTopH')) $('wrapVtTopH').hidden=preset!=='top_hung_fan_bottom_fixed';
@@ -25103,13 +25117,14 @@ function ventConfig() {
   const rate = rateRaw === '' ? null : +rateRaw;
   const mode = state.vtMode || 'split';
   const rates = {};
-  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc']]) if($(id)?.value!=='') rates[key]=Number($(id).value);
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)?.value!=='') rates[key]=Number($(id).value);
   return {
     ...($('vtSeries')?.value ? {sectionSeries:$('vtSeries').value} : {}),
     ...($('vtMinBill')?.value!=='' ? {minimumBillingSqft:Number($('vtMinBill').value)} : {}),
     ...(Object.keys(rates).length ? {rates} : {}),
     ...($('vtLayoutPreset')?.value?{layoutPreset:$('vtLayoutPreset').value}:{}),
     ...($('vtTopH')?.value?{topHeightMm:Number($('vtTopH').value)}:{}),
+    ...($('vtLayoutPreset')?.value==='side_louver'&&$('vtExhaust')?.checked?{fanPlacement:$('vtFanPlacement')?.value||'below_louvers',...($('vtFanPlacement')?.value!=='glass_cutout'&&$('vtFanBay')?.value?{fanBayMm:Number($('vtFanBay').value)}:{})}:{}),
     mode,
     widthMm: ($('vtW') && +$('vtW').value) || 600,
     heightMm: ($('vtH') && +$('vtH').value) || 450,
@@ -25146,12 +25161,14 @@ function populateVentTools(cfg) {
   setV('vtLouversFill', cfg.louversFill);
   setV('vtRemainFill', cfg.remainFill);
   setV('vtFanDia', cfg.fanDiameterMm);
+  if($('vtFanPlacement')) $('vtFanPlacement').value=cfg.fanPlacement||'below_louvers';
+  if($('vtFanBay')) $('vtFanBay').value=cfg.fanBayMm??'';
   setV('vtFanSide', cfg.exhaustSide || cfg.fanSide);
   setV('vtHinges', cfg.hingeCount || cfg.hingesPerDoor);
   setV('vtColour', cfg.colour);
   if($('vtSeries')) $('vtSeries').value=cfg.sectionSeries||'';
   if($('vtMinBill')) $('vtMinBill').value=cfg.minimumBillingSqft??'';
-  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc']]) if($(id)) $(id).value=cfg.rates?.[key]??'';
+  for(const [id,key] of [['vtGlassRate','glassPerSqft'],['vtHandleRate','handlePerPc'],['vtHingeRate','hingePerPc'],['vtFanMountRate','fanBayMountingPerPc']]) if($(id)) $(id).value=cfg.rates?.[key]??'';
   if ($('vtMarkup')) $('vtMarkup').value = cfg.markupPercent ?? '';
   if ($('vtSellRate')) $('vtSellRate').value = cfg.markupPercent == null ? (cfg.manualRatePerUnit ?? cfg.sellingRate ?? '') : '';
   setV('vtHandleName', cfg.handleName);
@@ -25168,6 +25185,7 @@ function renderVentLineSpecs(q, cfg) {
   const rows = [
     ['Type', 'Bathroom ventilator'],
     ['Design preset', q?.layoutPreset ? q.layoutPreset.replace(/_/g,' ') : 'Legacy '+((q&&q.mode)||c.mode||'split')],
+    ...(q?.fanPlacement?[['Fan placement',q.fanPlacement.replace(/_/g,' ')],['Fan bay clear dimension',q.fanBayMm!=null?q.fanBayMm.toFixed(2)+' mm (verify)':'Existing glass cutout']]:[]),
     ...(q?.presetPlan?.dividers ? [['Mullion dividers',q.presetPlan.dividers.length],['Mullion connectors', (q.items||[]).filter(x=>x.key==='mullion_connector').reduce((n,x)=>n+Number(x.qty||0),0)+' pc']] : []),
     ...(q?.geometryStatus==='HOLD'?[['Fabrication','HOLD — verify fan opening / louvers']]:[]),
     ['Size', `${(q && q.widthMm) || c.widthMm || 0} × ${(q && q.heightMm) || c.heightMm || 0} mm`],
@@ -25566,7 +25584,7 @@ document.querySelectorAll('#vtPresetBtns [data-vt-preset]').forEach(btn=>{
   };
 });
 if($('vtSeries')) $('vtSeries').addEventListener('change',()=>syncVentGlassLibrary());
-['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
+['vtSeries','vtMinBill','vtGlassRate','vtHandleRate','vtHingeRate','vtTopH','vtW','vtH','vtLeftW','vtQty','vtColour','vtGlass','vtLouversSide','vtLouversFill','vtRemainFill','vtFanDia','vtFanSide','vtFanPlacement','vtFanBay','vtFanMountRate','vtHinges','vtHandleName','vtSaleUnit','vtSellRate','vtMarkup'].forEach(id => {
   const el = $(id); if (!el) return;
   const go = () => { if (state.ventMode || isVentMode()) { syncVentUi(); ventCalc(); } };
   el.addEventListener('input', () => { if(id==='vtSellRate') $('vtMarkup').value=''; if(id==='vtMarkup') $('vtSellRate').value=''; });
