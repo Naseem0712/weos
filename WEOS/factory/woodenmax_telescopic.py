@@ -59,14 +59,14 @@ DECORATIVE_PRESETS = {
     "georgian-bars": "Georgian bar grid",
 }
 from WEOS.factory.partition_gallery_patterns import (
-    ARCH_LAYOUTS, GEORGIAN_LAYOUTS, VENDOR_LAYOUT_PRESETS, vendor_design,
+    ARCH_LAYOUTS, ASSEMBLY_ARCH_LAYOUTS, GEORGIAN_LAYOUTS, VENDOR_LAYOUT_PRESETS, vendor_design,
 )
 PLAIN_GALLERY_PRESETS = {k:v for k,v in GEORGIAN_LAYOUTS.items() if k in
                          {"geo-cross","geo-colonial-six","geo-colonial-eight","geo-nine"}}
 PRESET_LABELS.update(PLAIN_GALLERY_PRESETS)
 DECORATIVE_PRESETS.update({k:v for k,v in VENDOR_LAYOUT_PRESETS.items() if k not in PLAIN_GALLERY_PRESETS})
 INSIDE_PRESETS = {"capsule", "alternating-capsule", "arch",
-                  "arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered"}
+                  "arch-full-opening","arch-full-shallow","arch-full-tall","arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered"}
 
 def gallery_category(key):
     if key in ARCH_LAYOUTS or key in ("capsule","alternating-capsule","arch"):
@@ -148,7 +148,7 @@ class WoodenMaxTelescopicPreviewBody(BaseModel):
     stackSide: Literal["left", "right"] = "right"
     serviceArea: Literal["hyderabad", "telangana", "outside_telangana", "outside_hyderabad"] = "hyderabad"
     designPreset: Literal["plain", "double-divider", "mixed-fluted", "capsule", "alternating-capsule", "arch", "georgian-bars", "fluted-cross-band", "georgian-transom", "low-contrast-band", "nr-privacy",
-        "arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered","arch-hourglass","arch-transom",
+        "arch-full-opening","arch-full-shallow","arch-full-tall","arch-alt-bottom-top","arch-alt-top-bottom","arch-top","arch-staggered","arch-hourglass","arch-transom",
         "geo-cross","geo-colonial-six","geo-colonial-eight","geo-nine","geo-prairie","geo-offset","geo-ladder","geo-diagonal","geo-chevron","geo-asymmetric"] = "plain"
     accentGlass: str | None = Field(default=None, max_length=36, pattern=r"^[a-z0-9_]+$")
     fabricMode: Literal["none", "inside", "alternate-panels", "alternate-zones", "one-panel", "one-zone", "all"] = "none"
@@ -220,11 +220,22 @@ def _native_8mm_selection(accent):
     return {"type": "fluted", "thickness": 8, "colour": accent.rsplit("_", 1)[1]}
 
 
+def _native_assembly_glass_selection(glass_id):
+    spec=_glass_basis()[glass_id]
+    thickness=spec["thicknessMm"]
+    if glass_id.startswith("fluted_"):
+        return {"type":"fluted","thickness":thickness,"colour":glass_id.rsplit("_",1)[1]}
+    return {"type":"catalogue","thickness":thickness,"glassId":glass_id}
+
+
 def _native_design(preset, kit, body, basis, accent):
     """Only server-authored inputs cross into the custom fabrication engine."""
     n = kit["fixed"] + kit["sliding"]
+    if preset in ASSEMBLY_ARCH_LAYOUTS:
+        return vendor_design(preset,n,_native_assembly_glass_selection(accent) if accent else None,
+                             width=body.width,height=body.height)
     if preset in VENDOR_LAYOUT_PRESETS:
-        return vendor_design(preset,n,_native_8mm_selection(accent) if accent else None)
+        return vendor_design(preset,n,_native_8mm_selection(accent) if accent else None,width=body.width,height=body.height)
     brown = {"type": "fluted", "thickness": 8, "colour": "brown"}
     clear = {"type": "plain", "thickness": 8, "colour": "clear"}
     panels = {}
@@ -306,12 +317,14 @@ def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
     basis = partition_catalogue()
     kit = basis["kits"][body.configuration]
     # Reuse the exact WoodenMax divider and pane rules, not a public quote.
-    design = (vendor_design(body.preset, kit["fixed"]+kit["sliding"]) if body.preset in VENDOR_LAYOUT_PRESETS
+    design = (vendor_design(body.preset, kit["fixed"]+kit["sliding"],width=body.width,height=body.height) if body.preset in VENDOR_LAYOUT_PRESETS
               else _native_design(body.preset, kit, body, basis, "fluted_8_brown"))
     dividers = {"zone", "axis", "start", "end", "mode", "pieces", "frameTie",
                 "widthMm", "heightMm", "xMm", "yMm", "archAnchor"}
-    glazing = {"type", "thickness", "colour", "finish", "fluteDirection"}
-    return {"panels": {
+    glazing = {"type", "thickness", "colour", "finish", "fluteDirection", "glassId"}
+    return {"galleryPreset":body.preset,"galleryConfiguration":body.configuration,
+            "galleryWidthMm":body.width,"galleryHeightMm":body.height,
+            **({"assemblyPaths": design["assemblyPaths"]} if design.get("assemblyPaths") else {}), "panels": {
         panel: {
             "dividers": [{k: v for k, v in row.items() if k in dividers}
                          for row in rules.get("dividers", [])],
@@ -457,7 +470,8 @@ def telescopic_public_options():
             {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key)}
             for key, label in PRESET_LABELS.items() if (usable := _preset_available(key, ids))
         ] + [
-            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": ids8, "allowedAccentGlasses": ids8,
+            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8, "allowedAccentGlasses": ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8,
+             **({"accentGlassThicknessMatch":True} if key in ASSEMBLY_ARCH_LAYOUTS else {}),
              "allowedFabricModes": _fabric_modes(key), "decorativeRatePerSqft": float(DECORATIVE_RATE)}
             for key, label in DECORATIVE_PRESETS.items() if len(ids8) >= 2
         ],
@@ -525,10 +539,19 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         raise ValueError("A glass zone ID is required only with one-zone fabric")
     accent = None
     if decorative:
-        accent_id = body.accentGlass or ("fluted_8_brown" if body.glass != "fluted_8_brown" else "fluted_8_clear")
-        accent = _glass_basis().get(accent_id)
-        if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass or (accent_id != "8mm_toughened" and not accent_id.startswith("fluted_8_")):
-            raise ValueError("Choose two different 8 mm glass options for this design")
+        if body.designPreset in ASSEMBLY_ARCH_LAYOUTS:
+            candidates=[g["id"] for g in _glass_basis().values() if
+                        g["thicknessMm"]==glass["thicknessMm"] and g["id"]!=body.glass]
+            preferred=f"fluted_{glass['thicknessMm']:g}_clear"
+            accent_id=body.accentGlass or (preferred if preferred in candidates else next(iter(candidates),None))
+            accent=_glass_basis().get(accent_id)
+            if not accent or accent["thicknessMm"]!=glass["thicknessMm"] or accent_id==body.glass:
+                raise ValueError("Choose two different compatible glass options of the same thickness for this opening arch.")
+        else:
+            accent_id = body.accentGlass or ("fluted_8_brown" if body.glass != "fluted_8_brown" else "fluted_8_clear")
+            accent = _glass_basis().get(accent_id)
+            if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass or (accent_id != "8mm_toughened" and not accent_id.startswith("fluted_8_")):
+                raise ValueError("Choose two different 8 mm glass options for this design")
         try:
             if not _positive_glass_rate(accent):
                 raise TelescopicPricingUnavailable()

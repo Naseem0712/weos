@@ -1,3 +1,51 @@
+/* One compact, accessible side drawer for each related design gallery. */
+window.weosGalleryDrawer=(()=>{
+  let active=null;
+  const dialog=document.createElement('dialog');dialog.className='weos-gallery-drawer';
+  dialog.setAttribute('aria-labelledby','weosGalleryTitle');
+  const head=document.createElement('header');
+  const title=document.createElement('strong');title.id='weosGalleryTitle';
+  const closeButton=document.createElement('button');closeButton.type='button';closeButton.className='btn ghost sm';closeButton.textContent='×';closeButton.setAttribute('aria-label','Close design gallery');
+  head.append(title,closeButton);
+  const body=document.createElement('div');body.className='weos-gallery-drawer-body';dialog.append(head,body);document.body.append(dialog);
+  function restore(){
+    if(!active)return;
+    const a=active;active=null;
+    for(const {node,marker} of a.nodes)marker.replaceWith(node);
+    if(a.details)a.details.open=false;
+    a.trigger?.setAttribute('aria-expanded','false');
+    document.documentElement.classList.remove('weos-gallery-open');
+    a.onClose?.();
+    if(a.trigger?.isConnected&&!a.trigger.closest('[hidden]'))a.trigger.focus({preventScroll:true});
+  }
+  function close(){if(dialog.open)dialog.close();restore();}
+  dialog.addEventListener('close',()=>{if(!dialog.open)restore();});
+  closeButton.addEventListener('click',close);
+  dialog.addEventListener('click',e=>{if(e.target===dialog)close();});
+  function open(label,nodes,trigger,{details=null,onClose=null}={}){
+    if(active)close();
+    title.textContent=label;active={nodes:[],trigger,details,onClose};
+    for(const node of nodes){const marker=document.createComment('gallery content');node.before(marker);body.append(node);active.nodes.push({node,marker});}
+    trigger?.setAttribute('aria-expanded','true');
+    document.documentElement.classList.add('weos-gallery-open');dialog.showModal();body.scrollTop=0;closeButton.focus({preventScroll:true});
+  }
+  function bindDetails(id,label){
+    const details=document.getElementById(id),summary=details?.querySelector(':scope > summary');if(!summary)return;
+    summary.classList.add('weos-gallery-button');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-expanded','false');
+    summary.addEventListener('click',e=>{
+      e.preventDefault();if(details.hidden)return;
+      const nodes=[...details.children].filter(n=>n!==summary);
+      details.open=true;open(label,nodes,summary,{details});
+    });
+  }
+  for(const [id,label] of [['wmTelescopicGallery','Telescopic designs'],['engineeringWindowLibrary','Engineering window designs'],['wmWindowGallery','Sliding window designs']])bindDetails(id,label);
+  const vent=document.getElementById('vtPresetBtns');
+  if(vent){
+    const b=document.createElement('button');b.type='button';b.className='btn ghost sm weos-gallery-button';b.textContent='▦ Ventilator designs';b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-expanded','false');
+    vent.before(b);vent.hidden=true;b.addEventListener('click',()=>{vent.hidden=false;open('Ventilator designs',[vent],b,{onClose:()=>{vent.hidden=true;}});});
+  }
+  return {open,close,isOpen:()=>dialog.open};
+})();
 /* Versioned native engineering layout catalogue. No automatic apply, no saved
    quote mutation, no commercial data or native-engine requests until selection. */
 (() => {
@@ -156,14 +204,14 @@
       forceCanvasRebuild('saved-design');
       scheduleLivePrice();
       status.textContent=record.name+' loaded as a new draft. Enter actual sizes; review the native drawing and cost.';
-      panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();
+      window.weosGalleryDrawer.close();
       byId('lineW')?.focus();
     }catch(e){status.textContent='Unable to load exact design: '+(e.message||'Please review the selected series.');}
     finally{applying=false;}
   }
   window.syncNativeWindowDesignLibrary=()=>{
     const family=activeFamily();
-    if(!family){const shell=byId('nativeWindowLibraryShell');if(shell)shell.hidden=true;panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();displayedFamily=null;return;}
+    if(!family){const shell=byId('nativeWindowLibraryShell');if(shell)shell.hidden=true;if(!panel.hidden)window.weosGalleryDrawer.close();panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();displayedFamily=null;return;}
     const shell=byId('nativeWindowLibraryShell');if(shell)shell.hidden=false;
     toggle.textContent='▦ '+(family==='casement'?'Casement':'Sliding')+' design library';
     if(displayedFamily!==family){
@@ -174,8 +222,8 @@
   toggle.addEventListener('click',async()=>{
     window.syncNativeWindowDesignLibrary();
     if(!activeFamily())return;
-    if(!panel.hidden){panel.hidden=true;toggle.setAttribute('aria-expanded','false');cleanImages();return;}
-    panel.hidden=false;toggle.setAttribute('aria-expanded','true');status.textContent='Loading native window layouts…';
+    if(!panel.hidden){window.weosGalleryDrawer.close();return;}
+    panel.hidden=false;window.weosGalleryDrawer.open((activeFamily()==='casement'?'Casement':'Sliding')+' design library',[panel],toggle,{onClose:()=>{panel.hidden=true;cleanImages();}});status.textContent='Loading native window layouts…';
     try{await load();if(!activeFamily()||panel.hidden)return;rebuildSeries();page=0;render();}catch(e){status.textContent='Design library unavailable. Retry without modifying your quote.';}
   });
   seriesPicker.addEventListener('change',()=>{page=0;render()});search.addEventListener('input',()=>{page=0;render()});

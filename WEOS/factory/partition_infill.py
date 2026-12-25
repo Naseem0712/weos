@@ -14,7 +14,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import split, substring
 
 
-def design_for_partition(raw, labels, number):
+def design_for_partition(raw, labels, number, width=None, height=None):
     if raw is None:
         raw = {}
     if not isinstance(raw, Mapping):
@@ -52,7 +52,13 @@ def design_for_partition(raw, labels, number):
     assembly = raw.get("assemblyPaths") or []
     if not isinstance(assembly, list) or len(assembly) > 14:
         raise ValueError("Use up to 14 full-opening paths")
-    return clean, work, [draft_path(entry, number) for entry in assembly]
+    paths = []
+    for entry in assembly:
+        path = draft_path(entry, number)
+        if path.get("relativePoints") is not None and width is not None and height is not None:
+            path["points"] = [[x*width,y*height] for x,y in path["relativePoints"]]
+        paths.append(path)
+    return clean, work, paths
 
 
 def draft_path(entry, number):
@@ -71,8 +77,17 @@ def draft_path(entry, number):
     pieces = number(entry.get("pieces", 1), "stock pieces", 1, 12)
     if pieces != int(pieces):
         raise ValueError("Stock pieces must be a whole number")
-    return {"mode":"path", "points":clean, "pieces":int(pieces),
-            **({"cadKind":"mirrorArch"} if entry.get("cadKind") == "mirrorArch" and len(clean) == 63 else {})}
+    result = {"mode":"path", "points":clean, "pieces":int(pieces),
+              **({"cadKind":"mirrorArch"} if entry.get("cadKind") == "mirrorArch" and len(clean) == 63 else {})}
+    if entry.get("insideFirst") is True:
+        result["insideFirst"] = True
+    relative = entry.get("relativePoints")
+    if relative is not None:
+        if (not isinstance(relative,list) or len(relative)!=len(clean)
+                or any(not isinstance(pt,list) or len(pt)!=2 for pt in relative)):
+            raise ValueError("Invalid proportional path.")
+        result["relativePoints"] = [[number(x,"relative X",0,1),number(y,"relative Y",0,1)] for x,y in relative]
+    return result
 
 
 def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, *, assembly=False):
@@ -98,7 +113,7 @@ def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, 
         non_collinear = any(abs((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])) > 0.01
                             for a,b,c in zip(data["points"],data["points"][1:],data["points"][2:]))
         guides.append({"zone":zone,"mode":"path","axis":"free","curved":non_collinear,
-                       "angled":True, "segments":[{"path":list(p.coords),"lengthMm":round(p.length,3)} for p in pieces]})
+                       "angled":True, **({"assemblyBendGroup":entry["assemblyBendGroup"]} if entry.get("assemblyBendGroup") is not None else {}), "segments":[{"path":list(p.coords),"lengthMm":round(p.length,3)} for p in pieces]})
         coords = list(line.coords)
         for at, direction in ((0,1),(-1,-1)):
             point = Point(coords[at])
@@ -111,13 +126,21 @@ def _apply_draft_path(zones, guides, entry, pw, ph, opening, face, gap, number, 
         cutter = LineString(coords)
         parts = list(split(pane,cutter).geoms)
         if len(parts) == 1:
+            if data.get("insideFirst"):
+                raise ValueError("Continuous arch cannot divide the selected panel; adjust dimensions.")
             continue
-        parts.sort(key=lambda p:(round(p.centroid.x, 5), p.centroid.y))
+        if data.get("insideFirst"):
+            interior = Polygon(line.coords)
+            if not interior.is_valid:
+                raise ValueError("Continuous arch must form a simple enclosed shape.")
+            parts.sort(key=lambda p:-(p.intersection(interior).area / p.area))
+        else:
+            parts.sort(key=lambda p:(round(p.centroid.x, 5), p.centroid.y))
         slot = cutter.buffer(gap, cap_style=2)
         clean = [p.difference(slot) for p in parts]
         if len(parts) > 8 or any(p.geom_type != "Polygon" or p.is_empty or
                    min(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1]) <= face for p in clean):
-            if assembly:
+            if assembly and not data.get("insideFirst"):
                 # A continuation grazing a stile must not make a tiny pane.
                 # Keep as decorative trim in that leaf and hold for template.
                 continue

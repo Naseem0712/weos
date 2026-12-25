@@ -333,15 +333,34 @@ def compute_partition(cfg, *, geometry_only=False):
         if cfg.get("doorSide") == "left":
             roles.reverse()
 
-    layouts, extra_work, assembly_paths = design_for_partition(cfg.get("partitionDesign"), [f"P{i}" for i in range(1,n+1)], number)
-    from WEOS.factory.partition_dimensions import check_member_anchors, read_dimensions
-
     layout_input = cfg.get("partitionDesign") or {}
+    gallery_meta = {}
+    if isinstance(layout_input,dict) and layout_input.get("galleryPreset"):
+        from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicDesignBody, telescopic_design_template
+        preset=layout_input["galleryPreset"]
+        if (layout_input.get("galleryConfiguration"),layout_input.get("galleryWidthMm"),layout_input.get("galleryHeightMm")) != (key,w,h):
+            fresh=telescopic_design_template(WoodenMaxTelescopicDesignBody(width=w,height=h,configuration=key,preset=preset))
+            old_panels=layout_input.get("panels") or {}
+            # Keep existing glass choices on corresponding pattern panels, but
+            # regenerate all members, including every newly added sash.
+            for label,recipe in fresh["panels"].items():
+                prior=old_panels.get(label) or {}
+                for zone in recipe.get("glass",{}):
+                    if zone in (prior.get("glass") or {}):
+                        recipe["glass"][zone]=deepcopy(prior["glass"][zone])
+            layout_input={**layout_input,**fresh}
+            if not fresh.get("assemblyPaths"):
+                layout_input.pop("assemblyPaths",None)
+            layout_input.pop("dimensions",None)
+        gallery_meta={k:layout_input[k] for k in ("galleryPreset","galleryConfiguration","galleryWidthMm","galleryHeightMm")}
+    layouts, extra_work, assembly_paths = design_for_partition(layout_input, [f"P{i}" for i in range(1,n+1)], number, w, h)
+    from WEOS.factory.partition_dimensions import check_member_anchors, read_dimensions
     marked_dimensions = read_dimensions(layout_input.get("dimensions"),number,[f"P{i}" for i in range(1,n+1)],w,h,key)
     frozen_layouts = deepcopy(layouts)
     glass_groups = {}
     custom_divider_segments = []
     bending_plan = []
+    assembly_bending = {}
     custom_connectors = 0
     custom_hold = []
     kerf = setting("dividerStockKerfMm")
@@ -380,7 +399,9 @@ def compute_partition(cfg, *, geometry_only=False):
         profile("Top / bottom panel profile", pw, 2, name, angle=45, collar_square=True)
 
         layout = layouts.get(name)
-        assembly = [{**entry,"points":[[x-panel_x,y-gap] for x,y in entry["points"]]} for entry in assembly_paths]
+        assembly = [{**entry,"points":[[x-panel_x,y-gap] for x,y in entry["points"]],
+                     **({"assemblyBendGroup":index} if entry.get("insideFirst") else {})}
+                    for index,entry in enumerate(assembly_paths)]
         if assembly and layout is None:
             layout = {"dividers":[],"glass":{}}
         divider = pw - 2 * face + 2 * bite > glass_widths[-1]
@@ -420,7 +441,11 @@ def compute_partition(cfg, *, geometry_only=False):
             for guide in guides:
                 if guide["curved"]:
                     lengths = [seg["lengthMm"] for seg in guide["segments"]]
-                    if lengths:
+                    if lengths and guide.get("assemblyBendGroup") is not None:
+                        group=assembly_bending.setdefault(guide["assemblyBendGroup"],{"panels":[],"lengths":[]})
+                        group["panels"].append(name)
+                        group["lengths"].extend(lengths)
+                    elif lengths:
                         # Each independent arch/bent member gets its own stock
                         # consumption, minimum one full bar. Multiple pieces of
                         # that arch can share a bar if they physically fit.
@@ -461,6 +486,13 @@ def compute_partition(cfg, *, geometry_only=False):
     row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
     row("custom_divider", "Custom divider – billed stock bars", stock_bars(custom_divider_segments, profile_stock, kerf), "pc", divider_rate)
+    for group in assembly_bending.values():
+        lengths=group["lengths"]
+        bars=stock_bars(lengths, profile_stock, kerf)
+        bending_plan.append(dict(panel=" + ".join(group["panels"]),zone="Full opening",mode="path",
+            developedLengthMm=round(sum(lengths),3),segmentLengthsMm=lengths,
+            stockLengthMm=profile_stock,stockBars=bars,ratePerBar=bending_rate,
+            amount=None if bending_rate is None else round(bars*bending_rate,2)))
     bending_bars = sum(entry["stockBars"] for entry in bending_plan)
     if bending_bars and not historical_bending:
         row("bending", "Bending service – full profile stock lengths", bending_bars, "bar", bending_rate)
@@ -570,7 +602,7 @@ def compute_partition(cfg, *, geometry_only=False):
                 trackCount=track_count, fixingDepthMm=fixing_depth, fixingPlyMm=support,
                 fixingNote=fixing_note, fixingNoteVersion=2, customLayout=bool(layouts or assembly_paths), customLayoutChecks=custom_hold, bendingStockPlan=bending_plan, bendingStockBars=bending_bars,
                 markedDimensions=marked_dimensions, outdatedMemberDimensions=outdated_dimensions, extraWork=extra_work,
-                partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,
+                partitionDesignSnapshot={"panels":frozen_layouts,"extraWork":extra_work,**gallery_meta,
                                          **({"assemblyPaths":assembly_paths} if assembly_paths else {}),
                                          **({"dimensions":marked_dimensions} if marked_dimensions else {})}, glassKg=round(glass_kg, 3), windowUnitWeight=unit_weight,
                 profitTotal=round(selling-total_cost,2) if rate is not None and not missing else None,

@@ -3,7 +3,16 @@
 All entries are editable divider and glazing recipes consumed by the existing
 partition geometry, material and stock engines. No price/supplier overrides.
 """
+import math
+
+ASSEMBLY_ARCH_LAYOUTS = {
+    "arch-full-opening": "Full opening · continuous grand arch",
+    "arch-full-shallow": "Full opening · shallow segmental arch",
+    "arch-full-tall": "Full opening · tall cathedral arch",
+}
+
 ARCH_LAYOUTS = {
+    **ASSEMBLY_ARCH_LAYOUTS,
     "arch-alt-bottom-top": "Alternating capsule · bottom / top",
     "arch-alt-top-bottom": "Alternating capsule · top / bottom",
     "arch-top": "Inverted capsule · top connected",
@@ -49,9 +58,34 @@ def _grid(columns, rows):
         members.extend(parts); leaves.extend(panes)
     return members, leaves
 
-def vendor_design(preset, count, accent_spec=None):
+def _assembly_arch(preset, count, width, height, accent_spec):
+    if width is None or height is None:
+        raise ValueError("Enter the opening dimensions for a continuous arch.")
+    # One continuous guide across the closed elevation, NOT an arch repeated
+    # in each independent sash. Feet are nearly at the outer panels' centres.
+    edge = 0.52 / count
+    if preset == "arch-full-tall":
+        edge = 0.67 / count
+    spring = {"arch-full-opening": .55, "arch-full-shallow": .70, "arch-full-tall": .42}[preset]
+    apex = .91
+    relative = [[edge,0.0]]
+    for i in range(61):
+        a = math.pi-i*math.pi/60
+        relative.append([.5+(.5-edge)*math.cos(a),spring+(apex-spring)*math.sin(a)])
+    relative.append([1-edge,0.0])
+    # Outer textured glass and inner main glass are independently editable.
+    return {"assemblyPaths":[{"mode":"path","points":[[x*width,y*height] for x,y in relative],
+                             "relativePoints":relative,"insideFirst":True,
+                             "pieces":1,"cadKind":"mirrorArch"}],
+            "panels":{f"P{i}":{"dividers":[],"glass":{"1":{"type":"inherit"},
+                              "1B":dict(accent_spec or ACCENT)}} for i in range(1,count+1)}}
+
+
+def vendor_design(preset, count, accent_spec=None, *, width=None, height=None):
     if preset not in VENDOR_LAYOUT_PRESETS:
         raise ValueError("Unknown vendor design.")
+    if preset in ASSEMBLY_ARCH_LAYOUTS:
+        return _assembly_arch(preset, count, width, height, accent_spec)
     panels = {}
     for i in range(1, count+1):
         odd = i % 2 == 1

@@ -11,7 +11,7 @@ def test_gallery_assets_anonymous_and_not_raw_directory():
     options=client.get("/api/public/woodenmax/telescopic-options")
     assert options.status_code==200
     rows=options.json()["designPresets"]
-    assert len(rows)==27
+    assert len(rows)==30
     for r in (rows[0], next(x for x in rows if x["id"]=="arch-alt-bottom-top"),next(x for x in rows if x["id"]=="geo-prairie")):
         asset=client.get(r["thumbnailUrl"].split("weos.allukraft.com")[1])
         assert asset.status_code==200 and asset.headers["content-type"].startswith("image/svg+xml")
@@ -21,7 +21,7 @@ def test_gallery_assets_anonymous_and_not_raw_directory():
 
 def test_mcp_rest_gallery_price_parity_and_selection_validation():
     rows=get_configurations("telescopic")["designPresets"]
-    assert len(rows)==27
+    assert len(rows)==30
     args=dict(product="telescopic",width_mm=2700,height_mm=2130,qty=1,layout="1+2",glass="8mm_toughened",
               finish="brush_gold",design_preset="arch-alt-bottom-top",accent_glass="fluted_8_brown",service_area="outside_telangana")
     expected=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=2700,height=2130,qty=1,configuration="1+2",glass="8mm_toughened",finish="brush_gold",designPreset="arch-alt-bottom-top",accentGlass="fluted_8_brown",serviceArea="outside_telangana"))
