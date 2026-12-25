@@ -108,3 +108,60 @@ class Prestige70Rule(TestCase):
             self.assertEqual(r.status_code,200,r.text[:600])
             self.assertEqual(r.json()["designCost"]["gulfHeightSetup"]["shutterVerticalMm"],2257)
             self.assertEqual(calculate_line(q,include_preview=False)["options"]["gulfHeightSetup"],S35_PRESTIGE_V3_DEFAULTS)
+
+
+class Gulf48Rule(TestCase):
+    def test_measured_rule_tracks_margin_and_scope(self):
+        from WEOS.factory.s35_cut_geometry import S35_GULF_V4_DEFAULTS
+        cfg = dict(S35_GULF_V4_DEFAULTS, outerMarginMm=0, outerMarginWidthMm=0)
+        result = s35_track_rule(3240, 2328, cfg, "35mm_gulf")
+        self.assertEqual((result["shutterDeductionMm"],result["shutterVerticalMm"],result["railMm"],result["horizontalTrackMm"]),(48,2280,5,3204))
+        adjusted=s35_track_rule(3240,2328,dict(cfg,outerMarginMm=5,topTrackMm=32),"35mm_gulf")
+        self.assertEqual((adjusted["shutterDeductionMm"],adjusted["shutterVerticalMm"]),(50,2273))
+        with self.assertRaises(ValueError):
+            s35_track_rule(3240,2328,dict(cfg,series="35mm_prestige"),"35mm_prestige")
+        self.assertEqual(s35_track_rule(3240,2328,dict(cfg,version=2),"35mm_gulf")["shutterVerticalMm"],2278)
+
+    def test_widths_unchanged_and_dgu_height_correct_on_native_cuts(self):
+        from WEOS.factory.s35_cut_geometry import S35_GULF_V4_DEFAULTS
+        cfg = dict(S35_GULF_V4_DEFAULTS,outerMarginMm=0,outerMarginWidthMm=0)
+        for w,tr,ct in [(3240,2,2),(4871,3,3),(4871,2,4)]:
+            with self.subTest(w=w,tr=tr,ct=ct):
+                item=dict(line("35mm_gulf"),width=w,height=2328,trackCount=tr,glassShutters=ct,opening="center" if ct==4 else "side",gulfHeightSetup=dict(cfg,version=2))
+                old=compute_design_cost(item)
+                new=compute_design_cost(dict(item,gulfHeightSetup=cfg))
+                self.assertEqual(new["gulfHeightSetup"]["shutterVerticalMm"],2280)
+                self.assertEqual(old["gulfHeightSetup"]["shutterVerticalMm"],2278)
+                self.assertEqual([p["widthMm"] for p in new["glass"]["panes"]],[p["widthMm"] for p in old["glass"]["panes"]])
+                self.assertTrue(all(p["heightMm"]==2190 for p in new["glass"]["panes"]))
+                self.assertTrue(all(c["lengthM"]==2.28 for c in new["cutSpecs"] if c.get("verticalRuleConfirmed") and c["use"]!="track"))
+                hr=lambda q:Counter((c["use"],c["lengthM"]) for c in q["cutSpecs"] if c["use"] in {"shutter_top","shutter_bottom","track"} )
+                self.assertEqual(hr(old),hr(new))
+                self.assertFalse(new["geometryVerified"])
+
+    def test_native_cut_export(self):
+        from WEOS.factory.s35_cut_geometry import S35_GULF_V4_DEFAULTS
+        cfg=dict(S35_GULF_V4_DEFAULTS,outerMarginMm=0,outerMarginWidthMm=0)
+        item=dict(line("35mm_gulf"),width=3240,height=2328,trackCount=2,glassShutters=2,gulfHeightSetup=cfg)
+        html=render_workshop_export(build_quote_materials_list([item]),part="cutlist")
+        self.assertIn("Total deduction 48 mm",html)
+        self.assertIn("shutter vertical 2280 mm",html)
+        self.assertIn("2190",html)
+        self.assertIn("GEOMETRY HOLD",html)
+
+    def test_api_and_snapshot(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from WEOS.api.server import app
+        from WEOS.factory.project_engine import calculate_line
+        from WEOS.factory.s35_cut_geometry import S35_GULF_V4_DEFAULTS
+        cfg=dict(S35_GULF_V4_DEFAULTS,outerMarginMm=0,outerMarginWidthMm=0)
+        item=dict(line("35mm_gulf"),width=3240,height=2328,trackCount=2,glassShutters=2,gulfHeightSetup=cfg,editorPricingOnly=True,lookupSavedRate=False)
+        with patch("WEOS.factory.company_store.gst_for_session_token",return_value="SYNTHETIC-S35"),patch("WEOS.factory.company_workspace.gst_for_session_token",return_value="SYNTHETIC-S35"):
+            r=TestClient(app).post("/api/quote/live",headers={"X-WEOS-Session":"synthetic-s35"},json=item)
+            self.assertEqual(r.status_code,200,r.text[:600])
+            q=r.json()["designCost"]
+            self.assertEqual(q["gulfHeightSetup"]["shutterVerticalMm"],2280)
+            self.assertEqual(q["glass"]["heightMm"],2190)
+            self.assertFalse(q["geometryVerified"])
+            self.assertEqual(calculate_line(item,include_preview=False)["options"]["gulfHeightSetup"],cfg)

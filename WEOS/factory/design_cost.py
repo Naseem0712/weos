@@ -2575,7 +2575,7 @@ def compute_sliding_design_cost(
             if _line_opt(line, "partitions"):
                 raise ValueError("Confirm Gulf track and outer height separately for each partitioned module.")
             gulf_height = s35_track_rule(W, H, raw_height, series_id)
-            if gulf_height["version"] in (2, 3):
+            if gulf_height["version"] in (2, 3, 4):
                 fabrication_issues.append("Confirm configuration-specific shutter widths, glass bite and rail seat before fabrication.")
         except ValueError as exc:
             fabrication_issues.append(str(exc))
@@ -2602,6 +2602,24 @@ def compute_sliding_design_cost(
                          areaSft=sum(p["widthMm"]*p["heightMm"] for p in order["panes"])/92903.04,
                          perimeterM=sum(2*(p["widthMm"]+p["heightMm"]) for p in order["panes"])/1000,
                          basis="35 mm shutter height confirmed; nominal glass deductions — HOLD")
+    # Owner measured the 58 mm-face Gulf DGU sash: glass height is leaf
+    # height minus 90 mm. Preserve every width, hardware HOLD and old snapshot.
+    if gulf_height and gulf_height["version"] == 4 and glazing == "dgu":
+        measured_gh = gulf_height["shutterVerticalMm"] - 90
+        if measured_gh > 0:
+            if verified_cuts:
+                verified_cuts["glassHeightMm"] = measured_gh
+            else:
+                for leaf, pane in zip(order["leafSizes"], order["panes"]):
+                    leaf["glazingHeightMm"] = measured_gh
+                    pane["heightMm"] = measured_gh
+                if order["panes"]:
+                    order.update(paneHeightMm=measured_gh,
+                                 areaSft=sum(p["widthMm"]*p["heightMm"] for p in order["panes"])/92903.04,
+                                 perimeterM=sum(2*(p["widthMm"]+p["heightMm"]) for p in order["panes"])/1000,
+                                 basis="Gulf DGU height: sash minus 90 mm; width remains HOLD")
+        else:
+            fabrication_issues.append("Confirm Gulf DGU height: 90 mm deduction exceeds available shutter.")
     if verified_cuts:
         gw, gh = verified_cuts["glassWidthMm"], verified_cuts["glassHeightMm"]
         order.update(panes=[{"widthMm": gw, "heightMm": gh} for _ in range(int(shutters))],
@@ -3246,7 +3264,7 @@ def compute_sliding_design_cost(
         "pricingIssues": pricing_issues,
         "commercialEstimateOnly": bool(issues or pricing_issues),
 
-        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending and not (gulf_height and gulf_height.get("version") in (2, 3)),
+        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending and not (gulf_height and gulf_height.get("version") in (2, 3, 4)),
         "longStockJoinPending":long_stock_pending,
         "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,

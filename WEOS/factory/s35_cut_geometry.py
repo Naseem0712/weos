@@ -117,6 +117,7 @@ S35_TRACK_V2_DEFAULTS = {
 
 
 S35_PRESTIGE_V3_DEFAULTS = {**S35_TRACK_V2_DEFAULTS["35mm_prestige"], "version": 3}
+S35_GULF_V4_DEFAULTS = {**S35_TRACK_V2_DEFAULTS["35mm_gulf"], "version": 4}
 
 
 def s35_track_rule(width, height, raw, series):
@@ -130,8 +131,9 @@ def s35_track_rule(width, height, raw, series):
     if raw.get("version") == 1 and series == "35mm_gulf":
         return gulf_height_rule(height, raw)
     version = raw.get("version")
-    if (version not in (2, 3) or raw.get("series") != series or series not in S35_TRACK_V2_DEFAULTS
-            or (version == 3 and series != "35mm_prestige")):
+    if (version not in (2, 3, 4) or raw.get("series") != series or series not in S35_TRACK_V2_DEFAULTS
+            or (version == 3 and series != "35mm_prestige")
+            or (version == 4 and series != "35mm_gulf")):
         raise ValueError("S35 workshop rule belongs to a different series or version.")
     default = S35_TRACK_V2_DEFAULTS[series]
     for key in ("topInsertionMm", "railMm"):
@@ -145,7 +147,10 @@ def s35_track_rule(width, height, raw, series):
     # Prestige v3: owner-confirmed aggregate 70 mm at standard 48/48 mm tracks.
     # The 9 mm correction is not a separate clearance or inferred component.
     # Actual track-depth edits adjust the aggregate by their change from standard.
-    result = gulf_height_rule(height, legacy, _deduction_adjustment=-9 if version == 3 else 0)
+    # Gulf v4: measured 48 mm aggregate at 30/30 mm track and the
+    # confirmed 58 mm shutter face, including the 5 mm rail allowance.
+    # The 2 mm calibration is aggregate, not a new physical rail dimension.
+    result = gulf_height_rule(height, legacy, _deduction_adjustment={3: -9, 4: -2}.get(version, 0))
     try:
         wm = raw.get("outerMarginWidthMm", default["outerMarginWidthMm"])
         if isinstance(wm, bool): raise ValueError()

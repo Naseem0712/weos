@@ -409,6 +409,10 @@ updateSupplierPrintDate();
             if gulf_h.get("version") == 3:
                 deduction_note = (f"Total deduction {gulf_h['shutterDeductionMm']:g} mm "
                                   "(70 mm standard inclusive of track, insertion, rail and clearance; adjusted for actual track depths). ")
+            elif gulf_h.get("version") == 4:
+                deduction_note = (f"Total deduction {gulf_h['shutterDeductionMm']:g} mm "
+                                  "(48 mm measured standard including 5 mm rail; 58 mm sash face). "
+                                  "DGU glass height = shutter height minus 90 mm. ")
             else:
                 deduction_note = (f"top {gulf_h['topTrackMm']:g} − insertion {gulf_h['topInsertionMm']:g} + bottom {gulf_h['bottomTrackMm']:g} + rail {gulf_h['railMm']:g} "
                                   f"= {gulf_h['shutterDeductionMm']:g} mm; ")
@@ -416,11 +420,11 @@ updateSupplierPrintDate();
             cell(f"Opening {row.get('height')} mm − outer margin {gulf_h['outerMarginMm']:g} = outer {gulf_h['outerHeightMm']:g} mm; "
                  + deduction_note + f"shutter vertical {gulf_h['shutterVerticalMm']:g} mm. "
                  "Width and glass deductions remain subject to workshop verification.") + "</p>") if gulf_h else ""
-        if gulf_h.get("version") in (2, 3):
+        if gulf_h.get("version") in (2, 3, 4):
             gulf_note += ("<p><b>Confirmed horizontal outer track rule:</b> " +
                 cell(f"Outer width {gulf_h['outerWidthMm']:g} mm − (18 + 18) mm = "
                      f"{gulf_h['horizontalTrackMm']:g} mm top/bottom. "
-                     + ("" if gulf_h.get("version")==3 else "Rail actual 3 mm + 2 mm height clearance. ") +
+                     + ("" if gulf_h.get("version") in (3, 4) else "Rail actual 3 mm + 2 mm height clearance. ") +
                      "Shutter width/glass deductions and rail seat remain HOLD.") + "</p>")
         glass_kg = g.get("glassKgPerWindow")
         glazing = (f"<p>{cell(g['glazingUnit'])} glass only: {n(glass_kg)} kg/window · "
