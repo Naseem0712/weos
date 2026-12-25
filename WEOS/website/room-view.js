@@ -190,7 +190,7 @@ function open(source,opts={}){
    const finish=pane.getAttribute('data-glass-finish')||'none';
    const next=pane.nextElementSibling,texture=style==='fluted'||style==='custom'||!!next?.hasAttribute('data-zone-texture');
    const frosted=style==='frosted'||colour==='frosted'||(['#d7e0e4','#d4e9ec'].includes(nativeFill.toLowerCase())&&!texture);
-   const originalStyle=frosted?'frosted':style==='cloud'?'cloud':texture?'fluted':'clear';
+   const originalStyle=style==='cloud'?'cloud':frosted?'frosted':texture?'fluted':'clear';
    const originalTone=finish==='extra_clear'&&colour==='clear'?'extra_clear':colour;
    const cid=serial+'-pane-'+(panes.length+1),mask=S('clipPath',{id:cid}),shape=pane.cloneNode();
    for(const attr of [...shape.attributes])if(!['d','x','y','width','height','rx','ry','fill-rule'].includes(attr.name))shape.removeAttribute(attr.name);
@@ -234,7 +234,7 @@ function open(source,opts={}){
  const glassTarget=H('select',{'aria-label':'Glass comparison region'});glassTarget.append(new Option('All glass zones','all'),new Option('Pattern zone A','A'),new Option('Pattern zone B','B'));
  const label=(t,el)=>{const l=H('label',{},t+' ');l.append(el);return l;};
  glassControls.append(label('Style',glassStyle),label('Colour',glassTone),label('Apply to',glassTarget),
-  H('span',{class:'weos-room-label'},'Appearance only · cloud price requires actual supplier rate'));
+  H('span',{class:'weos-room-label'},'Appearance only · select catalogue glass to calculate its price'));
  glassDetails.append(glassControls);
  const stage=H('div',{class:'weos-room-stage'});stage.append(svg);
  const note=H('footer',{},'Illustrative interior and sample-inspired texture. Actual shade, pattern scale and light transmission vary; verify physical glass before order. CAD, dimensions, prices and cutting data remain unchanged.');

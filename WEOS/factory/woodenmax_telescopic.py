@@ -173,6 +173,10 @@ def _glass_basis():
             if color in colors:
                 key = f"fluted_{mm}_{color}"
                 options[key] = {"id": key, "thicknessMm": int(mm), "label": f"{mm} mm {color.title()} Fluted"}
+    for mm, shades in partition_catalogue()["cloudRates"].items():
+        for shade in shades:
+            key = f"cloud_{mm}_{shade}"
+            options[key] = {"id":key,"thicknessMm":int(mm),"label":f"{mm} mm {shade.replace('_',' ').title()} Cloud Glass"}
     from WEOS.factory.glass_catalogue import list_glass
     from WEOS.factory.glass_compatibility import glass_issue, measured_glass
     # Append exact active single catalogue shades; retain the existing
@@ -191,7 +195,10 @@ def _glass_basis():
 
 def _positive_glass_rate(spec):
     key = spec["id"]
-    if not key.startswith("fluted_"):
+    if key.startswith("cloud_"):
+        from WEOS.factory.glass_partition_engine import cloud_glass_catalogue_item
+        rate = cloud_glass_catalogue_item(key,spec["thicknessMm"])["rate"]
+    elif not key.startswith("fluted_"):
         item = partition_glass_library_item(key, spec["thicknessMm"])
         if not item.get("toughened"):
             return False
@@ -221,6 +228,8 @@ def _fabric_modes(preset):
 
 
 def _native_8mm_selection(accent):
+    if accent.startswith("cloud_"):
+        return _native_assembly_glass_selection(accent)
     if accent == "8mm_toughened":
         return {"type": "plain", "thickness": 8, "colour": "clear"}
     return {"type": "fluted", "thickness": 8, "colour": accent.rsplit("_", 1)[1]}
@@ -229,6 +238,8 @@ def _native_8mm_selection(accent):
 def _native_assembly_glass_selection(glass_id):
     spec=_glass_basis()[glass_id]
     thickness=spec["thicknessMm"]
+    if glass_id.startswith("cloud_"):
+        return {"type":"cloud","thickness":thickness,"colour":glass_id.split("_",2)[2]}
     if glass_id.startswith("fluted_"):
         return {"type":"fluted","thickness":thickness,"colour":glass_id.rsplit("_",1)[1]}
     return {"type":"catalogue","thickness":thickness,"glassId":glass_id}
@@ -455,7 +466,7 @@ def telescopic_public_options():
     if not glass:
         raise TelescopicPricingUnavailable()
     ids = [g["id"] for g in glass]
-    ids8 = [g["id"] for g in glass if g["thicknessMm"] == 8 and (g["id"] == "8mm_toughened" or g["id"].startswith("fluted_"))]
+    ids8 = [g["id"] for g in glass if g["thicknessMm"] == 8 and (g["id"] == "8mm_toughened" or g["id"].startswith(("fluted_","cloud_")))]
     return {
         "apiVersion": API_VERSION,
         "profile": "16 × 45 mm",
@@ -560,7 +571,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
         else:
             accent_id = body.accentGlass or ("fluted_8_brown" if body.glass != "fluted_8_brown" else "fluted_8_clear")
             accent = _glass_basis().get(accent_id)
-            if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass or (accent_id != "8mm_toughened" and not accent_id.startswith("fluted_8_")):
+            if glass["thicknessMm"] != 8 or not accent or accent["thicknessMm"] != 8 or accent_id == body.glass or (accent_id != "8mm_toughened" and not accent_id.startswith(("fluted_8_","cloud_8_"))):
                 raise ValueError("Choose two different 8 mm glass options for this design")
         try:
             if not _positive_glass_rate(accent):

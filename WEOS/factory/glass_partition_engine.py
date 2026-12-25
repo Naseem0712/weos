@@ -9,6 +9,7 @@ from functools import lru_cache
 import json
 from copy import deepcopy
 import math
+import os
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -18,7 +19,36 @@ SQMM_PER_SQFT = MM_PER_FT ** 2
 
 @lru_cache(maxsize=1)
 def partition_catalogue():
-    return json.loads((Path(__file__).resolve().parents[1] / "seed_data/glass_partition.json").read_text())
+    data = json.loads((Path(__file__).resolve().parents[1] / "seed_data/glass_partition.json").read_text())
+    # Supplier rates are server-only configuration, never published with the
+    # repository or the public options payload. Missing rates fail closed.
+    cloud_rates = {}
+    try:
+        raw = json.loads(os.environ.get("WEOS_PARTITION_CLOUD_RATES", "{}"))
+        for mm in ("6", "8"):
+            for shade in ("clear", "brown", "grey", "extra_clear"):
+                value = raw.get(mm, {}).get(shade)
+                if isinstance(value, (int,float)) and not isinstance(value,bool) and math.isfinite(value) and value > 0:
+                    cloud_rates.setdefault(mm,{})[shade] = value
+    except (ValueError, TypeError, AttributeError):
+        cloud_rates = {}
+    data["cloudRates"] = cloud_rates
+    return data
+
+
+def cloud_glass_catalogue_item(glass_id, thickness):
+    """Distinct partition cloud glass SKU; no substitution with plain/fluted glass."""
+    if not str(glass_id).startswith("cloud_"):
+        return None
+    prefix = f"cloud_{thickness:g}_"
+    if not glass_id.startswith(prefix):
+        raise ValueError("Cloud glass does not match the chosen thickness")
+    shade = glass_id[len(prefix):]
+    rate = partition_catalogue()["cloudRates"].get(f"{thickness:g}", {}).get(shade)
+    if rate is None:
+        raise ValueError("Choose a supported 6 or 8 mm cloud glass shade")
+    return {"shade": shade, "rate": rate, "name": f"{thickness:g} mm {shade.replace('_', ' ')} cloud glass",
+            "colour": "clear" if shade == "extra_clear" else shade}
 
 
 def partition_glass_library_item(glass_id, thickness):
@@ -213,15 +243,20 @@ def compute_partition(cfg, *, geometry_only=False):
         fluted_colour = glass_id.removeprefix("partition_fluted_")
         if fluted_colour not in fluted:
             raise ValueError("Fluted glass is available only in 6 mm or 8 mm")
-    library_item = {} if fluted_colour or treatment == "ready_nano" else partition_glass_library_item(glass_id, thickness)
-    colour = fluted_colour or library_item.get("colour") or cfg.get("glassColour") or "clear"
+    cloud = cloud_glass_catalogue_item(glass_id, thickness)
+    if cloud and treatment == "ready_nano":
+        raise ValueError("Cloud glass cannot use the ready nano glass option")
+    if cloud and treatment == "extra_clear":
+        raise ValueError("Select the exact extra clear cloud glass option instead")
+    library_item = {} if fluted_colour or cloud or treatment == "ready_nano" else partition_glass_library_item(glass_id, thickness)
+    colour = fluted_colour or (cloud or {}).get("colour") or library_item.get("colour") or cfg.get("glassColour") or "clear"
     if treatment == "ready_nano":
         if thickness != basis["readyNanoThicknessMm"]:
             raise ValueError("Ready-made nano-coated glass requires 10 mm glass")
         glass_rate = setting("readyNanoRate")
         treatment_rate = 0
     elif treatment == "none" or treatment in treatment_rates:
-        glass_rate = setting("glassRate", fluted.get(fluted_colour) if fluted_colour else partition_library_rate(library_item))
+        glass_rate = setting("glassRate", fluted.get(fluted_colour) if fluted_colour else cloud["rate"] if cloud else partition_library_rate(library_item))
         treatment_rate = setting("glassFinishRate", treatment_rates.get(treatment, 0))
     else:
         raise ValueError("Choose a recognised glass finish")
@@ -230,11 +265,11 @@ def compute_partition(cfg, *, geometry_only=False):
 
     glass_label = f"{thickness:g} mm ready-made nano-coated glass" if treatment == "ready_nano" else (
         (f"{thickness:g} mm {fluted_colour} fluted glass" if fluted_colour else
-         str(library_item.get("name") or cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
+         str((cloud or {}).get("name") or library_item.get("name") or cfg.get("glassLabel") or f"{thickness:g} mm glass")[:100])
         + (f" + {treatment_labels[treatment]}" if treatment in treatment_rates else ""))
     default_glass = {"name":glass_label, "thickness":thickness, "rate":glass_rate,
                      "finish":treatment, "finishRate":treatment_rate, "fluted":bool(fluted_colour), "type":"fluted" if fluted_colour else "plain",
-                     "colour":colour}
+                     "colour":colour, **({"glassAppearance":"cloud","opticalFinish":"extra_clear" if cloud["shade"]=="extra_clear" else treatment} if cloud else {})}
 
     def zone_glass(value):
         if not value or value.get("type", "inherit") == "inherit":
@@ -247,7 +282,7 @@ def compute_partition(cfg, *, geometry_only=False):
             raise ValueError("Use 4, 5, 6, 8 or 10 mm glass for a glass zone")
         typ = value["type"]
         glass_appearance=value.get("glassAppearance") or ("cloud" if typ=="custom" and any(token in str(value.get("name","")).lower() for token in ("cloud glass","hammered","water ripple")) else None)
-        if glass_appearance is not None and (glass_appearance!="cloud" or typ!="custom"):
+        if glass_appearance is not None and (glass_appearance!="cloud" or typ not in ("custom","cloud")):
             raise ValueError("Cloud / hammered appearance requires custom glass with actual rate.")
         fabric_pattern=value.get("fabricPattern")
         fabric_sample=None
@@ -260,7 +295,15 @@ def compute_partition(cfg, *, geometry_only=False):
         coat = value.get("finish") or "none"
         rate = None
         horizontal_flutes = False
-        if typ == "fluted":
+        optical_finish = None
+        if typ == "cloud":
+            cloud_spec = cloud_glass_catalogue_item(f"cloud_{mm:g}_{colour}", mm)
+            if coat == "extra_clear":
+                raise ValueError("Choose the extra clear cloud glass shade directly")
+            rate, name, colour = cloud_spec["rate"], cloud_spec["name"], cloud_spec["colour"]
+            glass_appearance = "cloud"
+            optical_finish = "extra_clear" if cloud_spec["shade"] == "extra_clear" else coat
+        elif typ == "fluted":
             rate = basis["flutedRates"].get(f"{mm:g}", {}).get(colour)
             if rate is None:
                 raise ValueError("Choose 6 or 8 mm fluted glass")
@@ -309,7 +352,8 @@ def compute_partition(cfg, *, geometry_only=False):
                 "fluted":typ == "fluted", "colour":colour, "type":typ,
                 "horizontalFlutes": typ == "fluted" and horizontal_flutes,
                 **({"fabricPattern":fabric_pattern} if fabric_sample else {}),
-                **({"glassAppearance":glass_appearance} if glass_appearance else {})})
+                **({"glassAppearance":glass_appearance} if glass_appearance else {}),
+                **({"opticalFinish":optical_finish} if optical_finish else {})})
 
     def zone_surcharge(value,spec):
         charge = value.get("surchargeRate")
@@ -448,7 +492,7 @@ def compute_partition(cfg, *, geometry_only=False):
                          shape_cut=not rectangular)
                 panel["zoneShapes"].append({"id":zone_id,"rings":visible_rings(poly,aperture),
                                              "colour":spec["colour"],"fluted":spec["fluted"],
-                                             "texture":spec["type"]=="custom", "finish":spec["finish"],
+                                             "texture":spec["type"]=="custom", "finish":spec.get("opticalFinish",spec["finish"]),
                                              "horizontalFlutes":spec.get("horizontalFlutes", False),
                                              **({"fabricPattern":spec["fabricPattern"]} if spec.get("fabricPattern") else {}),
                                              **({"glassAppearance":spec["glassAppearance"]} if spec.get("glassAppearance") else {})})
@@ -493,7 +537,8 @@ def compute_partition(cfg, *, geometry_only=False):
                                                      divider_face,divider_bite,number,name)
             panel["zoneShapes"] = [{"id":"1","rings":visible_rings(default_zones["1"],aperture),
                                     "colour":default_glass["colour"],"fluted":default_glass["fluted"],
-                                    "texture":False,"finish":default_glass["finish"]}]
+                                    "texture":False,"finish":default_glass.get("opticalFinish",default_glass["finish"]),
+                                    **({"glassAppearance":"cloud"} if cloud else {})}]
     if not geometry_only:
         profile("Top track · full width", track_span, track_count, "Opening")
     row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
@@ -609,7 +654,7 @@ def compute_partition(cfg, *, geometry_only=False):
                 widthMm=w, heightMm=h, qty=qty, panelWidthMm=pw, nominalPanelWidthMm=raw_w,
                 panels=panels, footprint=dict(kind="straight", frontMm=w),
                 colour=finish, glassLabel=glass_label, glassThicknessMm=thickness,
-                glassColour=colour, glassStockAreaSqft=round(glass_area, 5),
+                glassColour=colour, **({"glassAppearance":"cloud","glassOpticalFinish":default_glass["opticalFinish"]} if cloud else {}), glassStockAreaSqft=round(glass_area, 5),
                 areaSqft=round(area, 5), glassCuts=panes, cuts=cuts, items=rows, missingRates=missing,
                 unitCost=unit_cost, costTotal=total_cost, packageCost=package_cost, costComplete=not missing,
                 saleUnit=sale_unit, billableQty=round(billing, 6), sellingPerUnit=rate, sellingTotal=selling,
@@ -685,8 +730,10 @@ def partition_svg(q, *, rose_gloss=True):
         m = min(tf, rf-collar)
         fill = "#e9f5fb" if moving else "#f3f8fb"
         base_glass_colour=escape(str(q.get("glassColour","clear")))
-        base_glass_style="fluted" if "fluted" in str(q.get("glassLabel","")).lower() else "plain"
-        base_glass_finish="extra_clear" if "extra clear" in str(q.get("glassLabel","")).lower() else "none"
+        base_glass_style="cloud" if q.get("glassAppearance")=="cloud" else "fluted" if "fluted" in str(q.get("glassLabel","")).lower() else "plain"
+        base_glass_finish=q.get("glassOpticalFinish") or ("extra_clear" if "extra clear" in str(q.get("glassLabel","")).lower() else "none")
+        if base_glass_style=="cloud":
+            fill={"clear":"#d4e9ec","grey":"#aebcc8","brown":"#c9aa91"}.get(base_glass_colour,fill)
         motion = f' data-motion-part="p{i}"' if moving else ''
         motion += f' data-motion-leaf="p{i} {(x-x0)/s:.4f} {(xx-x0)/s:.4f} {delta.get(i,0):.4f} {bank:d}"'
         out.append(f'<g{motion} aria-label="{escape(p["label"])}" data-partition-panel="{i+1}"'

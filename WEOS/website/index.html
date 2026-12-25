@@ -4019,7 +4019,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <details id="infillGlassDetails" style="margin:.45rem 0"><summary>Glass in this zone</summary>
                   <div class="quote-rate-grid">
                     <div><label class="l" for="infillGlassType">Type</label><select id="infillGlassType">
-                      <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="ready_nano">Ready nano</option><option value="catalogue">Glass Library / designer</option><option value="custom">Custom texture / glass</option>
+                      <option value="inherit">Use main glass</option><option value="plain">Toughened</option><option value="fluted">Fluted</option><option value="cloud">Cloud glass</option><option value="ready_nano">Ready nano</option><option value="catalogue">Glass Library / designer</option><option value="custom">Custom texture / glass</option>
                     </select></div>
                     <div><label class="l" for="infillGlassMm">Thickness</label><select id="infillGlassMm"></select></div>
                     <div><label class="l" for="infillGlassColour">Colour</label><select id="infillGlassColour"><option value="clear">Clear</option><option value="grey">Grey</option><option value="brown">Brown</option><option value="black">Black</option></select></div>
@@ -5981,7 +5981,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
-<script src="/static/room-view.js?v=20261225-room-v3" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v4" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -23260,7 +23260,8 @@ function renderInfillGlassFields() {
   $('infillGlassSpecialRate').value=raw.surchargeRate ?? '';
   $('infillGlassSpecialName').value=raw.surchargeName || '';
   $('infillGlassType').value=raw.type || 'inherit';
-  $('infillGlassColour').value=raw.colour || 'clear';
+  // Cloud shades are synchronized before restoring a saved selection.
+  $('infillGlassColour').dataset.restoreShade=raw.colour || 'clear';
   $('infillGlassFinish').value=raw.finish || 'none';
   $('infillFluteWrap').hidden=raw.type!=='fluted';
   $('infillFluteDirection').value=raw.fluteDirection||'vertical';
@@ -23272,7 +23273,8 @@ function renderInfillGlassFields() {
 }
 function syncInfillGlassSize(wanted, libraryId) {
   const type=$('infillGlassType').value;
-  const sizes=type==='fluted' ? Object.keys(partitionGlassRules?.flutedColours || {}).map(Number) :
+  const sizes=type==='cloud' ? Object.keys(partitionGlassRules?.cloudColours || {}).map(Number) :
+    type==='fluted' ? Object.keys(partitionGlassRules?.flutedColours || {}).map(Number) :
     (type==='ready_nano' ? [partitionGlassRules?.readyNanoThicknessMm] : partitionGlassRules?.thicknessMm || []);
   const pick=$('infillGlassMm');
   const n=Number(wanted || pick.value || $('shPartitionGlassPick').value);
@@ -23285,7 +23287,14 @@ function syncInfillGlassSize(wanted, libraryId) {
   lib.replaceChildren(new Option('Choose glass',''),...choices.map(g=>new Option(g.label,g.id)));
   if(libraryId && !choices.some(g=>g.id===libraryId))lib.add(new Option('Saved glass',libraryId));
   lib.value=[...lib.options].some(o=>o.value===desired)?desired:'';
-  $('infillGlassColour').disabled=useLibrary;
+  const shades=$('infillGlassColour'), previous=shades.dataset.restoreShade||shades.value;
+  const allowed=type==='cloud' ? (partitionGlassRules?.cloudColours?.[pick.value]||[]) : ['clear','grey','brown','black'];
+  shades.replaceChildren(...allowed.map(c=>new Option(c.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase()),c)));
+  shades.value=allowed.includes(previous)?previous:'clear';delete shades.dataset.restoreShade;
+  shades.disabled=useLibrary;
+  const extra=[...$('infillGlassFinish').options].find(o=>o.value==='extra_clear');
+  if(extra)extra.disabled=type==='cloud';
+  if(type==='cloud'&&$('infillGlassFinish').value==='extra_clear')$('infillGlassFinish').value='none';
   $('infillGlassName').disabled=type!=='custom'||!!$('infillFabricSample').value;
   $('infillFabricWrap').hidden=type!=='custom';
   $('infillCustomAppearanceWrap').hidden=type!=='custom';
@@ -24121,7 +24130,8 @@ $('infillDividerList').onclick=e=>{
     if (d.mode!=='trim') for(const z of Object.keys(p.glass)) if(branch(z) || (d.mode==='path' && z!=='1')) delete p.glass[z];
   });
 };
-$('infillGlassMm').addEventListener('input',()=>syncInfillGlassSize());
+$('infillGlassMm').addEventListener('input',()=>{if($('infillGlassType').value==='cloud')$('infillGlassRate').value='';syncInfillGlassSize();});
+$('infillGlassColour').addEventListener('input',()=>{if($('infillGlassType').value==='cloud')$('infillGlassRate').value='';});
 let zoneGlassTimer;
 for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
                  'infillLibraryGlass','infillFabricSample','infillCustomAppearance','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
@@ -24199,6 +24209,9 @@ function syncPartitionGlassPicker() {
   const fallback = partitionClearId(mm);
   const choices = new Map([[fallback, 'Clear toughened'],
     ...['brown','grey','black'].map(c=>[mm+'mm_'+c+'_toughened',c[0].toUpperCase()+c.slice(1)+' tinted toughened'])]);
+  for (const shade of limits.cloudColours?.[mm] || []) {
+    choices.set('cloud_'+mm+'_'+shade, 'Cloud glass · '+shade.replaceAll('_',' '));
+  }
   for (const colour of limits.flutedColours?.[mm] || []) {
     choices.set('partition_fluted_' + colour, 'Fluted ' + colour);
   }
@@ -24206,9 +24219,15 @@ function syncPartitionGlassPicker() {
     if (!choices.has(item.id) && item.id!==mm+'mm_toughened') choices.set(item.id,item.label||item.id);
   }
   if(type.dataset.restoreGlass && current && !choices.has(current) && !oldFluted &&
-     !/flut|dgu|igu|laminat/i.test(current)) choices.set(current,type.dataset.restoreGlassLabel||current);
+     !/flut|cloud_|dgu|igu|laminat/i.test(current)) choices.set(current,type.dataset.restoreGlassLabel||current);
   type.replaceChildren(...[...choices].map(([id,label])=>new Option(label,id)));
-  type.value = choices.has(current) ? current : fallback;
+  const previousCloud=/^cloud_\d+_(.+)$/.exec(current);
+  const matchingCloud=previousCloud?'cloud_'+mm+'_'+previousCloud[1]:'';
+  type.value = choices.has(current) ? current : choices.has(matchingCloud) ? matchingCloud : fallback;
+  const treatment=$('shPartitionGlass'), extra=[...treatment.options].find(o=>o.value==='extra_clear');
+  const cloud=type.value.startsWith('cloud_');
+  if(extra)extra.disabled=cloud;
+  if(cloud&&treatment.value==='extra_clear'){treatment.value='none';for(const el of partitionFields())if(el.dataset.partitionField==='glassFinishRate')el.value='';}
   delete type.dataset.restoreGlass;
   delete type.dataset.restoreGlassLabel;
 }
@@ -24822,7 +24841,7 @@ function showerConfig() {
       partitionSupplyOnly: $('shPartitionSupply').checked,
       partitionSetup: Object.fromEntries(partitionFields().filter(el => el.value !== '').map(el => [el.dataset.partitionField, el.value])),
       glassThicknessMm: thickness, glassId: id, glassLabel: spec, glassColour,
-      glassKind: nano ? 'nano' : (/flut/i.test(id) ? 'fluted' : 'tinted'), glassToughened: registered?.toughened ?? true
+      glassKind: nano ? 'nano' : (/cloud_/i.test(id) ? 'cloud' : /flut/i.test(id) ? 'fluted' : 'tinted'), glassToughened: registered?.toughened ?? true
     };
   }
   if (shRunEditing()) {
@@ -25992,7 +26011,7 @@ $('partSaleUnit').addEventListener('change', () => {
   schedulePartitionPrice();
 });
 for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
-  $(id).addEventListener('change', () => { $('partGlassRate').value = ''; });
+  $(id).addEventListener('change', () => { $('partGlassRate').value = ''; if($('shPartition')?.value)syncPartitionGlassPicker(); });
 }
 
 ['shPartitionSupply','shW','shH','shDepth' ,'shDepthB','shQty','shColour','shGlass','shPartitionGlassPick','shPartitionGlassType','shDoorSide','shHandleSide','shDoorW','shHinges','shHandleName','shHiddenWheelName','shOrigin','shHwBrand','shSaleUnit','shSellRate'].forEach(id => {

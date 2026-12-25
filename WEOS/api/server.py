@@ -1596,6 +1596,7 @@ def api_shower_partition_glass() -> dict[str, Any]:
     return {**{key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")},
             "fixedGlazingProfiles": fixed_glazing_profiles(),
             "fabricPatterns": [{"id":p["id"],"label":p["label"]} for p in _fabric_swatches().values()],
+            "cloudColours": {size: list(colours) for size, colours in setup["cloudRates"].items()},
             "flutedColours": {size: list(colours) for size, colours in setup["flutedRates"].items()}}
 
 
