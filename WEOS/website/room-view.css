@@ -6,7 +6,6 @@ html.weos-room-open,html.weos-room-open body{overflow:hidden!important;overscrol
 .weos-room-view header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;gap:12px;border-bottom:1px solid #e0ded8}
 .weos-room-view header strong{font-size:16px}
 .weos-room-view button,.weos-room-view select{font:inherit;padding:7px 11px;border-radius:8px;border:1px solid #b8b9b3;background:white;color:#253331;cursor:pointer}
-.weos-room-view button[data-room-play]{background:#0b5a4a;color:#fff;border-color:#0b5a4a}
 .weos-room-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 16px}
 .weos-room-controls label{display:flex;align-items:center;gap:5px;font-size:12px}
 .weos-room-controls input[type=range]{min-width:90px;max-width:180px;flex:1;accent-color:#145e4a}
@@ -27,3 +26,6 @@ html.weos-room-open,html.weos-room-open body{overflow:hidden!important;overscrol
 .weos-room-header-actions button:disabled{opacity:.6;cursor:wait}
 .weos-room-export-status{font-size:12px;margin:4px 16px;color:#315f4b}
 @media(max-width:550px){.weos-room-view header{padding:10px 8px;gap:6px}.weos-room-view header strong{font-size:13px}.weos-room-header-actions button[data-room-photo]{padding:6px 7px;font-size:11px}}
+
+.weos-room-stage svg[role=button]{cursor:pointer;touch-action:pan-y pinch-zoom}
+.weos-room-stage svg[role=button]:focus-visible{outline:2px solid #14634f;outline-offset:-2px}

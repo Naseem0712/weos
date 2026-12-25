@@ -106,7 +106,7 @@ function roomPhotoLayout(aspect,wMm,hMm,scene,progress,meta,measure){
 async function exportPhoto(source,wMm,hMm,scene,progress,meta={}){
  const copy=source.cloneNode(true);
  copy.querySelectorAll('[display="none"]').forEach(n=>n.remove());
- copy.querySelectorAll('title,desc').forEach(n=>n.remove());
+ copy.querySelectorAll('title,desc,[data-room-slide-hint],[data-motion-direction]').forEach(n=>n.remove());
  const images=[...copy.querySelectorAll('image[href]')],urls=new Map();
  async function embed(href){
   const u=new URL(href,location.href);
@@ -173,7 +173,7 @@ async function exportPhoto(source,wMm,hMm,scene,progress,meta={}){
 }
 function open(source,opts={}){
  const svg=svgSource(opts.closedSvg||source);
- svg.querySelectorAll('script,foreignObject,iframe,animate,animateTransform,animateMotion,a').forEach(x=>x.remove());
+ svg.querySelectorAll('script,foreignObject,iframe,animate,animateTransform,animateMotion,a,[data-motion-direction],[data-room-slide-hint]').forEach(x=>x.remove());
  for(const el of [svg,...svg.querySelectorAll('*')])for(const a of Array.from(el.attributes)){
   if(a.name.toLowerCase().startsWith('on')||((a.name==='href'||a.name.endsWith(':href'))&&!a.value.startsWith('#')))el.removeAttribute(a.name);
  }
@@ -185,7 +185,7 @@ function open(source,opts={}){
  // fitted hardware now have breathing room instead of ending on the crop.
  const {x:vx,y:vy,width:VW,height:VH}=roomOpeningBounds(x,y,W,Hh);
  svg.setAttribute('viewBox',[vx,vy,VW,VH].join(' '));svg.removeAttribute('width');svg.removeAttribute('height');svg.setAttribute('preserveAspectRatio','xMidYMid meet');
- svg.setAttribute('role','img');svg.setAttribute('aria-label','Room visualisation of actual telescopic design');svg.style.setProperty('--room-aspect',String(VW/VH));
+ svg.setAttribute('role','button');svg.setAttribute('tabindex','0');svg.setAttribute('aria-label','Room visualisation: tap the doors to slide open');svg.style.setProperty('--room-aspect',String(VW/VH));
  // All CAD dimensions must disappear, including native shower and marked
  // fabrication axes; their former clipping must not hide product strokes.
  svg.querySelectorAll('[data-partition-plan],text,[data-arrow],path[fill="#0b3d7a"],[data-dimension],[data-dim],[data-shower-dimension],[data-cad-dimension]').forEach(n=>n.remove());
@@ -244,7 +244,16 @@ function open(source,opts={}){
   if(defined.length&&basePane)basePane.setAttribute('fill','none');
   const actual=defined.length?defined:(basePane?[basePane]:[]);
   const leaf=group.getAttribute('data-motion-leaf')?.split(/\s+/),id=leaf?.[0],delta=Number(leaf?.[3]||0)*s;
-  if(id&&group.hasAttribute('data-motion-part'))motion.set(id,{delta,parts:[...assembly.querySelectorAll('[data-motion-part="'+id+'"]')],samples:[]});
+  if(id&&group.hasAttribute('data-motion-part')){
+   const [a,b]=[Number(leaf[1]),Number(leaf[2])], span=(b-a)*s;
+   const cx=x+(a+b)*s/2, cy=y+Math.min(Hh*.16,Math.max(10,span*.22));
+   const len=Math.min(span*.36,VW*.075), head=len*.25;
+   const hint=S('g',{'data-room-slide-hint':id,'pointer-events':'none','aria-hidden':'true'});
+   hint.append(S('rect',{x:cx-len*.73,y:cy-len*.38,width:len*1.46,height:len*.76,rx:len*.38,fill:'#fff','fill-opacity':'.88'}));
+   const arrow=S('path',{fill:'none',stroke:'#16483b','stroke-width':Math.max(.7,len*.105),'stroke-linecap':'round','stroke-linejoin':'round'});
+   hint.append(arrow);
+   motion.set(id,{delta,parts:[...assembly.querySelectorAll('[data-motion-part="'+id+'"]')],samples:[],hint,arrow,cx,cy,len,head});
+  }
   for(const pane of actual){
    const nativeFill=pane.getAttribute('fill')||'#ecf6fc',fabricId=pane.getAttribute('data-fabric-pattern'),fabric=pane.hasAttribute('data-fabric-glass');
    const colour=pane.getAttribute('data-glass-colour')||'clear',style=pane.getAttribute('data-glass-style')||'plain';
@@ -267,6 +276,7 @@ function open(source,opts={}){
 
   }
  }
+ for(const m of motion.values())if(Math.abs(m.delta)>.001)svg.append(m.hint);
  // Decorative outlines from the CAD drawing stay crisp, but avoid dimension strokes.
  assembly.querySelectorAll('[data-zone-texture]').forEach(e=>e.setAttribute('stroke-opacity','.68'));
  let dialog=document.querySelector('dialog.weos-room-view');if(dialog?.open)dialog.close();dialog?.remove();
@@ -279,10 +289,9 @@ function open(source,opts={}){
  const controls=H('div',{class:'weos-room-controls'});
  const scene=H('select',{'aria-label':'Interior scene'});scene.append(new Option('Kitchen & dining','kitchen'),new Option('Private lounge','privacy'));
  const sceneLabel=H('label',{},'Scene ');sceneLabel.append(scene);
- const play=H('button',{type:'button','data-room-play':'1'},'Slide open');
  const range=H('input',{type:'range',min:0,max:100,value:0,'aria-label':'Opening amount'});
  const amount=H('span',{class:'weos-room-label'},'Closed');
- controls.append(sceneLabel,play,range,amount);
+ controls.append(sceneLabel,range,amount);
  const sampleControls=H('div',{class:'weos-room-controls weos-room-sample'});
  const sample=H('select',{'aria-label':'Fabric visual sample'});sample.append(new Option('As selected in design',''),...Object.entries(SWATCH).map(([k,v])=>new Option(v.label,k)));
  const target=H('select',{'aria-label':'Fabric sample region'});target.append(new Option('All glass zones','all'),new Option('Pattern zone A','A'),new Option('Pattern zone B','B'));
@@ -312,9 +321,11 @@ function open(source,opts={}){
    // The optical background remains fixed in room coordinates even though
    // its clipping mask travels with the sash. Hidden optical layers do not
    // incur per-frame transform updates.
+   m.hint.setAttribute('transform','translate('+dx+' 0)');
    for(const item of m.samples)if(item.holder.getAttribute('display')!=='none')
     item.optical.setAttribute('transform','translate('+(-dx)+' 0)');
   }
+  updateDirectionHints();
   const now=performance.now();
   if(forceUI||now-lastUI>=80){
    lastUI=now;const pct=String(Math.round(progress*100));if(range.value!==pct)range.value=pct;
@@ -322,8 +333,25 @@ function open(source,opts={}){
    if(amount.textContent!==label)amount.textContent=label;
   }
  }
+ function updateDirectionHints(){
+  const seen=[];
+  const closing=destination===1;
+  const pressed=String(closing);
+  if(svg.getAttribute('aria-pressed')!==pressed){svg.setAttribute('aria-label','Room visualisation: tap the doors to slide '+(closing?'closed':'open'));svg.setAttribute('aria-pressed',pressed);}
+  for(const m of motion.values()){
+   const dir=Math.sign(m.delta)*(closing?-1:1), center=m.cx+m.delta*progress;
+   // Stacked doors can share one visible arrow; do not muddy the preview.
+   const duplicate=seen.some(v=>Math.abs(v-center)<m.len*.65);
+   const visibility=duplicate?'hidden':'visible';if(m.hint.getAttribute('visibility')!==visibility)m.hint.setAttribute('visibility',visibility);
+   if(!duplicate)seen.push(center);
+   const side=dir<0?'left':'right';if(m.hint.getAttribute('data-slide-direction')===side)continue;
+   const {cx,cy,len,head}=m, end=cx+dir*len/2;
+   m.arrow.setAttribute('d',`M${cx-dir*len/2} ${cy}H${end}M${end-dir*head} ${cy-head}L${end} ${cy}L${end-dir*head} ${cy+head}`);
+   m.hint.setAttribute('data-slide-direction',side);
+  }
+ }
  function animate(end){
-  cancelAnimationFrame(raf);destination=end;play.textContent=end===1?'Slide closed':'Slide open';
+  cancelAnimationFrame(raf);destination=end;updateDirectionHints();
   const from=progress,started=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:
      1900*Math.max(.28,Math.abs(end-from));
   const frame=now=>{
@@ -359,10 +387,13 @@ function open(source,opts={}){
   try{await exportPhoto(svg,wMm,hMm,activeScene,progress,{...opts.exportMeta,finish:String(opts.finish||'').replaceAll('_',' '),visualNote:visual.length?visual.join(' / ')+' (actual quote selections unchanged)':''});exportStatus.textContent='HD room photo ready.';}
   catch(e){exportStatus.textContent=e.message||'Room photo could not be downloaded.';}finally{photo.disabled=false;}
  });
- play.addEventListener('click',()=>animate(destination===1?0:1));range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;setProgress(Number(range.value)/100,true);destination=progress>.5?1:0;play.textContent=destination?'Slide closed':'Slide open';});
+ const toggleDoors=()=>animate(destination===1?0:1);
+ svg.addEventListener('click',toggleDoors);
+ svg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDoors();}});
+ range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;const p=Number(range.value)/100;destination=p>.5?1:0;setProgress(p,true);});
  const cleanup=()=>{cancelAnimationFrame(raf);document.documentElement.classList.remove('weos-room-open');dialog.remove();};
  close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',cleanup,{once:true});
- document.documentElement.classList.add('weos-room-open');dialog.showModal();setProgress(progress,true);play.textContent=destination?'Slide closed':'Slide open';return {dialog,panelCount:groups.length};
+ document.documentElement.classList.add('weos-room-open');dialog.showModal();setProgress(progress,true);return {dialog,panelCount:groups.length};
 }
 window.WeosRoomPreview={open,swatches:Object.keys(SWATCH)};
 })();

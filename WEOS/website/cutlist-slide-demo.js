@@ -227,15 +227,85 @@
     return [[...info.moving].sort((a,b)=>b.nodes.length-a.nodes.length)[0]];
   }
 
+  function isSliding(info) {
+    return !!info && ['window','telescopic','gate'].includes(info.system);
+  }
+  function directionPath(cx,cy,length,direction) {
+    const tip=cx+direction*length/2, head=length*.25;
+    return `M${cx-direction*length/2} ${cy}H${tip}M${tip-direction*head} ${cy-head}L${tip} ${cy}L${tip-direction*head} ${cy+head}`;
+  }
+
   function bind(box, button, status, canPlay) {
     if (!box || !button || !status) return;
     let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0, pivotProgress=0, phase='';
     const pointers = new Set();
+    let hintLayer, hintRows=[], hintOffsets=new Map(), originalAccess;
+    function makeHints() {
+      if(!isSliding(info)||!svg||hintLayer?.parentNode===svg)return;
+      hintLayer=document.createElementNS(ns,'g');
+      hintLayer.setAttribute('data-motion-direction','1');
+      hintLayer.setAttribute('pointer-events','none');hintLayer.setAttribute('aria-hidden','true');
+      hintRows=[];
+      const vb=svg.viewBox.baseVal;
+      for(const leaf of [...info.moving,...(info.meshMoving||[])]){
+        const span=(leaf.b-leaf.a)*info.scale, cx=info.x+(leaf.a+leaf.b)*info.scale/2;
+        // Closed artwork is the actual visible leaf. Exclude top rollers,
+        // concealed alternate artwork and any plan-only fragments.
+        const bounds=leaf.nodes.filter(n=>!n.hasAttribute('data-top-hardware')&&!n.closest('[display="none"]')).map(n=>{
+          try{return n.getBBox();}catch(_){return null;}
+        }).filter(b=>b&&b.height>0&&b.width>0).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+        const top=bounds?.y??vb.y+vb.height*.1;
+        const height=bounds?.height??Math.abs(info.y-top);
+        const len=Math.min(span*.38,vb.width*.075);
+        if(!(len>0&&height>0))continue;
+        const cy=top+Math.min(height*.20,Math.max(len*.85,height*.09));
+        const g=document.createElementNS(ns,'g'), bg=document.createElementNS(ns,'rect'), path=document.createElementNS(ns,'path');
+        g.setAttribute('data-slide-hint-leaf',leaf.id);
+        for(const [k,v] of Object.entries({x:cx-len*.72,y:cy-len*.39,width:len*1.44,height:len*.78,rx:len*.39,fill:'#fff','fill-opacity':'.9'}))bg.setAttribute(k,v);
+        for(const [k,v] of Object.entries({fill:'none',stroke:'#174f40','stroke-width':len*.105,'stroke-linecap':'round','stroke-linejoin':'round'}))path.setAttribute(k,v);
+        g.append(bg,path);hintLayer.append(g);hintRows.push({leaf,cx,cy,len,g,path});
+      }
+      if(hintRows.length)svg.append(hintLayer);
+    }
+    function updateHints() {
+      if(!hintLayer)return;
+      const seen=[];
+      for(const row of hintRows){
+        const {leaf,cx,cy,len,g,path}=row, dx=(hintOffsets.get(leaf.id)||0)*info.scale;
+        const selected=active.some(p=>p.id===leaf.id);
+        const show=(!opened||selected)&&phase!=='pivot';
+        const direction=Math.sign(leaf.travel)*(opened?-1:1), center=cx+dx;
+        const duplicate=seen.some(v=>Math.abs(v-center)<len*.65);
+        g.setAttribute('visibility',show&&!duplicate?'visible':'hidden');
+        if(show&&!duplicate)seen.push(center);
+        g.setAttribute('transform',`translate(${dx} 0)`);
+        g.setAttribute('data-slide-direction',direction<0?'left':'right');
+        path.setAttribute('d',directionPath(cx,cy,len,direction));
+      }
+    }
+    function syncSlideAccess(enabled) {
+      if(!svg||!isSliding(info))return;
+      if(enabled){
+        if(!originalAccess)originalAccess=['role','tabindex','aria-label','aria-pressed'].map(k=>[k,svg.getAttribute(k)]);
+        svg.setAttribute('role','button');svg.setAttribute('tabindex','0');
+        svg.setAttribute('aria-label','Tap the drawing to slide '+(opened?'closed':'open'));
+        svg.setAttribute('aria-pressed',String(opened));
+      }else if(originalAccess){
+        for(const [k,v] of originalAccess)if(v===null)svg.removeAttribute(k);else svg.setAttribute(k,v);
+        originalAccess=null;
+      }
+    }
     const reduce = () => root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const setStatus = (value) => { if (status.textContent !== value) status.textContent=value; };
     const controls = () => {
       const enabled = !!info && canPlay();
       button.parentNode.hidden = !enabled;
+      // The drawing is the control for sliders; retain the existing
+      // non-sliding fold/swing button and independent mesh selection.
+      button.hidden=enabled&&isSliding(info);
+      if(enabled&&isSliding(info))makeHints();
+      if(hintLayer)hintLayer.setAttribute('display',enabled?'inline':'none');
+      syncSlideAccess(enabled);updateHints();
       button.textContent = opened ? (active[0]?.id.startsWith('m') ? 'Close mesh' : 'Close') : info?.system==='fold' ? 'Fold open' : info?.system==='pivot' ? 'Open' : 'Slide open';
       button.setAttribute('aria-pressed', String(opened));
       box.classList.toggle('slide-demo-ready', enabled);
@@ -243,13 +313,13 @@
     const reset = () => {
       cancelAnimationFrame(raf);
       scrub(svg);
-      tape = null; opened=false; active=[]; foldProgress=0; pivotProgress=0; phase='';
+      tape = null; opened=false; active=[]; foldProgress=0; pivotProgress=0; phase=''; hintOffsets=new Map();
       setStatus(''); controls();
     };
     const refresh = () => {
       const drawing = box.querySelector('svg');
       if (svg !== drawing) {
-        svg = drawing; info = read(svg); reset();
+        svg = drawing; info = read(svg); hintLayer=null;hintRows=[];originalAccess=null; reset();
       } else if (info && !canPlay() && (opened || active.length)) reset();
       else controls();
     };
@@ -258,6 +328,7 @@
       return selectMotionLeaves(info,motionNode(e)?.dataset.motionPart);
     }
     function render(offsets, measuring) {
+      hintOffsets=offsets;updateHints();
       if (info.system === "window") {
         windowArt(svg, measuring);
         windowMeetingSeams(svg, offsets);
@@ -495,7 +566,7 @@
           if(phase==='fold')drawFold(foldFrom+((on?1:0)-foldFrom)*ease);
           else drawPivot(pivotFrom+((on?1:0)-pivotFrom)*ease);
           if (t<1) { raf=requestAnimationFrame(frame); return; }
-          if (!on) active=[];
+          if (!on) {active=[];phase='';updateHints();}
           if (!instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
           return;
         }
@@ -509,13 +580,17 @@
         }));
         render(offsets,on || !finished);
         if (!finished) { raf=requestAnimationFrame(frame); return; }
-        if (!on) active=[];
+        if (!on) {active=[];phase='';updateHints();}
         if (info.system!=='telescopic' && !instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
       };
       if (instant) frame(start); else raf=requestAnimationFrame(frame);
       return true;
     }
     button.addEventListener('click',toggle);
+    box.addEventListener('keydown',e=>{
+      if(e.target!==svg||!isSliding(info)||!['Enter',' '].includes(e.key))return;
+      if(toggle(e)){e.preventDefault();e.stopImmediatePropagation();}
+    });
     box.addEventListener('pointerdown',e=>{
       pointers.add(e.pointerId);
       press=pointers.size===1 ? {id:e.pointerId,x:e.clientX,y:e.clientY}:null;
@@ -542,7 +617,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams,windowArt};
+  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams,windowArt,isSliding,directionPath};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);

@@ -14,7 +14,7 @@
 <script defer src="/static/cutlist-touch-feedback-v2.js"></script>
 <script defer src="/static/cutlist-offline-v3.js"></script>
 <script defer src="/static/cutlist-catalogue-cache.js"></script>
-<script defer src="/static/cutlist-slide-demo.js?v=8"></script>
+<script defer src="/static/cutlist-slide-demo.js?v=9"></script>
 <style>
 :root{
   --bg:#e8e3d8; --ink:#141410; --muted:#5c584f; --panel:rgba(255,252,247,.94);
@@ -482,8 +482,10 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 .draft-price label{flex:0 1 120px}
 #livePreview [data-partition-panel]{cursor:crosshair}
 #livePreview.slide-demo-ready,#livePreview.slide-demo-ready [data-partition-panel]{cursor:pointer}
+#livePreview.slide-demo-ready svg[data-sliding-demo^="telescopic "]:has([data-motion-direction]) [data-arrow],
+#livePreview.slide-demo-ready svg[data-sliding-demo^="telescopic "]:has([data-motion-direction]) [data-arrow]+path[fill="#0b3d7a"]{visibility:hidden}
 .slide-demo-controls{position:absolute;z-index:2;left:8px;bottom:8px;display:flex;align-items:center;gap:5px;max-width:calc(100% - 16px);pointer-events:none}
-.slide-demo-controls[hidden]{display:none}
+.slide-demo-controls[hidden],.slide-demo-controls button[hidden]{display:none!important}
 .design-canvas-frame:has(.canvas-meta > :not([hidden])) .slide-demo-controls{bottom:36px}
 .slide-demo-controls button{pointer-events:auto;min-height:32px;white-space:nowrap;background:#fff;font-size:.73rem;padding:.3rem .55rem}
 .slide-demo-controls output:not(:empty){background:#fff;color:#0b4e71;border:1px solid #c9dce5;border-radius:6px;padding:3px 5px;font-size:.72rem}
@@ -2204,7 +2206,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 }
 </style>
 <link rel="stylesheet" href="/static/window-design-gallery.css?v=5">
-<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v3">
+<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v7">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -5992,7 +5994,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
-<script src="/static/room-view.js?v=20261225-room-v6" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v7" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -8819,7 +8821,7 @@ function cleanCanvasSvg(source, includeDims, includeGateCaptions = false, preser
   svg.setAttribute('width','100%');
   svg.setAttribute('height','100%');
   svg.querySelectorAll('script,foreignObject,style,iframe,object,embed,animate,animateMotion,animateTransform,set').forEach(n=>n.remove());
-  svg.querySelectorAll('.cad-profile-hit,.cad-profile-grip-hit,.cad-profile-grip,.cad-profile-mark,.cad-dim-hit,.cad-dim-grip,[data-dim-hit],[data-dim-start-marker]').forEach(n=>n.remove());
+  svg.querySelectorAll('[data-motion-direction],[data-room-slide-hint],.cad-profile-hit,.cad-profile-grip-hit,.cad-profile-grip,.cad-profile-mark,.cad-dim-hit,.cad-dim-grip,[data-dim-hit],[data-dim-start-marker]').forEach(n=>n.remove());
   if (!includeGateCaptions) svg.querySelectorAll('[data-gate-canvas-caption]').forEach(n=>n.remove());
   if (!includeDims) svg.querySelectorAll('[data-cad-dimension],[stroke="#8b1e1a"],[fill="#8b1e1a"]').forEach(n=>n.remove());
   for (const n of [svg,...svg.querySelectorAll('*')]) {
