@@ -117,6 +117,12 @@ LOCAL_PAINT = re.compile(r"url\(#[A-Za-z][A-Za-z0-9_-]*\)")
 # Pure SVG patterns with no images, scripts, or external references. Public
 # catalogue IDs and display names can change independently of the price rule.
 FABRIC_MOTIFS = {
+    "black-rain": (5,16,"#454447",'<path d="M1 0Q2 3 1 7T1 14M3.6 0Q2.9 4 3.6 9T3.6 16" stroke="#c0c0b9" fill="none" stroke-width=".24"/><path d="M2.6 0v16" stroke="#29292a" stroke-width=".14"/>'),
+    "fine-thread": (4,14,"#b9b3a8",'<path d="M.8 0v14M2 0Q2.5 4 2 7T2 14M3.3 0v14" stroke="#29282a" stroke-width=".20" fill="none"/><path d="M1.4 0v14" stroke="#b99b63" stroke-width=".13" stroke-dasharray=".7 .9"/>'),
+    "metalam-gold": (3.2, 3.2, "#80794b", '<path d="M0 .8h3.2M0 2.4h3.2M.8 0v3.2M2.4 0v3.2" fill="none" stroke="#d6c79c" stroke-width=".23"/>'),
+    "metalam-bronze": (4,4,"#6d6148",'<path d="M0 1h4M0 3h4M1 0v4M3 0v4" fill="none" stroke="#b8a784" stroke-width=".27"/><path d="M0 0l4 4" stroke="#413e31" stroke-opacity=".6" stroke-width=".14"/>'),
+    "bronze-desert": (2,2,"#9d835f",'<path d="M0 .5h2M0 1.5h2M.5 0v2M1.5 0v2" fill="none" stroke="#e4cfaa" stroke-width=".16"/>'),
+    "soundwaves": (42,12,"#b69b5b",'<path d="M0 2Q10 2 21 5Q31 8 42 2V5Q31 11 21 7Q10 1 0 5Z" fill="#3b3936"/><path d="M0 8Q10 2 21 8T42 8M0 10Q10 4 21 10T42 10" stroke="#e0c890" fill="none" stroke-width=".3"/>'),
     "bronze-weave": (5, 5, "#aa8b60", '<path d="M0 1.1h5M0 3.6h5M1 0v5M3.5 0v5" fill="none" stroke="#e0c499" stroke-width=".45"/>'),
     "dark-thread": (7, 14, "#4c413b", '<path d="M1 0Q2 3 1 7T1 14M5 0Q4.2 4 5 7T5 14" fill="none" stroke="#d2c6b7" stroke-width=".55"/>'),
     "black-mesh": (8, 8, "#666565", '<path d="M0 1h8m-8 3h8m-8 3h8M1 0v8m3-8v8m3-8v8" fill="none" stroke="#bbb8b1" stroke-width=".47"/><rect width="4" height="4" fill="#373637" opacity=".5"/><rect x="4" y="4" width="4" height="4" fill="#373637" opacity=".5"/>'),
@@ -406,7 +412,7 @@ def _fabric_svg(svg, panes, fabric=None):
         if not zone or zone[1] not in zones:
             return tag
         tag = re.sub(r'\bfill="[^"]*"', f'fill="{fill}"', tag, count=1)
-        return tag[:-2] + ' data-fabric-glass="1"/>' if tag.endswith('/>') else tag
+        return tag[:-2] + ' data-fabric-glass="1"' + (f' data-fabric-pattern="{fabric["id"]}"' if fabric else '') + '/>' if tag.endswith('/>') else tag
     return re.sub(r"<path\b[^>]*>", mark, svg)
 
 
@@ -477,7 +483,11 @@ def telescopic_public_options():
         ],
         "fabricModes": [{"id": key, "label": label} for key, label in FABRIC_MODES.items()],
         "fabricGlassRatePerSqft": float(FABRIC_GLASS_RATE),
-        "fabricPatterns": [{"id": p["id"], "label": p["label"]} for p in _fabric_swatches().values()],
+        "fabricPatterns": [{"id": p["id"], "label": p["label"],
+                            **({"thumbnailUrl":"https://weos.allukraft.com/static/fabric-swatches/"+p["id"]+".webp",
+                                "appearanceNote":"Sample-inspired visual; confirm physical glass."}
+                               if p["id"] in ("metalam-gold","metalam-bronze","bronze-desert-fgw14","black-gold-soundwaves-fgw15","black-rain-fgw09","metalam-black","vertical-black-thread-sample") else {})}
+                           for p in _fabric_swatches().values()],
         "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
                      "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
                      "designPreset": "plain", "fabricMode": "none", "heightMm": HEIGHT_DEFAULT},

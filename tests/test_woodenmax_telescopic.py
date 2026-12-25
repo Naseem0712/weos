@@ -111,7 +111,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
     def test_catalogue_fabrics_change_only_the_selected_panes_not_the_price(self):
         options = telescopic_public_options()
         self.assertEqual(options["fabricGlassRatePerSqft"], 1000)
-        self.assertEqual(len(options["fabricPatterns"]), 5)
+        self.assertEqual(len(options["fabricPatterns"]), 11)
         base = telescopic_public_preview(self.body(fabricMode="one-panel", fabricPanel=2))
         images = set()
         for choice in options["fabricPatterns"]:
@@ -124,7 +124,7 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
             marked = [node.attrib["data-glass-zone"] for node in root.iter() if node.attrib.get("data-fabric-glass")]
             self.assertEqual(marked, ["2-1"])
             images.add(d["svg"])
-        self.assertEqual(len(images), 5)
+        self.assertEqual(len(images), 11)
         with self.assertRaises(ValueError):
             telescopic_public_preview(self.body(fabricMode="all", fabricPattern="no-such-swatch"))
         with self.assertRaises(ValueError):
@@ -468,3 +468,29 @@ class TestWoodenMaxTelescopic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_actual_sample_appearance_metadata_keeps_native_rate_editable():
+    from WEOS.factory.glass_partition_engine import compute_partition, partition_svg
+    from xml.etree import ElementTree
+    spec=dict(type="custom",thickness=8,colour="brown",fabricPattern="metalam-gold",name="Metalam Gold",rate=780)
+    cfg=dict(widthMm=3200,heightMm=2130,qty=1,partitionConfig="2+2",glassThicknessMm=8,
+             glassId="8mm_toughened",colour="matt_black",partitionDesign={"panels":{"P1":{"dividers":[],"glass":{"1":spec}}}})
+    q=compute_partition(cfg,geometry_only=True)
+    assert q["glassCuts"][0]["name"]=="8 mm Metalam Gold"
+    assert next(r for r in q["items"] if r["key"]=="glass_zone_1")["rate"]==780
+    assert any(n.attrib.get("data-fabric-pattern")=="metalam-gold" for n in ElementTree.fromstring(partition_svg(q)).iter())
+    spec["rate"]=""
+    assert "8 mm Metalam Gold – billed stock" in compute_partition(cfg,geometry_only=True)["missingRates"]
+
+def test_public_fabric_patterns_are_exact_and_private_costs_not_released():
+    from WEOS.api.public_mcp import Request,compute
+    from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicPreviewBody,telescopic_public_preview
+    args=dict(product="telescopic",width_mm=3200,height_mm=2130,qty=1,layout="2+2",finish="brush_gold",
+              glass="8mm_toughened",design_preset="arch-full-opening",accent_glass="fluted_8_clear",
+              fabric_mode="one-panel",fabric_panel=2,fabric_pattern="black-rain-fgw09",service_area="hyderabad")
+    r=compute(Request(**args))
+    exact=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=3200,height=2130,qty=1,configuration="2+2",
+      finish="brush_gold",glass="8mm_toughened",designPreset="arch-full-opening",accentGlass="fluted_8_clear",
+      fabricMode="one-panel",fabricPanel=2,fabricPattern="black-rain-fgw09",serviceArea="hyderabad"))
+    assert r["fabric_pattern"]=="black-rain-fgw09" and r["total_before_gst"]==exact["priceBeforeGst"]["lineTotal"]
+    assert not any(k in r for k in ("unitCost","profit","markup","partitionSetup"))

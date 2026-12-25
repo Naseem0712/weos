@@ -2204,6 +2204,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 }
 </style>
 <link rel="stylesheet" href="/static/window-design-gallery.css?v=5">
+<link rel="stylesheet" href="/static/room-view.css?v=20261225-room-v1">
 </head>
 <body>
 <div class="app" id="appRoot">
@@ -2687,6 +2688,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             </div>
             <div class="slide-demo-controls" hidden>
               <button class="btn ghost sm" type="button" id="btnSlideDemo" aria-controls="livePreview" aria-pressed="false">Slide open</button>
+              <button class="btn ghost sm" type="button" id="btnRoomView" aria-haspopup="dialog" hidden>Room view</button>
               <output id="slideDemoStatus" aria-live="off"></output>
             </div>
             <div class="canvas-meta">
@@ -4023,6 +4025,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                     <div id="infillFluteWrap" hidden><label class="l" for="infillFluteDirection">Flute direction</label><select id="infillFluteDirection"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></div>
                     <div><label class="l" for="infillGlassFinish">Finish</label><select id="infillGlassFinish"><option value="none">As selected</option><option value="frosting">Frosting</option><option value="nr">NR</option><option value="extra_clear">Extra clear</option><option value="nano_coating">Nano coating</option></select></div>
                     <div id="infillLibraryGlassWrap" hidden><label class="l" for="infillLibraryGlass">Glass Library</label><select id="infillLibraryGlass"></select></div>
+                    <div id="infillFabricWrap" hidden><label class="l" for="infillFabricSample">Fabric sample</label><select id="infillFabricSample"><option value="">Custom / other glass</option></select><small>Enter your actual supplier glass rate below.</small></div>
                     <div><label class="l" for="infillGlassName">Custom glass name</label><input id="infillGlassName" maxlength="65" placeholder="e.g. Hammered"></div>
                     <div><label class="l" for="infillGlassRate">₹ / billed sq ft</label><input id="infillGlassRate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Catalogue rate"></div>
                     <div><label class="l" for="infillGlassSpecialName">Special work name</label><input id="infillGlassSpecialName" maxlength="65" placeholder="e.g. Etched pattern"></div>
@@ -5976,6 +5979,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v1" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -23233,6 +23237,7 @@ function loadPartitionGlassRules() {
           !data.thicknessMm.includes(data.readyNanoThicknessMm))
         throw new Error('Glass thickness options could not be loaded.');
       partitionGlassRules = data;
+      const samples=$('infillFabricSample');if(samples)samples.replaceChildren(new Option('Custom / other glass',''),...(data.fabricPatterns||[]).map(p=>new Option(p.label,p.id)));
       return data;
     }).finally(() => { partitionGlassRuleRequest = null; });
   }
@@ -23256,6 +23261,7 @@ function renderInfillGlassFields() {
   $('infillFluteWrap').hidden=raw.type!=='fluted';
   $('infillFluteDirection').value=raw.fluteDirection||'vertical';
   $('infillGlassName').value=raw.name || '';
+  $('infillFabricSample').value=raw.fabricPattern||'';
   $('infillGlassRate').value=raw.rate ?? '';
   syncInfillGlassSize(raw.thickness, raw.glassId);
 }
@@ -23275,7 +23281,8 @@ function syncInfillGlassSize(wanted, libraryId) {
   if(libraryId && !choices.some(g=>g.id===libraryId))lib.add(new Option('Saved glass',libraryId));
   lib.value=[...lib.options].some(o=>o.value===desired)?desired:'';
   $('infillGlassColour').disabled=useLibrary;
-  $('infillGlassName').disabled=type!=='custom';
+  $('infillGlassName').disabled=type!=='custom'||!!$('infillFabricSample').value;
+  $('infillFabricWrap').hidden=type!=='custom';
   $('infillGlassFinish').disabled=type==='ready_nano';
 }
 function renderPartitionDesign(q) {
@@ -23920,6 +23927,17 @@ document.addEventListener('DOMContentLoaded', () => {
   window.CutListSlideDemo?.bind(box,$('btnSlideDemo'),$('slideDemoStatus'),()=>
     !box.hasAttribute('data-lens-active') &&
     !(box.querySelector('[data-partition-panel]') && $('partitionCanvasTools').open));
+  const room=$('btnRoomView');
+  function syncRoom(){room.hidden=!box.querySelector('svg[data-sliding-demo^="telescopic "]');}
+  new MutationObserver(syncRoom).observe(box,{childList:true});syncRoom();
+  room.onclick=()=>{
+    const svg=box.querySelector('svg[data-sliding-demo^="telescopic "]'),q=state.shower?.quote;
+    const meta=svg&&designCanvasMeta.get(svg);
+    if(!svg||!q?.partitionConfig||!meta||meta.generation!==_previewGen){toast('Wait for the current design to finish.');return;}
+    try{window.WeosRoomPreview.open(svg,{widthMm:q.widthMm,heightMm:q.heightMm,finish:q.colour,
+      sceneBase:'/static/',closedSvg:box.dataset.partitionSvg||null,initialOpen:!!svg.querySelector('[data-motion-offset]')});}
+    catch(e){toast(e.message||'Room view unavailable.');}
+  };
 });
 
 $('livePreview').addEventListener('click', e=>{
@@ -24013,6 +24031,11 @@ $('draftMirror').onclick=()=>copyDraftDoor(true);
 $('infillGlassType').onchange=()=>{
   $('infillFluteWrap').hidden=$('infillGlassType').value!=='fluted';
   $('infillGlassRate').value='';
+  if($('infillGlassType').value!=='custom')$('infillFabricSample').value='';
+  syncInfillGlassSize();
+};
+$('infillFabricSample').oninput=()=>{
+  const pick=$('infillFabricSample');if(pick.value){$('infillGlassName').value=pick.selectedOptions[0].textContent;$('infillGlassRate').value='';}
   syncInfillGlassSize();
 };
 $('infillMode').onchange=()=>{
@@ -24094,7 +24117,7 @@ $('infillDividerList').onclick=e=>{
 $('infillGlassMm').addEventListener('input',()=>syncInfillGlassSize());
 let zoneGlassTimer;
 for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGlassFinish','infillGlassRate',
-                 'infillLibraryGlass','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
+                 'infillLibraryGlass','infillFabricSample','infillGlassName','infillGlassSpecialName','infillGlassSpecialRate','infillFluteDirection']) $(id).addEventListener('input',()=>{
   const {panel,zone}=selectedInfill();
   if (!panel||!zone) return;
   clearTimeout(zoneGlassTimer);
@@ -24103,6 +24126,7 @@ for(const id of ['infillGlassType','infillGlassMm','infillGlassColour','infillGl
     const spec={type:$('infillGlassType').value, thickness:+$('infillGlassMm').value,
       ...($('infillGlassType').value==='catalogue'?{glassId:$('infillLibraryGlass').value}:{}),
       ...($('infillGlassType').value==='fluted'?{fluteDirection:$('infillFluteDirection').value}:{}),
+      ...($('infillGlassType').value==='custom'&&$('infillFabricSample').value?{fabricPattern:$('infillFabricSample').value}:{}),
       colour:$('infillGlassColour').value, finish:$('infillGlassFinish').value,
       rate:$('infillGlassRate').value, name:$('infillGlassName').value,
       surchargeName:$('infillGlassSpecialName').value.trim(),surchargeRate:$('infillGlassSpecialRate').value};

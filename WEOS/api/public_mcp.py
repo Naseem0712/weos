@@ -126,6 +126,10 @@ class Request(BaseModel):
     design_preset: str | None = Field(default=None,max_length=32,pattern=r"^[a-z0-9-]+$",description="Telescopic/1+1 partition gallery ID from get_configurations; plain if omitted.")
     accent_glass: str | None = Field(default=None,max_length=36,pattern=r"^[a-z0-9_]+$",description="Exact compatible contrasting glass for an accent design.")
     service_area: Literal["hyderabad","telangana","outside_telangana"] | None = None
+    fabric_mode: Literal["none","inside","alternate-panels","alternate-zones","one-panel","one-zone","all"] | None = Field(default=None,description="Fabric coverage in the selected partition design; none if omitted.")
+    fabric_pattern: str | None = Field(default=None,max_length=40,pattern=r"^[a-z0-9-]+$",description="Exact fabric sample ID from get_configurations.")
+    fabric_panel: int | None = Field(default=None,ge=1,le=6)
+    fabric_zone: str | None = Field(default=None,max_length=8,pattern=r"^1[AB]*$")
 
 
     vent_series: Literal["40mm_casement_standard","50mm_casement_prestige"] | None = None
@@ -139,7 +143,7 @@ class Request(BaseModel):
 
     @model_validator(mode="after")
     def validate_vent_only(self):
-        if self.product not in ("telescopic","glass_partition") and any(v is not None for v in (self.design_preset,self.accent_glass,self.service_area)):
+        if self.product not in ("telescopic","glass_partition") and any(v is not None for v in (self.design_preset,self.accent_glass,self.service_area,self.fabric_mode,self.fabric_pattern,self.fabric_panel,self.fabric_zone)):
             raise ValueError("Gallery options apply to telescopic and 1+1 glass partitions only")
         if self.product=="glass_partition" and self.service_area not in (None,"outside_telangana"):
             raise ValueError("The 1+1 partition package is supply only")
@@ -185,7 +189,7 @@ def _get_configurations(product: Product) -> dict[str, object]:
         data=telescopic_public_options()
         return {"product":product,"layouts":["1+1"],"glass":["8mm_toughened"],"defaultGlass":"8mm_toughened","finishes":["matt_black"],"priceScope":"Supply only",
                 "designPresets":[{**d,"allowedGlasses":["8mm_toughened"]} for d in data["designPresets"] if "8mm_toughened" in d["allowedGlasses"]],
-                "defaultDesignPreset":"plain","serviceAreas":[{"id":"outside_telangana","label":"Supply only"}]}
+                "defaultDesignPreset":"plain","serviceAreas":[{"id":"outside_telangana","label":"Supply only"}], "fabricModes":data["fabricModes"],"fabricPatterns":data["fabricPatterns"]}
     if family == "telescopic":
         from WEOS.factory.woodenmax_telescopic import telescopic_public_options
         data = telescopic_public_options()
@@ -194,7 +198,7 @@ def _get_configurations(product: Product) -> dict[str, object]:
                 "defaultGlass": data["defaults"]["glass"], "limits": data["limits"], "maximumGlassThicknessMm":_series_glass_rule(series)["maximumMm"],
                 "finishes": ["matt_black", "brush_gold", "rose_gold"], "area": "Hyderabad",
                 "designPresets":data["designPresets"],"defaultDesignPreset":"plain","serviceAreas":data["serviceAreas"],
-                "gallery_url":"https://woodenmax.in/products/telescope-windows/telescopic-slim-sliding-door"}
+                "gallery_url":"https://woodenmax.in/products/telescope-windows/telescopic-slim-sliding-door","fabricModes":data["fabricModes"],"fabricPatterns":data["fabricPatterns"]}
     if family == "shower":
         from WEOS.factory.public_reference_pricing import shower_options
         return {"product":product, **shower_options(product)}
@@ -241,7 +245,17 @@ def telescopic_gallery_args(req,options,glass):
     accent=req.accent_glass
     if accent is not None and (accent==glass or accent not in option.get("allowedAccentGlasses",[])):
         raise PublicSelectionError("unsupported_accent_glass","Choose a different, compatible contrasting glass listed for this gallery design.")
-    return {"designPreset":design,"accentGlass":accent,
+    mode=req.fabric_mode or "none"
+    if mode not in option.get("allowedFabricModes",[]):
+        raise PublicSelectionError("unsupported_fabric_mode","Choose fabric coverage listed for this gallery design.")
+    if (req.fabric_pattern and (mode=="none" or not any(x["id"]==req.fabric_pattern for x in options.get("fabricPatterns",[])))) or (mode!="none" and not req.fabric_pattern):
+        raise PublicSelectionError("fabric_selection_required","Select an exact fabric pattern and coverage from get_configurations.")
+    if mode in ("one-panel","one-zone") and req.fabric_panel is None:
+        raise PublicSelectionError("fabric_panel_required","Specify the exact panel number for fabric coverage.")
+    if mode=="one-zone" and req.fabric_zone is None:
+        raise PublicSelectionError("fabric_zone_required","Specify the exact glass zone for fabric coverage.")
+    return {"designPreset":design,"accentGlass":accent,"fabricMode":mode,
+            "fabricPattern":req.fabric_pattern,"fabricPanel":req.fabric_panel,"fabricZone":req.fabric_zone,
             "serviceArea":req.service_area or ("outside_telangana" if req.product=="glass_partition" else "hyderabad")}
 
 def check_public_size(product,w,h,layout):
@@ -315,7 +329,7 @@ def compute(req, options=None):
         q=telescopic_public_preview(WoodenMaxTelescopicPreviewBody(width=w,height=h,qty=qty,configuration="1+1",glass=glass,finish=finish,**telescopic_gallery_args(req,options,glass)))
         price=q.get("priceBeforeGst")
         if not price: return dict(out,status="HOLD",reason="no_public_price")
-        return dict(out,status="indicative",currency="INR",scope="supply_only",unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design_preset=q["designPreset"],accent_glass=q["accentGlass"],service_area=q["serviceArea"],gallery_thumbnail_url=q["designThumbnailUrl"],note="Published 1+1 partition supply selling tariff; GST and fitting separately.")
+        return dict(out,status="indicative",currency="INR",scope="supply_only",unit_before_gst=price["unitPrice"],total_before_gst=price["lineTotal"],design_preset=q["designPreset"],accent_glass=q["accentGlass"],service_area=q["serviceArea"],gallery_thumbnail_url=q["designThumbnailUrl"],**(dict(fabric_mode=q["fabricMode"],fabric_pattern=q.get("fabricPattern"),fabric_panel=req.fabric_panel,fabric_zone=req.fabric_zone) if req.fabric_mode else {}),note="Published 1+1 partition supply selling tariff; GST and fitting separately.")
     if family == "shower":
         from WEOS.factory.public_reference_pricing import shower_preview
         cfg,q,price=shower_preview(product,w,h,qty,layout,glass,finish)
@@ -329,6 +343,7 @@ def compute(req, options=None):
             width=w, height=h, qty=qty, configuration=layout, glass=glass, finish=finish,**telescopic_gallery_args(req,options,glass)))
         out.update(layout=q["configuration"], scope=q["serviceNote"], area=q["serviceArea"],
                    design_preset=q["designPreset"],accent_glass=q["accentGlass"],service_area=q["serviceArea"],gallery_thumbnail_url=q["designThumbnailUrl"])
+        if req.fabric_mode:out.update(fabric_mode=q["fabricMode"],fabric_pattern=q.get("fabricPattern"),fabric_panel=req.fabric_panel,fabric_zone=req.fabric_zone)
     elif product == "minimal":
         from WEOS.factory.woodenmax_minimul import minimul_public_preview
         q = minimul_public_preview(width=w, height=h, qty=qty, glass=glass, colour=finish,

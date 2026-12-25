@@ -23,5 +23,35 @@
     "id": "metalam-silver",
     "label": "Metalam Silver",
     "motif": "silver-mesh"
+  },
+  {
+    "id": "metalam-gold",
+    "label": "Metalam Gold",
+    "motif": "metalam-gold"
+  },
+  {
+    "id": "metalam-bronze",
+    "label": "Metalam Bronze",
+    "motif": "metalam-bronze"
+  },
+  {
+    "id": "bronze-desert-fgw14",
+    "label": "Bronze Desert \u00b7 FGW-14",
+    "motif": "bronze-desert"
+  },
+  {
+    "id": "black-gold-soundwaves-fgw15",
+    "label": "Black-Gold Sound Waves \u00b7 FGW-15",
+    "motif": "soundwaves"
+  },
+  {
+    "id": "black-rain-fgw09",
+    "label": "Black Rain \u00b7 FGW-09",
+    "motif": "black-rain"
+  },
+  {
+    "id": "vertical-black-thread-sample",
+    "label": "Vertical Fine Black Thread \u00b7 sample",
+    "motif": "fine-thread"
   }
 ]
