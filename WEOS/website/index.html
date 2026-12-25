@@ -464,7 +464,7 @@ body:has(#view-cart:not(.hidden)) .top .sub{font-size:.78rem}
 #view-cart #windowUnitWeight::-webkit-scrollbar{display:none}
 #view-cart .partition-canvas-tools{position:relative;flex:0 0 auto;min-width:0;margin:0 0 .35rem;padding:.3rem .45rem;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;font-size:.75rem}
 .partition-canvas-tools summary{cursor:pointer}
-.partition-canvas-tools[hidden],.partition-canvas-tools [hidden],#infillAbsolute[hidden],#infillTieWrap[hidden],#infillFluteWrap[hidden]{display:none!important}
+#partitionLayoutAdvice[hidden],#partitionApplySuggestion[hidden],.partition-canvas-tools[hidden],.partition-canvas-tools [hidden],#infillAbsolute[hidden],#infillTieWrap[hidden],#infillFluteWrap[hidden]{display:none!important}
 .draft-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:.35rem;margin:.35rem 0}
 .draft-toolbar label{display:grid;flex:1 1 105px;min-width:0}
 .draft-toolbar :is(input,select){width:100%;min-width:0}
@@ -3861,7 +3861,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
             <div class="rt-body">
             <details id="wmTelescopicGallery" class="partition-canvas-tools" hidden>
               <summary><b>Telescopic design gallery · 30 layouts</b></summary>
-              <p class="muted">Native 1+3 sample elevations. Apply a design to your selected track layout and current size; edit details in Drawing tools.</p>
+              <p class="muted">Choose any pattern. System and door position remain editable. Width changes recalculate equal panel sizes; new sashes follow the template.</p>
               <div class="rt-row">
                 <label for="wmTelescopicDesign">Design</label>
                 <select id="wmTelescopicDesign" style="max-width:100%">
@@ -3942,6 +3942,8 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
                 <button id="draftNew" class="btn ghost sm" type="button">New path</button>
                 <button id="draftUndo" class="btn ghost sm" type="button">Undo point / last shape</button>
               </div>
+              <div class="draft-toolbar" id="draftPanelQuick" aria-label="Select a door for editing"></div>
+              <div class="draft-toolbar" id="draftAssemblyQuick" hidden></div>
               <div id="draftProfileTools" class="draft-toolbar" hidden>
                 <button id="draftProfileNew" class="btn ghost sm" type="button">New profile</button>
                 <button id="draftProfileRemove" class="btn ghost sm" type="button" disabled>Remove selected profile</button>
@@ -3977,6 +3979,10 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
               </div>
             </details>
               <div id="shPartitionSetup" class="hidden">
+                <div class="rt-row" id="partitionLayoutAdvice" hidden style="flex-wrap:wrap;align-items:center">
+                  <span id="partitionLayoutSummary" class="muted" role="status"></span>
+                  <button id="partitionApplySuggestion" class="btn ghost sm" type="button" hidden>Use suggested layout</button>
+                </div>
                 <div class="rt-row" style="flex-wrap:wrap">
                   <label class="grow">Glass finish
                     <select id="shPartitionGlass">
@@ -23391,6 +23397,52 @@ function syncInfillGlassSize(wanted, libraryId) {
   $('infillCustomAppearanceWrap').hidden=type!=='custom';
   $('infillGlassFinish').disabled=type==='ready_nano';
 }
+function renderPartitionLayoutAdvice(){
+  const box=$('partitionLayoutAdvice'),button=$('partitionApplySuggestion'),summary=$('partitionLayoutSummary'),basis=partitionGlassRules?.partitionLayoutBasis;
+  const current=$('shPartition')?.value,width=Number($('shW')?.value);
+  box.hidden=!current||!basis||!(width>0);button.hidden=true;
+  if(box.hidden)return;
+  const overrides=Object.fromEntries(partitionFields().filter(x=>x.value!=='').map(x=>[x.dataset.partitionField,Number(x.value)]));
+  const setting=k=>Number.isFinite(overrides[k])?overrides[k]:basis[k];
+  const overlap=setting('overlapMm'),gap=setting('movementGapMm'),step=setting('cutStepMm'),stock=setting('profileStockMm'),face=setting('profileFaceMm');
+  if(!(step>0&&stock>0&&face>0&&overlap>=0&&gap>=0)){summary.textContent='Check profile and clearance settings.';return;}
+  const rows=basis.kits.map(k=>{
+    const n=k.fixed+k.sliding,raw=k.centre?((width-gap)/2+overlap)/2:(width-gap+overlap*k.sliding)/n;
+    const mm=Math.round(Math.floor((raw+1e-8)/step)*step*10000)/10000;
+    return {...k,mm,valid:mm>face*2&&mm<=stock&&(k.centre||mm>overlap)};
+  });
+  const chosen=rows.find(k=>k.id===current);
+  const candidates=rows.filter(k=>k.valid&&!k.centre);
+  const recommended=candidates.find(k=>k.mm<=basis.preferredMaxMm)||candidates.at(-1);
+  summary.textContent=chosen?`Current ${chosen.id}: ${chosen.fixed} fixed + ${chosen.sliding} sliding · ${chosen.mm.toLocaleString('en-IN')} mm each`:'Choose a configuration';
+  if(chosen&&!chosen.valid)summary.textContent+=' · Check stock and opening.';
+  if(recommended&&recommended.id!==current){
+    button.hidden=false;button.dataset.layout=recommended.id;
+    button.textContent=`Suggest ${recommended.id} · ${recommended.mm.toLocaleString('en-IN')} mm each`;
+  }
+}
+$('partitionApplySuggestion').onclick=()=>{
+  const key=$('partitionApplySuggestion').dataset.layout;
+  if(key&&[...$('shPartition').options].some(o=>o.value===key&&!o.disabled)){
+    $('shPartition').value=key;$('shPartition').dispatchEvent(new Event('change'));
+  }
+};
+$('draftPanelQuick').onclick=e=>{
+  const b=e.target.closest('[data-draft-panel]');if(!b)return;
+  $('infillPanel').value=b.dataset.draftPanel;$('infillPanel').dispatchEvent(new Event('change'));
+};
+$('draftAssemblyQuick').onclick=async e=>{
+  const edit=e.target.closest('[data-draft-assembly-edit]'),remove=e.target.closest('[data-draft-assembly-remove]');
+  if(edit){
+    const i=Number(edit.dataset.draftAssemblyEdit),row=state.partitionDesignDraft?.assemblyPaths?.[i];if(!row)return;
+    $('draftScope').value='opening';$('draftTool').value=row.cadKind==='mirrorArch'?'mirrorArch':'profile';
+    formatDraftToolbar();profileDraft.selected=i;profileDraft.fresh=false;renderProfileDraft();
+    draftStatus('Drag a marked point to adjust the opening member.');
+  }else if(remove){
+    const i=Number(remove.dataset.draftAssemblyRemove);
+    if(await editPartitionDesign(next=>next.assemblyPaths?.splice(i,1)))draftStatus('Opening member removed.');
+  }
+};
 function renderPartitionDesign(q) {
   const panelPick=$('infillPanel'), zonePick=$('infillZone');
   const before=panelPick.value, beforeZone=zonePick.value;
@@ -23417,10 +23469,17 @@ async function editPartitionDesign(change, galleryLoad=false) {
   if (state.partitionDesignBusy) { await state.partitionDesignBusy; return editPartitionDesign(change,galleryLoad); }
   const old=currentPartitionDesign(), next=structuredClone(old);
   change(next);
-  const shape=d=>JSON.stringify({assemblyPaths:d.assemblyPaths||[],
-    panels:Object.fromEntries(Object.entries(d.panels||{}).map(([name,p])=>[name,{dividers:p.dividers||[],mirrored:!!p.mirrored}]))});
-  if(!galleryLoad&&shape(old)!==shape(next))
-    for(const k of ['galleryPreset','galleryConfiguration','galleryWidthMm','galleryHeightMm'])delete next[k];
+  const panelShape=p=>JSON.stringify({dividers:p?.dividers||[],mirrored:!!p?.mirrored});
+  if(!galleryLoad&&next.galleryPreset){
+    // Keep the gallery identity after local edits. Apply the native pattern
+    // only on untouched/new leaves when the owner changes the door count.
+    const edited=new Set(next.galleryEditedPanels||[]);
+    for(const name of new Set([...Object.keys(old.panels||{}),...Object.keys(next.panels||{})]))
+      if(panelShape(old.panels?.[name])!==panelShape(next.panels?.[name]))edited.add(name);
+    if(edited.size)next.galleryEditedPanels=[...edited];
+    if(JSON.stringify(old.assemblyPaths||[])!==JSON.stringify(next.assemblyPaths||[]))
+      next.galleryAssemblyEdited=true;
+  }
   state.partitionDesignDraft=next;
   let release; state.partitionDesignBusy=new Promise(resolve=>{release=resolve;});
   try {
@@ -23472,6 +23531,20 @@ function formatDraftToolbar(){
 function renderCanvasDraft(q) {
   const {panel,zone}=selectedInfill();
   $('draftSelected').textContent=panel ? `${panel} · Glass ${zone||'1'}`:'Select a door';
+  const quick=$('draftPanelQuick');
+  quick.replaceChildren(...q.panels.map(p=>{
+    const b=document.createElement('button');b.type='button';b.className='btn ghost sm';
+    b.textContent=p.label+' '+(p.role==='fixed'?'Fixed':'Sliding');b.dataset.draftPanel=p.label;
+    b.setAttribute('aria-pressed',String(p.label===panel));return b;
+  }));
+  const assembly=$('draftAssemblyQuick'), paths=state.partitionDesignDraft?.assemblyPaths||[];
+  assembly.hidden=!paths.length;assembly.replaceChildren(...paths.flatMap((path,i)=>{
+    const edit=document.createElement('button'),remove=document.createElement('button');
+    edit.type=remove.type='button';edit.className=remove.className='btn ghost sm';
+    edit.textContent=(path.cadKind==='mirrorArch'?'Edit full arch':'Edit opening profile')+(paths.length>1?' '+(i+1):'');
+    edit.dataset.draftAssemblyEdit=String(i);edit.hidden=path.cadKind!=='mirrorArch'&&path.points?.length!==2;
+    remove.textContent='Remove opening member '+(i+1);remove.dataset.draftAssemblyRemove=String(i);return [edit,remove];
+  }));
   const dest=$('draftTarget'), previous=dest.value;
   dest.replaceChildren(...q.panels.filter(p=>p.label!==panel).map(p=>new Option(p.label,p.label)));
   if([...dest.options].some(opt=>opt.value===previous))dest.value=previous;
@@ -23549,7 +23622,12 @@ function storeDraftMember(entry, ctx, index=null) {
       if(entry.xMm!=null)entry.xMm=ctx.leaf.widthMm-entry.xMm;
     }
     if(index===null)data.push(entry);
-    else data[index]=data[index]?.insideFirst?{...entry,insideFirst:true}:entry;
+    else {
+      const prior=data[index];
+      if(ctx.opening&&prior?.relativePoints&&entry.points)
+        entry={...entry,relativePoints:entry.points.map(([x,y])=>[x/ctx.q.widthMm,y/ctx.q.heightMm])};
+      data[index]=prior?.insideFirst?{...entry,insideFirst:true}:entry;
+    }
   });
 }
 async function addPathPoints(points,ctx){
@@ -24331,6 +24409,7 @@ function syncShowerUi() {
   $('shPartitionSetup')?.classList.toggle('hidden', !partition);
   $('wmTelescopicGallery').hidden = !partition;
   if(partition)renderTelescopicCardPreviews();
+  renderPartitionLayoutAdvice();
   syncPartitionRates(partition);
   for (const id of ['shLegacySaleUnit','shLegacySell']) $(id).classList.toggle('hidden', partition);
   syncPartitionGlassPicker();
@@ -26041,7 +26120,8 @@ $('wmTelescopicUse').onclick = async () => {
     const loaded = await editPartitionDesign(next => {
       // Do not import catalogue IDs, vendor selections, costs, or public website rates.
       next.panels = result.panels;
-      for(const k of ['galleryPreset','galleryConfiguration','galleryWidthMm','galleryHeightMm'])next[k]=result[k];
+      for(const k of ['galleryPreset','galleryConfiguration','galleryWidthMm','galleryHeightMm','gallerySizing'])next[k]=result[k];
+      delete next.galleryEditedPanels;delete next.galleryAssemblyEdited;
       if(result.assemblyPaths)next.assemblyPaths=result.assemblyPaths; else delete next.assemblyPaths;
       delete next.dimensions;
     },true);
@@ -26065,7 +26145,7 @@ $('shPartition').addEventListener('change', () => {
   if(count>0&&state.partitionDesignDraft&&!state.partitionDesignDraft.galleryPreset) {
     state.partitionDesignDraft.panels=Object.fromEntries(Object.entries(state.partitionDesignDraft.panels||{}).filter(([id])=>+id.slice(1)<=count));
   }
-  showerCalc();
+  renderPartitionLayoutAdvice();showerCalc();
 });
 $('shColour').addEventListener('change', () => {
   if (!$('shPartition')?.value) return;
@@ -26087,6 +26167,7 @@ function schedulePartitionPrice() {
 for (const el of partitionFields()) {
   el.addEventListener('input', () => {
     if(el.dataset.partitionField==='bendingRate')el.dataset.legacyBending='';
+    renderPartitionLayoutAdvice();
     if (el.id === 'partMarkup' && el.value !== '') $('partSell').value = '';
     schedulePartitionPrice();
   });
@@ -26112,7 +26193,7 @@ for (const id of ['shPartitionGlassPick','shPartitionGlassType']) {
   const el = $(id); if (!el) return;
   const go = () => { if (state.showerMode || isShowerMode()) showerCalc(); };
   el.addEventListener('change', go);
-  el.addEventListener('input', () => { clearTimeout(state._shT); state._shT = setTimeout(go, 280); });
+  el.addEventListener('input', () => { if(id==='shW')renderPartitionLayoutAdvice();clearTimeout(state._shT); state._shT = setTimeout(go, 280); });
 });
 ['shHandle','shHandleStyle','shLock'].forEach(id => {
   const el = $(id); if (!el) return;

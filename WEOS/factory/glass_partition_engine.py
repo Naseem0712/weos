@@ -122,6 +122,23 @@ def plan_track_stock(track_span_mm, track_count, stock_lengths_ft):
     return sorted(best[track_count], reverse=True)
 
 
+def nominal_partition_panel_width(width, kit, overlap, movement):
+    """Single established equal-leaf rule for native and public estimates."""
+    clear = width - movement
+    if kit.get("centre"):
+        return (clear / 2 + overlap) / 2
+    return (clear + overlap * kit["sliding"]) / (kit["fixed"] + kit["sliding"])
+
+
+def partition_layout_basis():
+    """Measurement-only configuration hints; no rates or vendor data."""
+    basis=partition_catalogue()
+    return {**{k:basis[k] for k in ("overlapMm","movementGapMm","cutStepMm","profileFaceMm","profileStockMm")},
+            "preferredMinMm":762.0,"preferredMaxMm":1066.8,
+            "kits":[{"id":key,"fixed":kit["fixed"],"sliding":kit["sliding"],"centre":bool(kit.get("centre"))}
+                    for key,kit in basis["kits"].items()]}
+
+
 def compute_partition(cfg, *, geometry_only=False):
     basis = partition_catalogue()
     overrides = cfg.get("partitionSetup") or {}
@@ -194,14 +211,15 @@ def compute_partition(cfg, *, geometry_only=False):
     glass_widths = stocks("glassWidthStockMm")
 
     n = kit["fixed"] + kit["sliding"]
-    raw_w = ((w - movement) / 2 + overlap) / 2 if kit.get("centre") else (
-        w - movement + overlap * kit["sliding"]
-    ) / n
+    raw_w = nominal_partition_panel_width(w,kit,overlap,movement)
     pw = cut(raw_w)
     if pw <= 2 * face or (pw <= overlap and not kit.get("centre")):
         raise ValueError("Opening is too narrow for this panel layout")
-    if 2 * pw > profile_stock:
-        raise ValueError("Both horizontal cuts must fit on one configured stock length")
+    if pw > profile_stock:
+        raise ValueError("A horizontal panel member exceeds the configured profile stock length")
+    # Wider vendor-selected leaves can use two full bars instead of being
+    # rejected just because the pair does not fit on one bar.
+    horizontal_bars_per_panel = 1 if 2 * pw <= profile_stock else 2
 
     finish = cfg.get("colour") or "matt_black"
     defaults = basis["finishes"].get(str(finish), {})
@@ -394,21 +412,42 @@ def compute_partition(cfg, *, geometry_only=False):
     if isinstance(layout_input,dict) and layout_input.get("galleryPreset"):
         from WEOS.factory.woodenmax_telescopic import WoodenMaxTelescopicDesignBody, telescopic_design_template
         preset=layout_input["galleryPreset"]
-        if (layout_input.get("galleryConfiguration"),layout_input.get("galleryWidthMm"),layout_input.get("galleryHeightMm")) != (key,w,h):
-            fresh=telescopic_design_template(WoodenMaxTelescopicDesignBody(width=w,height=h,configuration=key,preset=preset))
+        sizing={k:v for k,v in dict(overlapMm=overlap,movementGapMm=movement,cutStepMm=step,
+               topTrackMm=header,hardwareAllowanceMm=allowance,slidingBottomGapMm=moving_gap,fixedBottomGapMm=fixed_gap).items()}
+        # Edited leaves keep their explicit geometry, while unedited ones and
+        # new sashes get the native gallery pattern regenerated at the actual size.
+        edited=layout_input.get("galleryEditedPanels") or []
+        if not isinstance(edited,list) or any(not isinstance(i,str) for i in edited):
+            raise ValueError("Invalid edited gallery panel selection")
+        edited=[f"P{i}" for i in range(1,n+1) if f"P{i}" in edited]
+        assembly_edited=layout_input.get("galleryAssemblyEdited") is True
+        old_sizing=layout_input.get("gallerySizing")
+        changed=(layout_input.get("galleryConfiguration"),layout_input.get("galleryWidthMm"),layout_input.get("galleryHeightMm")) != (key,w,h)
+        if changed or (old_sizing is not None and old_sizing!=sizing):
+            fresh=telescopic_design_template(WoodenMaxTelescopicDesignBody(width=w,height=h,configuration=key,preset=preset), geometry=sizing)
             old_panels=layout_input.get("panels") or {}
-            # Keep existing glass choices on corresponding pattern panels, but
-            # regenerate all members, including every newly added sash.
             for label,recipe in fresh["panels"].items():
                 prior=old_panels.get(label) or {}
-                for zone in recipe.get("glass",{}):
-                    if zone in (prior.get("glass") or {}):
-                        recipe["glass"][zone]=deepcopy(prior["glass"][zone])
+                if label in edited:
+                    fresh["panels"][label]=deepcopy(prior) or {"dividers":[],"glass":{}}
+                    continue
+                # Valid custom pane choices can include zones absent from
+                # the original recipe's sparse glass overrides.
+                recipe.setdefault("glass",{}).update(deepcopy(prior.get("glass") or {}))
+            if assembly_edited:
+                fresh["assemblyPaths"]=deepcopy(layout_input.get("assemblyPaths") or [])
             layout_input={**layout_input,**fresh}
             if not fresh.get("assemblyPaths"):
                 layout_input.pop("assemblyPaths",None)
-            layout_input.pop("dimensions",None)
+            # Marked dimensions are retained and the native anchor checker
+            # flags stale references. Never treat the old figures as verified.
         gallery_meta={k:layout_input[k] for k in ("galleryPreset","galleryConfiguration","galleryWidthMm","galleryHeightMm")}
+        if old_sizing is not None or changed:
+            gallery_meta["gallerySizing"]=sizing
+        if edited:
+            gallery_meta["galleryEditedPanels"]=edited
+        if assembly_edited:
+            gallery_meta["galleryAssemblyEdited"]=True
     layouts, extra_work, assembly_paths = design_for_partition(layout_input, [f"P{i}" for i in range(1,n+1)], number, w, h)
     from WEOS.factory.partition_dimensions import check_member_anchors, read_dimensions
     marked_dimensions = read_dimensions(layout_input.get("dimensions"),number,[f"P{i}" for i in range(1,n+1)],w,h,key)
@@ -542,7 +581,7 @@ def compute_partition(cfg, *, geometry_only=False):
     if not geometry_only:
         profile("Top track · full width", track_span, track_count, "Opening")
     row("vertical", "Vertical profile – full stock", n * 2, "pc", vertical_rate)
-    row("horizontal", "Top / bottom profile – full stock", n, "pc", horizontal_rate)
+    row("horizontal", "Top / bottom profile – full stock", n * horizontal_bars_per_panel, "pc", horizontal_rate)
     row("divider", "Vertical divider – full stock", dividers, "pc", divider_rate)
     row("custom_divider", "Custom divider – billed stock bars", stock_bars(custom_divider_segments, profile_stock, kerf), "pc", divider_rate)
     for group in assembly_bending.values():

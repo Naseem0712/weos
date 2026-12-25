@@ -20,6 +20,7 @@ from WEOS.factory.glass_partition_engine import (
     partition_glass_library_item,
     partition_library_rate,
     partition_svg,
+    nominal_partition_panel_width,
 )
 
 LAYOUTS = ("1+1", "1+2", "1+3", "1+4", "1+5", "2+2")
@@ -327,11 +328,14 @@ class WoodenMaxTelescopicDesignBody(BaseModel):
     preset: str = Field(max_length=32)
 
 
-def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
+def telescopic_design_template(body: WoodenMaxTelescopicDesignBody, *, geometry=None):
     from WEOS.factory.partition_gallery_patterns import VENDOR_LAYOUT_PRESETS, vendor_design
     if body.preset not in PRESET_LABELS and body.preset not in DECORATIVE_PRESETS and body.preset not in VENDOR_LAYOUT_PRESETS:
         raise ValueError("Unknown design.")
     basis = partition_catalogue()
+    sizing_keys=("overlapMm","movementGapMm","cutStepMm","topTrackMm","hardwareAllowanceMm","slidingBottomGapMm","fixedBottomGapMm")
+    sizing={k:float((geometry or {}).get(k,basis[k])) for k in sizing_keys}
+    basis={**basis,**sizing}
     kit = basis["kits"][body.configuration]
     # Reuse the exact WoodenMax divider and pane rules, not a public quote.
     design = (vendor_design(body.preset, kit["fixed"]+kit["sliding"],width=body.width,height=body.height) if body.preset in VENDOR_LAYOUT_PRESETS
@@ -340,7 +344,7 @@ def telescopic_design_template(body: WoodenMaxTelescopicDesignBody):
                 "widthMm", "heightMm", "xMm", "yMm", "archAnchor"}
     glazing = {"type", "thickness", "colour", "finish", "fluteDirection", "glassId"}
     return {"galleryPreset":body.preset,"galleryConfiguration":body.configuration,
-            "galleryWidthMm":body.width,"galleryHeightMm":body.height,
+            "galleryWidthMm":body.width,"galleryHeightMm":body.height,"gallerySizing":sizing,
             **({"assemblyPaths": design["assemblyPaths"]} if design.get("assemblyPaths") else {}), "panels": {
         panel: {
             "dividers": [{k: v for k, v in row.items() if k in dividers}
@@ -432,11 +436,7 @@ def _stock_opening_limit(basis):
 
 
 def _nominal_panel_width(width, kit, basis):
-    overlap = float(basis["overlapMm"])
-    clear_opening = width - float(basis["movementGapMm"])
-    if kit.get("centre"):
-        return (clear_opening / 2 + overlap) / 2
-    return (clear_opening + overlap * kit["sliding"]) / (kit["fixed"] + kit["sliding"])
+    return nominal_partition_panel_width(width,kit,float(basis["overlapMm"]),float(basis["movementGapMm"]))
 
 
 def _select_layout(width, requested, basis):
@@ -452,6 +452,18 @@ def _select_layout(width, requested, basis):
         if panel_width <= ceiling:
             return key
     raise ValueError("This layout does not fit the opening width; select Auto layout or request a measured quote.")
+
+
+def _ready_package(preset, allowed, accents=()):
+    """Fixed public gallery recipe; never retain inputs from another design."""
+    glass = "fluted_8_clear" if preset == "fluted-cross-band" else "8mm_toughened"
+    if glass not in allowed:
+        return None  # no substitution when the package's selected glass is unavailable
+    accent = "fluted_8_brown" if accents else None
+    if accent and accent not in accents:
+        return None
+    return {"configuration":"auto","glass":glass,"accentGlass":accent,"fabricMode":"none",
+            "fabricPattern":None,"fabricPanel":None,"fabricZone":None}
 
 
 def telescopic_public_options():
@@ -484,12 +496,13 @@ def telescopic_public_options():
         "finishes": [{"id": k, "label": label} for k, label in FINISHES.items() if k in basis["finishes"]],
         "serviceAreas": [{"id": key, "label": label} for key, label in PUBLIC_SERVICE_AREAS],
         "designPresets": [
-            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key)}
+            {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": usable, "allowedFabricModes": _fabric_modes(key), "readyPackage":_ready_package(key,usable)}
             for key, label in PRESET_LABELS.items() if (usable := _preset_available(key, ids))
         ] + [
             {"id": key, "label": label, "category":gallery_category(key), "thumbnailUrl":gallery_thumbnail_url(key), "allowedGlasses": ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8, "allowedAccentGlasses": ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8,
              **({"accentGlassThicknessMatch":True} if key in ASSEMBLY_ARCH_LAYOUTS else {}),
-             "allowedFabricModes": _fabric_modes(key), "decorativeRatePerSqft": float(DECORATIVE_RATE)}
+             "allowedFabricModes": _fabric_modes(key), "decorativeRatePerSqft": float(DECORATIVE_RATE),
+             "readyPackage":_ready_package(key,ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8,ids if key in ASSEMBLY_ARCH_LAYOUTS else ids8)}
             for key, label in DECORATIVE_PRESETS.items() if len(ids8) >= 2
         ],
         "fabricModes": [{"id": key, "label": label} for key, label in FABRIC_MODES.items()],
@@ -499,7 +512,7 @@ def telescopic_public_options():
                                 "appearanceNote":"Sample-inspired visual; confirm physical glass."}
                                if p["id"] in ("metalam-gold","metalam-bronze","bronze-desert-fgw14","black-gold-soundwaves-fgw15","black-rain-fgw09","metalam-black","vertical-black-thread-sample") else {})}
                            for p in _fabric_swatches().values()],
-        "defaults": {"configuration": "1+2", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
+        "defaults": {"configuration": "auto", "glass": DEFAULT_GLASS if DEFAULT_GLASS in ids else ids[0],
                      "finish": DEFAULT_FINISH, "qty": 1, "stackSide": "right", "serviceArea": "hyderabad",
                      "designPreset": "plain", "fabricMode": "none", "heightMm": HEIGHT_DEFAULT},
         "limits": {"widthMinMm": WIDTH_MIN, "widthMaxMm": WIDTH_MAX, "heightMinMm": HEIGHT_MIN, "heightMaxMm": HEIGHT_MAX, "qtyMax": QTY_MAX},

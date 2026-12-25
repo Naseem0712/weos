@@ -1588,13 +1588,14 @@ def api_ventilator_quote(body: dict[str, Any]) -> dict[str, Any]:
 @app.get("/api/shower/partition-glass")
 def api_shower_partition_glass() -> dict[str, Any]:
     """Compatibility only, without tenant catalogues or supplier rates."""
-    from WEOS.factory.glass_partition_engine import partition_catalogue
+    from WEOS.factory.glass_partition_engine import partition_catalogue, partition_layout_basis
     from WEOS.factory.fixed_glazing_catalogue import fixed_glazing_profiles
     from WEOS.factory.woodenmax_telescopic import _fabric_swatches
 
     setup = partition_catalogue()
     return {**{key: setup[key] for key in ("thicknessMm", "readyNanoThicknessMm")},
             "fixedGlazingProfiles": fixed_glazing_profiles(),
+            "partitionLayoutBasis": partition_layout_basis(),
             "fabricPatterns": [{"id":p["id"],"label":p["label"]} for p in _fabric_swatches().values()],
             "cloudColours": {size: list(colours) for size, colours in setup["cloudRates"].items()},
             "flutedColours": {size: list(colours) for size, colours in setup["flutedRates"].items()}}
