@@ -644,7 +644,7 @@ def telescopic_public_preview(body: WoodenMaxTelescopicPreviewBody):
                            "wideFallback": panel_width > PANEL_PREFERRED_MAX},
         "glass": body.glass,
         "glassLabel": glass_label,
-        "glazingValidation": {"status":"HOLD", "withinSeriesLimit":True, "thicknessMm":glass["thicknessMm"], "makeup":"single", "glassWeightKgPerUnit":(quote.get("windowUnitWeight") or {}).get("glassKg"), "checks":["Verify individual moving panel weight, top roller kit rated capacity and glazing fit before fabrication."]},
+        "glazingValidation": {"status":"HOLD", "withinSeriesLimit":True, "thicknessMm":glass["thicknessMm"], "makeup":"single", "glassWeightKgPerUnit":(quote.get("windowUnitWeight") or {}).get("glassKg"), "gasketCompatibility":"owner_confirmed_for_compatible_glass", "checks":["Verify individual moving panel weight and top roller kit rated capacity before fabrication."]},
         "designPreset": body.designPreset,
         "accentGlass": accent["id"] if accent else None,
         "accentGlassLabel": accent["label"] if accent else None,

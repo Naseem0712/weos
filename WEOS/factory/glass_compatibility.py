@@ -132,8 +132,9 @@ def incompatible_cost(issue):
 def glazing_review(series, spec, cost):
     """Report independent fabrication checks without inventing a gasket capacity.
 
-    The owner's approved envelope authorizes a selection, not a compatible
-    gasket SKU, wheel package, bead, pocket or verified glass cut schedule.
+    The owner confirmed gaskets are available for compatible glass packs
+    and standard wheel packages fit their assigned systems. Keep actual
+    missing clips, overloads and unverified workshop dimensions explicit.
     """
     if series_key(series) not in RULES or not spec or not cost.get("ok"):
         return None
@@ -141,16 +142,15 @@ def glazing_review(series, spec, cost):
     checks = []
     if cost.get("missingClip"):
         checks.append("Exact compatible glazing clip/profile is not verified.")
-    if kind in ("dgu","lam_dgu","laminated"):
-        # Profile and hardware catalogues currently carry EPDM rates but not
-        # exact thickness-specific gasket codes. Do not infer fit from price.
-        checks.append("Verify glazing pocket, compatible gasket/bead and glass bite for the selected make-up before fabrication.")
+    # Owner confirmed the compatible glazing gasket range. Do not put every
+    # layered pack on HOLD merely because no thickness-specific gasket SKU
+    # exists. Actual missing clip or calculated cut/fit errors still hold.
+    if cost.get("fourWheelMountingPending"):
+        checks.append("Four 4×4 SS wheel assemblies (two sets) included; mounting, load sharing, track and combined system rating must be verified.")
     if cost.get("automaticGlassWheels") and not cost.get("rollerLoadVerified"):
         checks.append("Verify actual moving-shutter weight and rated wheel capacity.")
-    if series_key(series) == "27mm_domal" and kind in ("dgu","lam_dgu"):
-        checks.append("Domal regular wheel capacity for heavier glazing is not verified.")
-    if series_key(series) == "minimul" and kind == "laminated":
-        checks.append("Verify MINIMUL wheel package capacity for the selected laminated glass.")
+    # MINIMUL uses its original included hardware pack; no additional wheel
+    # estimate or generic laminated-glass incompatibility is introduced.
     if series_key(series) in ("40mm_casement_standard", "50mm_casement_prestige") and (cost.get("counts") or {}).get("operable",1):
         checks.append("Verify each operable sash weight against selected hinge/stay rated capacity and sash dimensions.")
     if series_key(series) == "telescopic":
@@ -159,6 +159,7 @@ def glazing_review(series, spec, cost):
         checks.append("Verify actual cut dimensions and installation configuration.")
     return {"status":"HOLD" if checks else "REVIEW", "thicknessMm":mm, "makeup":kind,
             "withinSeriesLimit":glass_issue(series,spec) is None,
+            "gasketCompatibility":"owner_confirmed_for_compatible_glass",
             "glassWeightKgPerUnit":(cost.get("windowUnitWeight") or {}).get("glassKg"),
             "checks":list(dict.fromkeys(checks))}
 
@@ -173,7 +174,7 @@ def checked_cost(line, product, result):
         result["glazingValidation"] = review
         # Keep valid indicative commercial prices, but forbid a verified
         # manufacture/order release on unverified layered glazing.
-        if review["makeup"] in ("dgu", "lam_dgu", "laminated") and review["status"] == "HOLD":
+        if (review["makeup"] in ("dgu", "lam_dgu", "laminated") or result.get("fourWheelMountingPending")) and review["status"] == "HOLD":
             result["geometryVerified"] = False
             result["glazingFabricationHold"] = True
     return result

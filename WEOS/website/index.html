@@ -15871,7 +15871,7 @@ function resizedCopyPricingChecks(live, copy) {
   const warnings = (Array.isArray(design.costIssues) ? design.costIssues : [])
     .filter(msg=>typeof msg === 'string' && msg.trim());
   const minimul = copy.product === 'minimul' || copy.sectionSeries === 'minimul';
-  const hard = warnings.find(msg=>/exceeds the largest .*wheel set|selected track rail material is not configured|not configured; these quantities|opening is too small|entered bay dimensions exceed/i.test(msg));
+  const hard = warnings.find(msg=>/exceeds the largest .*wheel set|exceeds the nominal four-assembly planning range|selected track rail material is not configured|not configured; these quantities|opening is too small|entered bay dimensions exceed/i.test(msg));
   const blocked = !!hard || !!design.blockedFinalCost || !!live.cost?.blockedFinalCost ||
     (minimul && design.costComplete !== true);
   // A missing weight can coexist with a real per-length rate; an unverified

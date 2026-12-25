@@ -9,6 +9,12 @@ DOMAL_SERIES = frozenset({"27mm_domal", "27mm_high_end_domal"})
 SYSTEM_TIERS = ((40, "2×2", "system_wheel_40"), (80, "2×2", "system_wheel_80"),
                 (120, "4×4", "system_wheel_120"), (180, "4×4", "system_wheel_180"))
 SOURCE = "sliding.hardwarePack.autoWheel"
+FOUR_WHEEL_REVIEW = "four 4×4 SS wheel assemblies quoted; verify mounting, load sharing and manufacturer system rating before fabrication."
+
+
+def four_wheel_advisory(message):
+    return str(message).endswith(FOUR_WHEEL_REVIEW)
+
 
 
 def wheel_tier_label(model):
@@ -46,7 +52,15 @@ def quote_wheels(*, domal, moving, loads):
                 continue
             tier = next((t for t in SYSTEM_TIERS if kg <= t[0]), None)
             if tier is None:
-                issues.append(f"S{index + 1}: sash {kg:.2f} kg exceeds the largest 180 kg wheel set. Specify a suitable system.")
+                # The largest workshop package is 180 kg for TWO assemblies.
+                # Four assemblies use two actual priced packages; their
+                # combined nominal arithmetic is NOT a certified system rating.
+                cap, model, key = SYSTEM_TIERS[-1]
+                if kg <= 2 * cap:
+                    groups[(cap, f"{wheel_tier_label(model)} · four assemblies per shutter", key, 2, "SET")].append(index)
+                    issues.append(f"S{index + 1}: sash {kg:.2f} kg — {FOUR_WHEEL_REVIEW}")
+                else:
+                    issues.append(f"S{index + 1}: sash {kg:.2f} kg exceeds the nominal four-assembly planning range; verify a rated heavy sliding system.")
                 continue
             cap, model, key = tier
             groups[(cap, f"{wheel_tier_label(model)} · {cap} kg", key, 1, "SET")].append(index)
@@ -54,10 +68,13 @@ def quote_wheels(*, domal, moving, loads):
     for (capacity, name, key, per_leaf, unit), indices in groups.items():
         labels = ", ".join(f"S{i + 1}" + (f" {loads[i]:.2f} kg" if i in loads and not domal else "")
                            for i in indices)
+        pcs_per_leaf = 2 if domal else 2 * per_leaf
+        doubled = not domal and per_leaf == 2
         lines.append({"name": name, "id": f"hw_workshop_{key}", "qty": per_leaf * len(indices),
                       "qtyPerShutter": per_leaf, "unitRate": workshop_rate(key), "unit": unit,
-                      "physicalPieces": 2 * len(indices), "weightCapacityKg": capacity,
-                      "source": SOURCE, "remarks": f"2 pcs per shutter · {labels}",
+                      "physicalPieces": pcs_per_leaf * len(indices), "weightCapacityKg": capacity,
+                      "fourWheelMountingPending": doubled,
+                      "source": SOURCE, "remarks": f"{pcs_per_leaf:g} pcs per shutter · {labels}" + (" · two sets; system capacity not verified" if doubled else ""),
                       "requiresSsRail": key in {"system_wheel_120", "system_wheel_180"}})
     return lines, issues
 

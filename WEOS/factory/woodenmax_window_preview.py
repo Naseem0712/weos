@@ -473,7 +473,8 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
             price = customer_price(raw_cost, qty, markup, finish)
             basis = "verified"
         elif show_estimate and cost_valid and design.get("ok") is True and design.get("costEngine") == "live":
-            issues = set(design.get("costIssues") or [])
+            from WEOS.factory.sliding_wheel_rates import four_wheel_advisory
+            issues = {i for i in design.get("costIssues") or [] if not four_wheel_advisory(i)}
             glass_rate_source = (design.get("glass") or {}).get("rateSource")
             parts_priced = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
             if parts_priced and (not mesh or (design.get("meshCost") or 0) > 0) and issues <= _ALLOWED_ESTIMATE_ISSUES and glass_rate_source in {

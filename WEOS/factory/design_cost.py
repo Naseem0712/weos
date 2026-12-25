@@ -2587,7 +2587,7 @@ def compute_sliding_design_cost(
         norm["sliding"]["meeting"] = {"section": {}}
     from WEOS.factory.window_specs import sliding_fixed_indices
 
-    from WEOS.factory.sliding_wheel_rates import DOMAL_SERIES, is_glass_wheel, quote_wheels, sash_loads
+    from WEOS.factory.sliding_wheel_rates import DOMAL_SERIES, is_glass_wheel, quote_wheels, sash_loads, four_wheel_advisory
     is_domal = bool({series_id, _str(line.get("sectionSeries")), _str(product.get("sectionSeries"))} & DOMAL_SERIES)
     glass_count = int(shutters)
     fixed_indices = set(sliding_fixed_indices(line, glass_count))
@@ -2984,6 +2984,7 @@ def compute_sliding_design_cost(
     loads, load_assignment_verified = sash_loads(cut_specs, pane_kg[:glass_count], order["leafSizes"], glass_count)
     rollers, wheel_issues = quote_wheels(domal=is_domal, moving=moving, loads=loads)
     fabrication_issues += wheel_issues
+    four_wheel_pending = any(r.get("fourWheelMountingPending") for r in rollers)
     # Separate track rail (rules: keep rail apart from outer aluminium track)
     rail_pack = bom.get("trackRail") if isinstance(bom.get("trackRail"), Mapping) else {}
     requires_ss_rail = any(r["requiresSsRail"] for r in rollers)
@@ -3141,7 +3142,7 @@ def compute_sliding_design_cost(
         r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured\.|Regular Domal workshop cuts not verified|Mesh fabric area estimated)",
         re.I,
     )
-    pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue)]
+    pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue) and not four_wheel_advisory(issue)]
     # An unverified Gulf mesh adapter or an unpriced fixed bay cannot be
     # called a complete BOM. Keep its known-components price available, but
     # explicitly warn before the customer sale; never claim exact cuts.
@@ -3180,7 +3181,8 @@ def compute_sliding_design_cost(
         "pricingIssues": pricing_issues,
         "commercialEstimateOnly": bool(issues or pricing_issues),
 
-        "geometryVerified": bool(verified_cuts),
+        "geometryVerified": bool(verified_cuts) and not wheel_issues,
+        "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,
         "trackRailMaterial": rail_pack.get("material") if rail_pack.get("lines") else None,
