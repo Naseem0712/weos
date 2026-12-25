@@ -5981,7 +5981,7 @@ dialog[open]{max-height:calc(100dvh - 1rem)}
 
 <script src="/static/engineering-window-presets.js?v=2"></script>
 <script src="/static/window-design-gallery.js?v=5" defer></script>
-<script src="/static/room-view.js?v=20261225-room-v4" defer></script>
+<script src="/static/room-view.js?v=20261225-room-v5" defer></script>
 <script>
 const state = {
   view: 'dashboard',
@@ -23950,7 +23950,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const meta=svg&&designCanvasMeta.get(svg);
     if(!svg||!q?.partitionConfig||!meta||meta.generation!==_previewGen){toast('Wait for the current design to finish.');return;}
     try{window.WeosRoomPreview.open(svg,{widthMm:q.widthMm,heightMm:q.heightMm,finish:q.colour,
-      sceneBase:'/static/',closedSvg:box.dataset.partitionSvg||null,initialOpen:!!svg.querySelector('[data-motion-offset]'),allowExport:true,exportMeta:{title:meta.title,qty:meta.qty,weight:meta.weight,details:meta.details,glass:q.glassLabel}});}
+      sceneBase:'/static/',closedSvg:box.dataset.partitionSvg||null,initialOpen:!!svg.querySelector('[data-motion-offset]'),allowExport:true,exportMeta:{title:meta.title,qty:q.qty,areaSqft:q.areaSqft,weight:drawingWeightText(q.windowUnitWeight,q.qty)||meta.weight,details:meta.details,glass:q.glassLabel,
+        configuration:q.panels?.length ? q.panels.filter(p=>p.role==='fixed').length+' fixed + '+q.panels.filter(p=>p.role==='sliding').length+' sliding' : q.partitionConfig,
+        profile:q.partitionSetup?.profileFaceMm&&q.partitionSetup?.profileDepthMm ? q.partitionSetup.profileFaceMm+' × '+q.partitionSetup.profileDepthMm+' mm aluminium' : '',
+        hardware:Number(q.trackCount)>0?q.trackCount+' tracks · Top roller sliding kit'+(q.handle?' · D-type pull handle':''):''}});}
     catch(e){toast(e.message||'Room view unavailable.');}
   };
 });
