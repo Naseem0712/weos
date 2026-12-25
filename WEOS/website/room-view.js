@@ -55,7 +55,12 @@ function roomOpeningBounds(x,y,w,h){
 function roomPhotoLayout(aspect,wMm,hMm,scene,progress,meta,measure){
  if(!(Number.isFinite(aspect)&&aspect>0))throw Error('Invalid room proportions.');
  const long=3800,width=Math.max(1,Math.round(long*Math.min(1,aspect))),height=Math.max(1,Math.round(long*Math.min(1,1/aspect)));
- const paperW=Math.max(2048,Math.ceil(width/0.92)),pad=Math.round(paperW*.042),
+ // White paper gutters are kept outside the complete scene, not cropped
+ // from the native opening. Use equal left/right edges and at least 6%
+ // of the sheet on each side, matching the vertical breathing room.
+ let paperW=Math.max(2048,Math.ceil(width/.88));
+ if((paperW-width)%2)paperW++;
+ const pad=Math.floor(paperW*.06),
   font=Math.max(36,Math.round(paperW*.018)),rowHeight=Math.ceil(font*1.34),titleFont=Math.round(font*1.55),
   maxWidth=paperW-2*pad,labelColumn=Math.ceil(maxWidth*.29),valueWidth=maxWidth-labelColumn;
  const num=v=>Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
@@ -89,7 +94,7 @@ function roomPhotoLayout(aspect,wMm,hMm,scene,progress,meta,measure){
  ].filter(([,v])=>String(v||'').trim()).map(([label,value])=>({label,lines:wrap(value,font,false,valueWidth)}));
  const note=wrap('Illustrative room visualisation. Confirm physical shade, glass specification and fabrication details before ordering.',Math.round(font*.88));
  const headerH=pad+Math.round(font*.95)+title.length*Math.ceil(titleFont*1.20)+summary.length*rowHeight+pad;
- const photoY=headerH,photoX=Math.round((paperW-width)/2),footerY=photoY+height+pad;
+ const photoY=headerH,photoX=(paperW-width)/2,footerY=photoY+height+pad;
  const sectionHeight=Math.ceil(font*1.55),rowGap=Math.ceil(font*.45);
  const footH=sectionHeight+rows.reduce((h,r)=>h+r.lines.length*rowHeight+rowGap,0)+note.length*rowHeight+pad;
  const paperH=footerY+footH;
