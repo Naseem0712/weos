@@ -2136,6 +2136,13 @@ def api_preview(body: PreviewRequest) -> dict[str, Any]:
                                          "glass":body.glass}, meta)
         if glazing_issue:
             raise HTTPException(status_code=422, detail=glazing_issue)
+        from WEOS.factory.sliding_size_rules import size_issue
+        from WEOS.factory.layout_options import external_fixed_modules
+        if str(body.system or meta.get("productType") or "sliding").lower()=="sliding":
+            main=external_fixed_modules(body.width,body.height,body.partitions)["main"] if body.partitions else {"widthMm":body.width,"heightMm":body.height}
+            dimension_issue=size_issue(section_series or body.product,main["widthMm"],main["heightMm"],body.glassShutters or 2)
+            if dimension_issue:
+                raise HTTPException(status_code=422, detail=dimension_issue)
         last_exc: Exception | None = None
         job = None
         for engine_id in engine_ids:
@@ -8655,7 +8662,8 @@ def api_glass_cart_options() -> dict[str, Any]:
     if not vendor_gst.get():
         from WEOS.api.workspace_boundary import scalar_metadata, GLASS_FIELDS
         opts = [scalar_metadata(o, GLASS_FIELDS) for o in opts]
-    return {"options": opts, "count": len(opts), "glassCompatibility": {"rules":RULES,"allowedIds":valid}}
+    from WEOS.factory.sliding_size_rules import RULES as SIZE_RULES
+    return {"options": opts, "count": len(opts), "glassCompatibility": {"rules":RULES,"allowedIds":valid,"slidingDimensions":SIZE_RULES}}
 
 
 @app.post("/api/glass/sync-products")

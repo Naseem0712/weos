@@ -1,5 +1,6 @@
 """Fixed public discovery metadata and privacy-preserving links. No data capture or rate code."""
 from urllib.parse import urlencode
+from WEOS.factory.sliding_size_rules import public_size_limits
 
 ORIGIN = 'https://weos.allukraft.com'
 
@@ -46,7 +47,7 @@ def configuration_details(product, options):
             'clarification_questions':['What are the exact overall opening width and height in mm, and quantity?',base['selection_question'],
                  'What city/state and supply-only or installation scope do you need? Do not share contact details in an estimate call.'],
             'estimate_guidance':'Use confirmed mode for a real user configuration. Ask for missing selections; use illustrative mode only for a clearly labelled sample. Never silently substitute unsupported specifications.',
-            'preview_limits':{'width_mm':[300,2400] if product=='ventilator' else [300,6500],'height_mm':[300,2400] if product=='ventilator' else [300,3500],'quantity_max':20},
+            'preview_limits':public_size_limits(product) or {'width_mm':[300,2400] if product=='ventilator' else [300,6500],'height_mm':[300,2400] if product=='ventilator' else [300,3500],'quantity_max':20},
             'enquiry_url':marketing_url('/software/enquiry')}
 
 
@@ -88,8 +89,9 @@ def add_context(req, options, result):
     meta=product_details(req.product); result={**result,**{k:meta[k] for k in ('name','description','product_url','signup_url')}}
     result['configuration_url']=marketing_url(f'/software/{DETAILS[req.product][1]}')+'#demo'
     # Only the validated native result can supply a matched preview configuration. A failed request cannot default.
+    bounds=public_size_limits(req.product) or {'width_mm':[300,6500],'height_mm':[300,3500]}
     if (req.product!='folding' and 'width_mm' in result and 'height_mm' in result and 'layout' in result and
-            300<=result['width_mm']<=6500 and 300<=result['height_mm']<=3500 and 1<=result.get('qty',0)<=20):
+            bounds['width_mm'][0]<=result['width_mm']<=bounds['width_mm'][1] and bounds['height_mm'][0]<=result['height_mm']<=bounds['height_mm'][1] and 1<=result.get('qty',0)<=20):
         config={k:result.get(k) for k in ('product','width_mm','height_mm','qty','layout','glass','finish')}
         if req.product=='ventilator':
             d=result.get('selected_dimensions',{})

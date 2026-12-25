@@ -312,6 +312,14 @@ def generate_job(
             default_glass=int(float(geom.get("shutterCount") or 2)),
         )
 
+    if not (is_casement or is_bifold or is_grid):
+        from WEOS.factory.sliding_size_rules import size_issue
+        from WEOS.factory.layout_options import external_fixed_modules
+        main=external_fixed_modules(width,height,partitions)["main"] if partitions else {"widthMm":width,"heightMm":height}
+        error=size_issue(section_series or product.get("sectionSeries") or str(product_id),
+                         main["widthMm"],main["heightMm"],shutter_cfg["glassCount"])
+        if error:
+            raise ValueError(error)
     selected_sliding_setup = None
     if (sys_kind == "sliding" and float(mesh_res["trackCount"]) == 3
             and shutter_cfg["glassCount"] == 3 and not shutter_cfg["meshCount"]

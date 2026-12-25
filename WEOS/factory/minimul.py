@@ -134,8 +134,10 @@ def compute_minimul_cost(line: Mapping, product: Mapping) -> dict:
     issues = []
     if track != limits["trackCount"] or g not in limits["glassCounts"]:
         issues.append("MINIMUL supports 2 tracks with 2 or 4 glass shutters only.")
-    if not w or w <= 0 or not h or not 0 < h <= limits["maxHeightMm"]:
-        issues.append("MINIMUL opening dimensions must be positive; maximum height 12 ft.")
+    from WEOS.factory.sliding_size_rules import size_issue
+    dimension_issue=size_issue("minimul",w,h,g)
+    if dimension_issue:
+        issues.append(dimension_issue)
     mesh_on, mesh_type = bool(pick("mesh")), str(pick("meshType", default=""))
     if (_num(pick("meshShutters", "meshCount")) or 0) > 0 or (mesh_on and mesh_type != "rolling"):
         issues.append("MINIMUL has no in-track mesh; select separate rolling mesh.")

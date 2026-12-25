@@ -5,17 +5,18 @@ from xml.etree import ElementTree as ET
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
-from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold
+from WEOS.api.public_mcp import Request, PRODUCTS, get_configurations, slots, rest_call, VENT_FIELDS, vent_kwargs, check_choices, selection_hold, check_public_size
 from WEOS.factory.tenant_catalogue import vendor_gst, memoize_export_catalogue_reads
 from WEOS.factory.public_reference_pricing import shower_preview, category_budget, MISSING
+from WEOS.factory.sliding_size_rules import PUBLIC_SERIES, ONLINE_WIDTH_MM
 
 router = APIRouter(prefix='/api/public/v1')
 Extra = Literal['folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator']
 class Demo(BaseModel):
     model_config=ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
     product: Literal['c40','c50','s25','domal27','s29','gulf35','minimal','telescopic','shower16x45','shower_frameless','folding','glass_partition','railing','staircase','aluminium_louver','iron_gate','iron_grill','pergola','skylight','ventilator']
-    width_mm: float = Field(ge=300,le=6500)
-    height_mm: float = Field(ge=300,le=3500)
+    width_mm: float = Field(ge=300,le=ONLINE_WIDTH_MM)
+    height_mm: float = Field(ge=300,le=10000)
     qty: int = Field(default=1, ge=1,le=20)
     layout: str|None = Field(default=None,max_length=25)
     glass: str|None = Field(default=None,max_length=36,pattern=r'^[a-z0-9_]+$')
@@ -30,6 +31,8 @@ class Demo(BaseModel):
 
     @model_validator(mode="after")
     def validate_vent_only(self):
+        if self.product not in PUBLIC_SERIES and (self.width_mm>6500 or self.height_mm>3500):
+            raise ValueError("Size exceeds the existing native preview bounds for this product.")
         if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
             raise ValueError("Ventilator-specific options require the ventilator product")
         return self
@@ -64,6 +67,7 @@ def build(req):
         f,_,series=PRODUCTS[p]; options=get_configurations(p)
         layout=r.layout or options['layouts'][0]; glass=r.glass or options.get('defaultGlass',options['glass'][0]); finish=r.finish or options.get('finishes',[None])[0]
         check_choices(options,layout,glass,finish)
+        check_public_size(p,w,h,layout)
         response.update(layout=layout,glass=glass,finish=finish)
         if f=='shower':
             from WEOS.factory.shower_engine import shower_svg,compute_shower

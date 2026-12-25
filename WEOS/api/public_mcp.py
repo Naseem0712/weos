@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from WEOS.factory import tenant_catalogue, public_tool_usage as usage
 from WEOS.factory.glass_compatibility import RULES as _GLASS_RULES, series_key
+from WEOS.factory.sliding_size_rules import PUBLIC_SERIES, RULES as SIZE_RULES, ONLINE_WIDTH_MM, size_issue
 
 def _series_glass_rule(series):
     return _GLASS_RULES.get(series_key(series), {})
@@ -115,7 +116,7 @@ def vent_kwargs(req):
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     product: Product
-    width_mm: float = Field(gt=0, le=10000)
+    width_mm: float = Field(gt=0, le=ONLINE_WIDTH_MM)
     height_mm: float = Field(gt=0, le=10000)
     qty: int = Field(default=1, ge=1, le=50)
     layout: str | None = Field(default=None, max_length=25)
@@ -132,6 +133,8 @@ class Request(BaseModel):
 
     @model_validator(mode="after")
     def validate_vent_only(self):
+        if self.product not in PUBLIC_SERIES and self.width_mm>10000:
+            raise ValueError("Width exceeds the existing public request bound for this product.")
         if self.product != "ventilator" and (any(getattr(self,k,None) is not None for k in VENT_FIELDS) or self.layout is not None and len(self.layout)>24):
             raise ValueError("Ventilator-specific options require the ventilator product")
         return self
@@ -193,6 +196,7 @@ def _get_configurations(product: Product) -> dict[str, object]:
             **({"maximumGlassThicknessMm": _series_glass_rule(series).get("maximumMm"),"glassSpecifications":rows}
                if _series_glass_rule(series) else {}),
             "defaultGlass": "10mm_toughened" if product == "minimal" else "6mm_toughened",
+            **({"dimensionRules":SIZE_RULES[series]} if series in SIZE_RULES else {}),
             "layoutMeaning": "tracks-glassShutters-meshShutters" if family in ("system", "sliding")
                              and product != "minimal" else "shutters" if product == "minimal" else "opening"}
 
@@ -210,6 +214,15 @@ def check_choices(options, layout, glass, finish):
         raise PublicSelectionError("unsupported_glass","Selected glass make-up or thickness is not available in this series' public catalogue. Ask for a compatible selection or custom quotation; do not substitute.")
     if finish not in (options.get("finishes") or [None]):
         raise PublicSelectionError("unsupported_finish","Selected finish is not available for this public series. Choose an exact supported finish from get_configurations.")
+
+def check_public_size(product,w,h,layout):
+    series=PUBLIC_SERIES.get(product)
+    if not series:
+        return
+    count=int(layout) if product=="minimal" else int(layout.split("-")[1])
+    error=size_issue(series,w,h,count)
+    if error:
+        raise PublicSelectionError("unsupported_dimensions",error)
 
 def selection_hold(product, exc):
     if isinstance(exc,PublicSelectionError):
@@ -240,6 +253,7 @@ def compute(req, options=None):
     finish = req.finish if req.finish is not None else next(iter(options.get("finishes", [])), None)
     choices=({**options,"glass":options["glassBySeries"].get(req.vent_series or options["series"],[])} if family=="ventilator" else options)
     check_choices(choices,layout,glass,finish)
+    check_public_size(product,w,h,layout)
     out = dict(product=product, width_mm=w, height_mm=h, qty=qty, glass=glass, finish=finish,
                layout=layout, area_sqft=round(w*h*qty/92903.04, 3))
     if family == "ventilator":

@@ -10861,6 +10861,7 @@ async function loadCartGlassOptions(preferId) {
   }
   if (workspace !== savedCompanyGst() || session !== savedSessionToken()) return;
   state.glassCompatibility=master;
+  syncSlidingSizeLimits();
   state.glassCompatibilityScope=workspace+"|"+session;
   state.ventGlassLibrary=ventGlassLibrary;
   state.glassOptions = cleaned;
@@ -11336,6 +11337,7 @@ $('lineMinimulShutters')?.addEventListener('change', e => {
     if (side) side.disabled = target.value === '4';
     opening.value = target.value === '4' ? 'center' : 'side';
   }
+  syncSlidingSizeLimits();
   target.dispatchEvent(new Event('change', {bubbles:true}));
 });
 function slidingShutterCount() {
@@ -12134,6 +12136,34 @@ function syncSlidingWindowGallery() {
     if ($('wmWindowStatus')) $('wmWindowStatus').textContent = '';
   }
 }
+function syncSlidingSizeLimits() {
+  const w=$('lineW'),h=$('lineH'); if (!w || !h) return;
+  const series=$('lineSeries')?.value || selectedProductMeta()?.sectionSeries || selectedProductMeta()?.id;
+  const rule=($('lineSystem')?.value||'sliding')==='sliding' ? state.glassCompatibility?.slidingDimensions?.[series] : null;
+  const parts=state.draftPartitions || [], hasFixed=parts.some(p=>['fix','fixed'].includes(p.role||'fix'));
+  const count=String($('lineGlassShutters')?.value||'2');
+  const maxW=rule?.maximumWidthByShuttersMm?.[count];
+  for(const [field,max] of [[w,maxW],[h,rule?.maximumHeightMm]]) {
+    if(rule)field.step='0.1';else field.removeAttribute('step');
+    if(rule && max) {if(!hasFixed)field.max=String(max);else field.removeAttribute('max');field.title='Sliding module maximum '+(max/304.8).toFixed(1).replace(/\.0$/,'')+' ft ('+Number(max.toFixed(1))+' mm)';}
+    else {field.removeAttribute('max');field.removeAttribute('title');}
+  }
+}
+function slidingSizeProblem(draft) {
+  const rule=(draft.system||'sliding')==='sliding' ? state.glassCompatibility?.slidingDimensions?.[draft.sectionSeries||draft.product] : null;
+  if(!rule)return '';
+  let w=Number(draft.width),h=Number(draft.height);
+  for(const p of draft.partitions||[])if(['fix','fixed'].includes(p.role||'fix')) {
+    if(['left','right'].includes(p.side))w-=Number(p.sizeMm||0);
+    if(['top','bottom'].includes(p.side))h-=Number(p.sizeMm||0);
+  }
+  const count=String(draft.glassShutters||2), maxW=rule.maximumWidthByShuttersMm?.[count];
+  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return 'Enter positive sliding module dimensions.';
+  if(h>rule.maximumHeightMm+0.000001)return 'Maximum sliding module height: '+(rule.maximumHeightMm/304.8).toFixed(1).replace(/\.0$/,'')+' ft.';
+  if(rule.maximumWidthByShuttersMm&&!maxW)return 'MINIMUL supports two or four shutters.';
+  if(maxW&&w>maxW+0.000001)return 'MINIMUL '+count+' shutters: maximum opening width '+(maxW/304.8).toFixed(1).replace(/\.0$/,'')+' ft.';
+  return '';
+}
 function applySystemUiRules(opts) {
   syncSlidingWindowGallery();
   opts = opts || {};
@@ -12152,6 +12182,7 @@ function applySystemUiRules(opts) {
       if ($('lineOpening')) $('lineOpening').value = shutterPick.value === '4' ? 'center' : 'side';
     }
   }
+  syncSlidingSizeLimits();
   const openingSideOption = [...($('lineOpening')?.options || [])].find(o => o.value === 'side');
   if (openingSideOption) openingSideOption.disabled = minimul && shutterInput?.value === '4';
   if ($('lineMeshType')) {
@@ -19315,6 +19346,8 @@ function addDraftLineToCart(overrides, opts) {
       draft.sellingRate = +overrides.sellingRate;
     }
   }
+  const dimensionMessage=slidingSizeProblem(draft);
+  if(dimensionMessage){toast(dimensionMessage);setAutoPriceStatus(dimensionMessage);return;}
   const p = selectedProductMeta();
   if (p && p.productType) draft.productType = p.productType;
   if (p && p.category) draft.category = p.category;

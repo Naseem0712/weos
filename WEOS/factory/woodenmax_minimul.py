@@ -33,7 +33,11 @@ def _pack(unit, qty):
 def minimul_public_preview(*, width, height, qty=1, glass="10mm_toughened", colour="black",
                            glassShutters=2, rollingMesh=False, market="IN"):
     market, _ = _window_service_scope(market)
-    if not all(isfinite(x) for x in (width, height)) or not (800 <= width <= 4876.85 and 800 <= height <= 4267.25):
+    from WEOS.factory.sliding_size_rules import size_issue
+    dimension_issue=size_issue("minimul",width,height,glassShutters)
+    if dimension_issue:
+        raise ValueError(dimension_issue)
+    if not all(isfinite(x) for x in (width, height)) or min(width,height)<800:
         raise ValueError("Enter a positive size within the MINIMUL configurator range.")
     if glassShutters not in (2, 4) or not 1 <= qty <= 50:
         raise ValueError("Select two or four shutters and a valid quantity.")

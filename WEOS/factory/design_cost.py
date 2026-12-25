@@ -2448,6 +2448,11 @@ def compute_sliding_design_cost(
     opts = line.get("options") if isinstance(line.get("options"), Mapping) else {}
     colour = _str(line.get("colour") or opts.get("colour") or "white")
     shutters = max(_f(line.get("glassShutters") or opts.get("glassCount") or opts.get("glassShutters"), 2), 1)
+    from WEOS.factory.glass_compatibility import line_series
+    from WEOS.factory.sliding_size_rules import size_issue, dimension_cost_hold, stock_join_advisory
+    size_error=size_issue(line_series(line,product),W,H,shutters)
+    if size_error:
+        return dimension_cost_hold(size_error)
     # Use the same positive count and top-level-vs-saved precedence as
     # the drawing. Explicit zero must not pull an old count from options.
     from WEOS.factory.layout_options import line_layout_options
@@ -3118,6 +3123,9 @@ def compute_sliding_design_cost(
     missing_rates = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("aluminiumPerM"))]
     missing_kg = [p["name"] for p in profile_lines if p.get("lengthM") and not _f(p.get("weightKgPerM"))]
     missing_hardware = [p["name"] for p in hw_lines if p["qty"] > 0 and p["unitRate"] <= 0]
+    long_stock_pending=any(g.get("overlengthCuts") for g in nest.get("groups",[]))
+    if long_stock_pending:
+        fabrication_issues.append("Long opening: confirm continuous stock or approved track/profile join before fabrication; joined length and support are not verified.")
     issues = fabrication_issues + ([geometry_warning] if geometry_warning else []) + [
         f"Missing profile rate: {name}" for name in dict.fromkeys(missing_rates)
     ] + [f"Missing profile weight: {name}" for name in dict.fromkeys(missing_kg)] + [
@@ -3142,7 +3150,7 @@ def compute_sliding_design_cost(
         r"^(Missing profile weight:|Confirm (?:reinforced interlock dimensions and glass bite|the S35 Gulf bottom rail run length|centre shutter cut and glass pocket)|S35 Gulf workshop cuts are not verified|S35 cut geometry is not configured\.|Regular Domal workshop cuts not verified|Mesh fabric area estimated)",
         re.I,
     )
-    pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue) and not four_wheel_advisory(issue)]
+    pricing_issues = [issue for issue in issues if not workshop_advisory.search(issue) and not four_wheel_advisory(issue) and not stock_join_advisory(issue)]
     # An unverified Gulf mesh adapter or an unpriced fixed bay cannot be
     # called a complete BOM. Keep its known-components price available, but
     # explicitly warn before the customer sale; never claim exact cuts.
@@ -3181,7 +3189,8 @@ def compute_sliding_design_cost(
         "pricingIssues": pricing_issues,
         "commercialEstimateOnly": bool(issues or pricing_issues),
 
-        "geometryVerified": bool(verified_cuts) and not wheel_issues,
+        "geometryVerified": bool(verified_cuts) and not wheel_issues and not long_stock_pending,
+        "longStockJoinPending":long_stock_pending,
         "fourWheelMountingPending": four_wheel_pending,
         "cutGeometry": verified_cuts,
         "separateRailCuts": rail_cuts,

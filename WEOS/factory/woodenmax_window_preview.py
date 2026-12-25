@@ -428,8 +428,13 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
                             glass_count=2, mesh_count=None, market="IN"):
     if not show_estimate and (glass not in _BASE_GLASS or finish not in ("black", "white")):
         raise ValueError("Choose a supported window configuration.")
-    if not all(isfinite(n) and 0 < n <= 10000 for n in (width, height)):
+    from WEOS.factory.sliding_size_rules import RULES as SIZE_RULES, ONLINE_WIDTH_MM, size_issue
+    max_width=ONLINE_WIDTH_MM if product_id in SIZE_RULES else 10000
+    if not all(isfinite(n) and 0 < n for n in (width,height)) or width>max_width or height>10000:
         raise ValueError("Enter valid width and height in millimetres.")
+    dimension_issue=size_issue(product_id,width,height,glass_count)
+    if dimension_issue:
+        raise ValueError(dimension_issue)
     allowed_glasses = {g["id"]:g["label"] for g in _glass_rows(product_id)} if show_estimate else GLASS
     if tracks not in (2, 3) or glass not in allowed_glasses or finish not in FINISH or not 1 <= qty <= 100:
         raise ValueError("Choose a supported window configuration.")
@@ -474,7 +479,8 @@ def _sliding_window_preview(product_id, width, height, tracks, glass, finish, qt
             basis = "verified"
         elif show_estimate and cost_valid and design.get("ok") is True and design.get("costEngine") == "live":
             from WEOS.factory.sliding_wheel_rates import four_wheel_advisory
-            issues = {i for i in design.get("costIssues") or [] if not four_wheel_advisory(i)}
+            from WEOS.factory.sliding_size_rules import stock_join_advisory
+            issues = {i for i in design.get("costIssues") or [] if not four_wheel_advisory(i) and not stock_join_advisory(i)}
             glass_rate_source = (design.get("glass") or {}).get("rateSource")
             parts_priced = all((design.get(k) or 0) > 0 for k in ("aluminiumCost", "glassCost", "hardwareCost"))
             if parts_priced and (not mesh or (design.get("meshCost") or 0) > 0) and issues <= _ALLOWED_ESTIMATE_ISSUES and glass_rate_source in {

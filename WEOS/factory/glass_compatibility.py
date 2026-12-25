@@ -145,6 +145,8 @@ def glazing_review(series, spec, cost):
     # Owner confirmed the compatible glazing gasket range. Do not put every
     # layered pack on HOLD merely because no thickness-specific gasket SKU
     # exists. Actual missing clip or calculated cut/fit errors still hold.
+    if cost.get("longStockJoinPending"):
+        checks.append("Long opening: confirm continuous stock or approved track/profile join and support before fabrication.")
     if cost.get("fourWheelMountingPending"):
         checks.append("Four 4×4 SS wheel assemblies (two sets) included; mounting, load sharing, track and combined system rating must be verified.")
     if cost.get("automaticGlassWheels") and not cost.get("rollerLoadVerified"):
@@ -174,7 +176,7 @@ def checked_cost(line, product, result):
         result["glazingValidation"] = review
         # Keep valid indicative commercial prices, but forbid a verified
         # manufacture/order release on unverified layered glazing.
-        if (review["makeup"] in ("dgu", "lam_dgu", "laminated") or result.get("fourWheelMountingPending")) and review["status"] == "HOLD":
+        if (review["makeup"] in ("dgu", "lam_dgu", "laminated") or result.get("fourWheelMountingPending") or result.get("longStockJoinPending")) and review["status"] == "HOLD":
             result["geometryVerified"] = False
             result["glazingFabricationHold"] = True
     return result
