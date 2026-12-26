@@ -1,11 +1,11 @@
 'use strict';
-const RELEASE='measure-v3-20261226', CACHE='weos-'+RELEASE, BASE=new URL('./',self.location.href), at=p=>new URL(p,BASE).href, SHELL=at('index.html');
+const RELEASE='measure-v4-20261226', CACHE='weos-'+RELEASE, BASE=new URL('./',self.location.href), at=p=>new URL(p,BASE).href, SHELL=at('index.html');
 const ASSETS=[
- ['index.html','text/html'],['style.css?v=3','text/css'],['core.js?v=3','javascript'],['app.js?v=3','javascript'],
+ ['index.html','text/html'],['style.css?v=4','text/css'],['core.js?v=4','javascript'],['app.js?v=4','javascript'],
  ['manifest.webmanifest','json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png']
 ];
 const urls=new Set(ASSETS.map(([p])=>at(p)));const owned=u=>u.origin===BASE.origin&&u.pathname.startsWith(BASE.pathname);
-async function installShell(){const c=await caches.open(CACHE);try{await Promise.all(ASSETS.map(async ([p,type])=>{const url=at(p),r=await fetch(new Request(url,{cache:'reload',credentials:'same-origin'}));if(!r.ok||!String(r.headers.get('content-type')||'').includes(type))throw Error('Measure asset unavailable: '+p);if(p==='index.html'){const html=await r.clone().text();if(!html.includes('data-measure-release="measure-v3-20261226"')||!html.includes('app.js?v=3'))throw Error('Measure shell version mismatch');}await c.put(url,r);}));await self.skipWaiting();}catch(e){await caches.delete(CACHE);throw e;}}
+async function installShell(){const c=await caches.open(CACHE);try{await Promise.all(ASSETS.map(async ([p,type])=>{const url=at(p),r=await fetch(new Request(url,{cache:'reload',credentials:'same-origin'}));if(!r.ok||!String(r.headers.get('content-type')||'').includes(type))throw Error('Measure asset unavailable: '+p);if(p==='index.html'){const html=await r.clone().text();if(!html.includes('data-measure-release="measure-v4-20261226"')||!html.includes('app.js?v=4'))throw Error('Measure shell version mismatch');}await c.put(url,r);}));await self.skipWaiting();}catch(e){await caches.delete(CACHE);throw e;}}
 self.addEventListener('install',e=>e.waitUntil(installShell()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('weos-measure-')&&k!==CACHE).map(k=>caches.delete(k)));await self.clients.claim();})()));
 self.addEventListener('fetch',e=>{const req=e.request,u=new URL(req.url);if(req.method!=='GET'||!owned(u))return;
