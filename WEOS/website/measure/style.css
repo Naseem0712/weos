@@ -46,3 +46,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .keypad .danger,.keypad button[data-key="±"],.keypad button[data-key="%"],.keypad button[data-key="⌫"],.keypad .utility,.tax-strip button,.tax-strip button:nth-child(2),.tax-strip button:nth-child(3){background:linear-gradient(145deg,#505154 0%,#303134 35%,#1b1c1f 85%,#393a3e 100%);box-shadow:inset 0 1px 1px #ffffff4a,inset 0 -1px 1px #ffffff13,0 2px 5px #0009;border:1px solid #ffffff20}
 .keypad .op:not([data-key="⌫"]),.keypad .equals{background:linear-gradient(145deg,#ffb032 0%,#ee8e00 45%,#d57800 88%,#fca323 100%);box-shadow:inset 0 1px 2px #ffffff54,inset 0 -2px 3px #8b470055,0 2px 6px #0009;border:1px solid #ffbe6940}
 @media(max-width:370px){.brand img{display:none}}
+/* Stable calculator viewport: long expressions/status/history never change keypad geometry. */
+.calc-shell{min-width:0}
+.inline-history{min-height:0;max-height:clamp(80px,12dvh,130px);overflow:auto;overscroll-behavior-y:contain;flex:none}
+.inline-history button{flex:0 0 auto;max-width:100%;overflow-wrap:anywhere}
+.display{display:grid;grid-template-rows:24px minmax(0,1fr) 15px;block-size:114px;min-block-size:114px;max-block-size:114px;width:100%;min-width:0;overflow:hidden;padding:3px 5px 6px;align-items:center}
+.display input{height:24px;min-height:24px;line-height:24px;padding:0;white-space:nowrap;min-width:0}
+.display output{display:block;min-width:0;width:100%;height:100%;align-content:center;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;text-overflow:clip;line-height:1.05;font-size:clamp(43px,10vw,65px);text-align:right}
+.display output::-webkit-scrollbar{display:none}
+.display output.long-result{font-size:clamp(26px,6.8vw,43px)}
+.display output.very-long-result{font-size:clamp(21px,5.5vw,34px)}
+.display #calcStatus,.display:has(#calcStatus:empty) #calcStatus{display:block;height:15px;min-height:15px;line-height:15px;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.keypad{flex:none;min-width:0}
+@media(max-width:620px){.inline-history{max-height:clamp(92px,17dvh,190px)}.display{block-size:99px;min-block-size:99px;max-block-size:99px;grid-template-rows:22px minmax(0,1fr) 13px}.display input{height:22px;min-height:22px;line-height:22px}.display #calcStatus,.display:has(#calcStatus:empty) #calcStatus{height:13px;min-height:13px;line-height:13px}.display output{font-size:clamp(42px,11vw,60px)}}
+@media(max-height:720px) and (max-width:620px){.inline-history{max-height:clamp(70px,11dvh,100px)}.display{block-size:85px;min-block-size:85px;max-block-size:85px}.display output{font-size:43px}.display output.long-result{font-size:29px}.display output.very-long-result{font-size:22px}}
