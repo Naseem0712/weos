@@ -44,5 +44,5 @@ const r=await api('/api/quote/live',{body:payload});if(req!==reqNo||!modal.open|
 }catch(e){setModalStatus('weosPriceLoading',e.message);}}
 $('weosPrice').onclick=()=>{try{priceInput();}catch(e){notify(e.message);return;}tryConnect(priceDialog);};
 window.addEventListener('storage',e=>{if(e.key===sessionKey||e.key===signedOutKey){connected=null;connectionEpoch++;refreshBadge();}});
-try{if(location.hash.startsWith('#measure='))importReview(decodeShare(location.hash));}catch(e){notify(e.message);}
+function receiveSharedLink(){try{if(location.hash.startsWith('#measure='))importReview(decodeShare(location.hash));}catch(e){notify(e.message);}} window.addEventListener('hashchange',receiveSharedLink);receiveSharedLink();
 })();
