@@ -60,3 +60,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .keypad{flex:none;min-width:0}
 @media(max-width:620px){.inline-history{max-height:clamp(92px,17dvh,190px)}.display{block-size:99px;min-block-size:99px;max-block-size:99px;grid-template-rows:22px minmax(0,1fr) 13px}.display input{height:22px;min-height:22px;line-height:22px}.display #calcStatus,.display:has(#calcStatus:empty) #calcStatus{height:13px;min-height:13px;line-height:13px}.display output{font-size:clamp(42px,11vw,60px)}}
 @media(max-height:720px) and (max-width:620px){.inline-history{max-height:clamp(70px,11dvh,100px)}.display{block-size:85px;min-block-size:85px;max-block-size:85px}.display output{font-size:43px}.display output.long-result{font-size:29px}.display output.very-long-result{font-size:22px}}
+/* The calculator screen is a single fixed viewport. Only history scrolls; the keypad is anchored above its bottom controls. */
+@media(min-height:481px){
+ body:has(#calcView:not([hidden])){height:100dvh;max-height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+ body:has(#calcView:not([hidden])) .top{flex:0 0 auto;position:relative}
+ body:has(#calcView:not([hidden])) main{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;overflow:hidden;padding-bottom:max(5px,env(safe-area-inset-bottom))}
+ body:has(#calcView:not([hidden])) .mode-switch{flex:0 0 auto}
+ body:has(#calcView:not([hidden])) .calc-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:min(100%,500px,max(230px,calc(100dvh - 500px)));margin:0 auto;padding-top:0;overflow:hidden}
+ body:has(#calcView:not([hidden])) .inline-history{flex:1 1 0;height:auto;min-height:0;max-height:none}
+ body:has(#calcView:not([hidden])) .display,body:has(#calcView:not([hidden])) .tax-strip,body:has(#calcView:not([hidden])) .compact-tools,body:has(#calcView:not([hidden])) .record-calc{flex:0 0 auto}
+ body:has(#calcView:not([hidden])) .keypad{flex:0 0 auto;align-self:stretch}
+}
+@media(min-height:481px) and (max-width:620px){
+ body:has(#calcView:not([hidden])) .calc-shell{width:min(100%,max(220px,calc(100dvh - 275px)))}
+ body:has(#calcView:not([hidden])) .keypad{aspect-ratio:1/1}
+ body:has(#calcView:not([hidden])) .extra-keys{margin:0}
+}
+@media(min-height:481px) and (max-height:650px) and (max-width:620px){
+ body:has(#calcView:not([hidden])) .calc-shell{width:min(100%,max(200px,calc(100dvh - 300px)))}
+ body:has(#calcView:not([hidden])) .display{block-size:78px;min-block-size:78px;max-block-size:78px}
+ body:has(#calcView:not([hidden])) .keypad{aspect-ratio:1/.94}
+}
