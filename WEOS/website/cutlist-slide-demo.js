@@ -230,6 +230,9 @@
   function isSliding(info) {
     return !!info && ['window','telescopic','gate'].includes(info.system);
   }
+  function hintDirection(travel,selected,opened,moving) {
+    return Math.sign(travel)*(selected?(moving?(opened?1:-1):(opened?-1:1)):1);
+  }
   function directionPath(cx,cy,length,direction) {
     const tip=cx+direction*length/2, head=length*.25;
     return `M${cx-direction*length/2} ${cy}H${tip}M${tip-direction*head} ${cy-head}L${tip} ${cy}L${tip-direction*head} ${cy+head}`;
@@ -239,7 +242,7 @@
     if (!box || !button || !status) return;
     let svg, info, tape, raf, press, suppressed = 0, opened = false, active = [], foldProgress = 0, pivotProgress=0, phase='';
     const pointers = new Set();
-    let hintLayer, hintRows=[], hintOffsets=new Map(), originalAccess;
+    let hintLayer, hintRows=[], hintOffsets=new Map(), originalAccess, slidingInMotion=false;
     function makeHints() {
       if(!isSliding(info)||!svg||hintLayer?.parentNode===svg)return;
       hintLayer=document.createElementNS(ns,'g');
@@ -256,14 +259,18 @@
         }).filter(b=>b&&b.height>0&&b.width>0).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
         const top=bounds?.y??vb.y+vb.height*.1;
         const height=bounds?.height??Math.abs(info.y-top);
-        const len=Math.min(span*.38,vb.width*.075);
+        const len=Math.min(span*.30,vb.width*.060);
         if(!(len>0&&height>0))continue;
         const cy=top+Math.min(height*.20,Math.max(len*.85,height*.09));
-        const g=document.createElementNS(ns,'g'), bg=document.createElementNS(ns,'rect'), path=document.createElementNS(ns,'path');
+        const g=document.createElementNS(ns,'g'), path=document.createElementNS(ns,'path');
         g.setAttribute('data-slide-hint-leaf',leaf.id);
-        for(const [k,v] of Object.entries({x:cx-len*.72,y:cy-len*.39,width:len*1.44,height:len*.78,rx:len*.39,fill:'#fff','fill-opacity':'.9'}))bg.setAttribute(k,v);
-        for(const [k,v] of Object.entries({fill:'none',stroke:'#174f40','stroke-width':len*.105,'stroke-linecap':'round','stroke-linejoin':'round'}))path.setAttribute(k,v);
-        g.append(bg,path);hintLayer.append(g);hintRows.push({leaf,cx,cy,len,g,path});
+        // Keep the arrow on the horizontal track, with no background pill.
+        for(const [k,v] of Object.entries({fill:'none',stroke:'#174f40','stroke-width':len*.065,'stroke-linecap':'round','stroke-linejoin':'round',d:directionPath(cx,cy,len,1)}))path.setAttribute(k,v);
+        path.style.transformBox='fill-box';path.style.transformOrigin='center';
+        path.style.transform=leaf.travel<0?'scaleX(-1)':'scaleX(1)';
+        path.style.transition=reduce()?'none':'transform 240ms ease-in-out';
+        g.style.transition=reduce()?'none':'opacity 180ms ease';
+        g.append(path);hintLayer.append(g);hintRows.push({leaf,cx,cy,len,g,path});
       }
       if(hintRows.length)svg.append(hintLayer);
     }
@@ -273,14 +280,17 @@
       for(const row of hintRows){
         const {leaf,cx,cy,len,g,path}=row, dx=(hintOffsets.get(leaf.id)||0)*info.scale;
         const selected=active.some(p=>p.id===leaf.id);
-        const show=(!opened||selected)&&phase!=='pivot';
-        const direction=Math.sign(leaf.travel)*(opened?-1:1), center=cx+dx;
+        const show=(!opened&&!slidingInMotion||selected)&&phase!=='pivot';
+        // While a sash is moving, indicate its actual travel. Reverse only
+        // when it reaches its endpoint, so the next tap indicates return.
+        const direction=hintDirection(leaf.travel,selected,opened,slidingInMotion), center=cx+dx;
         const duplicate=seen.some(v=>Math.abs(v-center)<len*.65);
-        g.setAttribute('visibility',show&&!duplicate?'visible':'hidden');
+        g.style.opacity=show&&!duplicate?'1':'0';
         if(show&&!duplicate)seen.push(center);
         g.setAttribute('transform',`translate(${dx} 0)`);
         g.setAttribute('data-slide-direction',direction<0?'left':'right');
-        path.setAttribute('d',directionPath(cx,cy,len,direction));
+        const flip=direction<0?'scaleX(-1)':'scaleX(1)';
+        if(path.style.transform!==flip)path.style.transform=flip;
       }
     }
     function syncSlideAccess(enabled) {
@@ -313,7 +323,7 @@
     const reset = () => {
       cancelAnimationFrame(raf);
       scrub(svg);
-      tape = null; opened=false; active=[]; foldProgress=0; pivotProgress=0; phase=''; hintOffsets=new Map();
+      tape = null; opened=false; slidingInMotion=false; active=[]; foldProgress=0; pivotProgress=0; phase=''; hintOffsets=new Map();
       setStatus(''); controls();
     };
     const refresh = () => {
@@ -550,7 +560,7 @@
         phase=chosen ? 'pivot' : info.system;
         active=chosen ? [chosen] : phase==='pivot' ? (info.pivots.every(p=>p.side!=='T') ? info.pivots : [info.pivots[0]]) : select(e);
       }
-      opened=!opened; controls();
+      opened=!opened; slidingInMotion=isSliding(info)&&phase!=='pivot'; controls();
       cancelAnimationFrame(raf);
       const initiator=svg, on=opened, instant=reduce();
       const foldFrom=foldProgress, pivotFrom=pivotProgress;
@@ -580,6 +590,7 @@
         }));
         render(offsets,on || !finished);
         if (!finished) { raf=requestAnimationFrame(frame); return; }
+        slidingInMotion=false;updateHints();
         if (!on) {active=[];phase='';updateHints();}
         if (info.system!=='telescopic' && !instant && !document.hidden) { try { navigator.vibrate?.(12); } catch (_) {} }
       };
@@ -617,7 +628,7 @@
     editor?.addEventListener('toggle',refresh);
     refresh();
   }
-  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams,windowArt,isSliding,directionPath};
+  const api = {bind,scrub,gaps,read,selectMotionLeaves,foldingPose,foldingElevationMatrix,pivotPose,thicknessFaces,openAngle,windowMeetingSeams,windowArt,isSliding,directionPath,hintDirection};
   if (typeof module==='object') module.exports=api;
   else root.CutListSlideDemo=api;
 })(typeof window==='object'?window:globalThis);

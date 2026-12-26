@@ -247,10 +247,14 @@ function open(source,opts={}){
   if(id&&group.hasAttribute('data-motion-part')){
    const [a,b]=[Number(leaf[1]),Number(leaf[2])], span=(b-a)*s;
    const cx=x+(a+b)*s/2, cy=y+Math.min(Hh*.16,Math.max(10,span*.22));
-   const len=Math.min(span*.36,VW*.075), head=len*.25;
+   const len=Math.min(span*.29,VW*.060), head=len*.25;
    const hint=S('g',{'data-room-slide-hint':id,'pointer-events':'none','aria-hidden':'true'});
-   hint.append(S('rect',{x:cx-len*.73,y:cy-len*.38,width:len*1.46,height:len*.76,rx:len*.38,fill:'#fff','fill-opacity':'.88'}));
-   const arrow=S('path',{fill:'none',stroke:'#16483b','stroke-width':Math.max(.7,len*.105),'stroke-linecap':'round','stroke-linejoin':'round'});
+   const end=cx+len/2;
+   const arrow=S('path',{d:`M${cx-len/2} ${cy}H${end}M${end-head} ${cy-head}L${end} ${cy}L${end-head} ${cy+head}`,fill:'none',stroke:'#16483b','stroke-width':Math.max(.7,len*.065),'stroke-linecap':'round','stroke-linejoin':'round'});
+   arrow.style.transformBox='fill-box';arrow.style.transformOrigin='center';
+   arrow.style.transform=delta<0?'scaleX(-1)':'scaleX(1)';
+   arrow.style.transition=matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'transform 240ms ease-in-out';
+   hint.style.transition=matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'opacity 180ms ease';
    hint.append(arrow);
    motion.set(id,{delta,parts:[...assembly.querySelectorAll('[data-motion-part="'+id+'"]')],samples:[],hint,arrow,cx,cy,len,head});
   }
@@ -310,7 +314,7 @@ function open(source,opts={}){
  const note=H('footer',{},'Illustrative interior and sample-inspired texture. Actual shade, pattern scale and light transmission vary; verify physical glass before order. CAD, dimensions, prices and cutting data remain unchanged.');
  const exportStatus=H('p',{class:'weos-room-export-status',role:'status'});exportStatus.hidden=true;
  dialog.append(header,controls,stage,glassDetails,sampleControls,exportStatus,note);document.body.append(dialog);
- let progress=opts.initialOpen?1:0,raf=0,destination=progress,lastUI=0;
+ let progress=opts.initialOpen?1:0,raf=0,destination=progress,lastUI=0,travelDirection=0;
  function setProgress(t,forceUI=false){
   progress=clamp(t);
   for(const m of motion.values()){const dx=m.delta*progress;
@@ -339,19 +343,18 @@ function open(source,opts={}){
   const pressed=String(closing);
   if(svg.getAttribute('aria-pressed')!==pressed){svg.setAttribute('aria-label','Room visualisation: tap the doors to slide '+(closing?'closed':'open'));svg.setAttribute('aria-pressed',pressed);}
   for(const m of motion.values()){
-   const dir=Math.sign(m.delta)*(closing?-1:1), center=m.cx+m.delta*progress;
+   const dir=Math.sign(m.delta)*(travelDirection||(closing?-1:1)), center=m.cx+m.delta*progress;
    // Stacked doors can share one visible arrow; do not muddy the preview.
    const duplicate=seen.some(v=>Math.abs(v-center)<m.len*.65);
-   const visibility=duplicate?'hidden':'visible';if(m.hint.getAttribute('visibility')!==visibility)m.hint.setAttribute('visibility',visibility);
+   m.hint.style.opacity=duplicate?'0':'1';
    if(!duplicate)seen.push(center);
    const side=dir<0?'left':'right';if(m.hint.getAttribute('data-slide-direction')===side)continue;
-   const {cx,cy,len,head}=m, end=cx+dir*len/2;
-   m.arrow.setAttribute('d',`M${cx-dir*len/2} ${cy}H${end}M${end-dir*head} ${cy-head}L${end} ${cy}L${end-dir*head} ${cy+head}`);
+   m.arrow.style.transform=dir<0?'scaleX(-1)':'scaleX(1)';
    m.hint.setAttribute('data-slide-direction',side);
   }
  }
  function animate(end){
-  cancelAnimationFrame(raf);destination=end;updateDirectionHints();
+  cancelAnimationFrame(raf);destination=end;travelDirection=Math.sign(end-progress);updateDirectionHints();
   const from=progress,started=performance.now(),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:
      1900*Math.max(.28,Math.abs(end-from));
   const frame=now=>{
@@ -360,7 +363,7 @@ function open(source,opts={}){
    // This is a visual soft-close/soft-open, not a hardware specification.
    const eased=t*t*t*(t*(6*t-15)+10);
    setProgress(from+(end-from)*eased,t===1);
-   if(t<1)raf=requestAnimationFrame(frame);else raf=0;
+   if(t<1)raf=requestAnimationFrame(frame);else {raf=0;travelDirection=0;updateDirectionHints();}
   };
   raf=requestAnimationFrame(frame);
  }
@@ -390,7 +393,8 @@ function open(source,opts={}){
  const toggleDoors=()=>animate(destination===1?0:1);
  svg.addEventListener('click',toggleDoors);
  svg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDoors();}});
- range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;const p=Number(range.value)/100;destination=p>.5?1:0;setProgress(p,true);});
+ range.addEventListener('input',()=>{cancelAnimationFrame(raf);raf=0;const p=Number(range.value)/100;travelDirection=Math.sign(p-progress)||travelDirection;destination=p>.5?1:0;setProgress(p,true);});
+ range.addEventListener('change',()=>{travelDirection=0;updateDirectionHints();});
  const cleanup=()=>{cancelAnimationFrame(raf);document.documentElement.classList.remove('weos-room-open');dialog.remove();};
  close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',cleanup,{once:true});
  document.documentElement.classList.add('weos-room-open');dialog.showModal();setProgress(progress,true);return {dialog,panelCount:groups.length};

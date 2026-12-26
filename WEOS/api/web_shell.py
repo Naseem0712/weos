@@ -10,13 +10,18 @@ from fastapi.responses import HTMLResponse, Response
 
 
 @lru_cache(maxsize=1)
-def _prepare(index: Path, mtime_ns: int, size: int, motion_mtime: int | None = None):
+def _prepare(index: Path, mtime_ns: int, size: int, motion_mtime: int | None = None, room_mtime: int | None = None):
     original = index.read_text(encoding="utf-8")
     if motion_mtime is not None:
         motion = index.with_name("cutlist-slide-demo.js")
         version = sha256(motion.read_bytes()).hexdigest()[:12]
         original = re.sub(r"/static/cutlist-slide-demo\.js(?:\?v=[^\" ]*)?(?=\")",
                           f"/static/cutlist-slide-demo.js?v={version}", original, count=1)
+    if room_mtime is not None:
+        room = index.with_name("room-view.js")
+        version = sha256(room.read_bytes()).hexdigest()[:12]
+        original = re.sub(r"/static/room-view\.js(?:\?v=[^\" ]*)?(?=\")",
+                          f"/static/room-view.js?v={version}", original, count=1)
     front, start, rest = original.partition("\n<script>\n")
     script, end, tail = rest.rpartition("\n</script>")
     if not (start and end and tail.strip() == "</body>\n</html>"):
@@ -60,7 +65,9 @@ def _prepared_assets(index: Path):
     stats = index.stat()
     motion = index.with_name("cutlist-slide-demo.js")
     motion_mtime = motion.stat().st_mtime_ns if motion.is_file() else None
-    return _prepare(index, stats.st_mtime_ns, stats.st_size, motion_mtime)
+    room = index.with_name("room-view.js")
+    room_mtime = room.stat().st_mtime_ns if room.is_file() else None
+    return _prepare(index, stats.st_mtime_ns, stats.st_size, motion_mtime, room_mtime)
 
 
 def _assets(index: Path):
